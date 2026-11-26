@@ -352,6 +352,7 @@ class UmbrellaInstallTests(unittest.TestCase):
 
     # Python and Git run isolated
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_package_installers_run_isolated_in_the_real_interpreter(self) -> None:
         seen: list[list[str]] = []
         real_run = subprocess.run
@@ -916,6 +917,7 @@ class CodexRuleRemovalTests(unittest.TestCase):
     def owner_runs(self) -> list[list[str]]:
         return [command for command in self.ran if command[6:7] == [str(installer.attest.clone_cli())]]
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_remove_runs_this_checkouts_remove_codex_rule_first(self) -> None:
         rules = self.base / "home" / ".codex" / "rules"
         rules.mkdir(parents=True, mode=0o700)

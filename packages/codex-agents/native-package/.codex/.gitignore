@@ -2,3 +2,6 @@
 # trusted Python and this folder); never commit them.
 /hooks.json
 /orchestration/local-install.json
+
+# S13H-1: generated for this install and interpreter, never committed.
+/orchestration/.cocolo-bytecode/

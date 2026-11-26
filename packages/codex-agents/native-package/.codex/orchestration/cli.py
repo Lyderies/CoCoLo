@@ -1,7 +1,22 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Command-line entry point for deterministic native orchestration support."""
 
 from __future__ import annotations
+
+# S13H-2: source-only bootstrap; ordinary bytecode lookup stays disabled.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.dirname(__file__)
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import base64
@@ -49,6 +64,9 @@ def _copy_holds_only_its_runtime() -> bool:
     }
     for current, subdirectories, names in os.walk(ORCHESTRATION_ROOT, followlinks=False):
         base = os.path.relpath(current, ORCHESTRATION_ROOT)
+        if base == ".":
+            subdirectories[:] = [item for item in subdirectories if item != ".cocolo-bytecode"]
+            names = [item for item in names if item != ".cocolo-bytecode"]
         for name in [*subdirectories, *names]:
             relative = name if base == "." else f"{base}/{name}"
             path = os.path.join(current, name)

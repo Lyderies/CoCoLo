@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s13h.md",
+ "requirements": [
+  {
+   "id": "S13H-1",
+   "statement": "## S13H-1 \u2014 Install once and bind bytecode\n\nInstall/update compiles every shipped runtime Python source and the trusted interpreter standard library into .cocolo-bytecode inside the install. Directories are owner-owned 0700; files are owner-owned 0400 or 0444. A manifest records interpreter identity, source SHA-256 and bytecode SHA-256; the install manifest binds its digest. The release runtime digest covers the compiler/loader source and shipped source set. Protected copies compile after publication at their final path. Updates rebuild and removal deletes the folder. Compiled artifacts are local to the install and are never included in project commits, even when an ignore file is absent.",
+   "source": "tests/requirements/s13h.json#S13H-1"
+  },
+  {
+   "id": "S13H-2",
+   "statement": "## S13H-2 \u2014 Verified reads without writes\n\nAll product entry points, including CLI, project host, collector, hooks and helper children, bootstrap with -I -B -S -X pycache_prefix=/dev/null. These bootstrap flags remain deliberate: CPython cannot read a planted cache before verification, and -B prohibits runtime writes. A source-loaded verified loader then reads bytecode ONLY from the install-local folder; it consumes verified bytes directly, without enabling normal cache lookup or writing. Deferred imports receive the same validation. Trusted standard library modules imported after bootstrap also use this loader. No product interpreter writes caches, including when run without the wrapper flags.",
+   "source": "tests/requirements/s13h.json#S13H-2"
+  },
+  {
+   "id": "S13H-3",
+   "statement": "## S13H-3 \u2014 Fail closed to source\n\nChoice: any missing, stale, tampered, foreign, wrong-interpreter, wrong-owner, writable, symlinked or project-writable bytecode folder is ignored in its entirety and execution uses source with ordinary cache reads and writes disabled. Every cache/source digest and exact cache inventory is checked before activation. The loader keeps verified bytecode bytes in memory and rechecks source digests before deferred imports, so changes after validation cannot substitute executable bytes. Project/temporary paths are never trusted cache roots. Verify reports the plain bytecode problem. Source-only development and historical installs remain runnable.",
+   "source": "tests/requirements/s13h.json#S13H-3"
+  },
+  {
+   "id": "S13H-4",
+   "statement": "## S13H-4 \u2014 Lifecycle and evidence\n\nInstaller verify and protected-copy verification check the bound manifest, permissions, complete file inventory, interpreter and source/bytecode digests. Setup creates a cache for its trusted release and protected runtime copies. Update recompiles; uninstall removes the cache without following symlinks. Tests exercise executable planted matching-name pyc, tampering, stale source, missing/foreign files, owner/mode, directory/file symlinks, a project-writable root and deferred imports; real interpreters are limited to executable properties. Measure Mac host/collector/CLI startup imports before/after under scripts/run_measurement.py, report bootstrap compilation separately and prove no per-start runtime compilation or cache writes. Existing literal flag pins are reinterpreted as bootstrap safety assertions, documented individually; no assertion may be weakened to fit implementation.",
+   "source": "tests/requirements/s13h.json#S13H-4"
+  }
+ ]
+}

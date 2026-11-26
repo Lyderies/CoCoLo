@@ -28,6 +28,7 @@ from collections.abc import Mapping
 
 ORCHESTRATION_PREFIX = ".codex/orchestration/"
 RUNTIME_FILES = (
+    "bytecode_runtime.py",
     "cli.py",
     "codex_agents/__init__.py",
     "codex_agents/account_api.py",

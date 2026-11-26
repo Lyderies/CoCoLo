@@ -111,12 +111,13 @@ class OwnerBackupStreamedTests(unittest.TestCase):
         project_backup.verify(path, project_id=self.project, schema_version=6, compare=self.source._connection,
                               exclude_file_id="schema_six")
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_F3_2_the_copy_is_written_by_this_clones_package_in_an_isolated_python(self):
         launched = []
         with child_runs(launched=launched):
             self.owner_backup()
         [argv] = launched
-        self.assertEqual([sys.executable, "-I", "-B", "-S", str(SCRIPT), "--stream-child"], argv[:6])
+        self.assertEqual([sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(SCRIPT), "--stream-child"], argv[:8])
 
     def test_F3_3_a_partition_over_the_limit_is_refused_and_nothing_is_left(self):
         add_events(self.source, self.project, 2_000)

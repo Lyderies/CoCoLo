@@ -31,6 +31,7 @@ FIXTURE = BUNDLE_ROOT.parent / "tests" / "fixtures" / "learning" / "hook-pre-too
 class RenderTests(unittest.TestCase):
     """The hooks file is exact bytes, POSIX-shell text with nothing looked up."""
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_paths_with_spaces_and_double_quotes_render_exactly(self) -> None:
         interpreter = Path("/opt/homebrew/Cellar/python 3/bin/python3")
         root = Path('/srv/work/my "project" $(touch x) `y`')

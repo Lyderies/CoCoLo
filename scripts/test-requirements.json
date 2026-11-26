@@ -4071,6 +4071,84 @@
   "source": "tests/requirements/s13e.json#S13E-2",
   "statement": "## S13E-2 \u2014 No unverified bytecode\n\nKeep `PYTHON_ISOLATION_FLAGS` unchanged, including `-B -X pycache_prefix=/dev/null`.\nNo product bytecode cache is introduced. A planted timestamp-valid, stale, hash-based or source-less\n`.pyc` must never execute, for both startup modules and modules first imported on demand. Source remains\nthe sole runtime input. Acceptance plants executable canaries in a temporary runtime copy and exercises\nthe actual host entry and deferred imports with the product isolation flags; no canary runs or cache grows.\n\nVERSION and the runtime digest catalogue stay unchanged."
  },
+ "S13H-1": {
+  "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_install_cache_is_local_even_without_gitignore"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-1",
+  "statement": "## S13H-1 \u2014 Install once and bind bytecode\n\nInstall/update compiles every shipped runtime Python source and the trusted interpreter standard library into .cocolo-bytecode inside the install. Directories are owner-owned 0700; files are owner-owned 0400 or 0444. A manifest records interpreter identity, source SHA-256 and bytecode SHA-256; the install manifest binds its digest. The release runtime digest covers the compiler/loader source and shipped source set. Protected copies compile after publication at their final path. Updates rebuild and removal deletes the folder. Compiled artifacts are local to the install and are never included in project commits, even when an ignore file is absent."
+ },
+ "S13H-2": {
+  "checks": [
+   "codex:tests.test_b4t_native_p68.RealP68LaunchCopyTests.test_B4t_0869_idle_real_P68_service_from_its_launch_copy_is_stopped_by_its_stop_op",
+   "codex:tests.test_hook_config.RenderTests.test_paths_with_spaces_and_double_quotes_render_exactly",
+   "codex:tests.test_host_commands.HostCommandCliTests.test_host_command_reports_the_prefix_and_rule_without_writing",
+   "codex:tests.test_host_commands.RuleTests.test_rule_pins_absolute_paths_and_only_the_allowlist",
+   "codex:tests.test_host_commands.RuleTests.test_rule_quotes_backslashes_and_double_quotes",
+   "codex:tests.test_host_commands.ShellCommandTests.test_a_word_is_quoted_only_when_it_cannot_run_without_it",
+   "codex:tests.test_host_paths.PythonLaunchTests.test_a_planted_bytecode_file_never_loads",
+   "codex:tests.test_host_paths.PythonLaunchTests.test_the_collector_and_the_watchdog_start_without_site_packages",
+   "codex:tests.test_owner_backup_streamed.OwnerBackupStreamedTests.test_F3_2_the_copy_is_written_by_this_clones_package_in_an_isolated_python",
+   "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_host_and_deferred_imports_ignore_planted_and_stale_bytecode",
+   "codex:tests.test_project_start.StartTests.test_E2c_5_the_child_is_the_copy_s_entry_with_isolation_flags_and_a_bare_environment",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_all_interpreter_entries_bootstrap_before_nonbootstrap_imports",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_auxiliary_interpreters_use_source_only_bootstrap_flags",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_planted_matching_name_cache_is_ignored_and_deferred_source_is_rechecked",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_interpreter_uses_verified_bytes_and_never_compiles_or_writes",
+   "codex:tests.test_watchdog_lifetime.WatchdogOwnershipTests.test_failed_helper_launch_is_unavailable_without_a_process_to_reap",
+   "root:test_attest.IsolationTests.test_a_symlinked_interpreter_is_launched_as_its_real_file",
+   "root:test_attest.SignOnlyWhatWasApprovedTests.test_this_repositorys_cli_runs_isolated_never_the_projects",
+   "root:test_install.CodexRuleRemovalTests.test_remove_runs_this_checkouts_remove_codex_rule_first",
+   "root:test_install.UmbrellaInstallTests.test_package_installers_run_isolated_in_the_real_interpreter",
+   "root:test_setup_sh.WizardTerminalTests.test_a_modified_orchestrator_is_never_run",
+   "root:test_setup_sh.WizardTerminalTests.test_failure_summary_is_an_allowlist_and_never_echoes_output",
+   "root:test_setup_sh.WizardTerminalTests.test_full_run_leaves_no_bytecode_quotes_commands_and_cleans_up",
+   "root:test_setup_wizard_direct.WizardDirectTests.test_a_modified_orchestrator_is_never_run",
+   "root:test_setup_wizard_direct.WizardDirectTests.test_failure_summary_is_an_allowlist_and_never_echoes_output",
+   "root:test_setup_wizard_direct.WizardDirectTests.test_full_run_leaves_no_bytecode_quotes_commands_and_cleans_up",
+   "root:test_setup_wizard_git.GitToolTests.test_the_commit_runs_as_the_installers_git_tool_process",
+   "root:test_setup_wizard_source.WizardSourceTests.test_every_python_the_wizard_starts_is_isolated",
+   "root:test_setup_wizard_source.WizardSourceTests.test_the_builders_add_the_isolation_flags_and_gits_safety_settings",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-2",
+  "statement": "## S13H-2 \u2014 Verified reads without writes\n\nAll product entry points, including CLI, project host, collector, hooks and helper children, bootstrap with -I -B -S -X pycache_prefix=/dev/null. These bootstrap flags remain deliberate: CPython cannot read a planted cache before verification, and -B prohibits runtime writes. A source-loaded verified loader then reads bytecode ONLY from the install-local folder; it consumes verified bytes directly, without enabling normal cache lookup or writing. Deferred imports receive the same validation. Trusted standard library modules imported after bootstrap also use this loader. No product interpreter writes caches, including when run without the wrapper flags."
+ },
+ "S13H-3": {
+  "checks": [
+   "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_host_and_deferred_imports_ignore_planted_and_stale_bytecode",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_planted_matching_name_cache_is_ignored_and_deferred_source_is_rechecked",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_writable_and_symlinked_ancestors_never_activate",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_interpreter_uses_verified_bytes_and_never_compiles_or_writes",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_cannot_supply_its_own_bytecode_trust_policy"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-3",
+  "statement": "## S13H-3 \u2014 Fail closed to source\n\nChoice: any missing, stale, tampered, foreign, wrong-interpreter, wrong-owner, writable, symlinked or project-writable bytecode folder is ignored in its entirety and execution uses source with ordinary cache reads and writes disabled. Every cache/source digest and exact cache inventory is checked before activation. The loader keeps verified bytecode bytes in memory and rechecks source digests before deferred imports, so changes after validation cannot substitute executable bytes. Project/temporary paths are never trusted cache roots. Verify reports the plain bytecode problem. Source-only development and historical installs remain runnable."
+ },
+ "S13H-4": {
+  "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_all_interpreter_entries_bootstrap_before_nonbootstrap_imports",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-4",
+  "statement": "## S13H-4 \u2014 Lifecycle and evidence\n\nInstaller verify and protected-copy verification check the bound manifest, permissions, complete file inventory, interpreter and source/bytecode digests. Setup creates a cache for its trusted release and protected runtime copies. Update recompiles; uninstall removes the cache without following symlinks. Tests exercise executable planted matching-name pyc, tampering, stale source, missing/foreign files, owner/mode, directory/file symlinks, a project-writable root and deferred imports; real interpreters are limited to executable properties. Measure Mac host/collector/CLI startup imports before/after under scripts/run_measurement.py, report bootstrap compilation separately and prove no per-start runtime compilation or cache writes. Existing literal flag pins are reinterpreted as bootstrap safety assertions, documented individually; no assertion may be weakened to fit implementation."
+ },
  "S13d-1": {
   "checks": [
    "codex:tests.test_idle_cpu_budget.IdleCpuBudgetTests.test_S13d_1_idle_collector_and_project_host_stay_within_their_cpu_budgets",
