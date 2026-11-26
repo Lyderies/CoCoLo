@@ -154,7 +154,18 @@ def _read(path, *, directory=False, readonly=True):
         os.close(descriptor)
 
 
-def _source(root, key, *, stdlib=None):
+_STDLIB = {}
+
+
+def _stdlib_root():
+    # Resolved once per process: realpath of os.__file__ per cache entry was measurable per start.
+    found = _STDLIB.get(os.__file__)
+    if found is None:
+        found = _STDLIB[os.__file__] = Path(os.__file__).resolve().parent
+    return found
+
+
+def _source(root, key):
     kind, name = key.split(':', 1)
     if kind == 'r':
         path = Path(name)
@@ -163,7 +174,7 @@ def _source(root, key, *, stdlib=None):
         return root / path
     if kind == 's':
         path = Path(name)
-        stdlib = Path(os.__file__).resolve().parent if stdlib is None else stdlib
+        stdlib = _stdlib_root()
         if not path.is_absolute() or stdlib not in path.parents or 'site-packages' in path.parts:
             raise ValueError('foreign standard library bytecode')
         return path
@@ -386,7 +397,7 @@ def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, by
                         or not name.endswith('.py') or 'site-packages' in previous_source.parts):
                     raise ValueError('foreign inactive standard library bytecode')
             else:
-                source = _source(root, name, stdlib=stdlib)
+                source = _source(root, name)
                 if key == interpreter_key():
                     data = contents[name[2:]] if name.startswith('r:') else _source_bytes(source)
                     sources[name] = (source, data)
