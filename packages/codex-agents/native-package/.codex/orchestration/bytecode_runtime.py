@@ -116,36 +116,111 @@ def _source_bytes(path):
         os.close(descriptor)
 
 
-def _load(root, *, check_location=True):
+def runtime_contents(root):
+    """Read our own declared runtime set without executing supplied Python policy."""
+    import ast
     root = Path(root)
-    if check_location and _location_problem(root):
-        raise ValueError('bytecode location is project-writable or untrusted')
-    folder = root / FOLDER
-    _read(folder, directory=True)
-    raw = _read(folder / MANIFEST)
-    bound = json.loads(_read(root / 'install-manifest.json', readonly=False))
-    if bound.get('bytecode_digest') != _digest(raw):
+    declaration = root / 'codex_agents/runtime_files.py'
+    if declaration.exists():
+        tree = ast.parse(_source_bytes(declaration))
+        names = next(ast.literal_eval(node.value) for node in tree.body
+                     if isinstance(node, ast.Assign)
+                     and any(isinstance(t, ast.Name) and t.id == 'RUNTIME_FILES' for t in node.targets))
+        if not isinstance(names, tuple) or len(names) != len(set(names)):
+            raise ValueError('bytecode runtime file set is invalid')
+    else:
+        # Small source-only installs also have a deterministic identity.
+        names = sorted(path.relative_to(root).as_posix() for path in root.rglob('*.py')
+                       if FOLDER not in path.parts and '__pycache__' not in path.parts)
+    result = {}
+    for name in names:
+        path = Path(name)
+        if path.is_absolute() or '..' in path.parts:
+            raise ValueError('bytecode runtime path is invalid')
+        result[name] = _source_bytes(root / path)
+    return result
+
+
+def contents_digest(contents):
+    hasher = hashlib.sha256()
+    for name, data in contents.items():
+        encoded = name.encode('utf-8')
+        hasher.update(len(encoded).to_bytes(4, 'big'))
+        hasher.update(encoded)
+        hasher.update(len(data).to_bytes(8, 'big'))
+        hasher.update(data)
+    return hasher.hexdigest()
+
+
+def runtime_digest(root):
+    return contents_digest(runtime_contents(root))
+
+
+def folder(root):
+    return Path(root) / FOLDER / runtime_digest(root)
+
+
+def verify_artifacts(cache, sources, digest, bound):
+    """Independently verify persisted output before publication or activation."""
+    cache = Path(cache)
+    _read(cache, directory=True)
+    raw = _read(cache / MANIFEST)
+    if bound != _digest(raw):
         raise ValueError('bytecode manifest digest is missing or changed')
     manifest = json.loads(raw)
-    if manifest['format'] != 1 or manifest['interpreter'] != _identity():
+    if manifest['format'] != 2 or manifest['interpreter'] != _identity():
         raise ValueError('bytecode interpreter differs from this install')
+    if manifest['runtime_digest'] != digest:
+        raise ValueError('bytecode folder runtime digest differs from source')
     entries = manifest['entries']
+    if set(entries) != set(sources):
+        raise ValueError('bytecode source inventory differs from this install')
     expected = {MANIFEST} | {_digest(key.encode()) + '.pyc' for key in entries}
-    if set(os.listdir(folder)) != expected:
+    if set(os.listdir(cache)) != expected:
         raise ValueError('bytecode folder has missing or foreign files')
     verified = {}
     for key, entry in entries.items():
-        source = _source(root, key)
-        data = _source_bytes(source)
+        source, data = sources[key]
         if _digest(data) != entry['source']:
             raise ValueError('bytecode source digest changed')
-        code = _read(folder / (_digest(key.encode()) + '.pyc'))
+        code = _read(cache / (_digest(key.encode()) + '.pyc'))
         if (_digest(code) != entry['bytecode'] or code[:4] != importlib.util.MAGIC_NUMBER
                 or code[4:8] != b'\x03\x00\x00\x00'
                 or code[8:16] != importlib.util.source_hash(data)):
             raise ValueError('bytecode digest or source hash changed')
+        # A matching header/hash is insufficient if the marshal payload is broken.
+        import types
+        if not isinstance(marshal.loads(code[16:]), types.CodeType):
+            raise ValueError('bytecode payload is not executable code')
         verified[str(source)] = (entry['source'], code)
     return verified
+
+
+def bind_artifacts(compiled, digest):
+    compiled = dict(compiled)
+    record = json.loads(compiled[MANIFEST])
+    record.update(format=2, runtime_digest=digest)
+    compiled[MANIFEST] = json.dumps(record, sort_keys=True, separators=(',', ':')).encode()
+    return compiled
+
+
+def _load(root, *, check_location=True):
+    root = Path(root)
+    if check_location and _location_problem(root):
+        raise ValueError('bytecode location is project-writable or untrusted')
+    _read(root / FOLDER, directory=True)
+    digest = runtime_digest(root)
+    cache = root / FOLDER / digest
+    raw = _read(cache / MANIFEST)
+    bound = json.loads(_read(root / 'install-manifest.json', readonly=False))
+    manifest = json.loads(raw)
+    sources = {key: (_source(root, key), _source_bytes(_source(root, key)))
+               for key in manifest['entries']}
+    # Require every shipped Python source, even if an attacker removes its entry.
+    required = {'r:' + name for name in runtime_contents(root) if name.endswith('.py')}
+    if not required <= set(sources):
+        raise ValueError('bytecode source inventory is incomplete')
+    return verify_artifacts(cache, sources, digest, bound.get('bytecode_digest'))
 
 
 def problem(root, *, check_location=True):
@@ -153,8 +228,8 @@ def problem(root, *, check_location=True):
     try:
         _load(root, check_location=check_location)
     except FileNotFoundError:
-        return 'bytecode folder or file is missing'
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        return 'bytecode folder or file for this source digest is missing'
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, EOFError, StopIteration, SyntaxError) as error:
         return 'bytecode verification failed: ' + str(error)
     return None
 
@@ -167,6 +242,49 @@ def remove(root):
         folder.unlink()
     elif folder.exists():
         shutil.rmtree(folder)
+
+
+def prune(root, *, stopped=()):
+    """Remove old versions only with durable stop proof; return plain leftovers."""
+    import shutil
+    root = Path(root)
+    parent = root / FOLDER
+    if not os.path.lexists(parent):
+        return []
+    lines = []
+    try:
+        _read(parent, directory=True)
+        current = runtime_digest(root)
+        for digest in stopped:
+            if isinstance(digest, str) and len(digest) == 64 and set(digest) <= set('0123456789abcdef'):
+                proof = parent / ('.stopped-' + digest)
+                descriptor = os.open(proof, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400) if not os.path.lexists(proof) else None
+                if descriptor is not None:
+                    try:
+                        os.write(descriptor, b'stopped\n')
+                        os.fsync(descriptor)
+                    finally:
+                        os.close(descriptor)
+        for path in sorted(parent.iterdir()):
+            if path.name == current or path.name.startswith('.stopped-'):
+                continue
+            proof = parent / ('.stopped-' + path.name)
+            try:
+                if _read(proof) != b'stopped\n':
+                    raise ValueError('stop proof is invalid')
+                if path.is_symlink():
+                    path.unlink()
+                elif path.is_dir():
+                    shutil.rmtree(path)
+                else:
+                    raise ValueError('old entry is not a version folder')
+                proof.unlink()
+            except (OSError, ValueError):
+                lines.append('Old CoCoLo bytecode folder retained: ' + str(path)
+                             + ' (stop not proven or removal could not finish).')
+    except (OSError, ValueError) as error:
+        lines.append('Old CoCoLo bytecode folder cleanup could not finish: ' + str(error))
+    return lines
 
 
 def artifacts(sources):
@@ -205,7 +323,8 @@ def standard_library_sources():
 
 
 def build(root, *, include_stdlib=True, filename_root=None):
-    """Install/update only. Return the digest the install manifest must bind."""
+    """Compile and verify privately, then publish an immutable digest folder."""
+    import tempfile
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError('bytecode install root must be a real directory')
@@ -215,15 +334,37 @@ def build(root, *, include_stdlib=True, filename_root=None):
                if FOLDER not in path.parts and '__pycache__' not in path.parts}
     if include_stdlib:
         sources.update(standard_library_sources())
-    compiled = artifacts(sources)
-    remove(root)
-    folder = root / FOLDER
-    folder.mkdir(mode=0o700)
-    folder.chmod(0o700)
-    for name, data in compiled.items():
-        (folder / name).write_bytes(data)
-        (folder / name).chmod(0o400)
-    return _digest(compiled[MANIFEST])
+    digest = runtime_digest(root)
+    compiled = bind_artifacts(artifacts(sources), digest)
+    bound = _digest(compiled[MANIFEST])
+    parent = root / FOLDER
+    if parent.is_symlink():
+        raise ValueError('bytecode folder is symlinked')
+    made_parent = not parent.exists()
+    try:
+        parent.mkdir(mode=0o700, exist_ok=True)
+        _read(parent, directory=True)
+        destination = parent / digest
+        if os.path.lexists(destination):
+            verify_artifacts(destination, sources, digest, bound)
+            return bound
+        with tempfile.TemporaryDirectory(prefix='.building-', dir=parent) as temporary:
+            staged = Path(temporary) / digest
+            staged.mkdir(mode=0o700)
+            for name, data in compiled.items():
+                (staged / name).write_bytes(data)
+                (staged / name).chmod(0o400)
+            verify_artifacts(staged, sources, digest, bound)
+            os.rename(staged, destination)
+        return bound
+    except BaseException:
+        if made_parent:
+            try:
+                parent.rmdir()
+            except OSError:
+                pass
+        raise
+
 
 
 def prepare_release(root, files, version):
@@ -255,7 +396,7 @@ def activate(root):
     try:
         verified = _load(root)
         reason = None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, EOFError, StopIteration, SyntaxError) as error:
         verified = {}
         reason = 'bytecode ignored: ' + str(error)
     def get_code(loader, fullname):

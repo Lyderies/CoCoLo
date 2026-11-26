@@ -401,6 +401,17 @@ class OwnerOperations:
         report = takeover_report_client(self.state.root, self.project_root, host_client=OWNER_CLIENT)
         if report is None or any(row['state'] != 'complete' for row in report['records']):
             raise TakeoverError('takeover_unfinished', phase='installed')
+        # B4t's service_stopped phase already proved exclusion; persist that proof
+        # before the journal is removed, so failed cleanup can be retried by setup.
+        from .host_commands import cleanup_runtime_copies, runtime_copy_root
+        import sys
+        try:
+            keep = runtime_copy_root(self.project_root)
+            old = journal.get('predecessor_service') or {}
+            for line in cleanup_runtime_copies(self.project_root, keep, stopped=[old.get('digest', '')]):
+                print(line, file=sys.stderr)
+        except (OSError, ValueError, RuntimeError) as error:
+            print('Old CoCoLo bytecode folder cleanup could not finish: ' + str(error), file=sys.stderr)
 
 
 def run_owner_takeover(operations, *, action='run'):

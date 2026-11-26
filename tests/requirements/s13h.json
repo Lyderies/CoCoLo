@@ -20,6 +20,36 @@
    "id": "S13H-4",
    "statement": "## S13H-4 \u2014 Lifecycle and evidence\n\nInstaller verify and protected-copy verification check the bound manifest, permissions, complete file inventory, interpreter and source/bytecode digests. Setup creates a cache for its trusted release and protected runtime copies. Update recompiles; uninstall removes the cache without following symlinks. Tests exercise executable planted matching-name pyc, tampering, stale source, missing/foreign files, owner/mode, directory/file symlinks, a project-writable root and deferred imports; real interpreters are limited to executable properties. Measure Mac host/collector/CLI startup imports before/after under scripts/run_measurement.py, report bootstrap compilation separately and prove no per-start runtime compilation or cache writes. Existing literal flag pins are reinterpreted as bootstrap safety assertions, documented individually; no assertion may be weakened to fit implementation.",
    "source": "tests/requirements/s13h.json#S13H-4"
+  },
+  {
+   "id": "S13H-U1",
+   "statement": "## S13H-U1 \u2014 Immutable runtime identity\n\nBytecode lives in .cocolo-bytecode/<runtime-source-digest>/ inside each install or protected launch copy. The key is the runtime digest, computed from that version\u2019s complete runtime source/data set. A published folder is never overwritten in place; a same-digest valid folder is reused and a damaged one refuses update plainly.",
+   "source": "tests/requirements/s13h.json#S13H-U1"
+  },
+  {
+   "id": "S13H-U2",
+   "statement": "## S13H-U2 \u2014 Prepare before switching\n\nUpdate compiles and independently verifies the complete new folder before changing installed source, manifest, authorization or stopping a predecessor. A compile or verification failure stops with a plain bytecode reason and leaves the prior install and service unchanged. Temporary or half-built folders are never activated; failed preparation removes its temporary output.",
+   "source": "tests/requirements/s13h.json#S13H-U2"
+  },
+  {
+   "id": "S13H-U3",
+   "statement": "## S13H-U3 \u2014 Predecessor lifetime and cleanup\n\nDuring B4t idle or active-child takeover the predecessor uses its own launch copy and its own digest folder until proven stopped. Lifetime pins and predecessor stop proof protect older copies, including archived releases without lifetime pins. Cleanup at update completion or a later health/setup pass removes only proven-unused old copies/folders; retained or unremovable leftovers are reported in plain language.",
+   "source": "tests/requirements/s13h.json#S13H-U3"
+  },
+  {
+   "id": "S13H-U4",
+   "statement": "## S13H-U4 \u2014 Version-local execution\n\nEvery interpreter derives its cache selection from its own source digest, never the newest installed folder. Rollback, refused newer stores, runtime-floor refusal and archived releases read only their own digest folder or source. A folder/source identity mismatch fails closed to source; old source-only releases remain supported.",
+   "source": "tests/requirements/s13h.json#S13H-U4"
+  },
+  {
+   "id": "S13H-U5",
+   "statement": "## S13H-U5 \u2014 Verify and uninstall\n\nVerify checks the installed source version\u2019s digest folder and reports its exact bytecode fault. Uninstall removes all install-local CoCoLo bytecode versions and temporary folders without following symlinks; protected copies still obey proven-stop cleanup.",
+   "source": "tests/requirements/s13h.json#S13H-U5"
+  },
+  {
+   "id": "S13H-U6",
+   "statement": "## S13H-U6 \u2014 Update evidence\n\nExecutable tests cover idle-predecessor update, active-child B4t-0 takeover, mid-update compilation failure, tampered new artifacts, immutable version folders, and removal only after stop. Native socket/sandbox tests remain executable and are listed for primary rerun when this builder cannot run them.",
+   "source": "tests/requirements/s13h.json#S13H-U6"
   }
  ]
 }
