@@ -467,6 +467,8 @@ def prune(root, *, stopped=()):
         for digest in stopped:
             if isinstance(digest, str) and len(digest) == 64 and set(digest) <= set('0123456789abcdef'):
                 proof = parent / ('.stopped-' + digest)
+                if not os.path.lexists(parent / digest):
+                    continue  # Nothing to retain: a proof with no folder would only be an unknown file.
                 descriptor = os.open(proof, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400) if not os.path.lexists(proof) else None
                 if descriptor is not None:
                     try:
@@ -475,7 +477,14 @@ def prune(root, *, stopped=()):
                     finally:
                         os.close(descriptor)
         for path in sorted(parent.iterdir()):
-            if path.name == current or path.name.startswith('.stopped-'):
+            if path.name.startswith('.stopped-'):
+                if not os.path.lexists(parent / path.name[len('.stopped-'):]):
+                    try:
+                        path.unlink()  # The folder it vouched for is already gone.
+                    except OSError:
+                        lines.append('Old CoCoLo bytecode stop proof retained: ' + str(path))
+                continue
+            if path.name == current:
                 continue
             proof = parent / ('.stopped-' + path.name)
             try:
