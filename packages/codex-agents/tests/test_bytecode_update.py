@@ -40,7 +40,8 @@ class BytecodeUpdateTests(unittest.TestCase):
         new = self.build()
         self.assertNotEqual(old, new)
         self.assertEqual(before, {p.name: p.read_bytes() for p in old.iterdir()})
-        self.assertEqual(self.bc.runtime_digest(self.root), new.name)
+        self.assertEqual(self.bc.runtime_digest(self.root), new.parent.name)
+        self.assertEqual(self.bc.interpreter_key(), new.name)
         self.assertIsNone(self.bc.problem(self.root, check_location=False))
         # Damaging another version must not affect verification of the installed one.
         (old / 'foreign').write_text('old leftover')
@@ -173,7 +174,7 @@ sys.path.insert(0,str(root));import sample;assert sample.VALUE==1
         new = self.build()
         self.assertTrue(self.bc.prune(self.root, stopped=()))
         self.assertTrue(old.exists())
-        self.assertEqual([], self.bc.prune(self.root, stopped=(old.name,)))
+        self.assertEqual([], self.bc.prune(self.root, stopped=(old.parent.name,)))
         self.assertFalse(old.exists())
         self.assertTrue(new.exists())
 
@@ -197,15 +198,17 @@ sys.path.insert(0,str(root));import sample;assert sample.VALUE==1
                         ignore=shutil.ignore_patterns('__pycache__', self.bc.FOLDER, 'install-manifest.json'))
         old = self.build(runtime)
         # A newer folder sits beside the interpreter's own version. It must never be opened.
-        newer = old.parent / ('f' * 64)
+        newer = old.parent.parent / ('f' * 64)
         newer.mkdir(mode=0o700)
         (newer / 'manifest.json').write_bytes(b'PLANTED')
         program = '''import importlib.util,pathlib,sys
-root=pathlib.Path(sys.argv[1]); expected=sys.argv[3]
+root=pathlib.Path(sys.argv[1]); expected=sys.argv[3]; interpreter=sys.argv[5]
 def audit(event,args):
  if event=='open' and isinstance(args[0],str) and '.cocolo-bytecode/' in args[0]:
   name=args[0].split('.cocolo-bytecode/',1)[1].split('/',1)[0]
   assert name==expected, 'foreign version folder was read: '+name
+  suffix=args[0].split('.cocolo-bytecode/',1)[1].split('/')
+  if len(suffix)>1: assert suffix[1]==interpreter, 'foreign interpreter folder was read'
 sys.addaudithook(audit)
 spec=importlib.util.spec_from_file_location('bc',sys.argv[2]);bc=importlib.util.module_from_spec(spec);spec.loader.exec_module(bc)
 bc._location_problem=lambda root:None
@@ -229,7 +232,7 @@ else: raise AssertionError('store was not refused')
                 before = state.database.read_bytes()
                 done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
                                        '-c', program, str(runtime), str(ORCHESTRATION_ROOT / 'bytecode_runtime.py'),
-                                       old.name, str(state.root)], capture_output=True, text=True, timeout=15)
+                                       old.parent.name, str(state.root), old.name], capture_output=True, text=True, timeout=15)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertEqual('refused', done.stdout.strip())
                 self.assertEqual(before, state.database.read_bytes())

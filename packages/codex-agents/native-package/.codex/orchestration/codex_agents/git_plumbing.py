@@ -32,7 +32,6 @@ import stat
 import subprocess
 import sys
 import time
-import tempfile
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from pathlib import Path
@@ -180,7 +179,7 @@ def _observe(candidate: str) -> tuple[str, tuple | None]:
 
 
 @lru_cache(maxsize=1)
-def _trusted_git_candidates(pid: int, temporary: tuple[str, str]) -> tuple[tuple[str, ...], tuple]:
+def _trusted_git_candidates(pid: int, temporary: tuple[str, ...]) -> tuple[tuple[str, ...], tuple]:
     """Pin trusted installation paths lazily, once per process/temp environment.
 
     Returns the trusted real paths and a snapshot of every candidate's identity
@@ -192,7 +191,7 @@ def _trusted_git_candidates(pid: int, temporary: tuple[str, str]) -> tuple[tuple
     cannot be changed by a sandboxed caller; caller-controlled roots are checked
     separately on every use. The cache has one entry, including a failed lookup.
     """
-    untrusted = list(temp_roots())
+    untrusted = [Path(root) for root in temporary]
     trusted = []
     snapshot = []
     for candidate in git_candidates():
@@ -229,7 +228,7 @@ def git_executable(untrusted: Iterable[Path] = ()) -> str | None:
     No PATH lookup or import-time I/O.
     """
     roots = tuple(Path(os.path.realpath(root)) for root in untrusted)
-    key = (os.getpid(), (tempfile.gettempdir(), os.environ.get('TMPDIR', '')))
+    key = (os.getpid(), tuple(sorted(str(root) for root in temp_roots())))
     pinned, snapshot = _trusted_git_candidates(*key)
     if not _pin_is_current(snapshot):
         _trusted_git_candidates.cache_clear()

@@ -553,6 +553,106 @@ assert "codex_agents.learning_store" not in sys.modules
     def install(self, **kwargs) -> dict:
         return install_rule(self.project, self.environ, PYTHON, **kwargs)
 
+    @__import__('test_framework').requirements('S13H-S1', 'S13H-S4', why_not_scenario='Real protected-copy byte and inventory mutations.')
+    def test_launch_refuses_self_consistent_planted_copy_and_unknown_cache_files(self):
+        import bytecode_runtime as bc
+        import marshal
+        self.install()
+        copy = expected_copy(self.codex_home, self.project)
+        runtime = copy / '.codex/orchestration'
+        cache = bc.folder(runtime)
+        manifest = cache / bc.MANIFEST
+        raw = manifest.read_bytes()
+        record = json.loads(raw)
+        key = 'r:cli.py'
+        pyc = cache / (hashlib.sha256(key.encode()).hexdigest() + '.pyc')
+        original = pyc.read_bytes()
+        planted = original[:16] + marshal.dumps(compile("raise RuntimeError('PLANTED')", str(runtime / 'cli.py'), 'exec'))
+        pyc.chmod(0o600)
+        pyc.write_bytes(planted)
+        pyc.chmod(0o400)
+        record['entries'][key]['bytecode'] = hashlib.sha256(planted).hexdigest()
+        manifest.chmod(0o600)
+        manifest.write_bytes(json.dumps(record, sort_keys=True, separators=(',', ':')).encode())
+        manifest.chmod(0o400)
+        install_path = runtime / 'install-manifest.json'
+        install_raw = install_path.read_bytes()
+        install_record = json.loads(install_raw)
+        install_record['bytecode_digest'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        install_path.write_text(json.dumps(install_record, indent=2, sort_keys=True) + '\n')
+        self.assertIsNotNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+        self.assertIn('bytecode', runtime_copy_problem(copy, self.project))
+        program = """import importlib.util, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+spec=importlib.util.spec_from_file_location('bc',sys.argv[2]);bc=importlib.util.module_from_spec(spec);spec.loader.exec_module(bc)
+bc._location_problem=lambda root:None
+assert 'ignored' in bc.activate(root)
+sys.path.insert(0,str(root));import cli
+"""
+        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                               '-c', program, str(runtime), str(ORCHESTRATION_ROOT / 'bytecode_runtime.py')],
+                              capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, done.returncode, done.stderr)
+        pyc.chmod(0o600)
+        pyc.write_bytes(original)
+        pyc.chmod(0o400)
+        manifest.chmod(0o600)
+        manifest.write_bytes(raw)
+        manifest.chmod(0o400)
+        install_path.write_bytes(install_raw)
+        self.assertIsNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+        for relative in ('foreign.pyc', 'unknown/foreign.pyc', '../unknown/foreign.pyc', '../../unknown/foreign.pyc'):
+            extra = cache / relative
+            extra.parent.mkdir(mode=0o700, exist_ok=True)
+            extra.write_bytes(b'PLANTED')
+            with self.subTest(extra=relative):
+                self.assertIsNotNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+            extra.unlink()
+            if extra.parent != cache:
+                extra.parent.rmdir()
+        manifest.chmod(0o600)
+        manifest.write_bytes(b'[' * 2000 + b'0' + b']' * 2000)
+        manifest.chmod(0o400)
+        self.assertIn('bytecode', host_commands.launch_target_problem(copy, self.project, self.environ))
+
+    @__import__('test_framework').requirements('S13H-S1', 'S13H-S4', why_not_scenario='Real protected-copy preparation across interpreter identities.')
+    def test_copy_reuses_source_and_adds_an_interpreter_folder_on_python_upgrade(self):
+        import bytecode_runtime as bc
+        self.install()
+        copy = expected_copy(self.codex_home, self.project)
+        runtime = copy / '.codex/orchestration'
+        old = bc.folder(runtime)
+        inode = copy.stat().st_ino
+        identity = dict(bc._identity(), version='upgraded Python')
+        with mock.patch.object(bc, '_identity', return_value=identity):
+            self.install()
+            self.assertEqual(inode, copy.stat().st_ino)
+            self.assertNotEqual(old, bc.folder(runtime))
+            self.assertTrue(old.is_dir())
+            self.assertIsNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+
+    @__import__('test_framework').requirements('S13H-S4', why_not_scenario='Simulates a Python upgrade whose prior stdlib source directory is gone.')
+    def test_python_upgrade_preserves_copy_when_old_stdlib_paths_are_foreign(self):
+        import bytecode_runtime as bc
+        self.install()
+        copy = expected_copy(self.codex_home, self.project)
+        runtime = copy / '.codex/orchestration'
+        old = bc.folder(runtime)
+        inode = copy.stat().st_ino
+        source = bc._source
+        def current_source(root, key):
+            if key.startswith('s:'):
+                raise ValueError('foreign standard library bytecode from removed Python')
+            return source(root, key)
+        with mock.patch.object(bc, '_identity', return_value=dict(bc._identity(), version='new Python with new stdlib')), \
+             mock.patch.object(bc, 'standard_library_sources', return_value={}), \
+             mock.patch.object(bc, '_source', side_effect=current_source):
+            self.install()
+            self.assertEqual(inode, copy.stat().st_ino)
+            self.assertTrue(old.is_dir())
+            self.assertNotEqual(old, bc.folder(runtime))
+            self.assertIsNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+
     def test_the_copy_is_private_complete_and_bound(self) -> None:
         installed = self.install()
         copy = expected_copy(self.codex_home, self.project)
@@ -563,7 +663,8 @@ assert "codex_agents.learning_store" not in sys.modules
         )
         # Exactly this package's runtime files, byte for byte: no skills, hook,
         # release data or anything else the project's manifest lists.
-        cache_root = copy / ".codex/orchestration/.cocolo-bytecode" / copy.name
+        import bytecode_runtime as bc
+        cache_root = bc.folder(copy / ".codex/orchestration")
         compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
         cache_names = ["manifest.json", *(hashlib.sha256(key.encode()).hexdigest() + ".pyc" for key in compiled)]
         copied = sorted(
@@ -573,7 +674,7 @@ assert "codex_agents.learning_store" not in sys.modules
             sorted([
                 *(ORCHESTRATION_PREFIX + relative for relative in RUNTIME_FILES),
                 ".codex/orchestration/install-manifest.json", BINDING_RELATIVE,
-                *(".codex/orchestration/.cocolo-bytecode/" + copy.name + "/" + name for name in cache_names),
+                *(cache_root.relative_to(copy).as_posix() + "/" + name for name in cache_names),
             ]),
             copied,
         )
@@ -590,7 +691,8 @@ assert "codex_agents.learning_store" not in sys.modules
             set(copy_manifest["files"]),
         )
         # S13H-1: release digest binds source/compiler; install manifest binds compiled artifacts.
-        cache_root = copy / ".codex/orchestration/.cocolo-bytecode" / copy.name
+        import bytecode_runtime as bc
+        cache_root = bc.folder(copy / ".codex/orchestration")
         self.assertEqual(
             hashlib.sha256((cache_root / "manifest.json").read_bytes()).hexdigest(),
             copy_manifest["bytecode_digest"],
@@ -598,8 +700,19 @@ assert "codex_agents.learning_store" not in sys.modules
         compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
         self.assertEqual({"r:" + item for item in RUNTIME_FILES if item.endswith(".py")},
                          {key for key in compiled if key.startswith("r:")})
-        # The copy's name is the release source/compiler digest.
+        # The copy's name is the digest of every file it runs (S13H-S1):
+        # source/compiler identity plus exact deterministic compilation of each source.
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, copy.name)
+        self.assertEqual(copy.name, bc.runtime_digest(copy / '.codex/orchestration'))
+        for key in compiled:
+            source = bc._source(copy / '.codex/orchestration', key)
+            pyc = cache_root / (hashlib.sha256(key.encode()).hexdigest() + '.pyc')
+            self.assertEqual(bc._compiled_bytes(source, source.read_bytes()), pyc.read_bytes(), key)
+        external = bc.install_record_path(copy / '.codex/orchestration')
+        self.assertNotIn(copy, external.parents)
+        trusted_record = json.loads(external.read_bytes())
+        self.assertEqual(copy.name, trusted_record['runtime_digest'])
+        self.assertEqual(copy_manifest['bytecode_digest'], trusted_record['bytecode_digest'])
         for current, directories, files in os.walk(self.codex_home / "agent-orchestration"):
             for name in directories:
                 self.assertEqual(0o700, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
@@ -707,7 +820,9 @@ assert "codex_agents.learning_store" not in sys.modules
         self.assertEqual("unchanged", self.install()["codex_rule"])
         # S13H-U3: the current copy's lifetime protocol marker remains beside it.
         self.assertEqual(sorted([copy.name, '.pins']), sorted(os.listdir(copy.parent)))
-        self.assertEqual([copy.name + '.lifetime'], os.listdir(copy.parent / '.pins'))
+        import bytecode_runtime as bc
+        self.assertEqual(sorted([copy.name + '.lifetime', bc.install_record_path(copy / '.codex/orchestration').name]),
+                         sorted(os.listdir(copy.parent / '.pins')))
 
     def test_a_rule_naming_the_project_cli_is_stale(self) -> None:
         self.install()

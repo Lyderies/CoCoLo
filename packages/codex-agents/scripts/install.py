@@ -586,7 +586,8 @@ def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> lis
         contents = {name: files[prefix + name].read_bytes() for name in RUNTIME_FILES
                     if prefix + name in files}
         if len(contents) == len(RUNTIME_FILES):
-            cache = prefix + bytecode_runtime.FOLDER + '/' + runtime_digest(contents) + '/'
+            cache = (prefix + bytecode_runtime.FOLDER + '/' + runtime_digest(contents) + '/'
+                     + bytecode_runtime.interpreter_key() + '/')
             paths += [cache + bytecode_runtime.MANIFEST]
             paths += [cache + hashlib.sha256(('r:' + relative[len(prefix):]).encode()).hexdigest() + '.pyc'
                       for relative in files if relative.startswith(prefix) and relative.endswith('.py')]
@@ -614,7 +615,6 @@ def _remove_bytecode(target: Target) -> None:
 
 def _prepare_bytecode(target: Target, files: dict[str, Path]):
     """No target writes: compile candidate bundle bytes, then verify persisted output."""
-    import tempfile
     root = target.path if isinstance(target, TargetRoot) else target
     prefix = MANIFEST_PATH.parent.as_posix() + '/'
     sources = {'r:' + relative[len(prefix):]: (root / relative, source.read_bytes())
@@ -630,12 +630,7 @@ def _prepare_bytecode(target: Target, files: dict[str, Path]):
         raise InstallError('bytecode compilation failed: ' + str(error)) from None
     bound = hashlib.sha256(compiled[bytecode_runtime.MANIFEST]).hexdigest()
     try:
-        with tempfile.TemporaryDirectory(prefix='cocolo-bytecode-') as temporary:
-            folder = Path(temporary)
-            for name, data in compiled.items():
-                (folder / name).write_bytes(data)
-                (folder / name).chmod(0o400)
-            bytecode_runtime.verify_artifacts(folder, sources, digest, bound)
+        bytecode_runtime.verify_bytes(compiled, sources, digest, bound)
     except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
         raise InstallError('bytecode verification failed: ' + str(error)) from None
     return sources, compiled, digest, bound
@@ -665,17 +660,21 @@ def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> st
     cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
     created_before = len(_LEDGER.created)
     removed_before = len(_LEDGER.removed)
+    outer = _cache_directory(target, cache)
+    os.close(outer)
+    cache += '/' + digest
     container = _cache_directory(target, cache)
+    interpreter_name = bytecode_runtime.interpreter_key()
     staging = '.building-' + secrets.token_hex(8)
     staged = cache + '/' + staging
     created = False
     try:
         try:
-            os.stat(digest, dir_fd=container, follow_symlinks=False)
+            os.stat(interpreter_name, dir_fd=container, follow_symlinks=False)
         except FileNotFoundError:
             pass
         else:
-            folder = os.open(digest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=container)
+            folder = os.open(interpreter_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=container)
             try:
                 _verify_bytecode_fd(folder, sources, digest, bound)
             finally:
@@ -689,18 +688,18 @@ def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> st
             _verify_bytecode_fd(folder, sources, digest, bound)
         finally:
             os.close(folder)
-        os.rename(staging, digest, src_dir_fd=container, dst_dir_fd=container)
+        os.rename(staging, interpreter_name, src_dir_fd=container, dst_dir_fd=container)
         created = False
         # Re-key the undo journal to the published paths.
         old = staged + '/'
-        new = cache + '/' + digest + '/'
+        new = cache + '/' + interpreter_name + '/'
         for record in (_LEDGER.files, _LEDGER.modes, _LEDGER.before_modes):
             for key in list(record):
                 if key.startswith(old):
                     record[new + key[len(old):]] = record.pop(key)
         for entry in _LEDGER.created:
             if entry['path'] == staged:
-                entry['path'] = cache + '/' + digest
+                entry['path'] = cache + '/' + interpreter_name
         os.fsync(container)
         return bound
     except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
@@ -722,21 +721,52 @@ def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> st
 
 
 def _verify_bytecode_fd(descriptor, sources, digest, bound):
-    # The checker reads only pinned descriptors, even if the target path is swapped.
-    import tempfile
+    # Owner, type, mode and bytes all belong to the exact opened inode.
     info = os.fstat(descriptor)
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
         raise ValueError('bytecode folder owner or mode is unsafe')
-    with tempfile.TemporaryDirectory(prefix='cocolo-verify-') as temporary:
-        folder = Path(temporary)
-        for name in os.listdir(descriptor):
-            data, mode = _read_from_parent(descriptor, name, name, with_mode=True)
-            info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
-            if info.st_uid != os.geteuid() or mode not in (0o400, 0o444):
-                raise ValueError('bytecode file owner or mode is unsafe')
-            (folder / name).write_bytes(data)
-            (folder / name).chmod(mode)
-        bytecode_runtime.verify_artifacts(folder, sources, digest, bound)
+    files = {}
+    for name in os.listdir(descriptor):
+        child = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
+        try:
+            info = os.fstat(child)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) not in (0o400, 0o444)):
+                raise ValueError('bytecode file type, owner or mode is unsafe')
+            with os.fdopen(os.dup(child), 'rb') as handle:
+                files[name] = handle.read()
+        finally:
+            os.close(child)
+    return bytecode_runtime.verify_bytes(files, sources, digest, bound)
+
+
+def _bytecode_problem(target, manifest):
+    try:
+        prefix = MANIFEST_PATH.parent.as_posix() + '/'
+        contents = {relative[len(prefix):]: _read_managed_bytes(target, relative)
+                    for relative in manifest['files'] if relative.startswith(prefix)}
+        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+        digest = (runtime_digest({name: contents[name] for name in RUNTIME_FILES})
+                  if set(RUNTIME_FILES) <= set(contents) else
+                  bytecode_runtime.contents_digest({name: data for name, data in sorted(contents.items()) if name.endswith('.py')}))
+        sources = {'r:' + name: (target.path / prefix / name, data)
+                   for name, data in contents.items() if name.endswith('.py')}
+        parent, first = _open_parent_fd(target, prefix + bytecode_runtime.FOLDER)
+        try:
+            for part in (first, digest, bytecode_runtime.interpreter_key()):
+                descriptor = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                info = os.fstat(descriptor)
+                if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                    os.close(descriptor)
+                    raise ValueError('bytecode folder owner or mode is unsafe')
+                os.close(parent)
+                parent = descriptor
+            _verify_bytecode_fd(parent, sources, digest, manifest.get('bytecode_digest'))
+        finally:
+            os.close(parent)
+    except (OSError, ValueError, KeyError, TypeError, EOFError, InstallError) as error:
+        return 'bytecode verification failed: ' + str(error)
+    return None
 
 
 def _write_manifest(target: Target, files: dict[str, Path], bytecode_digest=None) -> None:
@@ -927,7 +957,7 @@ def verify(target_path: Path) -> dict:
             ),
             *([extras_message(target, extras)] if extras else []),
         ]
-        bytecode_problem = bytecode_runtime.problem(target.path / MANIFEST_PATH.parent, check_location=False)
+        bytecode_problem = _bytecode_problem(target, manifest)
         package_errors = [*manifest_errors, *runtime["package_errors"],
                           *([bytecode_problem] if bytecode_problem else [])]
         project_errors = list(runtime["project_errors"])
