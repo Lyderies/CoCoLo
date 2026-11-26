@@ -144,7 +144,7 @@ def _read(path, *, directory=False, readonly=True):
         os.close(descriptor)
 
 
-def _source(root, key):
+def _source(root, key, *, stdlib=None):
     kind, name = key.split(':', 1)
     if kind == 'r':
         path = Path(name)
@@ -153,7 +153,7 @@ def _source(root, key):
         return root / path
     if kind == 's':
         path = Path(name)
-        stdlib = Path(os.__file__).resolve().parent
+        stdlib = Path(os.__file__).resolve().parent if stdlib is None else stdlib
         if not path.is_absolute() or stdlib not in path.parents or 'site-packages' in path.parts:
             raise ValueError('foreign standard library bytecode')
         return path
@@ -323,14 +323,16 @@ def verify_bytes(files, sources, digest, bound, *, recompile=True, identity=None
     return verified
 
 
-def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, bytecode_digest=None):
+def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, bytecode_digest=None, contents=None):
     """Exact allowed cache files, vouched for by install records OUTSIDE the copy.
 
     Inactive interpreter folders remain immutable. Their complete bytes must still
     match their external records; only the current interpreter is executable.
     """
     root = Path(root)
-    digest = runtime_digest(root)
+    contents = runtime_contents(root) if contents is None else contents
+    digest = contents_digest(contents)
+    stdlib = Path(os.__file__).resolve().parent
     parent = root / FOLDER
     _read(parent, directory=True)
     if set(os.listdir(parent)) != {digest}:
@@ -363,9 +365,10 @@ def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, by
         entries = manifest['entries']
         if set(files) != {MANIFEST} | {_digest(name.encode()) + '.pyc' for name in entries}:
             raise ValueError('bytecode folder has missing or foreign files')
-        required = {'r:' + name for name in runtime_contents(root) if name.endswith('.py')}
+        required = {'r:' + name for name in contents if name.endswith('.py')}
         if {name for name in entries if name.startswith('r:')} != required:
             raise ValueError('bytecode source inventory differs from release')
+        sources = {}
         for name, entry in entries.items():
             if name.startswith('s:') and key != interpreter_key():
                 previous_source = Path(name[2:])
@@ -373,11 +376,13 @@ def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, by
                         or not name.endswith('.py') or 'site-packages' in previous_source.parts):
                     raise ValueError('foreign inactive standard library bytecode')
             else:
-                _source(root, name)
+                source = _source(root, name, stdlib=stdlib)
+                if key == interpreter_key():
+                    data = contents[name[2:]] if name.startswith('r:') else _source_bytes(source)
+                    sources[name] = (source, data)
             if _digest(files[_digest(name.encode()) + '.pyc']) != entry['bytecode']:
                 raise ValueError('bytecode digest changed')
         if key == interpreter_key():
-            sources = {name: (_source(root, name), _source_bytes(_source(root, name))) for name in entries}
             verify_bytes(files, sources, digest, bound, recompile=recompile)
         bounds.add(bound)
         allowed.update((Path(FOLDER) / digest / key / name).as_posix() for name in files)
@@ -415,6 +420,16 @@ def _load(root, *, check_location=True, recompile=False):
     if not required <= set(sources):
         raise ValueError('bytecode source inventory is incomplete')
     return verify_artifacts(cache, sources, digest, bound, recompile=recompile)
+
+
+def installed_inventory(root):
+    """Only the installed version's verified, enumerated artifacts are local state."""
+    root = Path(root)
+    if not os.path.lexists(root / FOLDER):
+        return set()
+    _load(root, check_location=False, recompile=True)
+    cache = folder(root)
+    return {(cache.relative_to(root) / name).as_posix() for name in os.listdir(cache)}
 
 
 def problem(root, *, check_location=True, recompile=True):
@@ -604,7 +619,7 @@ def activate(root):
     def get_code(loader, fullname):
         path = loader.get_filename(fullname)
         data = loader.get_data(path)
-        cached = verified.get(path)
+        cached = verified.get(os.path.realpath(path))
         if cached is not None and _digest(data) == cached[0]:
             return marshal.loads(cached[1][16:])
         return compile(data, path, 'exec', dont_inherit=True, optimize=sys.flags.optimize)

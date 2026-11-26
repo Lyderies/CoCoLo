@@ -1,0 +1,1207 @@
+{
+  "platform": "darwin",
+  "python": "3.14.7 (main, Aug  5 2026, 10:29:49) [Clang 21.0.0 (clang-2100.1.1.101)]",
+  "build_seconds": 2.384696291992441,
+  "scope": "fresh isolated --help starts; imports and argument parser, not socket readiness",
+  "fixture": "temporary copy; only location policy injected to permit sandbox-owned fixture",
+  "starts": {
+    "project_host.py": {
+      "before": {
+        "median_seconds": 0.43550975003745407,
+        "samples": [
+          {
+            "seconds": 0.4368386249989271,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 113
+            }
+          },
+          {
+            "seconds": 0.4394834589911625,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 113
+            }
+          },
+          {
+            "seconds": 0.43550975003745407,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 113
+            }
+          },
+          {
+            "seconds": 0.4325133749516681,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 113
+            }
+          },
+          {
+            "seconds": 0.4322069169720635,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 113
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.25346033403184265,
+        "samples": [
+          {
+            "seconds": 0.260737375007011,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.2507642079144716,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.25184183404780924,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.26409295899793506,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.25346033403184265,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "collector_host.py": {
+      "before": {
+        "median_seconds": 0.5853248330531642,
+        "samples": [
+          {
+            "seconds": 0.5816976670175791,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 157
+            }
+          },
+          {
+            "seconds": 0.5853248330531642,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 157
+            }
+          },
+          {
+            "seconds": 0.5800597090274096,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 157
+            }
+          },
+          {
+            "seconds": 0.593195250025019,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 157
+            }
+          },
+          {
+            "seconds": 0.5942021670052782,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 157
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.2947191250277683,
+        "samples": [
+          {
+            "seconds": 0.2966860830783844,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.2875035828910768,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.2880082910414785,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.30886900005862117,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.2947191250277683,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "cli.py": {
+      "before": {
+        "median_seconds": 0.5319404589245096,
+        "samples": [
+          {
+            "seconds": 0.5320360409095883,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 121
+            }
+          },
+          {
+            "seconds": 0.5319404589245096,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 121
+            }
+          },
+          {
+            "seconds": 0.5312595419818535,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 121
+            }
+          },
+          {
+            "seconds": 0.5308598750270903,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 121
+            }
+          },
+          {
+            "seconds": 0.541097833076492,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 121
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.2861484580207616,
+        "samples": [
+          {
+            "seconds": 0.2861484580207616,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.29416924994438887,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.28212849993724376,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.2934348750859499,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.27986958296969533,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "learning_hook.py": {
+      "before": {
+        "median_seconds": 0.11677208309993148,
+        "samples": [
+          {
+            "seconds": 0.11636566696688533,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.11728212493471801,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.11694274994079024,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.11542012495920062,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.11677208309993148,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.18319808295927942,
+        "samples": [
+          {
+            "seconds": 0.19315083394758403,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18319808295927942,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1800782079808414,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.180018916958943,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18547612498514354,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "codex_agents/core_api.py": {
+      "before": {
+        "median_seconds": 0.15012170909903944,
+        "samples": [
+          {
+            "seconds": 0.15062966698314995,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15068229101598263,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.14987150009255856,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.1473756250925362,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15012170909903944,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.18641145795118064,
+        "samples": [
+          {
+            "seconds": 0.18304466595873237,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18498937494587153,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1953585419105366,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18641145795118064,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18708937498740852,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "codex_agents/egress_proxy.py": {
+      "before": {
+        "median_seconds": 0.1551535000326112,
+        "samples": [
+          {
+            "seconds": 0.1551535000326112,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15522225003223866,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.1563032080885023,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15303799998946488,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.1539821249898523,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.18466670799534768,
+        "samples": [
+          {
+            "seconds": 0.18362600007094443,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18481808400247246,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18397170794196427,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18614666699431837,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18466670799534768,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "codex_agents/process_tree.py": {
+      "before": {
+        "median_seconds": 0.09024875005707145,
+        "samples": [
+          {
+            "seconds": 0.09024875005707145,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.09050304093398154,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.09041362500283867,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.09015841700602323,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.08990445802919567,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.17061287502292544,
+        "samples": [
+          {
+            "seconds": 0.1712090839864686,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.17140779097098857,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1683369999518618,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.17043612501583993,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.17061287502292544,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "codex_agents/signature_process.py": {
+      "before": {
+        "median_seconds": 0.12201620801351964,
+        "samples": [
+          {
+            "seconds": 0.12190274999011308,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 8
+            }
+          },
+          {
+            "seconds": 0.12173441599588841,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 8
+            }
+          },
+          {
+            "seconds": 0.12272575008682907,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 8
+            }
+          },
+          {
+            "seconds": 0.12225862499326468,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 8
+            }
+          },
+          {
+            "seconds": 0.12201620801351964,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 8
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.1758150829700753,
+        "samples": [
+          {
+            "seconds": 0.18473466706927866,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1758150829700753,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1774440420558676,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.17505662504117936,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1751370830461383,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 0,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "../../../scripts/install.py": {
+      "before": {
+        "median_seconds": 0.23589266592171043,
+        "samples": [
+          {
+            "seconds": 0.23552637500688434,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 17
+            }
+          },
+          {
+            "seconds": 0.23589266592171043,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 17
+            }
+          },
+          {
+            "seconds": 0.2362289580050856,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 17
+            }
+          },
+          {
+            "seconds": 0.23670162493363023,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 17
+            }
+          },
+          {
+            "seconds": 0.23214895895216614,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 17
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.19933841691818088,
+        "samples": [
+          {
+            "seconds": 0.20737791701685637,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.19905049994122237,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.19933841691818088,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1968158750096336,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20003212499432266,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "../../../scripts/backup_installed_project.py": {
+      "before": {
+        "median_seconds": 0.15188379201572388,
+        "samples": [
+          {
+            "seconds": 0.15188379201572388,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.15265233407262713,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.15080841595772654,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.15108616708312184,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.15248691604938358,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.18732608295977116,
+        "samples": [
+          {
+            "seconds": 0.19838562502991408,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18616641592234373,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18898512492887676,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18732608295977116,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18491312500555068,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "../../../../../scripts/install.py": {
+      "before": {
+        "median_seconds": 0.16420016705524176,
+        "samples": [
+          {
+            "seconds": 0.16420016705524176,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 5
+            }
+          },
+          {
+            "seconds": 0.1646953329909593,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 5
+            }
+          },
+          {
+            "seconds": 0.16354691702872515,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 5
+            }
+          },
+          {
+            "seconds": 0.16262987500522286,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 5
+            }
+          },
+          {
+            "seconds": 0.16471133299637586,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 5
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.19971833296585828,
+        "samples": [
+          {
+            "seconds": 0.19971833296585828,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20986762503162026,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.19925283396150917,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20022491610143334,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1996537910308689,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "../../../../../scripts/attest.py": {
+      "before": {
+        "median_seconds": 0.15209983300883323,
+        "samples": [
+          {
+            "seconds": 0.15160887502133846,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15241412504110485,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.1516200420446694,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15209983300883323,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          },
+          {
+            "seconds": 0.15391966700553894,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 1
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.18962558393832296,
+        "samples": [
+          {
+            "seconds": 0.19051258300896734,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.19038566702511162,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18962558393832296,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.18874091689940542,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1892084589926526,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    },
+    "../../../../../scripts/setup-wizard.py": {
+      "before": {
+        "median_seconds": 0.14644475001841784,
+        "samples": [
+          {
+            "seconds": 0.14697870810050517,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.1449837089749053,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.14757950010243803,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.14644475001841784,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.14558449992910028,
+            "compiles": {
+              "bootstrap": 0,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      },
+      "after": {
+        "median_seconds": 0.20123174996115267,
+        "samples": [
+          {
+            "seconds": 0.20123174996115267,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20186654094140977,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20081212499644607,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20015020808205009,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          },
+          {
+            "seconds": 0.20133824995718896,
+            "compiles": {
+              "bootstrap": 1,
+              "entry": 1,
+              "runtime_imports": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "helper_scope": "process_tree and signature_process import only; no watchdog or signature operation",
+  "cache_unchanged": true
+}

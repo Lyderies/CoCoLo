@@ -340,3 +340,101 @@ else: raise AssertionError('newer store was accepted')
         self.assertFalse(Wizard.prepare_update_takeover(fake))
         fake.prepare_bytecode_update.assert_not_called()
         fake.run_owner_cli.assert_not_called()
+
+    @requirements('S13H-U5', 'S13H-S1', 'S13H-3')
+    def test_installed_inventory_accepts_only_the_verified_manifest_files(self):
+        from tests.test_host_commands import install_package
+        from codex_agents import host_commands as hc
+        import attest
+        project = install_package(self.root / 'project')
+        runtime = project / '.codex/orchestration'
+        bound = self.bc.build(runtime, include_stdlib=False)
+        manifest = runtime / 'install-manifest.json'
+        record = json.loads(manifest.read_bytes())
+        record['bytecode_digest'] = bound
+        manifest.write_text(json.dumps(record))
+        self.assertEqual([], hc.project_extra_files(project))
+        attest.check_project_runtime(project)
+        cache = self.bc.folder(runtime)
+        for extra in (cache / 'foreign.pyc', cache.parent / 'foreign', runtime / self.bc.FOLDER / 'foreign'):
+            with self.subTest(extra=extra.relative_to(runtime).as_posix()):
+                extra.write_bytes(b'foreign')
+                self.assertTrue(hc.project_extra_files(project))
+                with self.assertRaises(attest.AttestError):
+                    attest.check_project_runtime(project)
+                extra.unlink()
+        victim = next(cache.glob('*.pyc'))
+        victim.chmod(0o600)
+        victim.write_bytes(b'changed')
+        victim.chmod(0o400)
+        self.assertTrue(hc.project_extra_files(project))
+        with self.assertRaises(attest.AttestError):
+            attest.check_project_runtime(project)
+
+    @requirements('S13H-U5', 'S13H-1')
+    def test_verified_ignored_bytecode_is_not_a_commit_candidate(self):
+        from tests.test_installer import installer
+        from setup_wizard import effects
+        project = self.root / 'project'
+        project.mkdir()
+        subprocess.run(['git', 'init', '-q', str(project)], check=True)
+        from tests.test_host_commands import install_package
+        install_package(project)
+        runtime = project / '.codex/orchestration'
+        bound = self.bc.build(runtime, include_stdlib=False)
+        manifest = runtime / 'install-manifest.json'
+        record = json.loads(manifest.read_bytes())
+        record['bytecode_digest'] = bound
+        manifest.write_text(json.dumps(record))
+        (project / '.gitignore').write_text('*.pyc\n')
+        paths = installer._bytecode_paths(project)
+        self.assertTrue(paths)
+        self.assertEqual([], effects.git_ignored(project, paths))
+        self.assertFalse(set(paths) & set(effects.commit_candidates(project, {}, paths)))
+
+    @requirements('S13H-U2', 'S13H-U6')
+    def test_temporary_project_preparation_keeps_the_existing_copy_location_rules(self):
+        import contextlib
+        import io
+        from tests.test_installer import installer
+        from tests.test_host_commands import install_package
+        project = install_package(self.root / 'project')
+        (project / '.git').mkdir()
+        before = self.snapshot(project)
+        output = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['install.py', 'prepare-bytecode', '--target', str(project), '--apply']), \
+             contextlib.redirect_stdout(output):
+            code = installer.main()
+        self.assertEqual(0, code, output.getvalue())
+        report = json.loads(output.getvalue())
+        self.assertTrue(report['ready'])
+        cache = self.bc.folder(project / '.codex/orchestration')
+        self.assertEqual(report['bytecode_digest'], self.bc._digest((cache / self.bc.MANIFEST).read_bytes()))
+        self.assertEqual(before, {name: data for name, data in self.snapshot(project).items()
+                                 if self.bc.FOLDER not in Path(name).parts})
+        from codex_agents.host_commands import HostCommandError, project_cli
+        with self.assertRaisesRegex(HostCommandError, 'temporary directory'):
+            project_cli(project)
+
+    @requirements('S13H-U2', 'S13H-U5', 'S13H-S1')
+    def test_prepared_successor_inventory_survives_the_source_switch(self):
+        from tests.test_installer import installer, InstallerTests
+        fixture = InstallerTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        project = fixture.target(str(self.root))
+        inputs = fixture.project_inputs(str(self.root))
+        installer.install(project, apply=True, **inputs)
+        runtime = project / '.codex/orchestration'
+        old = self.bc.folder(runtime)
+        candidate = installer._bundle_files()
+        cli = self.root / 'successor-cli.py'
+        cli.write_bytes(candidate['.codex/orchestration/cli.py'].read_bytes() + b'\n# successor\n')
+        candidate['.codex/orchestration/cli.py'] = cli
+        with mock.patch.object(installer, '_bundle_files', return_value=candidate):
+            installer._write_bytecode(project, candidate)
+            report = installer.install(project, apply=True, update=True, **inputs)
+            self.assertTrue(report['package_ready'], report)
+            self.assertTrue(installer.verify(project)['package_ready'])
+        self.assertFalse(old.exists())
+        self.assertIsNone(self.bc.problem(runtime, check_location=False))

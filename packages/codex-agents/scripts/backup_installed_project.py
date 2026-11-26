@@ -192,7 +192,7 @@ def _write_authorization(path: Path, content: bytes) -> None:
 
 
 # E2a-1: the machine-local launch record columns (an installed 0.8.60+ ledger has both; older ones neither).
-LOCAL_PROJECT_COLUMNS = frozenset({"launch_copy", "launch_digest"})
+LOCAL_PROJECT_COLUMNS = frozenset({"launch_copy", "launch_digest", "bytecode_digest"})
 # 0.8.60 fix round (decision 247): the machine-local tables, by exact columns (the product's own
 # learning_store.LOCAL_TABLE_COLUMNS), and the other tables a ledger legitimately holds outside the backup.
 LOCAL_TABLE_COLUMNS = {
@@ -436,8 +436,7 @@ def check_inventory(connection, schema_version: int, *, exact_columns: bool = Tr
             raise RuntimeError(f"project backup cannot represent {table} exactly")
     projects = named("projects")
     names = {name for name, _ in projects}
-    if LOCAL_PROJECT_COLUMNS <= names:
-        names -= LOCAL_PROJECT_COLUMNS
+    names -= LOCAL_PROJECT_COLUMNS
     if names != set(_PROJECT_COLUMNS) or any(hidden for _, hidden in projects):
         raise RuntimeError("project backup cannot represent projects exactly")
     for table in sorted(found & backed):

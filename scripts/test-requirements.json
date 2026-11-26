@@ -4074,6 +4074,7 @@
  },
  "S13H-1": {
   "checks": [
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_verified_ignored_bytecode_is_not_a_commit_candidate",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
@@ -4096,6 +4097,7 @@
    "codex:tests.test_host_paths.PythonLaunchTests.test_a_planted_bytecode_file_never_loads",
    "codex:tests.test_host_paths.PythonLaunchTests.test_the_collector_and_the_watchdog_start_without_site_packages",
    "codex:tests.test_owner_backup_streamed.OwnerBackupStreamedTests.test_F3_2_the_copy_is_written_by_this_clones_package_in_an_isolated_python",
+   "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_cli_start_uses_verified_cache_through_a_path_alias",
    "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_host_and_deferred_imports_ignore_planted_and_stale_bytecode",
    "codex:tests.test_project_start.StartTests.test_E2c_5_the_child_is_the_copy_s_entry_with_isolation_flags_and_a_bare_environment",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports",
@@ -4124,6 +4126,8 @@
  },
  "S13H-3": {
   "checks": [
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_installed_inventory_accepts_only_the_verified_manifest_files",
+   "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_cli_start_uses_verified_cache_through_a_path_alias",
    "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_host_and_deferred_imports_ignore_planted_and_stale_bytecode",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback",
@@ -4156,6 +4160,8 @@
   "checks": [
    "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
    "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_seatbelt_copy_write_access_cannot_rewrite_external_install_record",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_installed_inventory_accepts_only_the_verified_manifest_files",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_prepared_successor_inventory_survives_the_source_switch",
    "codex:tests.test_host_commands.ProtectedCopyTests.test_copy_reuses_source_and_adds_an_interpreter_folder_on_python_upgrade",
    "codex:tests.test_host_commands.ProtectedCopyTests.test_launch_refuses_self_consistent_planted_copy_and_unknown_cache_files",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_fresh_compile_bytes_are_independent_of_other_compilations",
@@ -4243,10 +4249,12 @@
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_declined_records_upgrade_creates_no_prepared_folders",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_preparation_command_requires_explicit_apply_before_opening_target",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_prepared_successor_inventory_survives_the_source_switch",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_published_same_digest_is_reused_or_refused_never_rewritten",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_temporary_project_preparation_keeps_the_existing_copy_location_rules",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
   ],
   "source": "tests/requirements/s13h.json#S13H-U2",
@@ -4278,7 +4286,10 @@
  "S13H-U5": {
   "checks": [
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_installed_inventory_accepts_only_the_verified_manifest_files",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_prepared_successor_inventory_survives_the_source_switch",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_verified_ignored_bytecode_is_not_a_commit_candidate",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source"
   ],
   "source": "tests/requirements/s13h.json#S13H-U5",
@@ -4298,6 +4309,7 @@
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_temporary_project_preparation_keeps_the_existing_copy_location_rules",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
