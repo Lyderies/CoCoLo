@@ -178,6 +178,18 @@ sys.path.insert(0,str(root));import sample;assert sample.VALUE==1
         self.assertFalse(old.exists())
         self.assertTrue(new.exists())
 
+    @requirements('S13H-U3', 'S13H-S1')
+    def test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry(self):
+        # A takeover whose predecessor never had an install-local folder must not leave a
+        # stop-proof file behind: the exact inventory (and attest) would call it foreign.
+        self.build()
+        container = self.root / self.bc.FOLDER
+        self.assertEqual([], self.bc.prune(self.root, stopped=('7' * 64,)))
+        self.assertEqual([self.bc.runtime_digest(self.root)], sorted(p.name for p in container.iterdir()))
+        (container / ('.stopped-' + '8' * 64)).write_bytes(b'stopped\n')
+        self.assertEqual([], self.bc.prune(self.root, stopped=()))
+        self.assertEqual([self.bc.runtime_digest(self.root)], sorted(p.name for p in container.iterdir()))
+
     @requirements('S13H-U2', 'S13H-U6')
     def test_failure_while_writing_new_folder_leaves_no_temporary_output(self):
         installer, target, inputs, files = self.installed()

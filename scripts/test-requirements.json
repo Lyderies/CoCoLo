@@ -4162,6 +4162,7 @@
    "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_seatbelt_copy_write_access_cannot_rewrite_external_install_record",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_installed_inventory_accepts_only_the_verified_manifest_files",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_prepared_successor_inventory_survives_the_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry",
    "codex:tests.test_host_commands.ProtectedCopyTests.test_copy_reuses_source_and_adds_an_interpreter_folder_on_python_upgrade",
    "codex:tests.test_host_commands.ProtectedCopyTests.test_launch_refuses_self_consistent_planted_copy_and_unknown_cache_files",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_fresh_compile_bytes_are_independent_of_other_compilations",
@@ -4266,7 +4267,8 @@
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch"
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry"
   ],
   "source": "tests/requirements/s13h.json#S13H-U3",
   "statement": "## S13H-U3 \u2014 Predecessor lifetime and cleanup\n\nDuring B4t idle or active-child takeover the predecessor uses its own launch copy and its own digest folder until proven stopped. Lifetime pins and predecessor stop proof protect older copies, including archived releases without lifetime pins. Cleanup at update completion or a later health/setup pass removes only proven-unused old copies/folders; retained or unremovable leftovers are reported in plain language."
