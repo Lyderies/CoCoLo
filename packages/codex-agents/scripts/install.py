@@ -1,7 +1,22 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Install, verify, update, or remove the native Codex package."""
 
 from __future__ import annotations
+
+# S13H-2: entry-only activation; importing an owner tool performs no cache I/O.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.realpath(_bc_os.path.join(_bc_os.path.dirname(_bc_os.path.dirname(__file__)), 'native-package/.codex/orchestration'))
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import errno
@@ -26,6 +41,7 @@ OPERATIONAL_CHECKS_PATH = Path(".codex/orchestration/operational-checks.json")
 ORCHESTRATION_ROOT = BUNDLE_ROOT / ".codex" / "orchestration"
 sys.path.insert(0, str(ORCHESTRATION_ROOT))
 
+import bytecode_runtime
 from codex_agents import hook_config  # noqa: E402 - source-tree bootstrap above
 from codex_agents.host_commands import (  # noqa: E402
     HostCommandError,
@@ -331,6 +347,7 @@ def _bundle_files() -> dict[str, Path]:
         if (
             not path.is_file()
             or "__pycache__" in path.parts
+            or bytecode_runtime.FOLDER in path.parts
             or path.name == ".DS_Store"
             or path == BUNDLE_ROOT / "VERSION"
         ):
@@ -532,9 +549,76 @@ def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict |
     return files, manifest
 
 
+def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> list[str]:
+    prefix = MANIFEST_PATH.parent.as_posix() + '/'
+    cache = prefix + bytecode_runtime.FOLDER + '/'
+    names = {bytecode_runtime.MANIFEST}
+    if files is not None:
+        names.update(hashlib.sha256(('r:' + relative[len(prefix):]).encode()).hexdigest() + '.pyc'
+                     for relative in files if relative.startswith(prefix) and relative.endswith('.py'))
+    try:
+        parent, name = _open_parent_fd(target, cache.rstrip('/'))
+        try:
+            folder = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        finally:
+            os.close(parent)
+    except FileNotFoundError:
+        return sorted(cache + name for name in names) if files is not None else []
+    except OSError as exc:
+        raise InstallError('bytecode folder is symlinked or unavailable') from exc
+    try:
+        names.update(os.listdir(folder))
+    finally:
+        os.close(folder)
+    return sorted(cache + name for name in names)
+
+
+def _remove_bytecode(target: Target) -> None:
+    # No-follow file operations preserve the undo journal for ordinary caches.
+    for relative in _bytecode_paths(target):
+        _unlink_managed(target, relative)
+    _rmdir_managed(target, (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix())
+
+
+def _write_bytecode(target: Target, files: dict[str, Path]) -> str:
+    root = target.path if isinstance(target, TargetRoot) else target
+    sources = {}
+    prefix = MANIFEST_PATH.parent.as_posix() + '/'
+    for relative in files:
+        if relative.startswith(prefix) and relative.endswith('.py'):
+            sources['r:' + relative[len(prefix):]] = (root / relative, _read_managed_bytes(target, relative))
+    compiled = bytecode_runtime.artifacts(sources)
+    cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
+    obsolete = set(_bytecode_paths(target)) - {cache + '/' + name for name in compiled}
+    parent, name = _open_parent_fd(target, cache, create=True)
+    try:
+        try:
+            os.mkdir(name, mode=0o700, dir_fd=parent)
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            _LEDGER.created.append({'path': cache, 'device': info.st_dev, 'inode': info.st_ino})
+        except FileExistsError:
+            pass
+        folder = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        try:
+            if os.fstat(folder).st_uid != os.geteuid():
+                raise InstallError('bytecode folder belongs to another owner')
+            os.fchmod(folder, 0o700)
+        finally:
+            os.close(folder)
+    finally:
+        os.close(parent)
+    for name, data in compiled.items():
+        _atomic_write_managed(target, cache + '/' + name, data, mode=0o400)
+    for relative in sorted(obsolete):
+        _unlink_managed(target, relative)
+    return hashlib.sha256(compiled[bytecode_runtime.MANIFEST]).hexdigest()
+
+
 def _write_manifest(target: Target, files: dict[str, Path]) -> None:
     version = (BUNDLE_ROOT / "VERSION").read_text().strip()
+    bytecode_digest = _write_bytecode(target, files)
     manifest = {
+        "bytecode_digest": bytecode_digest,
         "format": 1,
         "version": version,
         "files": {relative: _digest(source) for relative, source in sorted(files.items())},
@@ -650,7 +734,7 @@ def install(
             "action": action,
             "apply": apply,
             "target": str(target.path),
-            "files": sorted(files),
+            "files": sorted({*files, *_bytecode_paths(target, files)}),
             "local_files": sorted(local),
             "project_configuration": configuration_actions,
         }
@@ -721,7 +805,9 @@ def verify(target_path: Path) -> dict:
             ),
             *([extras_message(target, extras)] if extras else []),
         ]
-        package_errors = [*manifest_errors, *runtime["package_errors"]]
+        bytecode_problem = bytecode_runtime.problem(target.path / MANIFEST_PATH.parent, check_location=False)
+        package_errors = [*manifest_errors, *runtime["package_errors"],
+                          *([bytecode_problem] if bytecode_problem else [])]
         project_errors = list(runtime["project_errors"])
         package_ready = not package_errors
         project_ready = not project_errors
@@ -786,11 +872,12 @@ def remove(target_path: Path, apply: bool) -> dict:
             "action": "remove",
             "apply": apply,
             "target": str(target.path),
-            "files": sorted(removable),
+            "files": sorted({*removable, *_bytecode_paths(target)}),
             "local_files": sorted(local_removable),
         }
         if not apply:
             return report
+        _remove_bytecode(target)
         directories: set[Path] = set()
         for relative in removable:
             path = Path(relative)
@@ -836,6 +923,10 @@ def main() -> int:
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--target", required=True, type=Path)
     args = parser.parse_args()
+    if args.command in {'install', 'update'} and args.apply:
+        bytecode_runtime.prepare_release(ORCHESTRATION_ROOT,
+            {relative: _digest(path) for relative, path in _bundle_files().items()},
+            (BUNDLE_ROOT / 'VERSION').read_text().strip())
     _new_ledger()
     try:
         if args.command == "install":

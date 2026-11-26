@@ -22,13 +22,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-# The flags every Python launched outside the sandbox gets: isolated mode (no
-# environment variables, user site-packages or script directory on the path), no
-# bytecode written, no site-packages at all, so no `.pth` or `sitecustomize`
-# runs, and no bytecode read: `-B` only stops writing, and CPython still loads a
-# planted timestamp `.pyc` from `__pycache__`, so the cache moves to a prefix
-# that can never hold one. The runtime needs only the standard library and its
-# own package.
+# S13H-2: bootstrap remains source-only, with no ordinary cache reads/writes.
+# Each direct entry activates bytecode_runtime's verified install-local loader;
+# -B remains mandatory even for a valid read-only cache. Deferred imports use
+# verified bytes, never CPython's cache pathname lookup.
 PYTHON_ISOLATION_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
 # Group members may write these on macOS by design (Homebrew, python.org); the group
 # is the administrators, who can already change anything on the machine.

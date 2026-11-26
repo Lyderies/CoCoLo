@@ -1,0 +1,35 @@
+# S13h assertion audit
+
+Authority: S13H-1..4, owner decision 414. The complete flag construction/use/pin grep is in [flag-inventory.txt](flag-inventory.txt). No VERSION or release digest catalogue changes.
+
+## Changed executable assertions
+
+- `test_host_commands.ProtectedCopyTests.test_the_copy_is_private_complete_and_bound`: old exact file set = source + install manifest + binding; new exact set additionally contains the manifest-listed install-local compiled artifacts (S13H-1). The source set stays exact; new assertions bind the artifact manifest and require every shipped Python source. Old every copy file mode 0600 -> source/bindings still 0600, bytecode artifacts exactly 0400 (S13H-1). Directory 0700 assertion stays exact.
+- `test_owner_backup_streamed`: old child argv prefix `PY -I -B -S SCRIPT --stream-child` -> `PY -I -B -S -X pycache_prefix=/dev/null SCRIPT --stream-child`; same command and isolation, additionally blocks ordinary pre-verification cache reads (S13H-2).
+- `test_project_host_start_cost`: old S13E-2 sole-runtime-input interpretation -> S13E-2 ordinary-cache negative controls plus S13H-2/S13H-3 bootstrap safety; the flag tuple, executable positive controls, no-canary and no-cache-growth assertions are unchanged.
+- New installer fixture initially supplied an empty shipped map; now it lists the sample source, so the test requires compilation of a file actually shipped (S13H-1). No production assertion was loosened.
+
+## Literal isolation pins (unchanged values, new requirement)
+
+For every flag pin below: old `-I -B -S -X pycache_prefix=/dev/null` meant source was the sole runtime input; new identical bootstrap pin prevents pre-verification cache reads/writes, followed by the checked in-memory loader (S13H-2). The literal value is retained, not relaxed. Source-only owner/setup tools, historical release fixtures, negative rule-match examples and test-only launch helpers retain isolation. `-B` in grep output also includes grep options, unrelated test-worker launches and historical fixtures; these are not product interpreter flag assertions.
+
+- `tests/test_attest.py` lines 1516, 2118: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_install.py` lines 368, 937: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_measure_test_behaviour.py` lines 30: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_setup_sh.py` lines 1098: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_setup_wizard_git.py` lines 171: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_setup_wizard_source.py` lines 321, 335, 336, 337, 338, 341: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_test_framework_affected.py` lines 190: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_b4t_native_p68.py` lines 107: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_hook_config.py` lines 38, 47: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_host_commands.py` lines 245, 246, 249, 253, 259, 270, 287, 951, 1196: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_host_paths.py` lines 272, 296, 326, 327: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_owner_backup_streamed.py` lines 119: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_project_host_start_cost.py` lines 34: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_project_start.py` lines 507: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_verified_bytecode.py` lines 196: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_watchdog_lifetime.py` lines 105: unchanged bootstrap pin, old/new meaning above (S13H-2).
+
+Each applicable literal pin is now explicitly tagged S13H-2 in its test decorator; inherited setup checks are also registered. Existing IDs and rationale are retained. Non-product worker `-B` checks are excluded. The shared `assert_python_isolated` setup helper retains its exact assertion; its calling tests carry S13H-2. No flag assertion was relaxed.
+
+The final bootstrap location checker is independent of runtime policy. A new executable project-policy canary failed red before this correction and passed green afterward; existing flag assertions remain exact. No original assertion changed for this correction.

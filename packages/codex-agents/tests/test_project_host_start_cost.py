@@ -1,4 +1,4 @@
-"""S13e executable-bytecode negative controls (no product change)."""
+"""S13e/S13h: bootstrap ignores all ordinary, unverified bytecode caches."""
 from __future__ import annotations
 
 import importlib.util
@@ -29,7 +29,7 @@ class ProjectHostStartCostTests(unittest.TestCase):
             env={'PATH': os.defpath}, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=20)
 
-    @requirements('S13E-2', why_not_scenario=SCENARIO)
+    @requirements('S13E-2', 'S13H-2', 'S13H-3', why_not_scenario=SCENARIO)
     def test_host_and_deferred_imports_ignore_planted_and_stale_bytecode(self):
         self.assertEqual(('-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null'), PYTHON_ISOLATION_FLAGS)
         modules = ('history_service', 'project_qa_checks', 'project_qa_commit', 'bridge', 'learning_engine')

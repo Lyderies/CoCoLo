@@ -120,7 +120,7 @@ REAP_SECONDS = 1.0
 MIN_TIMEOUT_PODMAN_VERSION = (4, 0)
 # The command guard is started like the watchdog itself (host_paths.PYTHON_ISOLATION_FLAGS, repeated here: the
 # watchdog loads this file from its own folder).
-GUARD_FLAGS = ("-I", "-S", "-B")
+GUARD_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
 CPU_PERIOD_US = 100_000
 CLONE_NEWUSER = 0x10000000
 DEFAULT_SECCOMP_PATH = "/usr/share/containers/seccomp.json"

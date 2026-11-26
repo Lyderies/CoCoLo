@@ -313,7 +313,7 @@ class WizardSourceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     flow.Wizard.git_argv(wizard, *args, project="/p")
 
-    @requirements('E1-WS')
+    @requirements('S13H-2', 'E1-WS')
     def test_the_builders_add_the_isolation_flags_and_gits_safety_settings(self) -> None:
         from types import SimpleNamespace
         from setup_wizard import flow
@@ -324,7 +324,7 @@ class WizardSourceTests(unittest.TestCase):
                          flow.Wizard.git_argv(wizard, "rev-parse", "--show-toplevel", project="/p"))
         self.assertEqual(["/trusted/git", *flow.GIT_SAFE, "--version"], flow.Wizard.git_argv(wizard, "--version"))
 
-    @requirements('E1-WS')
+    @requirements('S13H-2', 'E1-WS')
     def test_every_python_the_wizard_starts_is_isolated(self) -> None:
         """Replaces SetupScriptTests.test_every_python_the_wizard_starts_is_isolated (W1.3, W1.6)."""
         # Every argument list that starts with the trusted interpreter, whether it goes to subprocess

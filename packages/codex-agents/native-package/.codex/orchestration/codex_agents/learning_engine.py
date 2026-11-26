@@ -225,7 +225,11 @@ def _installed_managed_files(root: Path) -> tuple[list[str], dict[str, bytes]]:
         raise ContractError("installed package manifest is invalid") from exc
     if (
         not isinstance(manifest, dict)
-        or set(manifest) != {"format", "version", "files"}
+        or set(manifest) not in ({"format", "version", "files"},
+                                 {"format", "version", "files", "bytecode_digest"})
+        or ("bytecode_digest" in manifest and (not isinstance(manifest["bytecode_digest"], str)
+            or len(manifest["bytecode_digest"]) != 64
+            or not set(manifest["bytecode_digest"]) <= frozenset("0123456789abcdef")))
         or manifest["format"] != 1
         or not isinstance(manifest["version"], str)
         or not isinstance(manifest["files"], dict)

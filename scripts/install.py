@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Install, verify or remove the Codex and Claude agent packages in one Git project.
 
 Preview is the default; pass --apply to change files. Each package keeps its own
@@ -21,6 +22,20 @@ isolated: ``python3 -I -B -S -X pycache_prefix=/dev/null scripts/install.py``.
 """
 
 from __future__ import annotations
+
+# S13H-2: entry-only activation; importing an owner tool performs no cache I/O.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.realpath(_bc_os.path.join(_bc_os.path.dirname(_bc_os.path.dirname(__file__)), 'packages/codex-agents/native-package/.codex/orchestration'))
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import ast
@@ -251,6 +266,11 @@ def _head(target: Path) -> str | None:
     return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None
 
 
+def _local_only(path: str) -> bool:
+    cache = '.codex/orchestration/.cocolo-bytecode'
+    return path in LOCAL_ONLY or path == cache or path.startswith(cache + '/')
+
+
 def project_changes(target: Path, paths: list[str] | tuple[str, ...]) -> list[str]:
     """The paths under `paths` with uncommitted changes, found with plumbing only.
 
@@ -277,7 +297,7 @@ def project_changes(target: Path, paths: list[str] | tuple[str, ...]) -> list[st
     untracked = _git_run(target, "ls-files", "-z", "--others", "--exclude-standard", "--", *paths, text=False)
     if staged.returncode != 0 or untracked.returncode != 0:
         raise InstallRefused("Git could not read the project's index")
-    changed: set[str] = {path for path in _records(untracked.stdout) if path not in LOCAL_ONLY}
+    changed: set[str] = {path for path in _records(untracked.stdout) if not _local_only(path)}
     index: dict[str, tuple[str, str]] = {}
     for record in _records(staged.stdout):
         meta, path = record.split("\t", 1)
@@ -341,7 +361,7 @@ def commit_paths(target: Path, message: str, detail: str, paths: list[str]) -> s
         root_fd = os.open(os.path.realpath(target), os.O_RDONLY | os.O_DIRECTORY)
         try:
             for path in paths:
-                entry = None if path in LOCAL_ONLY else _worktree_entry(root_fd, path)
+                entry = None if _local_only(path) else _worktree_entry(root_fd, path)
                 if entry is not None and not entry[0]:
                     raise InstallRefused(f"{path} is not a file Git can commit")
                 entries.append((path, entry))

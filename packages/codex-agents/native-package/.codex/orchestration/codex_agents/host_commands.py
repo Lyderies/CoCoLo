@@ -375,7 +375,11 @@ def _manifest_files(raw: bytes) -> dict[str, str]:
         raise HostCommandError("the install manifest is invalid") from exc
     if (
         not isinstance(manifest, dict)
-        or set(manifest) != {"format", "version", "files"}
+        or set(manifest) not in ({"format", "version", "files"},
+                                 {"format", "version", "files", "bytecode_digest"})
+        or ("bytecode_digest" in manifest and (not isinstance(manifest["bytecode_digest"], str)
+            or len(manifest["bytecode_digest"]) != 64
+            or not set(manifest["bytecode_digest"]) <= frozenset("0123456789abcdef")))
         or manifest["format"] != 1
         or not isinstance(manifest["version"], str)
         or not isinstance(manifest["files"], dict)
@@ -447,6 +451,9 @@ def unexpected_entries(
     found: list[str] = []
     for current, subdirectories, names in os.walk(base, followlinks=False):
         here = Path(current).relative_to(base)
+        cache_names = {".cocolo-bytecode", ORCHESTRATION_PREFIX + ".cocolo-bytecode"}
+        subdirectories[:] = [name for name in subdirectories if (here / name).as_posix() not in cache_names]
+        names = [name for name in names if (here / name).as_posix() not in cache_names]
         for name in sorted(subdirectories):
             relative = (here / name).as_posix()
             if os.path.islink(Path(current, name)) or relative not in directories:
@@ -489,7 +496,7 @@ def _project_holds_extra_files(root: Path) -> bool:
     return bool(project_extra_files(root))
 
 
-def _copy_manifest(version: str, contents: dict[str, bytes]) -> bytes:
+def _copy_manifest(version: str, contents: dict[str, bytes], bytecode_digest: str | None = None) -> bytes:
     """The manifest a copy carries: exactly the runtime files and their digests."""
 
     manifest = {
@@ -500,6 +507,8 @@ def _copy_manifest(version: str, contents: dict[str, bytes]) -> bytes:
             for relative in RUNTIME_FILES
         },
     }
+    if bytecode_digest is not None:
+        manifest["bytecode_digest"] = bytecode_digest
     return (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
@@ -627,7 +636,7 @@ def bound_project_root(orchestration_root: Path) -> Path | None:
     return root
 
 
-def runtime_copy_problem(copy: Path, root: Path) -> str | None:
+def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True) -> str | None:
     """Why `copy` is not the protected copy of `root`'s current runtime, or None.
 
     The copy must sit where no workspace or temporary directory reaches and
@@ -653,10 +662,16 @@ def runtime_copy_problem(copy: Path, root: Path) -> str | None:
         ours = _runtime_contents(copy)
         if runtime_digest(ours) != copy.name:
             return "the runtime copy's files differ from its name"
-        if _read_nofollow(copy, MANIFEST_RELATIVE, MAX_MANIFEST_BYTES) != _copy_manifest(
-            binding["version"], ours
-        ):
+        record = _read_nofollow(copy, MANIFEST_RELATIVE, MAX_MANIFEST_BYTES)
+        _manifest_files(record or b"")
+        bytecode_digest = json.loads(record).get("bytecode_digest")
+        if record != _copy_manifest(binding["version"], ours, bytecode_digest):
             return "the runtime copy's manifest differs from its files"
+        if check_bytecode:
+            import bytecode_runtime
+            cache_problem = bytecode_runtime.problem(copy / ".codex/orchestration", check_location=False)
+            if cache_problem is not None:
+                return cache_problem
         project_manifest = _read_nofollow(root, MANIFEST_RELATIVE, MAX_MANIFEST_BYTES)
         if project_manifest is None:
             return "the project has no install manifest"
@@ -1056,6 +1071,12 @@ def install_runtime_copy(
             )
         finally:
             os.close(staged)
+        import bytecode_runtime
+        cache_root = copy.parent / staging / ".codex/orchestration"
+        bytecode_digest = bytecode_runtime.build(cache_root, filename_root=copy / ".codex/orchestration")
+        manifest_path = copy.parent / staging / MANIFEST_RELATIVE
+        manifest_path.write_bytes(_copy_manifest(version, files, bytecode_digest))
+        manifest_path.chmod(0o600)
         try:
             os.rename(staging, copy.name, src_dir_fd=container, dst_dir_fd=container)
         except OSError:
@@ -1282,7 +1303,9 @@ def launch_target_problem(
             return "the launch target is not this project's protected runtime copy"
     except HostCommandError as exc:
         return str(exc)
-    return runtime_copy_problem(copy, root)
+    # Launch still verifies every source byte; an invalid cache is ignored by
+    # the entry-point loader. Install/verify above report cache damage plainly.
+    return runtime_copy_problem(copy, root, check_bytecode=False)
 
 
 def _record_target(copy, project_root, record_launch, environ) -> str:

@@ -237,6 +237,7 @@ class RuleTests(unittest.TestCase):
             if line.strip().startswith('"')
         ]
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_rule_pins_absolute_paths_and_only_the_allowlist(self) -> None:
         text = render_rule(self.project, PYTHON, self.environ)
         project_cli_path = str(self.project / ".codex" / "orchestration" / "cli.py")
@@ -280,6 +281,7 @@ class RuleTests(unittest.TestCase):
         self.assertIn("with the owner's consent", header)
         self.assertIn("To remove it, delete this file and the runtime copy", header)
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_rule_quotes_backslashes_and_double_quotes(self) -> None:
         project = self.make_project('odd "name" \\ dir')
         text = render_rule(project, PYTHON, self.environ)
@@ -561,6 +563,9 @@ assert "codex_agents.learning_store" not in sys.modules
         )
         # Exactly this package's runtime files, byte for byte: no skills, hook,
         # release data or anything else the project's manifest lists.
+        cache_root = copy / ".codex/orchestration/.cocolo-bytecode"
+        compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
+        cache_names = ["manifest.json", *(hashlib.sha256(key.encode()).hexdigest() + ".pyc" for key in compiled)]
         copied = sorted(
             path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()
         )
@@ -568,6 +573,7 @@ assert "codex_agents.learning_store" not in sys.modules
             sorted([
                 *(ORCHESTRATION_PREFIX + relative for relative in RUNTIME_FILES),
                 ".codex/orchestration/install-manifest.json", BINDING_RELATIVE,
+                *(".codex/orchestration/.cocolo-bytecode/" + name for name in cache_names),
             ]),
             copied,
         )
@@ -583,13 +589,24 @@ assert "codex_agents.learning_store" not in sys.modules
             {ORCHESTRATION_PREFIX + relative for relative in RUNTIME_FILES},
             set(copy_manifest["files"]),
         )
-        # The copy's name is the digest of every file it runs.
+        # S13H-1: release digest binds source/compiler; install manifest binds compiled artifacts.
+        cache_root = copy / ".codex/orchestration/.cocolo-bytecode"
+        self.assertEqual(
+            hashlib.sha256((cache_root / "manifest.json").read_bytes()).hexdigest(),
+            copy_manifest["bytecode_digest"],
+        )
+        compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
+        self.assertEqual({"r:" + item for item in RUNTIME_FILES if item.endswith(".py")},
+                         {key for key in compiled if key.startswith("r:")})
+        # The copy's name is the release source/compiler digest.
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, copy.name)
         for current, directories, files in os.walk(self.codex_home / "agent-orchestration"):
             for name in directories:
                 self.assertEqual(0o700, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
             for name in files:
-                self.assertEqual(0o600, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
+                # S13H-1: installed bytecode is read-only; source/bindings retain their private modes.
+                expected_mode = 0o400 if ".cocolo-bytecode" in Path(current).parts else 0o600
+                self.assertEqual(expected_mode, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
         binding = json.loads((copy / BINDING_RELATIVE).read_text())
         self.assertEqual(
             {"format": 2, "project_root": str(self.project.resolve()),
@@ -933,6 +950,7 @@ class HostCommandCliTests(unittest.TestCase):
         self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
         return json.loads(completed.stdout)
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_host_command_reports_the_prefix_and_rule_without_writing(self) -> None:
         report = self.run_cli("host-command", expected=1)
         copy = expected_copy(self.codex_home, self.project)
@@ -1180,6 +1198,7 @@ class HostCommandCliTests(unittest.TestCase):
 
 
 class ShellCommandTests(unittest.TestCase):
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_a_word_is_quoted_only_when_it_cannot_run_without_it(self) -> None:
         self.assertEqual(
             "/usr/bin/python3 -I -X pycache_prefix=/dev/null /a/cli.py learning-status",
