@@ -637,7 +637,10 @@ def bound_project_root(orchestration_root: Path) -> Path | None:
     return root
 
 
-def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True, _candidate=None, _allow_missing_interpreter=False) -> str | None:
+def runtime_copy_problem(
+    copy: Path, root: Path, *, check_bytecode: bool = True, _candidate=None,
+    _allow_missing_interpreter=False, _bytecode_digest=None,
+) -> str | None:
     """Why `copy` is not the protected copy of `root`'s current runtime, or None.
 
     The copy must sit where no workspace or temporary directory reaches and
@@ -668,7 +671,8 @@ def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True,
             return "the runtime copy's manifest differs from its files"
         import bytecode_runtime
         cache_files = bytecode_runtime.copy_inventory(copy / '.codex/orchestration',
-                         recompile=check_bytecode, allow_missing_interpreter=_allow_missing_interpreter)
+                         recompile=check_bytecode, allow_missing_interpreter=_allow_missing_interpreter,
+                         bytecode_digest=_bytecode_digest)
         if _unexpected_entries(copy, _copy_files() | {ORCHESTRATION_PREFIX + name for name in cache_files}):
             return "the runtime copy holds files it should not, such as bytecode"
         if _candidate is not None:
@@ -1453,8 +1457,30 @@ def mark_registered_copy(copy: Path) -> None:
         os.close(container)
 
 
+def verified_launch_bytecode_digest(copy: Path) -> str | None:
+    """Setup-only authority: freshly verify before recording a cache in the ledger.
+
+    Missing historical/source-only targets carry no cache authority. A start of
+    such a record must wait for setup to prepare and record verified bytecode.
+    """
+    import bytecode_runtime
+    runtime = Path(copy) / '.codex/orchestration'
+    if not os.path.lexists(runtime):
+        return None
+    try:
+        if bytecode_runtime.runtime_digest(runtime) != Path(copy).name:
+            raise ValueError('bytecode source differs from launch digest')
+        manifest = bytecode_runtime.folder(runtime) / bytecode_runtime.MANIFEST
+        bound = hashlib.sha256(bytecode_runtime._read(manifest)).hexdigest()
+        bytecode_runtime.copy_inventory(runtime, recompile=True, bytecode_digest=bound)
+        return bound
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
+        raise HostCommandError('bytecode launch recording failed: ' + str(error)) from None
+
+
 def launch_target_problem(
-    copy: Path, project_root: Path, environ: Mapping[str, str] | None = None
+    copy: Path, project_root: Path, environ: Mapping[str, str] | None = None,
+    *, bytecode_digest: str | None = None,
 ) -> str | None:
     """RS-E E2a-3: why `copy` cannot be this project's launch target, or None.
 
@@ -1470,6 +1496,8 @@ def launch_target_problem(
         return str(exc)
     # Launch verifies source, external bytecode binding and the exact cache
     # inventory. Only install/verify/reuse freshly compile; starts check bytes.
+    if bytecode_digest is not None:
+        return runtime_copy_problem(copy, root, check_bytecode=False, _bytecode_digest=bytecode_digest)
     return runtime_copy_problem(copy, root, check_bytecode=False)
 
 

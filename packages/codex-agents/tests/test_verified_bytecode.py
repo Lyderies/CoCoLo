@@ -186,6 +186,116 @@ print(json.dumps({key:hashlib.sha256(bc._compiled_bytes(*value)).hexdigest() for
              mock.patch.object(tempfile, 'gettempdir', side_effect=AssertionError('tmp probe')):
             self.assertIsNone(self.bc._production_location_problem(runtime))
 
+    @requirements('S13H-S7', why_not_scenario=REASON)
+    def test_unrelated_corrupt_records_leave_own_verified_bytecode_active_at_constant_cost(self):
+        import pwd
+        from types import SimpleNamespace
+        home = self.root / 'home'
+        project = home / 'project'
+        project.mkdir(parents=True)
+        container = home / '.codex/agent-orchestration'
+        project_key = hashlib.sha256(str(project).encode()).hexdigest()[:12]
+        runtime = container / project_key / ('b' * 64) / '.codex/orchestration'
+        runtime.mkdir(parents=True)
+        (runtime / 'sample.py').write_text('VALUE = 42\n')
+        digest = self.bc.runtime_digest(runtime)
+        final = runtime.parents[2] / digest / '.codex/orchestration'
+        runtime.parents[1].rename(final.parents[1])
+        runtime = final
+        binding = {'format': 2, 'project_root': str(project), 'runtime_digest': digest,
+                   'version': '0.0.0', 'clone_root': str(home / '.local/clone')}
+        (runtime / 'runtime-binding.json').write_text(json.dumps(binding))
+        bound = self.bc.build(runtime, include_stdlib=False)
+        (runtime / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': bound}))
+        pin = self.bc.install_record_path(runtime)
+        pin.parent.mkdir(mode=0o700)
+        pin.write_text(json.dumps(dict(binding, bytecode_digest=bound)))
+        safe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.geteuid(), st_gid=80)
+        identity = self.bc._identity()
+        real_lstat = os.lstat
+        counts = []
+        glob_counts = []
+        with mock.patch.object(self.bc, '_identity', return_value=identity), \
+             mock.patch.object(pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(home))), \
+             mock.patch.object(os, 'lstat', side_effect=lambda path, *a, **kw: safe if Path(path) in home.parents else real_lstat(path, *a, **kw)), \
+             mock.patch.object(self.bc.os.path, 'realpath', side_effect=lambda p: '/unrelated-temp' if str(p) in ('/tmp', '/var/tmp') else str(p)), \
+             mock.patch.object(os.environ, 'get', return_value=''), \
+             mock.patch.object(sys, 'platform', 'linux'):
+            for count in (0, 1, 128):
+                for index in range(count):
+                    other = container / (f'{index:012x}') / '.pins'
+                    other.mkdir(parents=True, exist_ok=True)
+                    (other / ('c' * 64 + '.install.json')).write_text('{invalid')
+                    binding_path = other.parent / ('d' * 64) / '.codex/orchestration/runtime-binding.json'
+                    binding_path.parent.mkdir(parents=True, exist_ok=True)
+                    binding_path.write_text('{invalid')
+                with self.subTest(projects=count), \
+                     mock.patch.object(self.bc, '_source_bytes', wraps=self.bc._source_bytes) as reads:
+                    with mock.patch.object(Path, 'glob', autospec=True, side_effect=Path.glob) as globs:
+                        self.assertIsNone(self.bc._production_location_problem(runtime))
+                        glob_counts.append(globs.call_count)
+                    verified = self.bc._load(runtime, check_location=False)
+                    self.assertIn(str(runtime / 'sample.py'), verified)
+                    counts.append(reads.call_count)
+                    self.assertTrue(all(Path(call.args[0]).is_relative_to(runtime) for call in reads.call_args_list))
+        self.assertEqual([0, 0, 0], glob_counts)
+        self.assertEqual([counts[0]] * 3, counts)
+
+    @requirements('S13H-S7', 'S13H-S3', why_not_scenario=REASON)
+    def test_clone_reads_only_the_explicit_projects_own_interpreter_pin(self):
+        import pwd
+        from types import SimpleNamespace
+        home = self.root / 'home'
+        clone = home / '.local/clone'
+        runtime = clone / 'packages/codex-agents/native-package/.codex/orchestration'
+        runtime.mkdir(parents=True)
+        (clone / '.git').mkdir()
+        (runtime / 'sample.py').write_text('VALUE = 42\n')
+        project = home / 'project'
+        project.mkdir()
+        digest = self.bc.runtime_digest(runtime)
+        project_key = hashlib.sha256(str(project).encode()).hexdigest()[:12]
+        container = home / '.codex/agent-orchestration'
+        pin = container / project_key / '.pins' / (digest + '.' + self.bc.interpreter_key() + '.install.json')
+        pin.parent.mkdir(parents=True, mode=0o700)
+        pin.write_text(json.dumps({'project_root': str(project), 'runtime_digest': digest, 'clone_root': str(clone)}))
+        other = container / ('f' * 12) / '.pins'
+        other.mkdir(parents=True)
+        (other / 'corrupt.install.json').write_text('{invalid')
+        safe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.geteuid(), st_gid=80)
+        real_lstat = os.lstat
+        realpath = os.path.realpath
+        with mock.patch.object(pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(home))), \
+             mock.patch.object(os, 'lstat', side_effect=lambda path, *a, **kw: safe if Path(path) in home.parents else real_lstat(path, *a, **kw)), \
+             mock.patch.object(os.path, 'realpath', side_effect=lambda p: '/unrelated-temp' if str(p) in ('/tmp', '/var/tmp') else realpath(p)), \
+             mock.patch.dict(os.environ, {'TMPDIR': ''}), \
+             mock.patch.object(sys, 'platform', 'linux'):
+            for args in (['cli.py', '--project-root', str(project)], ['cli.py', '--project-root=' + str(project)]):
+                with self.subTest(args=args), mock.patch.object(sys, 'argv', args), \
+                     mock.patch.object(self.bc, '_read', wraps=self.bc._read) as reads:
+                    self.assertIsNone(self.bc._production_location_problem(runtime))
+                    self.assertEqual([pin.parent, pin], [call.args[0] for call in reads.call_args_list])
+            with mock.patch.object(sys, 'argv', ['cli.py']):
+                self.assertIn('unrecorded', self.bc._production_location_problem(runtime))
+            pin.write_text(json.dumps({'project_root': str(clone), 'runtime_digest': digest, 'clone_root': str(clone)}))
+            with mock.patch.object(sys, 'argv', ['cli.py', '--project-root', str(project)]):
+                self.assertIsNotNone(self.bc._production_location_problem(runtime))
+
+    @requirements('S13H-S8', why_not_scenario=REASON)
+    def test_protected_shape_outside_real_codex_root_never_confers_trust(self):
+        import pwd
+        from types import SimpleNamespace
+        home = Path('/Users') / 'example-owner'
+        safe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.geteuid(), st_gid=80)
+        for parent in (home / '.local', Path('/usr/local')):
+            runtime = parent / 'agent-orchestration' / ('a' * 12) / ('b' * 64) / '.codex/orchestration'
+            with self.subTest(parent=parent), \
+                 mock.patch.object(pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(home))), \
+                 mock.patch.object(os, 'lstat', return_value=safe), \
+                 mock.patch.object(os.path, 'lexists', return_value=False), \
+                 mock.patch.object(Path, 'glob', return_value=iter(())):
+                self.assertIsNotNone(self.bc._production_location_problem(runtime))
+
     @requirements('S13H-S5', why_not_scenario=REASON)
     def test_darwin_temp_root_uses_confstr_without_getconf_or_probe(self):
         from codex_agents import host_paths
