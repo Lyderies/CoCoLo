@@ -20,9 +20,19 @@ MANIFEST = 'manifest.json'
 _STDLIB_COMPILED = {}
 
 
+_IDENTITY = {}
+
+
 def _identity():
-    return {'python': os.path.realpath(sys.executable), 'version': sys.version,
+    # This process's interpreter does not change while it runs; resolving its path (about 25 lstat
+    # calls) once per cache file made one launch verification take a fifth of a second.
+    executable = sys.executable
+    found = _IDENTITY.get(executable)
+    if found is None:
+        found = _IDENTITY[executable] = {
+            'python': os.path.realpath(executable), 'version': sys.version,
             'magic': importlib.util.MAGIC_NUMBER.hex(), 'optimization': sys.flags.optimize}
+    return dict(found)
 
 
 def _owner(info):
