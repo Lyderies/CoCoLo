@@ -23,7 +23,7 @@
   },
   {
    "id": "S13H-U1",
-   "statement": "## S13H-U1 \u2014 Immutable runtime identity\n\nBytecode lives in .cocolo-bytecode/<runtime-source-digest>/ inside each install or protected launch copy. The key is the runtime digest, computed from that version\u2019s complete runtime source/data set. A published folder is never overwritten in place; a same-digest valid folder is reused and a damaged one refuses update plainly.",
+   "statement": "## S13H-U1 \u2014 Immutable runtime identity\n\nBytecode lives in .cocolo-bytecode/<runtime-source-digest>/<interpreter-key>/ inside each install or protected launch copy. The source key is computed from that version\u2019s complete runtime source/data set; the interpreter key binds the canonical executable, complete version, magic and optimization. A Python upgrade automatically prepares a new immutable interpreter folder without removing or rewriting the prior folder. A published folder is never overwritten in place; a same-digest valid folder is reused and a damaged one refuses update plainly.",
    "source": "tests/requirements/s13h.json#S13H-U1"
   },
   {
@@ -50,6 +50,31 @@
    "id": "S13H-U6",
    "statement": "## S13H-U6 \u2014 Update evidence\n\nExecutable tests cover idle-predecessor update, active-child B4t-0 takeover, mid-update compilation failure, tampered new artifacts, immutable version folders, and removal only after stop. Native socket/sandbox tests remain executable and are listed for primary rerun when this builder cannot run them.",
    "source": "tests/requirements/s13h.json#S13H-U6"
+  },
+  {
+   "id": "S13H-S1",
+   "statement": "## S13H-S1 \u2014 Executed bytes belong to the release (MED-1)\n\nInstaller verify and every setup/build reuse independently freshly compile each verified source with deterministic filenames, flags and marshal serialization and compare the complete pyc bytes. A matching header, source hash, manifest and in-copy bytecode_digest never suffice. The copy's name is the digest of every file it runs in S13H form: it binds every runtime source and the compiler/loader; every executed pyc is the deterministic compilation of that verified source. Protected-copy bytecode_digest is also recorded outside the launch copy, in a trusted install record carrying its existing project, source digest, version and clone binding. Launch checks that external binding and the exact manifest-enumerated inventory, including all files/directories under .cocolo-bytecode, refusing extra/unknown entries. Launch reads verified bytes without per-start compilation; tampering with pyc plus both in-copy manifests cannot authorize execution.",
+   "source": "tests/requirements/s13h.json#S13H-S1"
+  },
+  {
+   "id": "S13H-S2",
+   "statement": "## S13H-S2 \u2014 Descriptor-only verification (LOW-1)\n\nInstaller verification consumes bytes read into memory from pinned no-follow descriptors, checking owner, type and permissions on those same descriptors. No verification round trip copies executable bytes to system tmp or rereads them by path. Setup verifies staged bytes before publishing through the pinned parent.",
+   "source": "tests/requirements/s13h.json#S13H-S2"
+  },
+  {
+   "id": "S13H-S3",
+   "statement": "## S13H-S3 \u2014 Project exclusion (LOW-2)\n\nNo project path is trusted for bytecode, including .dotfiles or .config projects under hidden home folders and projects under otherwise trusted prefixes. Bootstrap rejects any runtime within a git worktree or a registered project; location decisions never execute project-supplied policy. Only protected launch containers and the trusted installing clone named by an external trusted install binding may activate installed caches, subject to project exclusion and safe ancestors; a lookalike clone path does not confer trust.",
+   "source": "tests/requirements/s13h.json#S13H-S3"
+  },
+  {
+   "id": "S13H-S4",
+   "statement": "## S13H-S4 \u2014 Interpreter-local immutable folders (LOW-3)\n\nAll compile, reuse, verify, activation, update and cleanup paths select .cocolo-bytecode/<source-digest>/<interpreter-key> consistently. Changing Python version, magic, executable or optimization creates and verifies a new folder automatically, including in an existing protected copy, preserving any running predecessor's folder. Same-interpreter damaged folders still refuse reuse; no manual deletion is required for a Python upgrade.",
+   "source": "tests/requirements/s13h.json#S13H-S4"
+  },
+  {
+   "id": "S13H-S5",
+   "statement": "## S13H-S5 \u2014 Probe-free starts (LOW-4)\n\nThe start path never calls tempfile.gettempdir or creates a temporary probe. Temporary-root rejection uses fixed /tmp and /var/tmp, the configured TMPDIR and Darwin's user-temp confstr where available, without writing a probe.",
+   "source": "tests/requirements/s13h.json#S13H-S5"
   }
  ]
 }

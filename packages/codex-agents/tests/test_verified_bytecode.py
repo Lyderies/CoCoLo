@@ -38,6 +38,199 @@ class VerifiedBytecodeTests(unittest.TestCase):
         (self.root / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': digest}))
         return digest
 
+    @requirements('S13H-S1', 'S13H-3', why_not_scenario=REASON)
+    def test_self_consistent_foreign_payload_is_not_a_fresh_compile(self):
+        import marshal
+        self.build()
+        cache = self.bc.folder(self.root)
+        key = 'r:sample.py'
+        pyc = cache / (hashlib.sha256(key.encode()).hexdigest() + '.pyc')
+        planted = pyc.read_bytes()[:16] + marshal.dumps(compile("raise RuntimeError('PLANTED')", str(self.root / 'sample.py'), 'exec'))
+        pyc.chmod(0o600)
+        pyc.write_bytes(planted)
+        pyc.chmod(0o400)
+        manifest = cache / self.bc.MANIFEST
+        record = json.loads(manifest.read_bytes())
+        record['entries'][key]['bytecode'] = hashlib.sha256(planted).hexdigest()
+        raw = json.dumps(record, sort_keys=True, separators=(',', ':')).encode()
+        manifest.chmod(0o600)
+        manifest.write_bytes(raw)
+        manifest.chmod(0o400)
+        bound = hashlib.sha256(raw).hexdigest()
+        (self.root / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': bound}))
+        sources = {key: (self.root / 'sample.py', (self.root / 'sample.py').read_bytes())}
+        with self.assertRaisesRegex(ValueError, 'fresh compil'):
+            self.bc.verify_artifacts(cache, sources, self.bc.runtime_digest(self.root), bound)
+        self.assertIn('fresh compil', self.bc.problem(self.root))
+        from tests.test_installer import installer
+        descriptor = os.open(cache, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            with self.assertRaisesRegex(ValueError, 'fresh compil'):
+                installer._verify_bytecode_fd(descriptor, sources, self.bc.runtime_digest(self.root), bound)
+        finally:
+            os.close(descriptor)
+
+    @requirements('S13H-S1', why_not_scenario=REASON)
+    def test_fresh_compile_bytes_are_independent_of_other_compilations(self):
+        program = """import importlib.util, pathlib, sys, json, hashlib
+spec=importlib.util.spec_from_file_location('bc',sys.argv[1]);bc=importlib.util.module_from_spec(spec);spec.loader.exec_module(bc)
+root=pathlib.Path(sys.argv[1]).parent
+sources={name:(root/name,data) for name,data in bc.runtime_contents(root).items() if name.endswith('.py')}
+# Keep the first code objects alive to vary CPython's shared-constant caches.
+held=[compile(data,str(path),'exec',dont_inherit=True) for path,data in list(sources.values())[::int(sys.argv[2])]]
+print(json.dumps({key:hashlib.sha256(bc._compiled_bytes(*value)).hexdigest() for key,value in sources.items()},sort_keys=True))
+"""
+        results = []
+        for order in ('1', '-1'):
+            done = subprocess.run([sys.executable, '-I', '-B', '-S', '-c', program,
+                                   str(ORCHESTRATION_ROOT / 'bytecode_runtime.py'), order],
+                                  capture_output=True, text=True, timeout=30)
+            self.assertEqual(0, done.returncode, done.stderr)
+            results.append(done.stdout)
+        self.assertEqual(results[0], results[1])
+
+    @requirements('S13H-S2', why_not_scenario=REASON)
+    def test_pinned_verification_never_round_trips_through_tmp(self):
+        from tests.test_installer import installer
+        self.build()
+        cache = self.bc.folder(self.root)
+        bound = hashlib.sha256((cache / self.bc.MANIFEST).read_bytes()).hexdigest()
+        descriptor = os.open(cache, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        self.addCleanup(os.close, descriptor)
+        sources = {'r:sample.py': (self.root / 'sample.py', (self.root / 'sample.py').read_bytes())}
+        with mock.patch.object(tempfile, 'TemporaryDirectory', side_effect=AssertionError('tmp reread')):
+            installer._verify_bytecode_fd(descriptor, sources, self.bc.runtime_digest(self.root), bound)
+
+    @requirements('S13H-S2', 'S13H-3', why_not_scenario=REASON)
+    def test_pinned_installer_verify_checks_every_cache_ancestor_mode(self):
+        from tests.test_installer import installer
+        runtime = self.root / '.codex/orchestration'
+        runtime.mkdir(parents=True)
+        source = runtime / 'sample.py'
+        source.write_text('VALUE = 42\n')
+        installer._write_manifest(self.root, {'.codex/orchestration/sample.py': source})
+        record = json.loads((runtime / 'install-manifest.json').read_bytes())
+        (self.root / '.git').mkdir()
+        target = installer._target_root(self.root)
+        self.addCleanup(target.close)
+        self.assertIsNone(installer._bytecode_problem(target, record))
+        for parent in (runtime / self.bc.FOLDER, self.bc.folder(runtime).parent):
+            with self.subTest(parent=parent.name):
+                parent.chmod(0o777)
+                self.assertIn('bytecode', installer._bytecode_problem(target, record) or '')
+                parent.chmod(0o700)
+
+    @requirements('S13H-S3', why_not_scenario=REASON)
+    def test_hidden_home_projects_are_never_bytecode_roots(self):
+        import pwd
+        home = self.root / 'home'
+        for name in ('.dotfiles', '.config/project', '.codex/agent-orchestration/project/digest'):
+            project = home / name
+            runtime = project / '.codex/orchestration'
+            runtime.mkdir(parents=True)
+            (project / '.git').write_text('gitdir: /unused/worktree')
+            with self.subTest(project=name), \
+                 mock.patch.object(pwd, 'getpwuid', return_value=type('Account', (), {'pw_dir': str(home)})()), \
+                 mock.patch.object(self.bc.os.path, 'realpath', side_effect=lambda p: str(p)):
+                self.assertIn('project', self.bc._production_location_problem(runtime))
+
+    @requirements('S13H-S3', why_not_scenario=REASON)
+    def test_registered_project_cannot_acquire_clone_location_trust(self):
+        import pwd
+        home = self.root / 'home'
+        clone = home / '.local/clone'
+        runtime = clone / 'packages/codex-agents/native-package/.codex/orchestration'
+        runtime.mkdir(parents=True)
+        (clone / '.git').mkdir()
+        pins = home / '.codex/agent-orchestration' / ('a' * 64) / '.pins'
+        pins.mkdir(parents=True)
+        (pins / ('b' * 64 + '.install.json')).write_text(json.dumps({'project_root': str(clone)}))
+        with mock.patch.object(pwd, 'getpwuid', return_value=type('Account', (), {'pw_dir': str(home)})()):
+            self.assertIn('project', self.bc._production_location_problem(runtime))
+
+    @requirements('S13H-S3', why_not_scenario=REASON)
+    def test_hidden_project_with_clone_shaped_subfolders_is_not_a_trusted_clone(self):
+        import pwd
+        home = self.root / 'home'
+        project = home / '.dotfiles'
+        runtime = project / 'packages/codex-agents/native-package/.codex/orchestration'
+        runtime.mkdir(parents=True)
+        (project / '.git').mkdir()
+        with mock.patch.object(pwd, 'getpwuid', return_value=type('Account', (), {'pw_dir': str(home)})()):
+            self.assertIn('project', self.bc._production_location_problem(runtime))
+
+    @requirements('S13H-S5', why_not_scenario=REASON)
+    def test_start_location_check_never_probes_tmp(self):
+        import pwd
+        home = self.root / 'home'
+        runtime = home / '.codex/agent-orchestration' / ('a' * 64) / ('b' * 64) / '.codex/orchestration'
+        runtime.mkdir(parents=True)
+        with mock.patch.object(pwd, 'getpwuid', return_value=type('Account', (), {'pw_dir': str(home)})()), \
+             mock.patch.object(self.bc.os.path, 'realpath', side_effect=lambda p: str(p)), \
+             mock.patch.object(tempfile, 'gettempdir', side_effect=AssertionError('tmp probe')):
+            self.bc._production_location_problem(runtime)
+            from codex_agents import host_paths
+            host_paths.temp_roots()
+
+    @requirements('S13H-S3', 'S13H-S5', why_not_scenario=REASON)
+    def test_real_protected_container_shape_is_accepted_without_tmp_probe(self):
+        import pwd
+        from types import SimpleNamespace
+        home = Path('/Users') / 'example-owner'
+        runtime = home / '.codex/agent-orchestration' / ('a' * 12) / ('b' * 64) / '.codex/orchestration'
+        safe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=os.geteuid(), st_gid=80)
+        with mock.patch.object(pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(home))), \
+             mock.patch.object(os, 'lstat', return_value=safe), \
+             mock.patch.object(os.path, 'lexists', return_value=False), \
+             mock.patch.object(Path, 'glob', return_value=iter(())), \
+             mock.patch.object(tempfile, 'gettempdir', side_effect=AssertionError('tmp probe')):
+            self.assertIsNone(self.bc._production_location_problem(runtime))
+
+    @requirements('S13H-S5', why_not_scenario=REASON)
+    def test_darwin_temp_root_uses_confstr_without_getconf_or_probe(self):
+        from codex_agents import host_paths
+        with mock.patch.object(sys, 'platform', 'darwin'), \
+             mock.patch.object(os, 'confstr', return_value='/private/var/folders/s13h-user-temp') as confstr, \
+             mock.patch.object(tempfile, 'gettempdir', side_effect=AssertionError('tmp probe')):
+            self.assertIn(Path('/private/var/folders/s13h-user-temp'), host_paths.temp_roots())
+            confstr.assert_called_once_with(65537)
+
+    @requirements('S13H-S5', why_not_scenario=REASON)
+    def test_start_helpers_never_probe_tmp_even_without_tmpdir(self):
+        from codex_agents import git_plumbing, session_guard
+        from tests.test_session_guard import SessionFiles, THREAD
+        path = SessionFiles(self.root).write(self.root)
+        descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, descriptor)
+        environment = dict(os.environ)
+        environment.pop('TMPDIR', None)
+        with mock.patch.dict(os.environ, environment, clear=True), \
+             mock.patch.object(tempfile, 'gettempdir', side_effect=AssertionError('tmp probe')):
+            with self.subTest(helper='git'), \
+                 mock.patch.object(git_plumbing, '_trusted_git_candidates', return_value=((), ())), \
+                 mock.patch.object(git_plumbing, '_pin_is_current', return_value=True):
+                self.assertIsNone(git_plumbing.git_executable())
+            with self.subTest(helper='session'):
+                record = session_guard._read_session(descriptor, path.name, THREAD, '2026-11-01')
+                self.assertEqual(THREAD, record.thread_id)
+
+    @requirements('S13H-S4', 'S13H-U1', why_not_scenario=REASON)
+    def test_interpreter_upgrade_gets_a_new_immutable_folder_automatically(self):
+        self.build()
+        old = self.bc.folder(self.root)
+        before = {p.name: p.read_bytes() for p in old.iterdir()}
+        identity = dict(self.bc._identity(), version='upgraded Python', magic='12345678')
+        with mock.patch.object(self.bc, '_identity', return_value=identity), \
+             mock.patch.object(self.bc.importlib.util, 'MAGIC_NUMBER', bytes.fromhex(identity['magic'])):
+            self.build()
+            new = self.bc.folder(self.root)
+            self.assertNotEqual(old, new)
+            self.assertIsNone(self.bc.problem(self.root))
+            self.assertEqual(old.parent, new.parent)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in old.iterdir()})
+        self.build()  # Setup automatically rebinds the original interpreter on downgrade.
+        self.assertIsNone(self.bc.problem(self.root))
+
     @requirements('S13H-1', 'S13H-4', why_not_scenario=REASON)
     def test_build_modes_bound_digest_update_and_remove(self):
         first = self.build()

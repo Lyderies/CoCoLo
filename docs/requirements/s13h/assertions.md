@@ -42,3 +42,17 @@ The final bootstrap location checker is independent of runtime policy. A new exe
 - `test_installer.WriteReportTests.test_a_real_failure_partway_reports_the_writes_made_before_it`: old fifth write fault meant four source files and only four reported writes → fault remains on the fifth source write, after the complete verified folder is published; the exact report must contain that folder’s complete persisted files plus exactly four source writes (U2). Every reported digest is still compared to disk; no partial cache is accepted. Separate U2 tests inject failure during compilation and persisted-folder verification and require unchanged prior files and no temporary output.
 - New lifetime tests distinguish a service-lifetime scope from the older startup-only `pin_runtime_copy` scope. No existing bootstrap flag, socket, sandbox, refusal, store-byte-equality, stop-proof or timing assertion was relaxed.
 - `test_host_commands.ProtectedCopyTests.test_status_is_stale_unless_rule_copy_and_project_all_match`: old parent inventory exactly `[current digest]` → exactly `[current digest, .pins]`, with `.pins` containing exactly the current digest’s `.lifetime` marker (U3). Empty stray directories still must be removed. This records the durable pin protocol, rather than hiding it from the inventory assertion.
+
+## Round 3 — S13H-S1..S5
+
+- Protected copy exact inventory: source-digest cache path → source-digest/interpreter-key cache path, still exactly every manifest-enumerated file, no extras (S4). `.pins` exact inventory additionally requires the external source/artifact install record (S1); file/dir mode assertions remain exact.
+- Restored “the copy's name is the digest of every file it runs” in S13H form: exact source/compiler digest AND byte-for-byte fresh compilation of every runtime/stdlib pyc, plus an independently located trusted source/artifact install record (S1). This strengthens the round-1 source-only assertion gap.
+- `test_versions_are_immutable_and_verify_selects_installed_source`: source digest equals `new.name` → equals `new.parent.name`, AND interpreter key equals `new.name` (S4). Immutable old bytes, version exclusion and complete deletion assertions remain.
+- New upgrade fixture mocks both interpreter identity and its magic together to model a real changed interpreter; production magic/source/hash assertions are unchanged.
+- The launch delegation assertion retains `check_bytecode=False`: it now means no fresh compile on start; external binding, every bytecode digest and exact inventory are always checked (S1/S5).
+
+- Updater stop-proof witness: `old.name` → `old.parent.name`, retaining proof of the entire source version's deletion (all interpreter folders). Newer-version refusal canary remains a sibling source version; the audit now checks both the source-digest component and the interpreter-key component, rather than only the former source component (S4).
+- The new interpreter-change fixture runs setup again when switching back, to rebind the standalone install manifest; immutable original bytes and successful fresh verification remain required. No existing assertion is weakened.
+
+- The unchanged installer exact write-report and directory-identity assertions exposed the nested-folder journal key collision; code now preserves the interpreter key while re-keying journal entries. No expectation changed.
+- LOW-4 extends to Git selection and session parsing with TMPDIR absent. Their new negative probe witnesses fail against the old gettempdir calls; no prior Git/session isolation assertion changes.

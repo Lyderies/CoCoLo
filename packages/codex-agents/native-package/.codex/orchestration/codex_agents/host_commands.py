@@ -434,7 +434,7 @@ def _runtime_contents(root: Path) -> dict[str, bytes]:
 
 
 def unexpected_entries(
-    base: Path, files: set[str], *, ignore_finder: bool = False, limit: int = 64
+    base: Path, files: set[str], *, ignore_finder: bool = False, limit: int = 64, ignore_local_bytecode: bool = False
 ) -> list[str]:
     """The entries under `base` other than `files` and the directories that hold them.
 
@@ -452,8 +452,9 @@ def unexpected_entries(
     for current, subdirectories, names in os.walk(base, followlinks=False):
         here = Path(current).relative_to(base)
         cache_names = {".cocolo-bytecode", ORCHESTRATION_PREFIX + ".cocolo-bytecode"}
-        subdirectories[:] = [name for name in subdirectories if (here / name).as_posix() not in cache_names]
-        names = [name for name in names if (here / name).as_posix() not in cache_names]
+        if ignore_local_bytecode:
+            subdirectories[:] = [name for name in subdirectories if (here / name).as_posix() not in cache_names]
+            names = [name for name in names if (here / name).as_posix() not in cache_names]
         for name in sorted(subdirectories):
             relative = (here / name).as_posix()
             if os.path.islink(Path(current, name)) or relative not in directories:
@@ -487,7 +488,7 @@ def project_extra_files(root: Path, also_allowed: set[str] | None = None) -> lis
     """
 
     allowed = {*RUNTIME_FILES, *PACKAGE_DATA_FILES, *PROJECT_FILES, *(also_allowed or ())}
-    return unexpected_entries(root / ".codex" / "orchestration", allowed, ignore_finder=True)
+    return unexpected_entries(root / ".codex" / "orchestration", allowed, ignore_finder=True, ignore_local_bytecode=True)
 
 
 def _project_holds_extra_files(root: Path) -> bool:
@@ -636,7 +637,7 @@ def bound_project_root(orchestration_root: Path) -> Path | None:
     return root
 
 
-def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True, _candidate=None) -> str | None:
+def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True, _candidate=None, _allow_missing_interpreter=False) -> str | None:
     """Why `copy` is not the protected copy of `root`'s current runtime, or None.
 
     The copy must sit where no workspace or temporary directory reaches and
@@ -651,8 +652,6 @@ def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True,
         problem = trusted_location_problem(copy / CLI_RELATIVE, [root, *temp_roots()])
         if problem is not None:
             return f"the runtime copy cannot be trusted: {problem}"
-        if _unexpected_entries(copy, _copy_files()):
-            return "the runtime copy holds files it should not, such as bytecode"
         raw = _read_nofollow(copy, BINDING_RELATIVE, MAX_BINDING_BYTES)
         if raw is None:
             return "the runtime copy has no binding"
@@ -667,11 +666,11 @@ def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True,
         bytecode_digest = json.loads(record).get("bytecode_digest")
         if record != _copy_manifest(binding["version"], ours, bytecode_digest):
             return "the runtime copy's manifest differs from its files"
-        if check_bytecode:
-            import bytecode_runtime
-            cache_problem = bytecode_runtime.problem(copy / ".codex/orchestration", check_location=False)
-            if cache_problem is not None:
-                return cache_problem
+        import bytecode_runtime
+        cache_files = bytecode_runtime.copy_inventory(copy / '.codex/orchestration',
+                         recompile=check_bytecode, allow_missing_interpreter=_allow_missing_interpreter)
+        if _unexpected_entries(copy, _copy_files() | {ORCHESTRATION_PREFIX + name for name in cache_files}):
+            return "the runtime copy holds files it should not, such as bytecode"
         if _candidate is not None:
             version, contents = _candidate
             if binding['version'] != version or ours != contents:
@@ -684,6 +683,8 @@ def runtime_copy_problem(copy: Path, root: Path, *, check_bytecode: bool = True,
             return "the project's installed version differs from the runtime copy's"
         if _runtime_contents(root) != ours:
             return "the runtime copy differs from the project's installed files"
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
+        return "bytecode verification failed: " + str(exc)
     except HostCommandError as exc:
         return str(exc)
     return None
@@ -1059,6 +1060,13 @@ def install_runtime_copy(
         # RS-E E2a-4 (review round 1): a replacement takes the project's stable lock, as prune, removal and pins do.
         project_lock = _take_project_lock(container)
         if os.path.lexists(copy):
+            import bytecode_runtime
+            cache_root = copy / '.codex/orchestration'
+            if (not os.path.lexists(bytecode_runtime.folder(cache_root))
+                    and runtime_copy_problem(copy, root, check_bytecode=False, _candidate=candidate,
+                                             _allow_missing_interpreter=True) is None):
+                bound = bytecode_runtime.build(cache_root)
+                _record_bytecode_install(container, copy, bound)
             if runtime_copy_problem(copy, root, _candidate=candidate) is None and (
                     _bound_clone(copy) == clone or _registered(container, copy.name)):
                 # Decision 179: the registered copy (the one the launch record names) is never replaced while it
@@ -1097,6 +1105,7 @@ def install_runtime_copy(
             if runtime_copy_problem(copy, root, _candidate=candidate) is not None:
                 raise HostCommandError("a differing runtime copy appeared while setup ran") from None
             outcome = "unchanged"
+        _record_bytecode_install(container, copy, bytecode_digest)
         # This verified build pins its services until process exit. An exclusive
         # copy pin can therefore prove it unused even before its first launch.
         pins = _pins_directory(container, create=True)
@@ -1123,6 +1132,27 @@ def install_runtime_copy(
         raise HostCommandError(f"the runtime copy could not be verified: {problem}")
     _validate_runtime(copy / CLI_RELATIVE)
     return copy, outcome
+
+
+def _record_bytecode_install(container, copy, bound):
+    """Persist the source binding and artifact digest outside executable copies."""
+    import bytecode_runtime
+    raw = _read_nofollow(copy, BINDING_RELATIVE, MAX_BINDING_BYTES)
+    record = dict(_parse_binding(raw), bytecode_digest=bound)
+    content = (json.dumps(record, sort_keys=True, indent=2) + '\n').encode()
+    pins = _pins_directory(container, create=True)
+    name = bytecode_runtime.install_record_path(copy / '.codex/orchestration').name
+    try:
+        temporary = '.' + name + '.' + secrets.token_hex(8) + '.tmp'
+        try:
+            _write_new_file(pins, temporary, content)
+            os.rename(temporary, name, src_dir_fd=pins, dst_dir_fd=pins)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=pins)
+        os.fsync(pins)
+    finally:
+        os.close(pins)
 
 
 def _bound_clone(copy: Path) -> Path | None:
@@ -1218,6 +1248,10 @@ def _unpin(container: int, name: str, held: int) -> None:
                         continue  # a replacement at the same digest uses the lifetime protocol
                     with contextlib.suppress(FileNotFoundError):
                         os.unlink(name + suffix, dir_fd=pins)
+                if name not in os.listdir(container):
+                    for entry in os.listdir(pins):
+                        if entry.startswith(name + '.') and entry.endswith('.install.json'):
+                            os.unlink(entry, dir_fd=pins)
             finally:
                 os.close(pins)
             with contextlib.suppress(OSError):
@@ -1434,8 +1468,8 @@ def launch_target_problem(
             return "the launch target is not this project's protected runtime copy"
     except HostCommandError as exc:
         return str(exc)
-    # Launch still verifies every source byte; an invalid cache is ignored by
-    # the entry-point loader. Install/verify above report cache damage plainly.
+    # Launch verifies source, external bytecode binding and the exact cache
+    # inventory. Only install/verify/reuse freshly compile; starts check bytes.
     return runtime_copy_problem(copy, root, check_bytecode=False)
 
 

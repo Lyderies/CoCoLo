@@ -34,18 +34,58 @@ def _production_location_problem(root):
     # whether that same runtime may supply executable caches. Fixed roots match
     # host_paths.TRUSTED_INSTALL_ROOTS; no app module has been imported yet.
     import pwd
-    import tempfile
     root = Path(root)
     if not root.is_absolute() or Path(os.path.realpath(root)) != root:
         return 'runtime location is not canonical'
     home = Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+    # Trusted install bindings also identify registered projects without .git.
+    # Read metadata only; never import a policy from the proposed runtime.
+    container = home / '.codex/agent-orchestration'
+    trusted_clones = set()
+    records = list(container.glob('*/.pins/*.install.json'))
+    records.extend(container.glob('*/*/.codex/orchestration/runtime-binding.json'))
+    for path in records:
+        record = json.loads(_source_bytes(path))
+        project = Path(record['project_root'])
+        if project.is_absolute() and (root == project or project in root.parents):
+            return 'bytecode runtime is inside a registered project'
+        if path.name.endswith('.install.json') and isinstance(record.get('clone_root'), str):
+            _read(path.parent, directory=True)
+            trusted_record = json.loads(_read(path, readonly=False))
+            trusted_clones.add(Path(trusted_record['clone_root']))
     install_roots = ('/usr/bin', '/bin', '/usr/libexec', '/usr/local', '/opt/homebrew',
                      '/home' '/linuxbrew/.linuxbrew', '/Library/Frameworks/Python.framework',
                      '/Library/Developer/CommandLineTools', '/Applications', '/nix/store')
-    hidden_home = (home in root.parents and root.relative_to(home).parts[0].startswith('.'))
+    # Only the protected container or the installing clone, never arbitrary
+    # hidden-home projects. Git worktrees include .git files as well as dirs.
+    clone = root.parts[-5:] == ('packages', 'codex-agents', 'native-package', '.codex', 'orchestration')
+    clone_root = root.parents[4] if clone else None
+    if clone and clone_root not in trusted_clones:
+        return 'bytecode runtime is a project or an unrecorded clone location'
+    if clone_root is not None and os.path.lexists(clone_root / '.codex/orchestration/install-manifest.json'):
+        return 'bytecode runtime is inside an installed project'
+    for ancestor in (root, *root.parents):
+        if (ancestor != root.parent.parent
+                and os.path.lexists(ancestor / '.codex/orchestration/install-manifest.json')):
+            return 'bytecode runtime is inside an installed project'
+        if os.path.lexists(ancestor / '.git') and ancestor != clone_root:
+            return 'bytecode runtime is inside a project worktree'
+    protected = (len(root.parents) > 3 and root.parts[-2:] == ('.codex', 'orchestration')
+                 and root.parents[3].name == 'agent-orchestration'
+                 and len(root.parents[1].name) == 64 and len(root.parents[2].name) == 12
+                 and all(set(part) <= set('0123456789abcdef')
+                         for part in (root.parents[1].name, root.parents[2].name)))
+    if not clone and not protected:
+        return 'bytecode runtime location is a project or outside trusted install folders'
+    hidden_home = home in root.parents and root.relative_to(home).parts[0].startswith('.')
     if not hidden_home and not any(root == Path(base) or Path(base) in root.parents for base in install_roots):
         return 'runtime location is outside trusted install folders'
-    temporary = ['/tmp', '/var/tmp', tempfile.gettempdir(), os.environ.get('TMPDIR') or '']
+    temporary = ['/tmp', '/var/tmp', os.environ.get('TMPDIR') or '']
+    if sys.platform == 'darwin':
+        try:
+            temporary.append(os.confstr(os.confstr_names.get('CS_DARWIN_USER_TEMP_DIR', 65537)) or '')
+        except (ValueError, OSError):
+            pass
     for name in temporary:
         if name and os.path.isabs(name):
             base = Path(os.path.realpath(name))
@@ -156,19 +196,93 @@ def runtime_digest(root):
     return contents_digest(runtime_contents(root))
 
 
+def interpreter_key(identity=None):
+    return _digest(json.dumps(_identity() if identity is None else identity,
+                              sort_keys=True, separators=(',', ':')).encode())
+
+
 def folder(root):
-    return Path(root) / FOLDER / runtime_digest(root)
+    return Path(root) / FOLDER / runtime_digest(root) / interpreter_key()
 
 
-def verify_artifacts(cache, sources, digest, bound):
-    """Independently verify persisted output before publication or activation."""
+def install_record_path(root, key=None):
+    copy = Path(root).parent.parent
+    return copy.parent / '.pins' / (copy.name + '.' + (key or interpreter_key()) + '.install.json')
+
+
+def _protected_root(root):
+    copy = Path(root).parent.parent
+    return copy.parent.parent.name == 'agent-orchestration'
+
+
+def _bound(root, digest, key=None):
+    if _protected_root(root):
+        _read(install_record_path(root, key).parent, directory=True)
+        record = json.loads(_read(install_record_path(root, key), readonly=False))
+        if record['runtime_digest'] != digest:
+            raise ValueError('bytecode trusted install record source digest differs')
+        return record['bytecode_digest']
+    return json.loads(_read(Path(root) / 'install-manifest.json', readonly=False)).get('bytecode_digest')
+
+
+def verify_artifacts(cache, sources, digest, bound, *, recompile=True):
+    """Read persisted bytes once, then check the in-memory snapshot."""
     cache = Path(cache)
     _read(cache, directory=True)
-    raw = _read(cache / MANIFEST)
+    return verify_bytes({name: _read(cache / name) for name in os.listdir(cache)},
+                        sources, digest, bound, recompile=recompile)
+
+
+def _canonical_constant(value):
+    # Marshal's reference tags depend on object sharing. CPython 3.14 may reuse
+    # constants from earlier compilations. Give each value a deterministic graph
+    # without discarding any code field, type or constant bits.
+    import types
+    import struct
+    kind = type(value)
+    if kind is types.CodeType:
+        return value.replace(
+            co_consts=tuple(_canonical_constant(item) for item in value.co_consts),
+            co_names=tuple(sys.intern(item) for item in value.co_names),
+            co_varnames=tuple(sys.intern(item) for item in value.co_varnames),
+            co_freevars=tuple(sys.intern(item) for item in value.co_freevars),
+            co_cellvars=tuple(sys.intern(item) for item in value.co_cellvars),
+            co_filename=sys.intern(value.co_filename), co_name=sys.intern(value.co_name),
+            co_qualname=sys.intern(value.co_qualname))
+    if kind is tuple:
+        return tuple(_canonical_constant(item) for item in value)
+    if kind is frozenset:
+        return frozenset(_canonical_constant(item) for item in value)
+    if kind is slice:
+        return slice(_canonical_constant(value.start), _canonical_constant(value.stop),
+                     _canonical_constant(value.step))
+    if kind is str:
+        return sys.intern(value)
+    if kind is bytes:
+        return memoryview(value).tobytes()
+    if kind is int:
+        return int(str(value))
+    if kind is float:
+        return struct.unpack('d', struct.pack('d', value))[0]
+    if kind is complex:
+        return complex(value.real, value.imag)
+    return value  # None, bool and Ellipsis are immutable singletons.
+
+
+def _compiled_bytes(filename, data):
+    code = _canonical_constant(compile(data, str(filename), 'exec', dont_inherit=True, optimize=sys.flags.optimize))
+    return (importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00'
+            + importlib.util.source_hash(data) + marshal.dumps(code))
+
+
+def verify_bytes(files, sources, digest, bound, *, recompile=True, identity=None):
+    """Pure verifier; executable bytes never make a round trip through tmp."""
+    raw = files[MANIFEST]
     if bound != _digest(raw):
         raise ValueError('bytecode manifest digest is missing or changed')
     manifest = json.loads(raw)
-    if manifest['format'] != 2 or manifest['interpreter'] != _identity():
+    expected_identity = _identity() if identity is None else identity
+    if manifest['format'] != 2 or manifest['interpreter'] != expected_identity:
         raise ValueError('bytecode interpreter differs from this install')
     if manifest['runtime_digest'] != digest:
         raise ValueError('bytecode folder runtime digest differs from source')
@@ -176,24 +290,85 @@ def verify_artifacts(cache, sources, digest, bound):
     if set(entries) != set(sources):
         raise ValueError('bytecode source inventory differs from this install')
     expected = {MANIFEST} | {_digest(key.encode()) + '.pyc' for key in entries}
-    if set(os.listdir(cache)) != expected:
+    if set(files) != expected:
         raise ValueError('bytecode folder has missing or foreign files')
     verified = {}
     for key, entry in entries.items():
         source, data = sources[key]
         if _digest(data) != entry['source']:
             raise ValueError('bytecode source digest changed')
-        code = _read(cache / (_digest(key.encode()) + '.pyc'))
-        if (_digest(code) != entry['bytecode'] or code[:4] != importlib.util.MAGIC_NUMBER
+        code = files[_digest(key.encode()) + '.pyc']
+        if (_digest(code) != entry['bytecode'] or code[:4].hex() != expected_identity['magic']
                 or code[4:8] != b'\x03\x00\x00\x00'
                 or code[8:16] != importlib.util.source_hash(data)):
             raise ValueError('bytecode digest or source hash changed')
-        # A matching header/hash is insufficient if the marshal payload is broken.
-        import types
-        if not isinstance(marshal.loads(code[16:]), types.CodeType):
-            raise ValueError('bytecode payload is not executable code')
+        if recompile and code != _compiled_bytes(source, data):
+            raise ValueError('bytecode differs from fresh compilation of verified source: ' + key)
         verified[str(source)] = (entry['source'], code)
     return verified
+
+
+def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False):
+    """Exact allowed cache files, vouched for by install records OUTSIDE the copy.
+
+    Inactive interpreter folders remain immutable. Their complete bytes must still
+    match their external records; only the current interpreter is executable.
+    """
+    root = Path(root)
+    digest = runtime_digest(root)
+    parent = root / FOLDER
+    _read(parent, directory=True)
+    if set(os.listdir(parent)) != {digest}:
+        raise ValueError('bytecode container has foreign source folders')
+    version = parent / digest
+    _read(version, directory=True)
+    allowed = set()
+    bounds = set()
+    keys = os.listdir(version)
+    if not allow_missing_interpreter and interpreter_key() not in keys:
+        raise ValueError('bytecode interpreter folder is missing')
+    binding = json.loads(_source_bytes(root / 'runtime-binding.json'))
+    for key in keys:
+        cache = version / key
+        _read(cache, directory=True)
+        _read(install_record_path(root, key).parent, directory=True)
+        record = json.loads(_read(install_record_path(root, key), readonly=False))
+        if record != dict(binding, bytecode_digest=record.get('bytecode_digest')):
+            raise ValueError('bytecode trusted install record differs from source binding')
+        bound = record['bytecode_digest']
+        files = {name: _read(cache / name) for name in os.listdir(cache)}
+        raw = files[MANIFEST]
+        manifest = json.loads(raw)
+        identity = manifest['interpreter']
+        if (key != interpreter_key(identity) or _digest(raw) != bound
+                or manifest['format'] != 2 or manifest['runtime_digest'] != digest):
+            raise ValueError('bytecode trusted install record or interpreter changed')
+        entries = manifest['entries']
+        if set(files) != {MANIFEST} | {_digest(name.encode()) + '.pyc' for name in entries}:
+            raise ValueError('bytecode folder has missing or foreign files')
+        required = {'r:' + name for name in runtime_contents(root) if name.endswith('.py')}
+        if {name for name in entries if name.startswith('r:')} != required:
+            raise ValueError('bytecode source inventory differs from release')
+        for name, entry in entries.items():
+            if name.startswith('s:') and key != interpreter_key():
+                previous_source = Path(name[2:])
+                if (not previous_source.is_absolute() or '..' in previous_source.parts
+                        or not name.endswith('.py') or 'site-packages' in previous_source.parts):
+                    raise ValueError('foreign inactive standard library bytecode')
+            else:
+                _source(root, name)
+            if _digest(files[_digest(name.encode()) + '.pyc']) != entry['bytecode']:
+                raise ValueError('bytecode digest changed')
+        if key == interpreter_key():
+            sources = {name: (_source(root, name), _source_bytes(_source(root, name))) for name in entries}
+            verify_bytes(files, sources, digest, bound, recompile=recompile)
+        bounds.add(bound)
+        allowed.update((Path(FOLDER) / digest / key / name).as_posix() for name in files)
+    if not keys:
+        raise ValueError('bytecode interpreter folders are missing')
+    if json.loads(_source_bytes(root / 'install-manifest.json')).get('bytecode_digest') not in bounds:
+        raise ValueError('bytecode in-copy manifest differs from trusted install records')
+    return allowed
 
 
 def bind_artifacts(compiled, digest):
@@ -204,15 +379,17 @@ def bind_artifacts(compiled, digest):
     return compiled
 
 
-def _load(root, *, check_location=True):
+def _load(root, *, check_location=True, recompile=False):
     root = Path(root)
     if check_location and _location_problem(root):
         raise ValueError('bytecode location is project-writable or untrusted')
+    root = Path(os.path.realpath(root))
     _read(root / FOLDER, directory=True)
     digest = runtime_digest(root)
-    cache = root / FOLDER / digest
+    _read(root / FOLDER / digest, directory=True)
+    cache = root / FOLDER / digest / interpreter_key()
     raw = _read(cache / MANIFEST)
-    bound = json.loads(_read(root / 'install-manifest.json', readonly=False))
+    bound = _bound(root, digest)
     manifest = json.loads(raw)
     sources = {key: (_source(root, key), _source_bytes(_source(root, key)))
                for key in manifest['entries']}
@@ -220,13 +397,13 @@ def _load(root, *, check_location=True):
     required = {'r:' + name for name in runtime_contents(root) if name.endswith('.py')}
     if not required <= set(sources):
         raise ValueError('bytecode source inventory is incomplete')
-    return verify_artifacts(cache, sources, digest, bound.get('bytecode_digest'))
+    return verify_artifacts(cache, sources, digest, bound, recompile=recompile)
 
 
-def problem(root, *, check_location=True):
+def problem(root, *, check_location=True, recompile=True):
     """Plain verification reason; None means the bound cache is safe to consume."""
     try:
-        _load(root, check_location=check_location)
+        _load(root, check_location=check_location, recompile=recompile)
     except FileNotFoundError:
         return 'bytecode folder or file for this source digest is missing'
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, EOFError, StopIteration, SyntaxError) as error:
@@ -292,12 +469,10 @@ def artifacts(sources):
     entries = {}
     result = {}
     for key, (filename, data) in sorted(sources.items()):
-        cache_key = (key, _digest(data), str(filename), sys.flags.optimize)
+        cache_key = (key, _digest(data), str(filename), interpreter_key())
         pyc = _STDLIB_COMPILED.get(cache_key) if key.startswith('s:') else None
         if pyc is None:
-            code = compile(data, str(filename), 'exec', dont_inherit=True, optimize=sys.flags.optimize)
-            pyc = (importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00'
-                   + importlib.util.source_hash(data) + marshal.dumps(code))
+            pyc = _compiled_bytes(filename, data)
             if key.startswith('s:'):
                 _STDLIB_COMPILED[cache_key] = pyc
         result[_digest(key.encode()) + '.pyc'] = pyc
@@ -328,8 +503,9 @@ def build(root, *, include_stdlib=True, filename_root=None):
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError('bytecode install root must be a real directory')
+    diagnostic = Path(filename_root) if filename_root is not None else Path(os.path.realpath(root))
     sources = {'r:' + path.relative_to(root).as_posix():
-               ((Path(filename_root) / path.relative_to(root)) if filename_root is not None else path, _source_bytes(path))
+               (diagnostic / path.relative_to(root), _source_bytes(path))
                for path in root.rglob('*.py')
                if FOLDER not in path.parts and '__pycache__' not in path.parts}
     if include_stdlib:
@@ -344,7 +520,11 @@ def build(root, *, include_stdlib=True, filename_root=None):
     try:
         parent.mkdir(mode=0o700, exist_ok=True)
         _read(parent, directory=True)
-        destination = parent / digest
+        version = parent / digest
+        made_version = not os.path.lexists(version)
+        version.mkdir(mode=0o700, exist_ok=True)
+        _read(version, directory=True)
+        destination = version / interpreter_key()
         if os.path.lexists(destination):
             verify_artifacts(destination, sources, digest, bound)
             return bound
@@ -358,6 +538,11 @@ def build(root, *, include_stdlib=True, filename_root=None):
             os.rename(staged, destination)
         return bound
     except BaseException:
+        if 'made_version' in locals() and made_version:
+            try:
+                version.rmdir()
+            except OSError:
+                pass
         if made_parent:
             try:
                 parent.rmdir()

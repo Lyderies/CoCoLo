@@ -4074,13 +4074,13 @@
  },
  "S13H-1": {
   "checks": [
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_install_cache_is_local_even_without_gitignore"
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_install_cache_is_local_even_without_gitignore",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact"
   ],
   "source": "tests/requirements/s13h.json#S13H-1",
   "statement": "## S13H-1 \u2014 Install once and bind bytecode\n\nInstall/update compiles every shipped runtime Python source and the trusted interpreter standard library into .cocolo-bytecode inside the install. Directories are owner-owned 0700; files are owner-owned 0400 or 0444. A manifest records interpreter identity, source SHA-256 and bytecode SHA-256; the install manifest binds its digest. The release runtime digest covers the compiler/loader source and shipped source set. Protected copies compile after publication at their final path. Updates rebuild and removal deletes the folder. Compiled artifacts are local to the install and are never included in project commits, even when an ignore file is absent."
@@ -4098,6 +4098,7 @@
    "codex:tests.test_owner_backup_streamed.OwnerBackupStreamedTests.test_F3_2_the_copy_is_written_by_this_clones_package_in_an_isolated_python",
    "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_host_and_deferred_imports_ignore_planted_and_stale_bytecode",
    "codex:tests.test_project_start.StartTests.test_E2c_5_the_child_is_the_copy_s_entry_with_isolation_flags_and_a_bare_environment",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_all_interpreter_entries_bootstrap_before_nonbootstrap_imports",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_auxiliary_interpreters_use_source_only_bootstrap_flags",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import",
@@ -4116,8 +4117,7 @@
    "root:test_setup_wizard_direct.WizardDirectTests.test_full_run_leaves_no_bytecode_quotes_commands_and_cleans_up",
    "root:test_setup_wizard_git.GitToolTests.test_the_commit_runs_as_the_installers_git_tool_process",
    "root:test_setup_wizard_source.WizardSourceTests.test_every_python_the_wizard_starts_is_isolated",
-   "root:test_setup_wizard_source.WizardSourceTests.test_the_builders_add_the_isolation_flags_and_gits_safety_settings",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports"
+   "root:test_setup_wizard_source.WizardSourceTests.test_the_builders_add_the_isolation_flags_and_gits_safety_settings"
   ],
   "source": "tests/requirements/s13h.json#S13H-2",
   "statement": "## S13H-2 \u2014 Verified reads without writes\n\nAll product entry points, including CLI, project host, collector, hooks and helper children, bootstrap with -I -B -S -X pycache_prefix=/dev/null. These bootstrap flags remain deliberate: CPython cannot read a planted cache before verification, and -B prohibits runtime writes. A source-loaded verified loader then reads bytecode ONLY from the install-local folder; it consumes verified bytes directly, without enabling normal cache lookup or writing. Deferred imports receive the same validation. Trusted standard library modules imported after bootstrap also use this loader. No product interpreter writes caches, including when run without the wrapper flags."
@@ -4125,30 +4125,162 @@
  "S13H-3": {
   "checks": [
    "codex:tests.test_project_host_start_cost.ProjectHostStartCostTests.test_host_and_deferred_imports_ignore_planted_and_stale_bytecode",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_installer_verify_checks_every_cache_ancestor_mode",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_planted_matching_name_cache_is_ignored_and_deferred_source_is_rechecked",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_cannot_supply_its_own_bytecode_trust_policy",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_writable_and_symlinked_ancestors_never_activate",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_interpreter_uses_verified_bytes_and_never_compiles_or_writes",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_cannot_supply_its_own_bytecode_trust_policy"
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_self_consistent_foreign_payload_is_not_a_fresh_compile"
   ],
   "source": "tests/requirements/s13h.json#S13H-3",
   "statement": "## S13H-3 \u2014 Fail closed to source\n\nChoice: any missing, stale, tampered, foreign, wrong-interpreter, wrong-owner, writable, symlinked or project-writable bytecode folder is ignored in its entirety and execution uses source with ordinary cache reads and writes disabled. Every cache/source digest and exact cache inventory is checked before activation. The loader keeps verified bytecode bytes in memory and rechecks source digests before deferred imports, so changes after validation cannot substitute executable bytes. Project/temporary paths are never trusted cache roots. Verify reports the plain bytecode problem. Source-only development and historical installs remain runnable."
  },
  "S13H-4": {
   "checks": [
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_all_interpreter_entries_bootstrap_before_nonbootstrap_imports",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback"
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact"
   ],
   "source": "tests/requirements/s13h.json#S13H-4",
   "statement": "## S13H-4 \u2014 Lifecycle and evidence\n\nInstaller verify and protected-copy verification check the bound manifest, permissions, complete file inventory, interpreter and source/bytecode digests. Setup creates a cache for its trusted release and protected runtime copies. Update recompiles; uninstall removes the cache without following symlinks. Tests exercise executable planted matching-name pyc, tampering, stale source, missing/foreign files, owner/mode, directory/file symlinks, a project-writable root and deferred imports; real interpreters are limited to executable properties. Measure Mac host/collector/CLI startup imports before/after under scripts/run_measurement.py, report bootstrap compilation separately and prove no per-start runtime compilation or cache writes. Existing literal flag pins are reinterpreted as bootstrap safety assertions, documented individually; no assertion may be weakened to fit implementation."
+ },
+ "S13H-S1": {
+  "checks": [
+   "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
+   "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_seatbelt_copy_write_access_cannot_rewrite_external_install_record",
+   "codex:tests.test_host_commands.ProtectedCopyTests.test_copy_reuses_source_and_adds_an_interpreter_folder_on_python_upgrade",
+   "codex:tests.test_host_commands.ProtectedCopyTests.test_launch_refuses_self_consistent_planted_copy_and_unknown_cache_files",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_fresh_compile_bytes_are_independent_of_other_compilations",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_self_consistent_foreign_payload_is_not_a_fresh_compile"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S1",
+  "statement": "## S13H-S1 \u2014 Executed bytes belong to the release (MED-1)\n\nInstaller verify and every setup/build reuse independently freshly compile each verified source with deterministic filenames, flags and marshal serialization and compare the complete pyc bytes. A matching header, source hash, manifest and in-copy bytecode_digest never suffice. The copy's name is the digest of every file it runs in S13H form: it binds every runtime source and the compiler/loader; every executed pyc is the deterministic compilation of that verified source. Protected-copy bytecode_digest is also recorded outside the launch copy, in a trusted install record carrying its existing project, source digest, version and clone binding. Launch checks that external binding and the exact manifest-enumerated inventory, including all files/directories under .cocolo-bytecode, refusing extra/unknown entries. Launch reads verified bytes without per-start compilation; tampering with pyc plus both in-copy manifests cannot authorize execution."
+ },
+ "S13H-S2": {
+  "checks": [
+   "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_installer_verify_checks_every_cache_ancestor_mode",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_verification_never_round_trips_through_tmp"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S2",
+  "statement": "## S13H-S2 \u2014 Descriptor-only verification (LOW-1)\n\nInstaller verification consumes bytes read into memory from pinned no-follow descriptors, checking owner, type and permissions on those same descriptors. No verification round trip copies executable bytes to system tmp or rereads them by path. Setup verifies staged bytes before publishing through the pinned parent."
+ },
+ "S13H-S3": {
+  "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_hidden_home_projects_are_never_bytecode_roots",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_hidden_project_with_clone_shaped_subfolders_is_not_a_trusted_clone",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_protected_container_shape_is_accepted_without_tmp_probe",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_registered_project_cannot_acquire_clone_location_trust"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S3",
+  "statement": "## S13H-S3 \u2014 Project exclusion (LOW-2)\n\nNo project path is trusted for bytecode, including .dotfiles or .config projects under hidden home folders and projects under otherwise trusted prefixes. Bootstrap rejects any runtime within a git worktree or a registered project; location decisions never execute project-supplied policy. Only protected launch containers and the trusted installing clone named by an external trusted install binding may activate installed caches, subject to project exclusion and safe ancestors; a lookalike clone path does not confer trust."
+ },
+ "S13H-S4": {
+  "checks": [
+   "codex:tests.test_host_commands.ProtectedCopyTests.test_copy_reuses_source_and_adds_an_interpreter_folder_on_python_upgrade",
+   "codex:tests.test_host_commands.ProtectedCopyTests.test_launch_refuses_self_consistent_planted_copy_and_unknown_cache_files",
+   "codex:tests.test_host_commands.ProtectedCopyTests.test_python_upgrade_preserves_copy_when_old_stdlib_paths_are_foreign",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_interpreter_upgrade_gets_a_new_immutable_folder_automatically"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S4",
+  "statement": "## S13H-S4 \u2014 Interpreter-local immutable folders (LOW-3)\n\nAll compile, reuse, verify, activation, update and cleanup paths select .cocolo-bytecode/<source-digest>/<interpreter-key> consistently. Changing Python version, magic, executable or optimization creates and verifies a new folder automatically, including in an existing protected copy, preserving any running predecessor's folder. Same-interpreter damaged folders still refuse reuse; no manual deletion is required for a Python upgrade."
+ },
+ "S13H-S5": {
+  "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_darwin_temp_root_uses_confstr_without_getconf_or_probe",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_protected_container_shape_is_accepted_without_tmp_probe",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_start_helpers_never_probe_tmp_even_without_tmpdir",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_start_location_check_never_probes_tmp"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S5",
+  "statement": "## S13H-S5 \u2014 Probe-free starts (LOW-4)\n\nThe start path never calls tempfile.gettempdir or creates a temporary probe. Temporary-root rejection uses fixed /tmp and /var/tmp, the configured TMPDIR and Darwin's user-temp confstr where available, without writing a probe."
+ },
+ "S13H-U1": {
+  "checks": [
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_published_same_digest_is_reused_or_refused_never_rewritten",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_interpreter_upgrade_gets_a_new_immutable_folder_automatically"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-U1",
+  "statement": "## S13H-U1 \u2014 Immutable runtime identity\n\nBytecode lives in .cocolo-bytecode/<runtime-source-digest>/<interpreter-key>/ inside each install or protected launch copy. The source key is computed from that version\u2019s complete runtime source/data set; the interpreter key binds the canonical executable, complete version, magic and optimization. A Python upgrade automatically prepares a new immutable interpreter folder without removing or rewriting the prior folder. A published folder is never overwritten in place; a same-digest valid folder is reused and a damaged one refuses update plainly."
+ },
+ "S13H-U2": {
+  "checks": [
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_declined_records_upgrade_creates_no_prepared_folders",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_preparation_command_requires_explicit_apply_before_opening_target",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_published_same_digest_is_reused_or_refused_never_rewritten",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-U2",
+  "statement": "## S13H-U2 \u2014 Prepare before switching\n\nUpdate compiles and independently verifies the complete new folder before changing installed source, manifest, authorization or stopping a predecessor. A compile or verification failure stops with a plain bytecode reason and leaves the prior install and service unchanged. Temporary or half-built folders are never activated; failed preparation removes its temporary output."
+ },
+ "S13H-U3": {
+  "checks": [
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-U3",
+  "statement": "## S13H-U3 \u2014 Predecessor lifetime and cleanup\n\nDuring B4t idle or active-child takeover the predecessor uses its own launch copy and its own digest folder until proven stopped. Lifetime pins and predecessor stop proof protect older copies, including archived releases without lifetime pins. Cleanup at update completion or a later health/setup pass removes only proven-unused old copies/folders; retained or unremovable leftovers are reported in plain language."
+ },
+ "S13H-U4": {
+  "checks": [
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-U4",
+  "statement": "## S13H-U4 \u2014 Version-local execution\n\nEvery interpreter derives its cache selection from its own source digest, never the newest installed folder. Rollback, refused newer stores, runtime-floor refusal and archived releases read only their own digest folder or source. A folder/source identity mismatch fails closed to source; old source-only releases remain supported."
+ },
+ "S13H-U5": {
+  "checks": [
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-U5",
+  "statement": "## S13H-U5 \u2014 Verify and uninstall\n\nVerify checks the installed source version\u2019s digest folder and reports its exact bytecode fault. Uninstall removes all install-local CoCoLo bytecode versions and temporary folders without following symlinks; protected copies still obey proven-stop cleanup."
+ },
+ "S13H-U6": {
+  "checks": [
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source",
+   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-U6",
+  "statement": "## S13H-U6 \u2014 Update evidence\n\nExecutable tests cover idle-predecessor update, active-child B4t-0 takeover, mid-update compilation failure, tampered new artifacts, immutable version folders, and removal only after stop. Native socket/sandbox tests remain executable and are listed for primary rerun when this builder cannot run them."
  },
  "S13d-1": {
   "checks": [
@@ -5743,83 +5875,5 @@
   ],
   "source": "tests/requirements/usage-recheck.json#UX-HCU-1",
   "statement": "### UX-HCU-1 - host_client_unknown says what to do (LOW)\n\nThe refusal `host_client_unknown` gets its own next step: run the command from the Claude Code or Codex session\nthat is the project's host (or name a host that is running there). It does not say to run learning-status.\n**Acceptance:** `refusal_steps.next_step('host_client_unknown')` names the host session and not learning-status."
- },
- "S13H-U1": {
-  "checks": [
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_published_same_digest_is_reused_or_refused_never_rewritten",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source"
-  ],
-  "source": "tests/requirements/s13h.json#S13H-U1",
-  "statement": "## S13H-U1 \u2014 Immutable runtime identity\n\nBytecode lives in .cocolo-bytecode/<runtime-source-digest>/ inside each install or protected launch copy. The key is the runtime digest, computed from that version\u2019s complete runtime source/data set. A published folder is never overwritten in place; a same-digest valid folder is reused and a damaged one refuses update plainly."
- },
- "S13H-U2": {
-  "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_declined_records_upgrade_creates_no_prepared_folders",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_preparation_command_requires_explicit_apply_before_opening_target",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_published_same_digest_is_reused_or_refused_never_rewritten",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
-  ],
-  "source": "tests/requirements/s13h.json#S13H-U2",
-  "statement": "## S13H-U2 \u2014 Prepare before switching\n\nUpdate compiles and independently verifies the complete new folder before changing installed source, manifest, authorization or stopping a predecessor. A compile or verification failure stops with a plain bytecode reason and leaves the prior install and service unchanged. Temporary or half-built folders are never activated; failed preparation removes its temporary output."
- },
- "S13H-U3": {
-  "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch"
-  ],
-  "source": "tests/requirements/s13h.json#S13H-U3",
-  "statement": "## S13H-U3 \u2014 Predecessor lifetime and cleanup\n\nDuring B4t idle or active-child takeover the predecessor uses its own launch copy and its own digest folder until proven stopped. Lifetime pins and predecessor stop proof protect older copies, including archived releases without lifetime pins. Cleanup at update completion or a later health/setup pass removes only proven-unused old copies/folders; retained or unremovable leftovers are reported in plain language."
- },
- "S13H-U4": {
-  "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source"
-  ],
-  "source": "tests/requirements/s13h.json#S13H-U4",
-  "statement": "## S13H-U4 \u2014 Version-local execution\n\nEvery interpreter derives its cache selection from its own source digest, never the newest installed folder. Rollback, refused newer stores, runtime-floor refusal and archived releases read only their own digest folder or source. A folder/source identity mismatch fails closed to source; old source-only releases remain supported."
- },
- "S13H-U5": {
-  "checks": [
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source"
-  ],
-  "source": "tests/requirements/s13h.json#S13H-U5",
-  "statement": "## S13H-U5 \u2014 Verify and uninstall\n\nVerify checks the installed source version\u2019s digest folder and reports its exact bytecode fault. Uninstall removes all install-local CoCoLo bytecode versions and temporary folders without following symlinks; protected copies still obey proven-stop cleanup."
- },
- "S13H-U6": {
-  "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source",
-   "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover"
-  ],
-  "source": "tests/requirements/s13h.json#S13H-U6",
-  "statement": "## S13H-U6 \u2014 Update evidence\n\nExecutable tests cover idle-predecessor update, active-child B4t-0 takeover, mid-update compilation failure, tampered new artifacts, immutable version folders, and removal only after stop. Native socket/sandbox tests remain executable and are listed for primary rerun when this builder cannot run them."
  }
 }
