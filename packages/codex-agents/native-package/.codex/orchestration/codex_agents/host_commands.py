@@ -36,6 +36,7 @@ values that would move them (``cli._require_own_roots``).
 from __future__ import annotations
 
 import contextlib
+import bytecode_runtime
 import fcntl
 import hashlib
 import json
@@ -425,16 +426,46 @@ def _runtime_contents(root: Path) -> dict[str, bytes]:
     """This package's runtime files (RUNTIME_FILES, a constant) as they sit under `root`."""
 
     contents: dict[str, bytes] = {}
-    for relative in RUNTIME_FILES:
-        content = _read_nofollow(root, ORCHESTRATION_PREFIX + relative, MAX_RUNTIME_FILE_BYTES)
-        if content is None:
-            raise HostCommandError("an installed runtime file is missing")
-        contents[relative] = content
+    # Pin each source directory once per verification. A launch still reads and
+    # hashes every file, without reopening the same ancestors for every module.
+    directories = {}
+    try:
+        directories[''] = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        for relative in RUNTIME_FILES:
+            parts = PurePosixPath(ORCHESTRATION_PREFIX + relative).parts
+            parent = ''
+            for part in parts[:-1]:
+                child = parent + '/' + part if parent else part
+                if child not in directories:
+                    directories[child] = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                                 dir_fd=directories[parent])
+                parent = child
+            descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=directories[parent])
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise HostCommandError('a runtime file is not a regular file')
+                chunks, size = [], 0
+                while chunk := os.read(descriptor, 1_048_576):
+                    size += len(chunk)
+                    if size > MAX_RUNTIME_FILE_BYTES:
+                        raise HostCommandError('a runtime file is too large')
+                    chunks.append(chunk)
+                contents[relative] = b''.join(chunks)
+            finally:
+                os.close(descriptor)
+    except FileNotFoundError:
+        raise HostCommandError('an installed runtime file is missing') from None
+    except OSError:
+        raise HostCommandError('a runtime file is a symlink or unavailable') from None
+    finally:
+        for descriptor in reversed(tuple(directories.values())):
+            os.close(descriptor)
     return contents
 
 
 def unexpected_entries(
-    base: Path, files: set[str], *, ignore_finder: bool = False, limit: int = 64, ignore_local_bytecode: bool = False
+    base: Path, files: set[str], *, ignore_finder: bool = False, limit: int = 64
 ) -> list[str]:
     """The entries under `base` other than `files` and the directories that hold them.
 
@@ -451,10 +482,6 @@ def unexpected_entries(
     found: list[str] = []
     for current, subdirectories, names in os.walk(base, followlinks=False):
         here = Path(current).relative_to(base)
-        cache_names = {".cocolo-bytecode", ORCHESTRATION_PREFIX + ".cocolo-bytecode"}
-        if ignore_local_bytecode:
-            subdirectories[:] = [name for name in subdirectories if (here / name).as_posix() not in cache_names]
-            names = [name for name in names if (here / name).as_posix() not in cache_names]
         for name in sorted(subdirectories):
             relative = (here / name).as_posix()
             if os.path.islink(Path(current, name)) or relative not in directories:
@@ -488,7 +515,15 @@ def project_extra_files(root: Path, also_allowed: set[str] | None = None) -> lis
     """
 
     allowed = {*RUNTIME_FILES, *PACKAGE_DATA_FILES, *PROJECT_FILES, *(also_allowed or ())}
-    return unexpected_entries(root / ".codex" / "orchestration", allowed, ignore_finder=True, ignore_local_bytecode=True)
+    allowed.update(installed_bytecode_files(root))
+    return unexpected_entries(root / ".codex" / "orchestration", allowed, ignore_finder=True)
+
+
+def installed_bytecode_files(root: Path) -> set[str]:
+    try:
+        return bytecode_runtime.installed_inventory(Path(root) / '.codex/orchestration')
+    except (OSError, ValueError, KeyError, TypeError, EOFError):
+        return set()  # The exact-file walk reports the unverified cache as extra.
 
 
 def _project_holds_extra_files(root: Path) -> bool:
@@ -672,7 +707,7 @@ def runtime_copy_problem(
         import bytecode_runtime
         cache_files = bytecode_runtime.copy_inventory(copy / '.codex/orchestration',
                          recompile=check_bytecode, allow_missing_interpreter=_allow_missing_interpreter,
-                         bytecode_digest=_bytecode_digest)
+                         bytecode_digest=_bytecode_digest, contents=ours)
         if _unexpected_entries(copy, _copy_files() | {ORCHESTRATION_PREFIX + name for name in cache_files}):
             return "the runtime copy holds files it should not, such as bytecode"
         if _candidate is not None:

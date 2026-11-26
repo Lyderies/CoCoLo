@@ -384,7 +384,7 @@ def _runtime_bundle() -> dict[str, bytes]:
     source = NATIVE_PACKAGE / RUNTIME_RELATIVE
     files: dict[str, bytes] = {}
     for path in sorted(source.rglob("*")):
-        if "__pycache__" in path.parts or path.name == ".DS_Store":
+        if "__pycache__" in path.parts or ".cocolo-bytecode" in path.parts or path.name == ".DS_Store":
             continue
         if path.is_symlink():
             raise AttestError("this setup's own package copy contains a symbolic link")
@@ -503,6 +503,7 @@ def check_project_runtime(project: Path) -> None:
                 raise AttestError(f"{lead}: {relative} differs from this setup's copy, {RUNTIME_ADVICE}")
         prefix = RUNTIME_RELATIVE.as_posix() + "/"
         allowed = {relative.removeprefix(prefix) for relative in bundle} | set(PROJECT_FILES)
+        allowed.update(clone_module('host_commands').installed_bytecode_files(project))
         if _unexpected_entry(root_fd, RUNTIME_RELATIVE.as_posix(), allowed):
             raise AttestError(f"{lead}: {RUNTIME_RELATIVE.as_posix()} holds a file, folder or link the "
                               f"package does not install (such as bytecode or an extra module), "

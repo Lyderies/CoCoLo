@@ -20,8 +20,10 @@ root = pathlib.Path(sys.argv[1]); entry = sys.argv[2]; mode = sys.argv[3]
 counts = {'bootstrap': 0, 'entry': 0, 'runtime_imports': 0}
 phase = 'bootstrap'
 def audit(event, args):
-    if event == 'compile' and isinstance(args[1], str) and args[1].startswith(str(root)):
-        key = 'bootstrap' if phase == 'bootstrap' else ('entry' if args[1] == str(root / entry) else 'runtime_imports')
+    if (event == 'compile' and isinstance(args[1], str) and pathlib.Path(args[1]).is_absolute()
+            and (root.resolve() in pathlib.Path(args[1]).resolve().parents
+                 or pathlib.Path(args[1]).resolve() == (root / entry).resolve())):
+        key = 'bootstrap' if phase == 'bootstrap' else ('entry' if pathlib.Path(args[1]).resolve() == (root / entry).resolve() else 'runtime_imports')
         counts[key] += 1
 sys.addaudithook(audit)
 if mode == 'after':
@@ -31,22 +33,41 @@ if mode == 'after':
     # All owner/mode/digest/inventory and interpreter checks still execute unchanged.
     namespace['_location_problem'] = lambda root: None
     assert namespace['activate'](root) is None
-sys.path.append(str(root)); sys.argv = [str(root / entry), '--help']
+sys.path.append(str(root)); path = root / entry
+sys.argv = [str(path), '--help']
 phase = 'runtime'
 with contextlib.redirect_stdout(io.StringIO()):
-    namespace = runpy.run_path(str(root / entry), run_name='s13h_measure_entry')
-    try: namespace['main']()
-    except SystemExit as error: assert error.code == 0
+    if entry.startswith('codex_agents/'):
+        namespace = runpy.run_module(entry[:-3].replace('/', '.'), run_name='s13h_measure_entry', alter_sys=True)
+    else:
+        namespace = runpy.run_path(str(path), run_name='s13h_measure_entry')
+    if entry not in ('codex_agents/process_tree.py', 'codex_agents/signature_process.py'):
+        try:
+            if entry.endswith('setup-wizard.py'): namespace['main'](['--help'])
+            else: namespace.get('main', namespace.get('_main'))()
+        except SystemExit as error: assert error.code == 0
 print(json.dumps(counts))
 '''
+
+
+def cache_snapshot(root, bc):
+    cache = root / bc.FOLDER
+    return {str(path.relative_to(root)): (path.stat().st_mtime_ns, path.stat().st_mode,
+                                          bc._digest(path.read_bytes()) if path.is_file() else None)
+            for path in (cache, *cache.rglob('*'))}
 
 
 def main():
     repo = Path(__file__).resolve().parents[1]
     source = repo / 'packages/codex-agents/native-package/.codex/orchestration'
     with tempfile.TemporaryDirectory(prefix='s13h-') as temporary:
-        root = Path(temporary) / '.codex/orchestration'
+        fixture = Path(temporary) / 'clone'
+        root = fixture / 'packages/codex-agents/native-package/.codex/orchestration'
         shutil.copytree(source, root, ignore=shutil.ignore_patterns('__pycache__', '.cocolo-bytecode', 'install-manifest.json'))
+        shutil.copytree(repo / 'scripts', fixture / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copytree(repo / 'packages/codex-agents/scripts', fixture / 'packages/codex-agents/scripts',
+                        ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copyfile(source.parent.parent / 'VERSION', root.parent.parent / 'VERSION')
         spec = importlib.util.spec_from_file_location('bc', root / 'bytecode_runtime.py')
         bc = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(bc)
@@ -57,9 +78,15 @@ def main():
         report = {'platform': sys.platform, 'python': sys.version, 'build_seconds': build_seconds,
                   'scope': 'fresh isolated --help starts; imports and argument parser, not socket readiness',
                   'fixture': 'temporary copy; only location policy injected to permit sandbox-owned fixture', 'starts': {}}
-        before_files = {str(p.relative_to(root)): (p.stat().st_mtime_ns, bc._digest(p.read_bytes()))
-                        for p in (root / bc.FOLDER).iterdir()}
-        for entry in ('project_host.py', 'collector_host.py', 'cli.py'):
+        before_files = cache_snapshot(root, bc)
+        entries = ('project_host.py', 'collector_host.py', 'cli.py', 'learning_hook.py',
+                   'codex_agents/core_api.py', 'codex_agents/egress_proxy.py',
+                   'codex_agents/process_tree.py', 'codex_agents/signature_process.py',
+                   '../../../scripts/install.py', '../../../scripts/backup_installed_project.py',
+                   '../../../../../scripts/install.py', '../../../../../scripts/attest.py',
+                   '../../../../../scripts/setup-wizard.py')
+        report['helper_scope'] = 'process_tree and signature_process import only; no watchdog or signature operation'
+        for entry in entries:
             report['starts'][entry] = {}
             for mode in ('before', 'after'):
                 rows = []
@@ -67,11 +94,12 @@ def main():
                     begun = time.perf_counter()
                     done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
                                            '-c', PROGRAM, str(root), entry, mode], env={'PATH': os.defpath},
-                                          capture_output=True, text=True, timeout=20, check=True)
+                                          capture_output=True, text=True, timeout=20)
+                    if done.returncode:
+                        raise RuntimeError(entry + ' ' + mode + ': ' + done.stderr)
                     rows.append({'seconds': time.perf_counter() - begun, 'compiles': json.loads(done.stdout)})
                 report['starts'][entry][mode] = {'median_seconds': statistics.median(r['seconds'] for r in rows), 'samples': rows}
-        after_files = {str(p.relative_to(root)): (p.stat().st_mtime_ns, bc._digest(p.read_bytes()))
-                       for p in (root / bc.FOLDER).iterdir()}
+        after_files = cache_snapshot(root, bc)
         assert before_files == after_files
         report['cache_unchanged'] = True
         for entry in report['starts'].values():

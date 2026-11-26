@@ -47,6 +47,7 @@ from codex_agents.host_commands import (  # noqa: E402
     HostCommandError,
     interpreter_path,
     project_extra_files,
+    installed_bytecode_files,
 )
 from codex_agents.learning_engine import (  # noqa: E402
     validate_operational_check_configuration_input,
@@ -490,7 +491,7 @@ def _local_conflicts(target: Target, manifest: dict | None) -> list[str]:
 ORCHESTRATION_PREFIX = ".codex/orchestration/"
 
 
-def orchestration_extras(target: TargetRoot, manifest: dict | None) -> list[str]:
+def orchestration_extras(target: TargetRoot, manifest: dict | None, candidate_files=None) -> list[str]:
     """Entries in the project's `.codex/orchestration` that no install puts there.
 
     Allowed: this package's runtime and data files, the project's own files, and files
@@ -504,6 +505,22 @@ def orchestration_extras(target: TargetRoot, manifest: dict | None) -> list[str]
         for relative in (manifest or {}).get("files", {})
         if relative.startswith(ORCHESTRATION_PREFIX)
     }
+    if candidate_files is not None:
+        sources, compiled, digest, bound = _prepare_bytecode(target, candidate_files)
+        cache = MANIFEST_PATH.parent / bytecode_runtime.FOLDER / digest / bytecode_runtime.interpreter_key()
+        if os.path.lexists(target.path / cache):
+            parent, name = _open_parent_fd(target, cache.as_posix())
+            try:
+                descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+                try:
+                    _verify_bytecode_fd(descriptor, sources, digest, bound)
+                except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
+                    raise InstallError('bytecode verification failed: ' + str(error)) from None
+                finally:
+                    os.close(descriptor)
+            finally:
+                os.close(parent)
+            owned.update((cache.relative_to(MANIFEST_PATH.parent) / name).as_posix() for name in compiled)
     return project_extra_files(target.path, owned)
 
 
@@ -875,7 +892,7 @@ def install(
             replace_project_config=replace_project_config,
         )
         files, manifest = _plan_install(target, update)
-        extras = orchestration_extras(target, manifest)
+        extras = orchestration_extras(target, manifest, files)
         if extras:
             raise InstallError(extras_message(target, extras))
         local = _render_local(target)
@@ -890,6 +907,7 @@ def install(
         }
         if not apply:
             return report
+        old_cache = installed_bytecode_files(target.path) if manifest is not None else set()
         prepared = _prepare_bytecode(target, files)
         bytecode_digest = _write_bytecode(target, files, prepared)
         for relative, source in files.items():
@@ -920,6 +938,18 @@ def install(
             if configuration_actions[relative] in {"create", "replace"}:
                 _atomic_write_managed(target, relative, content, mode=0o600)
         _write_manifest(target, files, bytecode_digest)
+        # Installed project caches cannot activate (S13H-S3). After source
+        # publication the previous source folder cannot serve this version,
+        # and every listed old artifact was independently verified above.
+        # Protected predecessor launch copies remain untouched until stop proof.
+        current_prefix = bytecode_runtime.FOLDER + '/' + prepared[2] + '/'
+        obsolete = {name for name in old_cache if not name.startswith(current_prefix)}
+        for name in sorted(obsolete):
+            _unlink_managed(target, (MANIFEST_PATH.parent / name).as_posix())
+        directories = {str(parent) for name in obsolete for parent in Path(name).parents
+                       if str(parent) not in ('.', bytecode_runtime.FOLDER)}
+        for name in sorted(directories, key=lambda name: (-len(Path(name).parts), name)):
+            _rmdir_managed(target, (MANIFEST_PATH.parent / name).as_posix())
         verification = verify(target.path)
         report.update(verification)
         report["action"] = action
@@ -1090,13 +1120,24 @@ def main() -> int:
             target = _target_root(args.target)
             try:
                 files, manifest = _plan_install(target, update=_load_manifest(target) is not None)
-                extras = orchestration_extras(target, manifest)
+                extras = orchestration_extras(target, manifest, files)
                 if extras:
                     raise InstallError(extras_message(target, extras))
                 prepared = _prepare_bytecode(target, files)
                 copy = None
                 outcome = None
+                # Preparing installed caches must not turn the optional commands
+                # copy's location policy into a new install/update refusal.
+                from codex_agents.host_commands import project_cli, codex_home
+                eligible = False
                 if manifest is not None:
+                    try:
+                        project_cli(target.path)
+                        codex_home()
+                        eligible = True
+                    except HostCommandError:
+                        pass  # The existing commands step reports its own refusal.
+                if eligible:
                     from codex_agents.host_commands import install_runtime_copy
                     from codex_agents.runtime_files import RUNTIME_FILES
                     prefix = MANIFEST_PATH.parent.as_posix() + '/'
