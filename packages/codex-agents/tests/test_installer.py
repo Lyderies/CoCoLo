@@ -923,12 +923,15 @@ class WriteReportTests(unittest.TestCase):
 
     def test_a_real_failure_partway_reports_the_writes_made_before_it(self) -> None:
         """R1 with a real mid-step failure (owner fix 6): the fifth file write fails inside the package after four
-        were written; its error reply names exactly those four, with the digests on disk. Fails on 1d359e3b: the
-        error reply has no 'writes'."""
+        source files were written. S13H-U2 first publishes the verified bytecode folder; the error reply must
+        name every persisted artifact and those four sources, with the exact digests on disk."""
         real = installer._atomic_write_managed
         written = []
 
         def fails_fifth(target, relative, content, **kwargs):
+            if '.cocolo-bytecode' in Path(relative).parts:
+                real(target, relative, content, **kwargs)
+                return
             if len(written) == 4:
                 raise OSError(errno.EIO, "injected write failure")
             real(target, relative, content, **kwargs)
@@ -938,7 +941,12 @@ class WriteReportTests(unittest.TestCase):
             code, reply = self.main()
         self.assertEqual(2, code)
         self.assertIn("error", reply)
-        self.assertEqual(sorted(written), sorted(entry["path"] for entry in reply["writes"]))
+        # S13H-U2: the complete verified folder is published before these four source writes.
+        cache_files = {path.relative_to(self.target).as_posix()
+                       for path in (self.target / '.codex/orchestration/.cocolo-bytecode').rglob('*') if path.is_file()}
+        self.assertTrue(cache_files)
+        self.assertEqual(4, len(written))
+        self.assertEqual(set(written) | cache_files, {entry['path'] for entry in reply['writes']})
         for entry in reply["writes"]:
             self.assertEqual(hashlib.sha256((self.target / entry["path"]).read_bytes()).hexdigest(), entry["after"])
 

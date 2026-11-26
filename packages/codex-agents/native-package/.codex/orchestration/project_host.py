@@ -60,6 +60,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from codex_agents.host_commands import running_runtime_copy
+    # The OS releases this pin only when the process exits, after every deferred import.
+    _runtime_pin = running_runtime_copy(ORCHESTRATION_ROOT)
+    _runtime_pin.__enter__()
     code = 2
     try:
         code = main()

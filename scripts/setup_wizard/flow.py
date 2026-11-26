@@ -598,6 +598,17 @@ class Wizard:
             return reply['reason'], steps.plain(reply.get('message') or 'The update pre-check did not pass; nothing was changed')
         return "update_check_unavailable", UPDATE_CHECK_UNKNOWN
 
+    def prepare_bytecode_update(self) -> bool:
+        """S13H-U2: compilation and persisted verification precede all service changes."""
+        native = CLONE / 'packages' / 'codex-agents' / 'scripts' / 'install.py'
+        done = self.run('Preparing the new runtime bytecode',
+                        self.python_argv(str(native), 'prepare-bytecode', '--target', self.project, '--apply'),
+                        draw=self.t.render)
+        if done == 0:
+            return True
+        self.t.list_add('fail', steps.get(self.last_reply, 'error') or 'Bytecode preparation failed; the update stopped.')
+        return False
+
     def prepare_update_takeover(self) -> bool:
         """Owner choices and the hand-over both finish before installer --apply."""
         plan = self.takeover_plan
@@ -607,6 +618,8 @@ class Wizard:
                 return False
             self.ledger_upgrade_approved = True
             self.begin_step(4)
+        if not self.prepare_bytecode_update():
+            return False
         if plan.get('takeover') not in {'planned', 'resume'}:
             return True
         count, version = plan.get('children', 0), plan.get('service_version')

@@ -3205,5 +3205,7 @@
  "codex:tests.test_s15_failure_matrix": 14.0,
  "codex:tests.test_s14f_owner_bounds": 30.0,
  "codex:tests.test_s14g_hold_queries": 1.2,
- "codex:tests.test_verified_bytecode": 4.64
+ "codex:tests.test_verified_bytecode": 4.64,
+ "codex:tests.test_bytecode_update": 9.2,
+ "codex:tests.test_bytecode_takeover_native": 60.0
 }

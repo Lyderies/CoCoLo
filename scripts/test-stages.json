@@ -451,5 +451,7 @@
  "codex:tests.test_s15_failure_matrix": "integration",
  "codex:tests.test_s14f_owner_bounds": "integration",
  "codex:tests.test_s14g_hold_queries": "integration",
- "codex:tests.test_verified_bytecode": "integration"
+ "codex:tests.test_verified_bytecode": "integration",
+ "codex:tests.test_bytecode_update": "integration",
+ "codex:tests.test_bytecode_takeover_native": "e2e"
 }

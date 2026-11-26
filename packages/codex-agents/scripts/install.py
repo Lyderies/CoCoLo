@@ -549,74 +549,200 @@ def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict |
     return files, manifest
 
 
-def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> list[str]:
-    prefix = MANIFEST_PATH.parent.as_posix() + '/'
-    cache = prefix + bytecode_runtime.FOLDER + '/'
-    names = {bytecode_runtime.MANIFEST}
-    if files is not None:
-        names.update(hashlib.sha256(('r:' + relative[len(prefix):]).encode()).hexdigest() + '.pyc'
-                     for relative in files if relative.startswith(prefix) and relative.endswith('.py'))
+def _bytecode_tree(target: Target):
+    cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
+    paths, directories = [], []
     try:
-        parent, name = _open_parent_fd(target, cache.rstrip('/'))
-        try:
-            folder = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-        finally:
-            os.close(parent)
+        parent, name = _open_parent_fd(target, cache)
     except FileNotFoundError:
-        return sorted(cache + name for name in names) if files is not None else []
-    except OSError as exc:
-        raise InstallError('bytecode folder is symlinked or unavailable') from exc
+        return paths, directories
+    def walk(parent, name, relative):
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode):
+            paths.append(relative)  # unlink symlinks themselves, never their targets
+            return
+        descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        try:
+            for child in os.listdir(descriptor):
+                walk(descriptor, child, relative + '/' + child)
+        finally:
+            os.close(descriptor)
+        directories.append(relative)
     try:
-        names.update(os.listdir(folder))
+        try:
+            walk(parent, name, cache)
+        except FileNotFoundError:
+            pass
     finally:
-        os.close(folder)
-    return sorted(cache + name for name in names)
+        os.close(parent)
+    return paths, directories
+
+
+def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> list[str]:
+    paths, _directories = _bytecode_tree(target)
+    if files is not None:
+        prefix = MANIFEST_PATH.parent.as_posix() + '/'
+        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+        contents = {name: files[prefix + name].read_bytes() for name in RUNTIME_FILES
+                    if prefix + name in files}
+        if len(contents) == len(RUNTIME_FILES):
+            cache = prefix + bytecode_runtime.FOLDER + '/' + runtime_digest(contents) + '/'
+            paths += [cache + bytecode_runtime.MANIFEST]
+            paths += [cache + hashlib.sha256(('r:' + relative[len(prefix):]).encode()).hexdigest() + '.pyc'
+                      for relative in files if relative.startswith(prefix) and relative.endswith('.py')]
+    return sorted(set(paths))
 
 
 def _remove_bytecode(target: Target) -> None:
-    # No-follow file operations preserve the undo journal for ordinary caches.
-    for relative in _bytecode_paths(target):
-        _unlink_managed(target, relative)
-    _rmdir_managed(target, (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix())
+    paths, directories = _bytecode_tree(target)
+    for relative in paths:
+        parent, name = _open_parent_fd(target, relative)
+        try:
+            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            if stat.S_ISLNK(info.st_mode):
+                content = os.fsencode(os.readlink(name, dir_fd=parent))
+                os.unlink(name, dir_fd=parent)
+                _LEDGER.wrote(relative, content, None)
+                os.fsync(parent)
+            else:
+                _unlink_managed(target, relative)
+        finally:
+            os.close(parent)
+    for relative in directories:
+        _rmdir_managed(target, relative)
 
 
-def _write_bytecode(target: Target, files: dict[str, Path]) -> str:
+def _prepare_bytecode(target: Target, files: dict[str, Path]):
+    """No target writes: compile candidate bundle bytes, then verify persisted output."""
+    import tempfile
     root = target.path if isinstance(target, TargetRoot) else target
-    sources = {}
     prefix = MANIFEST_PATH.parent.as_posix() + '/'
-    for relative in files:
-        if relative.startswith(prefix) and relative.endswith('.py'):
-            sources['r:' + relative[len(prefix):]] = (root / relative, _read_managed_bytes(target, relative))
-    compiled = bytecode_runtime.artifacts(sources)
-    cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
-    obsolete = set(_bytecode_paths(target)) - {cache + '/' + name for name in compiled}
-    parent, name = _open_parent_fd(target, cache, create=True)
+    sources = {'r:' + relative[len(prefix):]: (root / relative, source.read_bytes())
+               for relative, source in files.items()
+               if relative.startswith(prefix) and relative.endswith('.py')}
+    from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+    contents = {name: files[prefix + name].read_bytes() for name in RUNTIME_FILES if prefix + name in files}
+    digest = (runtime_digest(contents) if len(contents) == len(RUNTIME_FILES)
+              else bytecode_runtime.contents_digest({key[2:]: value[1] for key, value in sorted(sources.items())}))
+    try:
+        compiled = bytecode_runtime.bind_artifacts(bytecode_runtime.artifacts(sources), digest)
+    except (SyntaxError, ValueError, TypeError) as error:
+        raise InstallError('bytecode compilation failed: ' + str(error)) from None
+    bound = hashlib.sha256(compiled[bytecode_runtime.MANIFEST]).hexdigest()
+    try:
+        with tempfile.TemporaryDirectory(prefix='cocolo-bytecode-') as temporary:
+            folder = Path(temporary)
+            for name, data in compiled.items():
+                (folder / name).write_bytes(data)
+                (folder / name).chmod(0o400)
+            bytecode_runtime.verify_artifacts(folder, sources, digest, bound)
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
+        raise InstallError('bytecode verification failed: ' + str(error)) from None
+    return sources, compiled, digest, bound
+
+
+def _cache_directory(target, relative):
+    parent, name = _open_parent_fd(target, relative, create=True)
     try:
         try:
             os.mkdir(name, mode=0o700, dir_fd=parent)
             info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-            _LEDGER.created.append({'path': cache, 'device': info.st_dev, 'inode': info.st_ino})
+            _LEDGER.created.append({'path': relative, 'device': info.st_dev, 'inode': info.st_ino})
         except FileExistsError:
             pass
-        folder = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-        try:
-            if os.fstat(folder).st_uid != os.geteuid():
-                raise InstallError('bytecode folder belongs to another owner')
-            os.fchmod(folder, 0o700)
-        finally:
-            os.close(folder)
+        descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        info = os.fstat(descriptor)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            os.close(descriptor)
+            raise InstallError('bytecode folder owner or mode is unsafe')
+        return descriptor
     finally:
         os.close(parent)
-    for name, data in compiled.items():
-        _atomic_write_managed(target, cache + '/' + name, data, mode=0o400)
-    for relative in sorted(obsolete):
-        _unlink_managed(target, relative)
-    return hashlib.sha256(compiled[bytecode_runtime.MANIFEST]).hexdigest()
 
 
-def _write_manifest(target: Target, files: dict[str, Path]) -> None:
+def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> str:
+    sources, compiled, digest, bound = prepared or _prepare_bytecode(target, files)
+    cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
+    created_before = len(_LEDGER.created)
+    removed_before = len(_LEDGER.removed)
+    container = _cache_directory(target, cache)
+    staging = '.building-' + secrets.token_hex(8)
+    staged = cache + '/' + staging
+    created = False
+    try:
+        try:
+            os.stat(digest, dir_fd=container, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            folder = os.open(digest, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=container)
+            try:
+                _verify_bytecode_fd(folder, sources, digest, bound)
+            finally:
+                os.close(folder)
+            return bound
+        folder = _cache_directory(target, staged)
+        created = True
+        try:
+            for name, data in compiled.items():
+                _atomic_write_managed(target, staged + '/' + name, data, mode=0o400)
+            _verify_bytecode_fd(folder, sources, digest, bound)
+        finally:
+            os.close(folder)
+        os.rename(staging, digest, src_dir_fd=container, dst_dir_fd=container)
+        created = False
+        # Re-key the undo journal to the published paths.
+        old = staged + '/'
+        new = cache + '/' + digest + '/'
+        for record in (_LEDGER.files, _LEDGER.modes, _LEDGER.before_modes):
+            for key in list(record):
+                if key.startswith(old):
+                    record[new + key[len(old):]] = record.pop(key)
+        for entry in _LEDGER.created:
+            if entry['path'] == staged:
+                entry['path'] = cache + '/' + digest
+        os.fsync(container)
+        return bound
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
+        raise InstallError('bytecode verification failed: ' + str(error)) from None
+    finally:
+        if created:
+            for name in compiled:
+                _unlink_managed(target, staged + '/' + name)
+            _rmdir_managed(target, staged)
+            for entry in reversed(_LEDGER.created[created_before:]):
+                _rmdir_managed(target, entry['path'])
+            del _LEDGER.created[created_before:]
+            del _LEDGER.removed[removed_before:]
+            for record in (_LEDGER.files, _LEDGER.modes, _LEDGER.before_modes):
+                for key in list(record):
+                    if key.startswith(staged + '/'):
+                        del record[key]
+        os.close(container)
+
+
+def _verify_bytecode_fd(descriptor, sources, digest, bound):
+    # The checker reads only pinned descriptors, even if the target path is swapped.
+    import tempfile
+    info = os.fstat(descriptor)
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError('bytecode folder owner or mode is unsafe')
+    with tempfile.TemporaryDirectory(prefix='cocolo-verify-') as temporary:
+        folder = Path(temporary)
+        for name in os.listdir(descriptor):
+            data, mode = _read_from_parent(descriptor, name, name, with_mode=True)
+            info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+            if info.st_uid != os.geteuid() or mode not in (0o400, 0o444):
+                raise ValueError('bytecode file owner or mode is unsafe')
+            (folder / name).write_bytes(data)
+            (folder / name).chmod(mode)
+        bytecode_runtime.verify_artifacts(folder, sources, digest, bound)
+
+
+def _write_manifest(target: Target, files: dict[str, Path], bytecode_digest=None) -> None:
     version = (BUNDLE_ROOT / "VERSION").read_text().strip()
-    bytecode_digest = _write_bytecode(target, files)
+    if bytecode_digest is None:
+        bytecode_digest = _write_bytecode(target, files)
     manifest = {
         "bytecode_digest": bytecode_digest,
         "format": 1,
@@ -624,13 +750,7 @@ def _write_manifest(target: Target, files: dict[str, Path]) -> None:
         "files": {relative: _digest(source) for relative, source in sorted(files.items())},
     }
     content = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    _atomic_write_managed(
-        target,
-        MANIFEST_PATH.as_posix(),
-        content,
-        mode=0o600,
-        allow_manifest=True,
-    )
+    _atomic_write_managed(target, MANIFEST_PATH.as_posix(), content, mode=0o600, allow_manifest=True)
 
 
 def _read_explicit_configuration(path: Path, label: str) -> bytes:
@@ -740,6 +860,8 @@ def install(
         }
         if not apply:
             return report
+        prepared = _prepare_bytecode(target, files)
+        bytecode_digest = _write_bytecode(target, files, prepared)
         for relative, source in files.items():
             source_mode = stat.S_IMODE(source.stat().st_mode)
             _atomic_write_managed(
@@ -767,7 +889,7 @@ def install(
         for relative, content in project_configuration.items():
             if configuration_actions[relative] in {"create", "replace"}:
                 _atomic_write_managed(target, relative, content, mode=0o600)
-        _write_manifest(target, files)
+        _write_manifest(target, files, bytecode_digest)
         verification = verify(target.path)
         report.update(verification)
         report["action"] = action
@@ -912,7 +1034,7 @@ def remove(target_path: Path, apply: bool) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
-    for command in ("install", "update", "remove"):
+    for command in ("install", "update", "remove", "prepare-bytecode"):
         child = subparsers.add_parser(command)
         child.add_argument("--target", required=True, type=Path)
         child.add_argument("--apply", action="store_true", help="perform the displayed action")
@@ -923,13 +1045,49 @@ def main() -> int:
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--target", required=True, type=Path)
     args = parser.parse_args()
-    if args.command in {'install', 'update'} and args.apply:
-        bytecode_runtime.prepare_release(ORCHESTRATION_ROOT,
-            {relative: _digest(path) for relative, path in _bundle_files().items()},
-            (BUNDLE_ROOT / 'VERSION').read_text().strip())
     _new_ledger()
     try:
-        if args.command == "install":
+        if args.command in {'install', 'update'} and args.apply:
+            try:
+                bytecode_runtime.prepare_release(ORCHESTRATION_ROOT,
+                    {relative: _digest(path) for relative, path in _bundle_files().items()},
+                    (BUNDLE_ROOT / 'VERSION').read_text().strip())
+            except (SyntaxError, ValueError) as error:
+                raise InstallError('bytecode preparation failed: ' + str(error)) from None
+        if args.command == 'prepare-bytecode':
+            if not args.apply:
+                raise InstallError('bytecode preparation needs --apply')
+            target = _target_root(args.target)
+            try:
+                files, manifest = _plan_install(target, update=_load_manifest(target) is not None)
+                extras = orchestration_extras(target, manifest)
+                if extras:
+                    raise InstallError(extras_message(target, extras))
+                prepared = _prepare_bytecode(target, files)
+                copy = None
+                outcome = None
+                if manifest is not None:
+                    from codex_agents.host_commands import install_runtime_copy
+                    from codex_agents.runtime_files import RUNTIME_FILES
+                    prefix = MANIFEST_PATH.parent.as_posix() + '/'
+                    contents = {name: files[prefix + name].read_bytes() for name in RUNTIME_FILES}
+                    version = (BUNDLE_ROOT / 'VERSION').read_text().strip()
+                    try:
+                        copy, outcome = install_runtime_copy(target.path,
+                            clone_root=REPOSITORY_ROOT.parents[1], candidate=(version, contents))
+                    except (HostCommandError, SyntaxError, ValueError) as error:
+                        raise InstallError('bytecode launch-copy preparation failed: ' + str(error)) from None
+                try:
+                    bound = _write_bytecode(target, files, prepared)
+                except BaseException:
+                    if copy is not None and outcome == 'created':
+                        from codex_agents.host_commands import discard_prepared_copy
+                        discard_prepared_copy(copy)
+                    raise
+                report = {'ready': True, 'bytecode_digest': bound}
+            finally:
+                target.close()
+        elif args.command == "install":
             report = install(
                 args.target,
                 args.apply,

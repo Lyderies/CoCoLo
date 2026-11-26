@@ -61,7 +61,7 @@ class VerifiedBytecodeTests(unittest.TestCase):
         for kind in mutations:
             with self.subTest(kind=kind):
                 self.build()
-                folder = self.root / self.bc.FOLDER
+                folder = self.bc.folder(self.root)
                 cache = next(folder.glob('*.pyc'))
                 if kind == 'tamper':
                     cache.chmod(0o600)
@@ -154,7 +154,7 @@ spec = importlib.util.spec_from_file_location('bc', sys.argv[2]); bc = importlib
 bc._location_problem = lambda root: None
 assert bc.activate(root) is None
 # Replacing cache bytes after validation cannot replace bytes held by the loader.
-cache = next((root / bc.FOLDER).glob('*.pyc')); cache.chmod(0o600); cache.write_bytes(b'PLANTED')
+cache = next(bc.folder(root).glob('*.pyc')); cache.chmod(0o600); cache.write_bytes(b'PLANTED')
 # A source change after validation must be compiled from current source, not stale cached code.
 source.write_text('VALUE = 77\\n')
 sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
@@ -171,7 +171,7 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
         (orchestration / 'sample.py').write_text('VALUE = 1\n')
         installer._write_manifest(self.root, {".codex/orchestration/sample.py": orchestration / "sample.py"})
         record = json.loads((orchestration / 'install-manifest.json').read_text())
-        raw = (orchestration / self.bc.FOLDER / 'manifest.json').read_bytes()
+        raw = (self.bc.folder(orchestration) / 'manifest.json').read_bytes()
         self.assertEqual(hashlib.sha256(raw).hexdigest(), record['bytecode_digest'])
 
     @requirements('S13H-2', 'S13H-4', why_not_scenario=REASON)
@@ -227,7 +227,7 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
         self.assertTrue(installed['package_ready'], installed['package_errors'])
         runtime = target / '.codex/orchestration'
         record = json.loads((runtime / 'install-manifest.json').read_bytes())
-        cache = runtime / self.bc.FOLDER
+        cache = self.bc.folder(runtime)
         self.assertTrue(cache.is_dir())
         planted = next(cache.glob('*.pyc'))
         planted.chmod(0o600)
@@ -236,6 +236,11 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
         report = installer.verify(target)
         self.assertFalse(report['package_ready'])
         self.assertTrue(any('bytecode' in reason for reason in report['package_errors']), report)
+        # S13H-U1: immutable published artifacts cannot be silently repaired in place.
+        with self.assertRaisesRegex(installer.InstallError, 'bytecode'):
+            installer.install(target, apply=True, update=True, **inputs)
+        self.assertEqual(b'PLANTED', planted.read_bytes())
+        self.bc.remove(runtime)  # Explicit removal permits fresh preparation at the same digest.
         updated = installer.install(target, apply=True, update=True, **inputs)
         self.assertTrue(updated['package_ready'], updated['package_errors'])
         self.assertIsNone(self.bc.problem(runtime))
@@ -250,7 +255,7 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
 import importlib.util, pathlib, sys, marshal
 root=pathlib.Path(sys.argv[1]); source=root/'sample.py'
 spec=importlib.util.spec_from_file_location('bc',sys.argv[2]); bc=importlib.util.module_from_spec(spec); spec.loader.exec_module(bc)
-cache=next((root/bc.FOLDER).glob('*.pyc'))
+cache=next(bc.folder(root).glob('*.pyc'))
 original=cache.read_bytes()
 # Matching source hash/header but executable foreign payload, not a malformed pyc.
 cache.chmod(0o600)

@@ -563,7 +563,7 @@ assert "codex_agents.learning_store" not in sys.modules
         )
         # Exactly this package's runtime files, byte for byte: no skills, hook,
         # release data or anything else the project's manifest lists.
-        cache_root = copy / ".codex/orchestration/.cocolo-bytecode"
+        cache_root = copy / ".codex/orchestration/.cocolo-bytecode" / copy.name
         compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
         cache_names = ["manifest.json", *(hashlib.sha256(key.encode()).hexdigest() + ".pyc" for key in compiled)]
         copied = sorted(
@@ -573,7 +573,7 @@ assert "codex_agents.learning_store" not in sys.modules
             sorted([
                 *(ORCHESTRATION_PREFIX + relative for relative in RUNTIME_FILES),
                 ".codex/orchestration/install-manifest.json", BINDING_RELATIVE,
-                *(".codex/orchestration/.cocolo-bytecode/" + name for name in cache_names),
+                *(".codex/orchestration/.cocolo-bytecode/" + copy.name + "/" + name for name in cache_names),
             ]),
             copied,
         )
@@ -590,7 +590,7 @@ assert "codex_agents.learning_store" not in sys.modules
             set(copy_manifest["files"]),
         )
         # S13H-1: release digest binds source/compiler; install manifest binds compiled artifacts.
-        cache_root = copy / ".codex/orchestration/.cocolo-bytecode"
+        cache_root = copy / ".codex/orchestration/.cocolo-bytecode" / copy.name
         self.assertEqual(
             hashlib.sha256((cache_root / "manifest.json").read_bytes()).hexdigest(),
             copy_manifest["bytecode_digest"],
@@ -705,7 +705,9 @@ assert "codex_agents.learning_store" not in sys.modules
         # Setup keeps only the copy the rule names.
         (copy.parent / ("f" * 64)).mkdir(mode=0o700)
         self.assertEqual("unchanged", self.install()["codex_rule"])
-        self.assertEqual([copy.name], os.listdir(copy.parent))
+        # S13H-U3: the current copy's lifetime protocol marker remains beside it.
+        self.assertEqual(sorted([copy.name, '.pins']), sorted(os.listdir(copy.parent)))
+        self.assertEqual([copy.name + '.lifetime'], os.listdir(copy.parent / '.pins'))
 
     def test_a_rule_naming_the_project_cli_is_stale(self) -> None:
         self.install()
