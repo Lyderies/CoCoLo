@@ -38,28 +38,43 @@ def _production_location_problem(root):
     if not root.is_absolute() or Path(os.path.realpath(root)) != root:
         return 'runtime location is not canonical'
     home = Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
-    # Trusted install bindings also identify registered projects without .git.
-    # Read metadata only; never import a policy from the proposed runtime.
+    # Scope metadata reads to this runtime's project. Never enumerate the
+    # account's other projects: their count and malformed records are irrelevant.
     container = home / '.codex/agent-orchestration'
+    clone = root.parts[-5:] == ('packages', 'codex-agents', 'native-package', '.codex', 'orchestration')
+    clone_root = root.parents[4] if clone else None
     trusted_clones = set()
-    records = list(container.glob('*/.pins/*.install.json'))
-    records.extend(container.glob('*/*/.codex/orchestration/runtime-binding.json'))
-    for path in records:
-        record = json.loads(_source_bytes(path))
+    binding_path = root / 'runtime-binding.json'
+    record = None
+    if not clone and os.path.lexists(binding_path):
+        record = json.loads(_source_bytes(binding_path))
+    elif clone:
+        project_arg = None
+        for index, arg in enumerate(sys.argv[1:], 1):
+            if arg == '--project-root' and index + 1 < len(sys.argv):
+                project_arg = sys.argv[index + 1]
+            elif arg.startswith('--project-root='):
+                project_arg = arg.partition('=')[2]
+        if project_arg is not None:
+            project = Path(os.path.realpath(project_arg))
+            project_key = _digest(str(project).encode())[:12]
+            digest = runtime_digest(root)
+            pin = container / project_key / '.pins' / (digest + '.' + interpreter_key() + '.install.json')
+            _read(pin.parent, directory=True)
+            record = json.loads(_read(pin, readonly=False))
+            if (record['project_root'] != str(project) or record['runtime_digest'] != digest):
+                return 'bytecode trusted install record differs from this project'
+            if isinstance(record.get('clone_root'), str):
+                trusted_clones.add(Path(record['clone_root']))
+    if record is not None:
         project = Path(record['project_root'])
         if project.is_absolute() and (root == project or project in root.parents):
             return 'bytecode runtime is inside a registered project'
-        if path.name.endswith('.install.json') and isinstance(record.get('clone_root'), str):
-            _read(path.parent, directory=True)
-            trusted_record = json.loads(_read(path, readonly=False))
-            trusted_clones.add(Path(trusted_record['clone_root']))
     install_roots = ('/usr/bin', '/bin', '/usr/libexec', '/usr/local', '/opt/homebrew',
                      '/home' '/linuxbrew/.linuxbrew', '/Library/Frameworks/Python.framework',
                      '/Library/Developer/CommandLineTools', '/Applications', '/nix/store')
     # Only the protected container or the installing clone, never arbitrary
     # hidden-home projects. Git worktrees include .git files as well as dirs.
-    clone = root.parts[-5:] == ('packages', 'codex-agents', 'native-package', '.codex', 'orchestration')
-    clone_root = root.parents[4] if clone else None
     if clone and clone_root not in trusted_clones:
         return 'bytecode runtime is a project or an unrecorded clone location'
     if clone_root is not None and os.path.lexists(clone_root / '.codex/orchestration/install-manifest.json'):
@@ -71,7 +86,7 @@ def _production_location_problem(root):
         if os.path.lexists(ancestor / '.git') and ancestor != clone_root:
             return 'bytecode runtime is inside a project worktree'
     protected = (len(root.parents) > 3 and root.parts[-2:] == ('.codex', 'orchestration')
-                 and root.parents[3].name == 'agent-orchestration'
+                 and root.parents[3] == container
                  and len(root.parents[1].name) == 64 and len(root.parents[2].name) == 12
                  and all(set(part) <= set('0123456789abcdef')
                          for part in (root.parents[1].name, root.parents[2].name)))
@@ -308,7 +323,7 @@ def verify_bytes(files, sources, digest, bound, *, recompile=True, identity=None
     return verified
 
 
-def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False):
+def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, bytecode_digest=None):
     """Exact allowed cache files, vouched for by install records OUTSIDE the copy.
 
     Inactive interpreter folders remain immutable. Their complete bytes must still
@@ -338,6 +353,8 @@ def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False):
         bound = record['bytecode_digest']
         files = {name: _read(cache / name) for name in os.listdir(cache)}
         raw = files[MANIFEST]
+        if key == interpreter_key() and bytecode_digest is not None and _digest(raw) != bytecode_digest:
+            raise ValueError('bytecode differs from the collector launch record')
         manifest = json.loads(raw)
         identity = manifest['interpreter']
         if (key != interpreter_key(identity) or _digest(raw) != bound

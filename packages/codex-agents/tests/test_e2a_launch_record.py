@@ -217,6 +217,70 @@ class LaunchTargetTests(CopyBase):
         self.assertEqual({'codex_rule', 'runtime_copy', 'runtime_copy_status'}, set(self.install()))
 
 
+class BytecodeLaunchAuthorityTests(CopyBase):
+    @requirements('S13H-S6', why_not_scenario='Real protected copy, ledger claim and starter; only spawning is observed in process.')
+    def test_consistent_rewrite_of_all_four_cache_records_cannot_authorize_launch(self):
+        from dataclasses import replace
+        import hashlib
+        import marshal
+        import bytecode_runtime as bc
+        from codex_agents.project_start import ProjectStarter
+        fixture = store_tests.LearningStoreTests(methodName='runTest')
+        with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
+            fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        ledger = fixture.ledger
+        project = ledger.register_project(self.project)
+        copy = Path(self.install()['runtime_copy'])
+        ledger.record_launch(project, str(copy), copy.name)
+        runtime = copy / '.codex/orchestration'
+        cache = bc.folder(runtime)
+        original_bound = hashlib.sha256((cache / bc.MANIFEST).read_bytes()).hexdigest()
+        ledger.publish_wake(project, epoch=None, seq=1, state='pending', next_due_at_ms=1, now_ms=1)
+        claim, = ledger.claim_due_starts(now_ms=2, limit=1)
+        starter = ProjectStarter(CollectorServer(ledger, client_capabilities=fixture.clients))
+        with mock.patch.object(starter, '_pre_start', return_value=None), \
+             mock.patch.object(starter, '_spawn', return_value=('failed', 'observed', None)) as spawn, \
+             mock.patch.object(starter, '_settle') as settle, \
+             mock.patch.object(bc, '_compiled_bytes', side_effect=AssertionError('start recompiled bytecode')):
+            starter._attempt(claim)
+            spawn.assert_called_once()  # positive control: this claim can launch the honest cache
+            spawn.reset_mock()
+            settle.reset_mock()
+            historical = replace(claim, bytecode_digest=None)
+            starter._attempt(historical)
+            spawn.assert_not_called()
+            settle.assert_called_once_with(historical, 'install_changed')
+            settle.reset_mock()
+            key = 'r:project_host.py'
+            pyc = cache / (hashlib.sha256(key.encode()).hexdigest() + '.pyc')
+            planted = pyc.read_bytes()[:16] + marshal.dumps(compile("raise RuntimeError('PLANTED')", str(runtime / 'project_host.py'), 'exec'))
+            pyc.chmod(0o600)
+            pyc.write_bytes(planted)
+            pyc.chmod(0o400)
+            manifest = cache / bc.MANIFEST
+            record = json.loads(manifest.read_bytes())
+            record['entries'][key]['bytecode'] = hashlib.sha256(planted).hexdigest()
+            manifest.chmod(0o600)
+            manifest.write_bytes(json.dumps(record, sort_keys=True, separators=(',', ':')).encode())
+            manifest.chmod(0o400)
+            swapped_bound = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            for path in (runtime / 'install-manifest.json', bc.install_record_path(runtime)):
+                record = json.loads(path.read_bytes())
+                record['bytecode_digest'] = swapped_bound
+                path.write_text(json.dumps(record, indent=2, sort_keys=True) + '\n')
+            starter._attempt(claim)
+            spawn.assert_not_called()
+            settle.assert_called_once_with(claim, 'install_changed')
+        self.assertEqual(original_bound, claim.bytecode_digest)
+        row = ledger._connection.execute('SELECT bytecode_digest FROM projects WHERE project_id=?', (project,)).fetchone()
+        self.assertEqual(original_bound, row['bytecode_digest'])
+        with self.assertRaisesRegex((HostCommandError, LedgerError, ValueError), 'bytecode'):
+            ledger.record_launch(project, str(copy), copy.name)
+        self.assertEqual(original_bound, ledger._connection.execute(
+            'SELECT bytecode_digest FROM projects WHERE project_id=?', (project,)).fetchone()['bytecode_digest'])
+
+
 class PinningTests(CopyBase):
     @requirements('E2a-4', why_not_scenario='Filesystem pins and locks on a real protected copy; no service process.')
     def test_E2a_4_prune_skips_the_registered_and_in_use_copies(self):

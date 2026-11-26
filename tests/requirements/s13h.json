@@ -75,6 +75,21 @@
    "id": "S13H-S5",
    "statement": "## S13H-S5 \u2014 Probe-free starts (LOW-4)\n\nThe start path never calls tempfile.gettempdir or creates a temporary probe. Temporary-root rejection uses fixed /tmp and /var/tmp, the configured TMPDIR and Darwin's user-temp confstr where available, without writing a probe.",
    "source": "tests/requirements/s13h.json#S13H-S5"
+  },
+  {
+   "id": "S13H-S6",
+   "statement": "## S13H-S6 \u2014 Collector-bound bytecode (LOW-R1)\n\nSetup records the verified current interpreter bytecode_digest in the collector launch record alongside the launch copy and source digest, including offline setup. Start claims carry that trusted digest and launch compares the selected bytecode manifest against it before spawning. Rewriting the pyc, bytecode manifest, in-copy install manifest and sibling .pins install record consistently cannot authorize swapped bytecode. Recording or refreshing this authority independently verifies fresh compilation; starts never recompile. Historical launch records without bytecode authority refuse cached launch until setup records it again.",
+   "source": "tests/requirements/s13h.json#S13H-S6"
+  },
+  {
+   "id": "S13H-S7",
+   "statement": "## S13H-S7 \u2014 Project-local start reads (LOW-N1)\n\nBootstrap reads only the running runtime's own project binding and interpreter pin, never enumerating other projects' bindings or pins. Malformed unrelated project records cannot disable this project's verified bytecode, and start metadata work is independent of project count. A clone may resolve its own project's pin from an explicit project argument; without its own trusted binding it runs source. Project and git-worktree exclusion remains enforced.",
+   "source": "tests/requirements/s13h.json#S13H-S7"
+  },
+  {
+   "id": "S13H-S8",
+   "statement": "## S13H-S8 \u2014 Real protected container (nit)\n\nA protected copy shape is trusted only beneath the account database's canonical ~/.codex/agent-orchestration root. A matching agent-orchestration/project-digest/runtime-digest suffix elsewhere under home or an install prefix never confers bytecode trust.",
+   "source": "tests/requirements/s13h.json#S13H-S8"
   }
  ]
 }

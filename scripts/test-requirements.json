@@ -4175,6 +4175,7 @@
  },
  "S13H-S3": {
   "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_clone_reads_only_the_explicit_projects_own_interpreter_pin",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_hidden_home_projects_are_never_bytecode_roots",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_hidden_project_with_clone_shaped_subfolders_is_not_a_trusted_clone",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_protected_container_shape_is_accepted_without_tmp_probe",
@@ -4202,6 +4203,28 @@
   ],
   "source": "tests/requirements/s13h.json#S13H-S5",
   "statement": "## S13H-S5 \u2014 Probe-free starts (LOW-4)\n\nThe start path never calls tempfile.gettempdir or creates a temporary probe. Temporary-root rejection uses fixed /tmp and /var/tmp, the configured TMPDIR and Darwin's user-temp confstr where available, without writing a probe."
+ },
+ "S13H-S6": {
+  "checks": [
+   "codex:tests.test_e2a_launch_record.BytecodeLaunchAuthorityTests.test_consistent_rewrite_of_all_four_cache_records_cannot_authorize_launch"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S6",
+  "statement": "## S13H-S6 \u2014 Collector-bound bytecode (LOW-R1)\n\nSetup records the verified current interpreter bytecode_digest in the collector launch record alongside the launch copy and source digest, including offline setup. Start claims carry that trusted digest and launch compares the selected bytecode manifest against it before spawning. Rewriting the pyc, bytecode manifest, in-copy install manifest and sibling .pins install record consistently cannot authorize swapped bytecode. Recording or refreshing this authority independently verifies fresh compilation; starts never recompile. Historical launch records without bytecode authority refuse cached launch until setup records it again."
+ },
+ "S13H-S7": {
+  "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_clone_reads_only_the_explicit_projects_own_interpreter_pin",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_unrelated_corrupt_records_leave_own_verified_bytecode_active_at_constant_cost"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S7",
+  "statement": "## S13H-S7 \u2014 Project-local start reads (LOW-N1)\n\nBootstrap reads only the running runtime's own project binding and interpreter pin, never enumerating other projects' bindings or pins. Malformed unrelated project records cannot disable this project's verified bytecode, and start metadata work is independent of project count. A clone may resolve its own project's pin from an explicit project argument; without its own trusted binding it runs source. Project and git-worktree exclusion remains enforced."
+ },
+ "S13H-S8": {
+  "checks": [
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_protected_shape_outside_real_codex_root_never_confers_trust"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S8",
+  "statement": "## S13H-S8 \u2014 Real protected container (nit)\n\nA protected copy shape is trusted only beneath the account database's canonical ~/.codex/agent-orchestration root. A matching agent-orchestration/project-digest/runtime-digest suffix elsewhere under home or an install prefix never confers bytecode trust."
  },
  "S13H-U1": {
   "checks": [

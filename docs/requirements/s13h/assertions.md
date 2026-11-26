@@ -56,3 +56,7 @@ The final bootstrap location checker is independent of runtime policy. A new exe
 
 - The unchanged installer exact write-report and directory-identity assertions exposed the nested-folder journal key collision; code now preserves the interpreter key while re-keying journal entries. No expectation changed.
 - LOW-4 extends to Git selection and session parsing with TMPDIR absent. Their new negative probe witnesses fail against the old gettempdir calls; no prior Git/session isolation assertion changes.
+
+## Round 4 — S13H-S6..S8
+
+Every pre-existing method in both changed test modules is AST-identical to round 3; no assertion, fixture or bootstrap flag pin was changed. Four methods are additions: collector launch authority (including the four-record rewrite, historical records, fresh-compile-free launch and refused poisoned re-recording), constant project-scoped metadata work with unrelated corrupt records, explicit-project clone pin lookup, and rejection of protected-container lookalikes. `round-4-evidence.json` records red and green outcomes and the blocked native checks.
