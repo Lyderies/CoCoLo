@@ -24,9 +24,20 @@ before the child runs. The shim and its TESTSPEED-2 shared cache for setup and i
 
 ## Assertion changed (old -> new)
 
-`l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost`, `update.steps == ['setup_update']` ("the busy
-update is one command") -> `sorted(update.steps) == ['dispatch', 'setup_update']` (same message plus the dispatch note).
-Reason: that assertion never held on an update that goes ahead. The run's background `dispatch` (started by the check
-itself) ends when the update stops its child and records its own step inside the update's window; seen live on 072326a0
-(`['dispatch', 'setup_update']`, update exit 0). The update is still one command: exactly one `setup_update`, no stop
-or retry step.
+`l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost`, "the busy update is one command":
+old `update.steps == ['setup_update']` -> new: exactly one `setup_update` step AND every other step in the update's window
+is the scene's own dispatch: exactly one such step, labelled `dispatch`, recorded with `refuses=True` (only the scene's
+background dispatch is started that way), its exit code equal to `run.code`, and the dispatch thread finished. Any other
+command issued during the update (a stop, a retry, a second dispatch) still fails it. The update's step records are kept
+in `do_update` as `step_records` (the labels in `steps` are unchanged).
+
+Evidence the old form was wrong for an update that goes ahead, not a moved window:
+- The assertion text first existed in 146955fc (2026-11-26, the B4t-0 rewrite "goes ahead"); before it, the same
+  `['setup_update']` assertion judged the REFUSED update (54bd4908, 2026-11-25, decision 270 era), where the refused
+  update left the child and its dispatch running through the window, so no dispatch step fell inside it.
+- The window is `view.steps[len(steps) before the update:]`, a step being appended when its command returns
+  (`e2e_support.py` terminal/cli/host record); unchanged since 54bd4908 and not touched by TESTSPEED-2 (1ea00a53) or by
+  this fix. When the update now goes ahead it stops the child, the background dispatch returns, and its step is
+  appended inside the window. Seen live on 072326a0: `['dispatch', 'setup_update']`, update exit 0.
+- No e2e run of the goes-ahead form was ever green before: the first runs after 146955fc (0cfa25cd, c627a424) failed
+  `running_child`/G1 on the unproven predecessor (this unit's finding), so L12.3 "goes ahead" had no passing e2e to compare.
