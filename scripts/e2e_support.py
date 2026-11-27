@@ -114,6 +114,33 @@ else:
     runpy.run_path(args[0], run_name="__main__")
 '''
 
+def real_launch_line(python: str, entry: Path | str, *args: str) -> list[str]:
+    """The argument line the installer's starter gives a project service: the trusted interpreter, the product's isolation
+    flags, the entry and its arguments, nothing else (the line the takeover's launch proof A1 I3 accepts)."""
+    return [python, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(entry), *args]
+
+
+def service_arguments(command: str, state_root: str, project_root: str) -> list[str]:
+    """The two arguments a running project service was started with, read from its command text; refused unless they
+    name exactly this World's state root and project."""
+    expected = ["--state-root", state_root, "--project-root", project_root]
+    if command.strip().endswith(" ".join(expected)):
+        return expected
+    raise HarnessError("the stand-in service's arguments are not this World's state root and project")
+
+
+def launch_copy_entry(home: Path) -> Path:
+    """The project service entry of the one recorded launch copy of an installed project (decision 372)."""
+    copies = [p for p in (home / ".codex/agent-orchestration").glob("*/*")
+              if len(p.name) == 64 and (p / ".codex/orchestration").is_dir()]
+    if len(copies) != 1:
+        raise HarnessError(f"expected one launch copy, found {len(copies)}")
+    entry = copies[0] / ".codex/orchestration/project_host.py"
+    if not entry.is_file():
+        raise HarnessError("the launch copy has no project_host.py")
+    return entry
+
+
 _BYTECODE_CACHE: list[str] = []
 
 
@@ -471,11 +498,49 @@ class World:
             if done.returncode != 0:
                 raise HarnessError("the interposer did not build: " + done.stderr[-300:])
         env = {**child_environment(self.env), "DYLD_INSERT_LIBRARIES": str(library), "E2E_ACCOUNT_HOME": str(self.home)}
-        process = subprocess.Popen([self.python, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(entry), *args],
+        process = subprocess.Popen(real_launch_line(self.python, entry, *args),
                                    env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
         e2e_processes.register(self.base, process.pid)
         return process
+
+    def replace_service_as_installed(self, old_pid: int, state_root: Path) -> subprocess.Popen:
+        """E2EREAL-1: the project service this World's earlier build started goes through the stand-in interpreter, so its
+        argument line names `.e2e-bin/boot.py` and the takeover's launch proof (A1 I3, `_trusted`) rightly refuses it:
+        an update with a child running then ends predecessor_unproven. Replace it by the same entry started exactly as the
+        installer starts an installed project's service (the recorded launch copy, the product's isolation flags, the two
+        arguments, no stand-in), and wait until it serves."""
+        text = subprocess.run(["/bin/ps", "-p", str(old_pid), "-o", "command="], capture_output=True, text=True,
+                              env=child_environment(os.environ), check=False).stdout
+        arguments = service_arguments(text, str(state_root), str(self.project))
+        entry = launch_copy_entry(self.home)
+        os.kill(old_pid, signal.SIGTERM)
+        deadline = time.monotonic() + 35
+        while True:
+            try:
+                os.kill(old_pid, 0)
+            except ProcessLookupError:
+                break
+            if time.monotonic() > deadline:
+                raise HarnessError("the stand-in service did not stop")
+            time.sleep(0.05)
+        real = self.real_service(entry, *arguments)
+        deadline = time.monotonic() + 30
+        while not self._service_answers(state_root):
+            if real.poll() is not None or time.monotonic() > deadline:
+                raise HarnessError(f"the real-launched service never served: {real.poll()}")
+            time.sleep(0.1)
+        threading.Thread(target=real.wait, daemon=True).start()  # reap it when the update stops it
+        return real
+
+    def _service_answers(self, state_root: Path) -> bool:
+        import socket
+        for sock in state_root.glob("**/p.sock"):
+            with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(1)
+                client.connect(str(sock))
+                return True
+        return False
 
     def _fake_clients(self) -> None:
         tools = self.home / ".local" / "bin"

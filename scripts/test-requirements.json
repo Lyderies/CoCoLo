@@ -714,6 +714,17 @@
   "source": "tests/requirements/e2eleak.json#E2ELEAK-4",
   "statement": "**E2ELEAK-4 \u2014 Runner recovery owns recorded detached processes.** Each worker records its Worlds in its assigned runner folder. On completion, failure, timeout or runner SIGTERM/interruption, the runner reaps these recorded Worlds as well as its worker group, including detached processes outside TMPDIR. A World guardian also handles abrupt owner death. Discovery never scans other e2e directories or touches pre-existing leaked processes. If both runner and guardian are SIGKILLed, or the machine reboots, no next-run scan recovers them; surviving processes and directories require a manual sweep."
  },
+ "E2EREAL-1": {
+  "checks": [
+   "root:test_e2e_update_safety.RealLaunchLineTests.test_a_service_started_through_the_stand_in_shim_cannot_pass_the_proof_whatever_the_cache_flags",
+   "root:test_e2e_update_safety.RealLaunchLineTests.test_the_arguments_are_read_back_only_when_they_name_this_worlds_roots",
+   "root:test_e2e_update_safety.RealLaunchLineTests.test_the_child_scene_restarts_the_service_as_installed_before_the_child_runs",
+   "root:test_e2e_update_safety.RealLaunchLineTests.test_the_real_launch_line_passes_the_products_launch_proof",
+   "root:test_e2e_update_safety.RealLaunchLineTests.test_the_shim_keeps_the_shared_cache_for_setup_and_installer_starts"
+  ],
+  "source": "tests/requirements/e2ereal.json#E2EREAL-1",
+  "statement": "an e2e World that updates a project while a child runs starts the earlier build's project service exactly as the installer's starter does (the trusted interpreter, `-I -B -S -X pycache_prefix=/dev/null`, the recorded launch copy's `project_host.py`, `--state-root`, `--project-root`, no stand-in `boot.py`), so the product's takeover launch proof (A1 I3, `takeover_process._trusted`) pins the predecessor and the update goes ahead (G6 `running_child`, L12.3)."
+ },
  "E2a-1": {
   "checks": [
    "codex:tests.test_e2a_launch_record.LedgerSchemaTests.test_E2a_1_additive_columns_and_wake_table_keep_the_schema_version",

@@ -21,10 +21,13 @@ spec = importlib.util.spec_from_file_location("e2e_lifecycle", ROOT / "scripts" 
 lifecycle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(lifecycle)
 import e2e_checks_update_safety as us  # noqa: E402
+import e2e_support  # noqa: E402
+from test_framework import requirements  # noqa: E402
 
 SOURCE = (ROOT / "scripts" / "e2e_checks_update_safety.py").read_text()
 PACKAGES = ROOT / "packages"
 ORCHESTRATION = PACKAGES / "codex-agents" / "native-package" / ".codex" / "orchestration"
+sys.path.insert(0, str(ORCHESTRATION))
 CLAUDE_SOURCE = PACKAGES / "claude-agents" / "src"
 REGISTRY = json.loads((ROOT / "tests" / "e2e" / "requirements.json").read_text())["requirements"]
 
@@ -496,6 +499,63 @@ class RegistryTests(unittest.TestCase):
         the collector's own status (a different path than the update's screen)."""
         for word in ("ps", "snapshot", "learning-status"):
             self.assertIn(word, SOURCE)
+
+
+class RealLaunchLineTests(unittest.TestCase):
+    """E2EREAL-1: the service an update with a running child must pin is started as the installer starts it."""
+
+    STATE, PROJECT = "/w/home/.local/state/codex-agents", "/w/project"
+
+    def identity(self, argv):
+        import os
+        return {"uid": os.getuid(), "argv": argv}
+
+    def trusted(self, argv, entry):
+        from codex_agents.takeover_process import _trusted
+        return _trusted(self.identity(argv), Path(entry), Path(self.STATE), Path(self.PROJECT))
+
+    def stand_in_line(self, cache):
+        """The argument line of a process the World's stand-in `python3` shim starts: the shim's own exec line for that
+        cache choice (read from its text; the unit layer starts no process), then the arguments the starter passes."""
+        import shlex
+        rows = [row for row in e2e_support.SHIM.splitlines() if "exec " in row]
+        row = rows[0].split("; then ", 1)[1].split("; fi", 1)[0] if cache else rows[-1]
+        words = shlex.split(row.replace("$E2E_PYCACHE", cache or "").replace("%PYTHON%", "/py/python")
+                            .replace("%BOOT%", "/w/home/.e2e-bin/boot.py"))
+        self.assertEqual(("exec", "$@"), (words[0], words[-1]))
+        return [*words[1:-1], "/w/p/project_host.py", "--state-root", self.STATE, "--project-root", self.PROJECT]
+
+    @requirements("E2EREAL-1", why_not_scenario="Harness requirement: it pins the launch line the e2e World gives the earlier build's service, with no World started; the scenario is G6 running_child and L12.3 in the lifecycle e2e.")
+    def test_the_real_launch_line_passes_the_products_launch_proof(self):
+        entry = "/w/copy/.codex/orchestration/project_host.py"
+        line = e2e_support.real_launch_line("/usr/bin/python3", entry, "--state-root", self.STATE, "--project-root", self.PROJECT)
+        self.assertTrue(self.trusted(line, entry), line)
+        self.assertNotIn("boot.py", " ".join(line))
+
+    @requirements("E2EREAL-1", why_not_scenario="Harness requirement (see the real launch line test).")
+    def test_a_service_started_through_the_stand_in_shim_cannot_pass_the_proof_whatever_the_cache_flags(self):
+        for cache in (None, "/tmp/e2e-pyc-x"):
+            line = self.stand_in_line(cache)
+            self.assertIn("/w/home/.e2e-bin/boot.py", line)
+            self.assertFalse(self.trusted(line, "/w/p/project_host.py"), (cache, line))
+
+    @requirements("E2EREAL-1", why_not_scenario="Harness requirement (see the real launch line test).")
+    def test_the_shim_keeps_the_shared_cache_for_setup_and_installer_starts(self):
+        self.assertIn("pycache_prefix=/tmp/e2e-pyc-x", self.stand_in_line("/tmp/e2e-pyc-x"))
+        self.assertIn("pycache_prefix=/dev/null", self.stand_in_line(None))
+
+    @requirements("E2EREAL-1", why_not_scenario="Harness requirement (see the real launch line test).")
+    def test_the_arguments_are_read_back_only_when_they_name_this_worlds_roots(self):
+        text = f"/usr/bin/python3 -I -B -S -X pycache_prefix=/dev/null /w/home/.e2e-bin/boot.py /w/p/project_host.py --state-root {self.STATE} --project-root {self.PROJECT}\n"
+        self.assertEqual(["--state-root", self.STATE, "--project-root", self.PROJECT],
+                         e2e_support.service_arguments(text, self.STATE, self.PROJECT))
+        with self.assertRaises(e2e_support.HarnessError):
+            e2e_support.service_arguments(text, self.STATE, "/w/other")
+
+    @requirements("E2EREAL-1", why_not_scenario="Harness requirement (see the real launch line test).")
+    def test_the_child_scene_restarts_the_service_as_installed_before_the_child_runs(self):
+        body = SOURCE[SOURCE.index("def child_scene"):SOURCE.index("scene.finished = run_a_child")]
+        self.assertIn("replace_service_as_installed", body)
 
 
 if __name__ == "__main__":
