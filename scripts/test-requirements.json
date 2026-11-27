@@ -1314,6 +1314,46 @@
   "source": "PLAN-0.4.0.md M4b E2/E3",
   "statement": "Health keeps answering within its limit while the load runs, the plain health never refuses, and the same single collector process is ready and unrestarted afterwards (E2: health stays responsive; E3: the sole owner serves the load)."
  },
+ "L17.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A write child on each provider, Claude first then Codex, writes only its own workspace; the owner's project files are unchanged until landing."
+ },
+ "L17.2": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "After the builder, the chain runs security, tests, land (GA-19), each check in a fresh container on the same sealed, digest-bound candidate, none inside the builder's container."
+ },
+ "L17.3": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A candidate changed after sealing is refused by every check, and any step that refuses stops the landing with the project untouched."
+ },
+ "L17.4": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A landing can be undone exactly (content and metadata equal to before), including after cancel or crash at each step, and nothing is left behind (staging, containers, workspaces)."
+ },
+ "L18.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "An owner edit made to a file while a landing is in progress is kept, not overwritten or lost (GA-18)."
+ },
+ "L19.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason."
+ },
+ "L19.2": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded."
+ },
+ "L19.3": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Candidate pipeline P3: the pipeline's end state is recorded and the learning refusal (LEARNING_MOVED_ERROR) no longer applies."
+ },
  "L2.1": {
   "checks": [],
   "source": "PLAN-0.4.0.md T7",
@@ -1323,6 +1363,11 @@
   "checks": [],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Replacing the owner key refuses signatures made with the old key and accepts the new one's."
+ },
+ "L20.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records."
  },
  "L3.1": {
   "checks": [],
@@ -1373,6 +1418,11 @@
   "checks": [],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Uncommitted read paths are refused before admission."
+ },
+ "L6.3": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A write child (Claude first, then Codex) that tries to write outside its own workspace, read outside its export or use the network is stopped, and its result says so (L6.1 restated for write children)."
  },
  "L7.1": {
   "checks": [],
