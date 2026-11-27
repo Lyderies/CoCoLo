@@ -820,6 +820,15 @@ def _validate_admission_settings(provider: str, entry: dict[str, Any]) -> None:
         )
 
 
+def reviewed_client_versions(provider):
+    from .model_catalogue import version_constraints
+    constraints = version_constraints(installed_context()[1].provider_policy[provider]['reviewed_client_range'])
+    if len(constraints) != 2 or {op for op, bound in constraints} != {'>=', '<'}:
+        raise PolicyError(f'{provider}: admission requires a closed reviewed client range')
+    bounds = {op: '.'.join(map(str, bound)) for op, bound in constraints}
+    return {'minimum': bounds['>='], 'maximum_exclusive': bounds['<']}
+
+
 def admission_settings(policy: dict[str, Any], provider: str) -> dict[str, Any]:
     """Return one provider's validated admission settings from a loaded policy."""
 
@@ -828,7 +837,7 @@ def admission_settings(policy: dict[str, Any], provider: str) -> dict[str, Any]:
         raise PolicyError(f"routing policy has no admission settings for {provider}")
     _validate_admission_settings(provider, entry)
     return {
-        "client_versions": dict(entry["client_versions"]),
+        "client_versions": reviewed_client_versions(provider),
         "max_admissions_per_window": entry["max_admissions_per_window"],
     }
 
@@ -1848,7 +1857,8 @@ def _route_task(
     # catalogue's ownership/capability checks to every production selection.
     registry, catalogue = installed_context()
     checked = route_registered({'provider': provider, 'model': model, 'effort': effort,
-                                'mode': 'read-only'}, registry=registry, catalogue=catalogue)
+                                'mode': {'read-only': 'read-only', 'workspace-write': 'contained-write'}.get(
+                                    result['sandbox_mode'])}, registry=registry, catalogue=catalogue)
     if checked.get('decision') == 'deny':
         raise ContractError(checked['message'])
     return result

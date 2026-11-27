@@ -173,7 +173,7 @@ def window_start_ms(
     return now_ms - FIVE_HOURS_MS + 1, None
 
 
-def evaluate_admission(
+def _evaluate_admission(
     *,
     provider: str,
     identities: list[tuple[dict[str, Any], str]],
@@ -721,8 +721,15 @@ def reuse_gate(
     return None
 
 
-def admit_registered(route, raw_observation, *, registry, catalogue):
+def evaluate_admission(**inputs):
+    return admit_registered({'provider': inputs['provider']}, inputs, registry=None, catalogue=None,
+                            admission_inputs=True)
+
+
+def admit_registered(route, raw_observation, *, registry, catalogue, admission_inputs=False):
     """Normalize adapter evidence, then enforce the shared admission predicates."""
+    if admission_inputs:
+        return _evaluate_admission(**raw_observation)
     provider = route['provider']
     observation = registry.pinned_adapter(route).normalize_observation(raw_observation)
     fields = {'identity', 'billing_eligible', 'spend_allowed', 'headroom_percent', 'capacity_available',

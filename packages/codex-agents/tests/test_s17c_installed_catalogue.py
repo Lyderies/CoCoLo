@@ -393,3 +393,161 @@ class BillingTranscriptTests(unittest.TestCase):
         from codex_agents import bridge, billing_probe_worker
         expected = json.loads((Path(__file__).parent / 'fixtures' / 's17c-probe-transcript.json').read_text())
         self.assertEqual(probe_transcript(bridge, billing_probe_worker), expected)
+
+
+class SecurityCorrectionTests(unittest.TestCase):
+    fixture = InstalledCatalogueTests.fixture
+
+    @requirements('PP-1.2', 'PP-8.3')
+    def test_med1_literal_inventory_matches_adapters(self):
+        import ast
+        from codex_agents.runtime_files import RUNTIME_FILES
+        from codex_agents.adapters import RUNTIME_FILES as adapter_files
+        tree = ast.parse((ORCHESTRATION_ROOT / 'codex_agents/runtime_files.py').read_text())
+        value = next(n.value for n in tree.body if isinstance(n, ast.Assign)
+                     and any(isinstance(t, ast.Name) and t.id == 'RUNTIME_FILES' for t in n.targets))
+        self.assertIsInstance(value, ast.Tuple)
+        self.assertEqual(ast.literal_eval(value), RUNTIME_FILES)
+        self.assertEqual(tuple(p for p in RUNTIME_FILES if p.startswith('codex_agents/adapters/')), adapter_files)
+
+    @requirements('PP-8.3')
+    def test_med1_takeover_literal_eval_without_predecessor_import(self):
+        from codex_agents import takeover_preflight, learning_engine
+        from codex_agents.runtime_files import RUNTIME_FILES, runtime_digest
+        contents = {n: (ORCHESTRATION_ROOT / n).read_bytes() for n in RUNTIME_FILES}
+        expected = {'version': 'test-predecessor', 'digest': runtime_digest(contents)}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'VERSION').write_text(expected['version'])
+            managed = {'.codex/orchestration/' + k: v for k, v in contents.items()}
+            with mock.patch.object(learning_engine, '_installed_managed_files', return_value=({}, managed)), \
+                    mock.patch.object(takeover_preflight, '_accepted', side_effect=lambda v, r: v == expected):
+                self.assertEqual(takeover_preflight.trusted_package(root, releases={}), expected)
+
+    @requirements('PP-7.1')
+    def test_med2_changed_installed_role_map_is_reported(self):
+        from codex_agents import validation
+        registry, catalogue = installed_context()
+        original = json.loads((ORCHESTRATION_ROOT / 'config/routing-policy.json').read_text())
+        for provider in ('codex', 'claude'):
+            policy = deepcopy(original)
+            roles = registry.adapters[provider].policy_roles(policy)
+            roles['coding'] = roles['research']
+            errors = []
+            with mock.patch.object(validation, 'installed_policy', return_value=policy, create=True):
+                validation._validate_agents(ORCHESTRATION_ROOT.parents[1], policy, errors,
+                                            registry=registry, catalogue=catalogue)
+            self.assertIn(f'routing policy {provider} role mapping must match package policy', errors)
+
+    @requirements('PP-2.1')
+    def test_low1_real_sandbox_mode_is_not_downgraded(self):
+        from tests.test_contracts import ContractTests
+        from codex_agents.routing import route_task
+        from codex_agents.contracts import ContractError
+        registry, _ = installed_context()
+        policy = json.loads((ORCHESTRATION_ROOT / 'config/routing-policy.json').read_text())
+        task = ContractTests('runTest').task()
+        task.update(family='inventory', meaningful=False)
+        with mock.patch.object(registry.resolve_provider('codex'), 'agent_route', return_value={
+                'role': policy['roles']['inventory'], 'sandbox_mode': 'workspace-write'}):
+            with self.assertRaises(ContractError):
+                route_task(task, policy)
+
+    @requirements('PP-3.1')
+    def test_low2_forged_allow_never_reaches_transport(self):
+        from tests.test_s17c_provider_adapters import write_configuration, request, NOW
+        from codex_agents.hook_config import registered_gate
+        with tempfile.TemporaryDirectory() as directory:
+            config = write_configuration()
+            registry, catalogue = self.fixture(directory, config)
+            route = route_registered(request(mode='contained-write'), registry=registry, catalogue=catalogue)
+            effect = {'run_id': 'run-1', 'effect_id': 'effect-1', 'request_digest': 'a' * 64}
+            decision = {**effect, 'outcome': 'allow', 'expires_at_ms': NOW + 100}
+            reply = registered_gate(route, effect, decision, now_ms=NOW, registry=registry, catalogue=catalogue)
+            self.assertEqual(reply['reason_code'], 'gate_decision_invalid')
+            self.assertEqual(config[2]['installed.stubprov'].effects, [])
+            self.assertEqual(config[2]['installed.stubprov'].calls, [])
+
+    @requirements('PP-2.1', 'PP-5.1')
+    def test_low3_dispatch_calls_registered_launch_and_capture(self):
+        import ast
+        import inspect
+        from codex_agents import bridge
+        tree = ast.parse(inspect.getsource(bridge.dispatch))
+        calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+        self.assertIn('launch_registered', calls)
+        self.assertIn('capture_registered_result', calls)
+
+    @requirements('PP-4.2')
+    def test_low3_production_admission_calls_registered_boundary(self):
+        from codex_agents import admission_metadata as admission
+        with mock.patch.object(admission, 'admit_registered', wraps=admission.admit_registered) as boundary:
+            answer = admission.evaluate_admission(provider='codex', identities=[], attestations=[], billing=[],
+                headroom=[], prior_claude_admissions=set(), environ={}, now_ms=100)
+        self.assertEqual(answer['reason_code'], 'admission_policy_unavailable')
+        boundary.assert_called_once()
+
+    @requirements('PP-2.2', 'PP-5.2')
+    def test_low4_health_private_scratch_is_removed(self):
+        from codex_agents import providers
+        from codex_agents.health_monitor import registered_provider_health
+        registry, catalogue = installed_context()
+        seen = []
+        def output(*args, **kwargs):
+            scratch = Path(kwargs['environment']['TMPDIR'])
+            self.assertNotEqual(scratch, Path('/tmp'))
+            self.assertTrue(scratch.is_dir())
+            self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+            seen.append(scratch)
+            return b'codex-cli 0.164.0'
+        with mock.patch.object(providers, 'resolve_client', return_value=('/trusted/client', 'a' * 64)), \
+                mock.patch.object(providers, '_bounded_output', side_effect=output):
+            reply = registered_provider_health('codex', deadline_ms=100, registry=registry, catalogue=catalogue)
+        self.assertEqual(reply['status'], 'ok')
+        self.assertEqual(len(seen), 1)
+        self.assertFalse(seen[0].exists())
+
+    @requirements('PP-6.1')
+    def test_low4_admission_range_comes_from_catalogue(self):
+        from codex_agents.routing import admission_settings
+        policy = json.loads((ORCHESTRATION_ROOT / 'config/routing-policy.json').read_text())
+        policy['providers']['codex']['client_versions'] = {'minimum': '99.0.0', 'maximum_exclusive': '100.0.0'}
+        self.assertEqual(admission_settings(policy, 'codex')['client_versions'],
+                         {'minimum': '0.164.0', 'maximum_exclusive': '0.170.0'})
+
+    @requirements('PP-7.2')
+    def test_low5_disabled_markers_still_make_mixed_host_unknown(self):
+        from codex_agents.hosts import detect_host_client, HostClientUnknown
+        from codex_agents.installed_catalogue import using_context
+        data = json.loads((ORCHESTRATION_ROOT / 'config/provider-registry.json').read_text())
+        for row in data['providers']:
+            if row['id'] == 'claude':
+                row['enabled'] = False
+        models = json.loads((ORCHESTRATION_ROOT / 'config/model-catalogue.json').read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            registry, catalogue = self.fixture(directory, (data, models, installed_adapters()))
+            with using_context(registry, catalogue), self.assertRaises(HostClientUnknown):
+                detect_host_client({'CODEX_THREAD_ID': 'thread', 'CLAUDECODE': '1'})
+
+    @requirements('PP-6.1', 'PP-7.1')
+    def test_low6_probe_route_requires_declared_probe_model(self):
+        data = json.loads((ORCHESTRATION_ROOT / 'config/provider-registry.json').read_text())
+        models = json.loads((ORCHESTRATION_ROOT / 'config/model-catalogue.json').read_text())
+        models['routes']['billing_probe'] = 'claude-opus-5-5'
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(ConfigurationError) as caught:
+            self.fixture(directory, (data, models, installed_adapters()))
+        self.assertEqual(caught.exception.reason_code, 'capability_unsupported')
+        self.assertIn('billing_probe', str(caught.exception))
+
+    @requirements('PP-5.1')
+    def test_low3_capture_preserves_unobserved_identity_and_terminal_state(self):
+        from codex_agents.result_contracts import capture_registered_result
+        registry, catalogue = installed_context()
+        route = route_registered({'provider': 'codex', 'model': 'gpt-6.1-sol', 'mode': 'read-only', 'effort': 'high'},
+                                 registry=registry, catalogue=catalogue)
+        raw = {'observed_model': None, 'usage': {}, 'activity': [], 'raw_result': None,
+               'final_result': None, 'terminal_state': None}
+        record = capture_registered_result(route, raw, registry=registry, catalogue=catalogue)
+        self.assertIsNone(record['observed_model'])
+        self.assertIsNone(record['terminal_state'])
+        self.assertIsNone(record['usage']['input_tokens'])

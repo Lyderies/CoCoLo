@@ -6,6 +6,7 @@ prove process death and release capacity; a request is never a terminal receipt.
 from copy import deepcopy
 from pathlib import Path
 import time
+import tempfile
 
 from ..provider_registry import ConfigurationError
 
@@ -30,10 +31,11 @@ class ReadOnlyAdapter:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError('client resolution deadline')
-            output = providers._bounded_output(
-                [executable, '--version'], environment=providers.client_environment({}, Path('/tmp')),
-                timeout=remaining, popen=providers.subprocess.Popen,
-            )
+            with tempfile.TemporaryDirectory(prefix='provider-health-') as directory:
+                output = providers._bounded_output(
+                    [executable, '--version'], environment=providers.client_environment({}, Path(directory)),
+                    timeout=remaining, popen=providers.subprocess.Popen,
+                )
         except providers.ObservationError as exc:
             if exc.reason_code == 'observation_timed_out':
                 raise TimeoutError(f'{self.provider_id}: diagnostics timed out') from exc

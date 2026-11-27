@@ -14,6 +14,7 @@ CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
 
 class ClaudeAdapter(ReadOnlyAdapter):
     provider_id = 'claude'
+    expected_role_map = MappingProxyType({'inventory': 'claude_agents_researcher', 'research': 'claude_agents_researcher', 'planning': 'claude_agents_planner', 'coding': 'claude_agents_implementation_worker', 'security': 'claude_agents_security_reviewer', 'verification': 'claude_agents_verification_worker'})
     version = '1.0.0'
     api_version = 1
     efforts = ('low', 'medium', 'high', 'xhigh', 'max')
@@ -45,8 +46,8 @@ class ClaudeAdapter(ReadOnlyAdapter):
         return dict(context)
 
     def launch(self, prepared):
-        from ..bridge import dispatch
-        return dispatch(**prepared)
+        from .. import bridge
+        return self.run_admitted(bridge, **prepared)
 
     legacy_root_policy = False
     same_provider_qa = False

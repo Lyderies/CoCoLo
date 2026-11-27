@@ -181,6 +181,12 @@ def registered_gate(route, effect, decision, *, now_ms, registry, catalogue):
     adapter = registry.pinned_adapter(route)
     if route.get('mode') != 'contained-write' or not callable(getattr(adapter, 'gate', None)):
         return deny('capability_unsupported')
+    verify = getattr(adapter, 'verify_gate_authority', None)
+    try:
+        if not callable(verify) or verify(route, effect, decision, now_ms=now_ms) is not True:
+            return deny('gate_decision_invalid')
+    except Exception:
+        return deny('gate_decision_invalid')
     try:
         reply = adapter.gate(effect, decision, now_ms=now_ms)
     except TimeoutError:

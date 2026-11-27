@@ -101,6 +101,11 @@ def load_catalogue(path, *, registry):
     for field in ('routes', 'roles'):
         for identifier in data[field].values():
             model_reference(identifier)
+    probe = data['routes'].get('billing_probe')
+    if probe is not None and not any(
+            probe in entry['probe_models'] for entry in models.values()
+            if entry['provider'] == models[probe]['provider']):
+        fail('capability_unsupported', 'billing_probe requires a declared probe model', probe)
     for identifier, fallbacks in data['fallbacks'].items():
         model_reference(identifier)
         strings(fallbacks, 'fallbacks')
