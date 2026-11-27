@@ -558,5 +558,44 @@ class RealLaunchLineTests(unittest.TestCase):
         self.assertIn("replace_service_as_installed", body)
 
 
+class OneCommandTests(unittest.TestCase):
+    """E2EREAL-2: the one-command judge of an update that ends a running child."""
+
+    def update(self, *records):
+        return SimpleNamespace(steps=[r["step"] for r in records], step_records=list(records))
+
+    def own(self, code=0, alive=False):
+        return SimpleNamespace(code=code, thread=SimpleNamespace(is_alive=lambda: alive))
+
+    DISPATCH = {"step": "dispatch", "refuses": True, "code": 0}
+    UPDATE = {"step": "setup_update", "refuses": False, "code": 0}
+
+    @requirements("E2EREAL-2", why_not_scenario="Harness requirement: it pins how the lifecycle e2e judges an update's step window, with no World started; the scenario is G6 running_child and L12.3.")
+    def test_the_scenes_own_dispatch_beside_the_update_is_one_command(self):
+        self.assertTrue(us.one_command(self.update(self.DISPATCH, self.UPDATE), self.own()))
+        self.assertTrue(us.one_command(self.update(self.UPDATE, self.DISPATCH), self.own()))
+
+    @requirements("E2EREAL-2", why_not_scenario="Harness requirement (see the first one-command test).")
+    def test_any_other_step_in_the_window_still_fails(self):
+        extra = {"step": "learning-status", "refuses": False, "code": 0}
+        for records in ((self.UPDATE, extra), (self.DISPATCH, self.UPDATE, extra), (self.DISPATCH, self.DISPATCH, self.UPDATE),
+                        (self.UPDATE, self.UPDATE), (self.DISPATCH,), (dict(self.DISPATCH, refuses=False), self.UPDATE),
+                        (dict(self.DISPATCH, code=1), self.UPDATE)):
+            self.assertFalse(us.one_command(self.update(*records), self.own()), records)
+        self.assertFalse(us.one_command(self.update(self.DISPATCH, self.UPDATE), self.own(alive=True)))
+
+    @requirements("E2EREAL-2", why_not_scenario="Harness requirement (see the first one-command test).")
+    def test_a_plain_update_without_a_scene_dispatch_is_exactly_the_one_command(self):
+        self.assertTrue(us.one_command(self.update(self.UPDATE)))
+        self.assertFalse(us.one_command(self.update(self.DISPATCH, self.UPDATE)))
+        self.assertTrue(us.one_command(SimpleNamespace(steps=["setup_update"])))
+
+    @requirements("E2EREAL-2", why_not_scenario="Harness requirement (see the first one-command test).")
+    def test_g6_and_l12_3_judge_the_busy_update_by_the_same_function(self):
+        body = SOURCE[SOURCE.index("def l12_3_update_with_a_running_child"):SOURCE.index("def l12_3_finished_result")]
+        self.assertIn("one_command(update, run)", body)
+        self.assertIn("update_problems(child.updated, replaces_earlier=True, own_dispatch=child.run)", SOURCE)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1038,11 +1038,16 @@ class World:
 
     # Cleanup -------------------------------------------------------------------------------------
 
-    def stop_processes(self) -> None:
-        """Drained collector stop, then bounded escalation of recorded World processes."""
+    def stop_processes(self, *, reopen: bool = False) -> None:
+        """Drained collector stop, then bounded escalation of recorded World processes. Teardown leaves the World closed
+        (no process may start after it, E2ELEAK-3). `reopen` is for a scene that stops its processes in the middle (the
+        earlier release is edited while none of its processes runs, L12.6a) and goes on: registration opens again (E2EREAL-3)."""
         base = getattr(self, "base", None)
         if base is not None:
             e2e_processes.cleanup(base, remove=False)
+            if reopen:
+                with e2e_processes.locked(Path(base).resolve()):
+                    (Path(base).resolve() / ".e2e-closing").unlink(missing_ok=True)
 
     # Private values (G8) -------------------------------------------------------------------------
 
