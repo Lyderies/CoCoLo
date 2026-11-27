@@ -11,7 +11,7 @@ from typing import Any
 
 import tomllib
 
-from .installed_catalogue import installed_policy, load_context, using_context
+from .installed_catalogue import load_context, using_context
 from .model_catalogue import load_catalogue_schema
 from .provider_registry import ConfigurationError
 from .catalog import CatalogError, discover, load_discovery_policy
@@ -164,7 +164,8 @@ def _validate_claude_skill(root: Path, errors: list[str]) -> None:
 
 
 def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str], *, registry, catalogue) -> None:
-    expected_roles = installed_policy()['roles']
+    expected_roles = next(adapter.expected_role_map for adapter in registry.adapters.values()
+                          if adapter.legacy_root_policy)
     expected_agents = set(expected_roles.values())
     found: set[str] = set()
     for agent_file in sorted((root / ".codex" / "agents").glob("*.toml")):
@@ -205,7 +206,7 @@ def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str], *, r
     if policy['roles'] != expected_roles:
         errors.append('routing policy role mapping must match package policy')
     for provider, adapter in registry.adapters.items():
-        if adapter.policy_roles(policy) != adapter.policy_roles(installed_policy()):
+        if adapter.policy_roles(policy) != adapter.expected_role_map:
             errors.append(f'routing policy {provider} role mapping must match package policy')
         for role in adapter.policy_roles(policy).values():
             if role not in catalogue.roles:

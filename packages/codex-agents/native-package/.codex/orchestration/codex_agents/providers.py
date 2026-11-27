@@ -483,7 +483,7 @@ def admission_record(decision: dict[str, Any], run_id: str | None) -> dict[str, 
     )
 
 
-def launch_registered(request, *, registry, catalogue):
+def launch_registered(request, *, registry, catalogue, dispatch_context=None):
     """Validate selection and client policy before adapter preparation has effects."""
     from .model_catalogue import version_reviewed
     from .provider_registry import ConfigurationError
@@ -512,7 +512,10 @@ def launch_registered(request, *, registry, catalogue):
     from .installed_catalogue import using_context
     adapter = registry.resolve_provider(provider)
     with using_context(registry, catalogue):
-        prepared = adapter.prepare({**request, **route})
+        arguments = {**request, **route}
+        if dispatch_context is not None:
+            arguments['dispatch_context'] = dispatch_context
+        prepared = adapter.prepare(arguments)
         return adapter.launch(prepared)
 
 

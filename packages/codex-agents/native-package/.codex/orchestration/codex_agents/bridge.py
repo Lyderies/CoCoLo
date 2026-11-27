@@ -1585,14 +1585,22 @@ def dispatch(
         )
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
         raw_answer: dict[str, Any] = {}
-        result, report = adapter.run_admitted(
-            sys.modules[__name__], ledger=ledger, project_id=project_id, run_handle=run_handle,
+        from .installed_catalogue import installed_context
+        from .providers import launch_registered
+        registry, catalogue = installed_context()
+        requested = {'provider': provider, 'model': route['model'], 'effort': route['effort'],
+                     'mode': route['sandbox_mode'], 'client_version': identity['client_version']}
+        launched = launch_registered(requested, registry=registry, catalogue=catalogue, dispatch_context=dict(
+            ledger=ledger, project_id=project_id, run_handle=run_handle,
             route=route, assignment=assignment, role_prompt=role_prompt,
             export=export, control=control, environ=environ,
             deadline_seconds=deadline_seconds, max_turns=max_turns,
             executable=executable, schema=result_schema, worker_result_path=worker_result_path,
             _execution=execution, raw_answer=raw_answer,
-        )
+        ))
+        if isinstance(launched, dict) and launched.get('decision') == 'deny':
+            raise BridgeRefused(launched['message'])
+        result, report = launched
         # VF-INV-a: the child's raw answer outlives this private directory, and is kept
         # before validation can fence it.
         report["raw_answer"] = _keep_raw_answer(ledger, project_id, raw_answer, environ)

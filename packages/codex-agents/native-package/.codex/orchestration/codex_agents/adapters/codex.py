@@ -11,6 +11,7 @@ import tomllib
 
 class CodexAdapter(ReadOnlyAdapter):
     provider_id = 'codex'
+    expected_role_map = MappingProxyType({'inventory': 'codex_agents_researcher', 'research': 'codex_agents_researcher', 'planning': 'codex_agents_planner', 'coding': 'codex_agents_implementation_worker', 'security': 'codex_agents_security_reviewer', 'verification': 'codex_agents_verification_worker'})
     version = '1.0.0'
     api_version = 1
     efforts = ('low', 'medium', 'high', 'xhigh', 'max', 'ultra')
@@ -41,8 +42,8 @@ class CodexAdapter(ReadOnlyAdapter):
         return dict(context)
 
     def launch(self, prepared):
-        from ..bridge import dispatch
-        return dispatch(**prepared)
+        from .. import bridge
+        return self.run_admitted(bridge, **prepared)
 
     legacy_root_policy = True
     same_provider_qa = True

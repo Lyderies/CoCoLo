@@ -44,14 +44,12 @@ def detect_host_client(environ: Mapping[str, str]) -> str:
     registry, _ = installed_context()
     candidates, indicated = [], 0
     for provider, entry in registry.providers.items():
-        if not entry['enabled']:
-            continue
-        markers = getattr(registry.resolve_provider(provider), 'host_markers', None)
+        markers = getattr(registry.adapters[provider], 'host_markers', None)
         if markers is None:
             continue
         present, valid = markers(environ)
         indicated += bool(present)
-        if valid and len(entry['host_clients']) == 1:
+        if entry['enabled'] and valid and len(entry['host_clients']) == 1:
             candidates.append(entry['host_clients'][0])
     if indicated == 1 and len(candidates) == 1:
         return candidates[0]
