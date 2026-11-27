@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -55,13 +56,25 @@ class ProbeCommandTests(unittest.TestCase):
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual("count=3 error=", result.read_text().strip())
 
+    @requirements("S29a-2")
+    def test_S29a_2_pids_probe_in_hold_mode_waits_for_the_release_file_then_ends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, release = Path(folder, "result.txt"), Path(folder, "release")
+            release.write_text("1")  # already released: the probe must not wait the full 30 s
+            done = self.run_probe(llc.PIDS_PROBE, str(result), "2", "hold", str(release))
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertEqual("count=2 error=", result.read_text().strip())
+
     @requirements("S29a-3")
     def test_S29a_3_disk_probe_reports_bytes_written_and_no_error_when_nothing_stops_it(self):
         with tempfile.TemporaryDirectory() as folder:
             result = Path(folder, "result.txt")
             done = self.run_probe(llc.DISK_PROBE, str(result), folder, str(2 * MIB))
             self.assertEqual(0, done.returncode, done.stderr)
-            self.assertEqual(f"written={2 * MIB} error=", result.read_text().strip())
+            found = re.fullmatch(r"fstype=(\S+) total=(\d+) avail=(\d+) written=(\d+) error=", result.read_text().strip())
+            self.assertIsNotNone(found, result.read_text())
+            self.assertEqual(2 * MIB, int(found.group(4)))
+            self.assertGreater(int(found.group(2)), 0)
             self.assertEqual([], [name for name in os.listdir(folder) if name != "result.txt"])
 
     @requirements("S29a-3")
@@ -74,7 +87,7 @@ class ProbeCommandTests(unittest.TestCase):
                      "os.write = write\n")
             done = self.run_probe(patch + llc.DISK_PROBE, str(result), folder, str(64 * MIB))
             self.assertEqual(0, done.returncode, done.stderr)
-            self.assertRegex(result.read_text(), r"^written=\d+ error=ENOSPC\n?$")
+            self.assertRegex(result.read_text(), r"^fstype=\S+ total=\d+ avail=\d+ written=\d+ error=ENOSPC\n?$")
 
     @requirements("S29a-1", "S29a-2", "S29a-3")
     def test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets(self):

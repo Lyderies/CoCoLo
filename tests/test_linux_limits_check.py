@@ -33,15 +33,19 @@ def outcome(**values):
     return llc.Outcome(**{"start": "launched", **values})
 
 
+def tmpfs(total, avail, written, error, fstype="tmpfs"):
+    return f"fstype={fstype} total={total} avail={avail} written={written} error={error}"
+
+
 ENFORCED = {
-    "memory": outcome(result="mib 56", exit_code=137, oom_killed=True),
-    "pids": outcome(result="count=30 error=EAGAIN", exit_code=0),
-    "disk": outcome(result=f"written={8 * MIB} error=ENOSPC", exit_code=0),
+    "memory": outcome(result="mib 60", exit_code=137, oom_killed=True, oom_kill_events=1),
+    "pids": outcome(result="count=30 error=EAGAIN", exit_code=0, pids_current=32, pids_max_events=3),
+    "disk": outcome(result=tmpfs(8 * MIB, 8 * MIB, 8 * MIB, "ENOSPC"), exit_code=0),
 }
 NOT_ENFORCED = {
     "memory": outcome(result=f"done {llc.MEMORY_TARGET_MIB}", exit_code=0, oom_killed=False),
     "pids": outcome(result=f"count={llc.PIDS_TARGET} error=", exit_code=0),
-    "disk": outcome(result=f"written={llc.DISK_TARGET_BYTES} error=", exit_code=0),
+    "disk": outcome(result=tmpfs(64 * MIB, 64 * MIB, llc.DISK_TARGET_BYTES, ""), exit_code=0),
 }
 REFUSED = {
     "memory": outcome(start="refused", detail="the container was refused and removed because its start check failed: "
@@ -92,7 +96,9 @@ class CapInterpretationTests(unittest.TestCase):
     @requirements("S29a-1")
     def test_S29a_1_memory_killed_past_the_cap_is_enforced(self):
         self.assertEqual("enforced", llc.interpret("memory", ENFORCED["memory"]).status)
-        self.assertEqual("enforced", llc.interpret("memory", outcome(result="mib 8", exit_code=137)).status)
+        # The cgroup's own memory.events count is evidence too, with or without podman's OOMKilled flag.
+        by_events = outcome(result="mib 48", exit_code=137, oom_killed=False, oom_kill_events=1)
+        self.assertEqual("enforced", llc.interpret("memory", by_events).status)
 
     @requirements("S29a-1")
     def test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced(self):
@@ -113,7 +119,7 @@ class CapInterpretationTests(unittest.TestCase):
     @requirements("S29a-2")
     def test_S29a_2_pids_forks_past_the_cap_are_unenforced(self):
         self.assertEqual("unenforced", llc.interpret("pids", NOT_ENFORCED["pids"]).status)
-        self.assertEqual("unenforced", llc.interpret("pids", outcome(result=f"count={llc.PIDS_CAP + 40} error=EAGAIN")).status)
+        self.assertEqual("unenforced", llc.interpret("pids", outcome(result=f"count={llc.PIDS_CAP + 40} error=EAGAIN", pids_current=llc.PIDS_CAP + 41, pids_max_events=1)).status)
 
     @requirements("S29a-2")
     def test_S29a_2_pids_refusal_and_unreadable_results(self):
@@ -128,12 +134,55 @@ class CapInterpretationTests(unittest.TestCase):
     @requirements("S29a-3")
     def test_S29a_3_disk_writes_past_the_cap_are_unenforced(self):
         self.assertEqual("unenforced", llc.interpret("disk", NOT_ENFORCED["disk"]).status)
-        past = outcome(result=f"written={llc.DISK_CAP_BYTES + MIB} error=ENOSPC")
+        past = outcome(result=tmpfs(9 * MIB, 9 * MIB, 9 * MIB, "ENOSPC"))
         self.assertEqual("unenforced", llc.interpret("disk", past).status)
+
+
+    @requirements("S29a-1")
+    def test_S29a_1_memory_needs_progress_near_the_cap(self):
+        base = dict(exit_code=137, oom_killed=True, oom_kill_events=1)
+        self.assertEqual("unknown", llc.interpret("memory", outcome(result="mib 4", **base)).status)
+        self.assertEqual("unknown", llc.interpret("memory", outcome(result="", **base)).status)
+        self.assertEqual("unenforced", llc.interpret("memory", outcome(result="mib 200", **base)).status)
+        self.assertEqual("unknown", llc.interpret("memory", outcome(result="mib 60", exit_code=137,
+                                                                     oom_killed=None, oom_kill_events=0)).status)
+
+    @requirements("S29a-2")
+    def test_S29a_2_pids_must_saturate_at_the_cap_counting_existing_tasks_and_raise_pids_events(self):
+        result = "count=30 error=EAGAIN"
+        cases = {  # (pids.current, pids.events max) -> status
+            (32, 1): "enforced",       # 2 existing tasks + 30 forked = the cap
+            (31, 1): "unknown",        # stopped below the cap: something else refused the fork
+            (32, 0): "unknown",        # at the cap but the cgroup never counted a max event
+            (35, 1): "unenforced",     # more tasks than the cap
+            (30, 1): "unknown",        # no existing task at all: not this cgroup's accounting
+        }
+        for (current, events), status in cases.items():
+            with self.subTest(current=current, events=events):
+                found = outcome(result=result, pids_current=current, pids_max_events=events)
+                self.assertEqual(status, llc.interpret("pids", found).status, (current, events))
+        self.assertEqual("unknown", llc.interpret("pids", outcome(result=result)).status)
+
+    @requirements("S29a-3")
+    def test_S29a_3_disk_needs_a_tmpfs_of_the_cap_size_and_writes_reaching_the_available_space(self):
+        cases = {
+            tmpfs(8 * MIB, 8 * MIB, 8 * MIB, "ENOSPC"): "enforced",
+            tmpfs(8 * MIB, 8 * MIB - 4096, 8 * MIB - 4096, "ENOSPC"): "enforced",
+            tmpfs(8 * MIB, 8 * MIB, 0, "ENOSPC"): "unknown",
+            tmpfs(8 * MIB, 8 * MIB, 1 * MIB, "ENOSPC"): "unknown",
+            tmpfs(8 * MIB, 8 * MIB, 8 * MIB, "ENOSPC", fstype="overlay"): "unenforced",
+            tmpfs(8 * MIB, 8 * MIB, 8 * MIB, "ENOSPC", fstype="unknown"): "unenforced",
+            tmpfs(16 * MIB, 16 * MIB, 16 * MIB, "ENOSPC"): "unenforced",
+            tmpfs(8 * MIB, 8 * MIB, 8 * MIB, ""): "unenforced",
+            tmpfs(8 * MIB, 0, 0, "ENOSPC"): "unknown",
+        }
+        for text, status in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(status, llc.interpret("disk", outcome(result=text)).status, text)
 
     @requirements("S29a-3")
     def test_S29a_3_disk_other_errors_and_refusals(self):
-        self.assertEqual("unknown", llc.interpret("disk", outcome(result="written=10 error=EIO")).status)
+        self.assertEqual("unknown", llc.interpret("disk", outcome(result=tmpfs(8 * MIB, 8 * MIB, 10, "EIO"))).status)
         self.assertEqual("unknown", llc.interpret("disk", outcome(result="")).status)
         self.assertEqual("refused", llc.interpret("disk", REFUSED["disk"]).status)
 
@@ -277,6 +326,33 @@ class VerdictTests(unittest.TestCase):
             self.assertNotIn("PASS", out.getvalue())
 
 
+class ReviewRound2FalsePassTests(unittest.TestCase):
+    """Codex review of c8852461: three results that passed with no proof the cap was what stopped the command."""
+
+    @requirements("S29a-1")
+    def test_S29a_1_sigkill_without_oom_evidence_is_not_a_memory_pass(self):
+        for result in ("mib 8", "", "mib 56"):
+            with self.subTest(result=result):
+                found = outcome(result=result, exit_code=137, oom_killed=False)
+                self.assertNotEqual("enforced", llc.interpret("memory", found).status)
+                code, text, report = run_main(FakeEnv(caps={**ENFORCED, "memory": found}), "--require-enforced")
+                self.assertEqual(1, code, text)
+
+    @requirements("S29a-2")
+    def test_S29a_2_eagain_with_no_children_is_not_a_pids_pass(self):
+        found = outcome(result="count=0 error=EAGAIN", exit_code=0)
+        self.assertNotEqual("enforced", llc.interpret("pids", found).status)
+        code, text, report = run_main(FakeEnv(caps={**ENFORCED, "pids": found}), "--require-enforced")
+        self.assertEqual(1, code, text)
+
+    @requirements("S29a-3")
+    def test_S29a_3_enospc_with_no_bytes_written_is_not_a_disk_pass(self):
+        found = outcome(result="written=0 error=ENOSPC", exit_code=0)
+        self.assertNotEqual("enforced", llc.interpret("disk", found).status)
+        code, text, report = run_main(FakeEnv(caps={**ENFORCED, "disk": found}), "--require-enforced")
+        self.assertEqual(1, code, text)
+
+
 class FakeRuntimeModule:
     """Stands in for the product's container_runtime module so RealEnv's own logic runs without podman."""
 
@@ -300,6 +376,7 @@ class FakeRuntimeModule:
         module = self
         self.stopped, self.specs, self.hosts = [], [], []
         self.refuse, self.state, self.result = refuse, state, result
+        self.cgroup_path = ""
 
         class ContainerRuntime:
             def __init__(self, project, *, name_prefix, runner, host_files):
@@ -310,11 +387,12 @@ class FakeRuntimeModule:
 
             def launch(self, spec, record):
                 module.specs.append(spec)
+                module.workspace = spec.workspace
                 if module.refuse is not None:
                     return module.Refusal(module.refuse)
                 if module.result is not None:
                     Path(spec.workspace, "result.txt").write_text(module.result)
-                return object()
+                return types.SimpleNamespace(cgroup_path=module.cgroup_path)
 
             def stop(self, name, grace_seconds):
                 module.stopped.append(name)
@@ -324,13 +402,15 @@ class FakeRuntimeModule:
 
 class FakeRunner:
     def __init__(self, state):
-        self.state, self.calls = state, []
+        self.state, self.calls, self.on_inspect = state, [], None
 
     def __call__(self, args, timeout):
         self.calls.append(list(args))
         if args[:2] == ["container", "exists"]:
             return types.SimpleNamespace(returncode=1, stdout="", stderr="")
         if args[:2] == ["container", "inspect"]:
+            if self.on_inspect:
+                self.on_inspect()
             return types.SimpleNamespace(returncode=0, stdout=json.dumps([{"State": self.state}]), stderr="")
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
@@ -364,6 +444,48 @@ class RealEnvLogicTests(unittest.TestCase):
                 self.assertIn(["rm", "--force", "--time=0", f"cocolo-s29a-s29a-{cap}"], env.runner.calls)
                 self.assertFalse(Path(cr.specs[0].workspace).exists())
                 self.assertTrue(cr.specs[0].workspace_writable)
+
+    @requirements("S29a-1")
+    def test_S29a_1_the_memory_probe_reads_the_capped_cgroups_oom_kill_count_while_it_runs(self):
+        cgroup = self.folder / "sys" / "machine.slice" / "scope"
+        (cgroup / "container").mkdir(parents=True)
+        (cgroup / "container" / "memory.events").write_text("low 0\nhigh 0\nmax 9\noom 1\noom_kill 1\n")
+        cr = FakeRuntimeModule(result="mib 60\n")
+        cr.cgroup_path = "/machine.slice/scope"
+        env = self.env(cr, {"Status": "exited", "ExitCode": 137, "OOMKilled": False})
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")):
+            result = env.run_cap("memory")
+        self.assertEqual((1, False), (result.oom_kill_events, result.oom_killed))
+        self.assertEqual("enforced", llc.interpret("memory", result).status)
+
+    @requirements("S29a-2")
+    def test_S29a_2_the_pids_probe_is_released_only_after_the_cgroup_was_read_at_saturation(self):
+        cgroup = self.folder / "sys" / "scope"
+        cgroup.mkdir(parents=True)
+        (cgroup / "pids.current").write_text("32\n")
+        (cgroup / "pids.events").write_text("max 4\n")
+        cr = FakeRuntimeModule(result="count=30 error=EAGAIN\n")
+        cr.cgroup_path = "/scope"
+        env = self.env(cr, {"Status": "exited", "ExitCode": 0})
+        released = []
+        env.runner.on_inspect = lambda: released.append(Path(cr.workspace, "release").exists())
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")):
+            result = env.run_cap("pids")
+        self.assertEqual((32, 4), (result.pids_current, result.pids_max_events))
+        self.assertEqual([True], released)
+        self.assertEqual("enforced", llc.interpret("pids", result).status)
+        self.assertEqual("hold", cr.specs[0].command[5])
+
+    @requirements("S29a-2")
+    def test_S29a_2_read_counter_sums_the_tree_and_reports_nothing_when_unreadable(self):
+        (self.folder / "a" / "b").mkdir(parents=True)
+        (self.folder / "a" / "pids.events").write_text("max 1\n")
+        (self.folder / "a" / "b" / "pids.events").write_text("max 2\n")
+        (self.folder / "a" / "pids.current").write_text("7\n")
+        self.assertEqual(3, llc.read_counter(str(self.folder / "a"), "pids.events", "max"))
+        self.assertEqual(7, llc.read_counter(str(self.folder / "a"), "pids.current", None, tree=False))
+        self.assertIsNone(llc.read_counter(str(self.folder / "a"), "memory.events", "oom_kill"))
+        self.assertIsNone(llc.read_counter(str(self.folder / "gone"), "pids.events", "max"))
 
     @requirements("S29a-4")
     def test_S29a_4_a_refused_start_is_reported_with_its_message_and_whether_the_container_is_gone(self):
