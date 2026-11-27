@@ -40,13 +40,21 @@ class HostClientUnknown(ContractError):
 
 
 def detect_host_client(environ: Mapping[str, str]) -> str:
-    codex = any(environ.get(name) for name in CODEX_THREAD_MARKERS)
-    claude_marker = bool(environ.get(CLAUDE_MARKER))
-    claude = environ.get(CLAUDE_MARKER) == "1" and bool(environ.get(CLAUDE_SESSION_MARKER))
-    if codex and not claude_marker:
-        return CODEX_HOST_CLIENT
-    if claude and not codex:
-        return CLAUDE_HOST_CLIENT
+    from .installed_catalogue import installed_context
+    registry, _ = installed_context()
+    candidates, indicated = [], 0
+    for provider, entry in registry.providers.items():
+        if not entry['enabled']:
+            continue
+        markers = getattr(registry.resolve_provider(provider), 'host_markers', None)
+        if markers is None:
+            continue
+        present, valid = markers(environ)
+        indicated += bool(present)
+        if valid and len(entry['host_clients']) == 1:
+            candidates.append(entry['host_clients'][0])
+    if indicated == 1 and len(candidates) == 1:
+        return candidates[0]
     raise HostClientUnknown("host_client_unknown")
 
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": "s17c-1",
+  "revision": "s17c-2",
   "models": [
     {
       "id": "gpt-5.6-sol",
@@ -114,7 +114,9 @@
         "read-only"
       ],
       "helper_models": [],
-      "probe_models": []
+      "probe_models": [
+        "claude-haiku-5-5"
+      ]
     },
     {
       "id": "claude-sonnet-5-5",
@@ -133,7 +135,9 @@
         "read-only"
       ],
       "helper_models": [],
-      "probe_models": []
+      "probe_models": [
+        "claude-haiku-5-5"
+      ]
     },
     {
       "id": "claude-haiku-5-5",
@@ -150,7 +154,9 @@
         "read-only"
       ],
       "helper_models": [],
-      "probe_models": []
+      "probe_models": [
+        "claude-haiku-5-5"
+      ]
     },
     {
       "id": "gpt-5.6-luna",
@@ -214,7 +220,8 @@
     "legacy_fallback": "gpt-5.6-sol",
     "hard_end_to_end": "gpt-6-astra",
     "smoke_bounded": "gpt-6.1-sol",
-    "smoke_planning": "gpt-6.1-sol"
+    "smoke_planning": "gpt-6.1-sol",
+    "billing_probe": "claude-haiku-5-5"
   },
   "roles": {
     "codex_agents_researcher": "gpt-6.1-sol",

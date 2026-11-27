@@ -12,6 +12,8 @@ automatic retry or production client migration is enabled here.
 """
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet, provider_adapter
+
 from .installed_catalogue import model_belongs_to
 
 from dataclasses import dataclass, replace
@@ -20,6 +22,7 @@ import math
 import os
 from pathlib import Path
 import queue
+import sys
 import threading
 import time
 import weakref
@@ -127,7 +130,7 @@ def _decode_input(payload):
     route, environment = data["route"], data["environ"]
     permissions = assignment["permissions"]
     provider = route.get("provider")
-    if (provider not in {"codex", "claude"} or route.get("dispatch") != "bridge"
+    if (provider not in CatalogueSet("providers") or route.get("dispatch") != "bridge"
             or route.get("sandbox_mode") != "read-only" or permissions.get("network") is not False
             or permissions.get("mcps") or any(not item.endswith(":read") for item in permissions.get("filesystem", []))
             or route.get("model") not in SUPPORTED_MODELS
@@ -148,7 +151,8 @@ def _decode_input(payload):
 
 
 def _safe_report(report, provider):
-    claude = provider == "claude"
+    adapter = provider_adapter(provider)
+    claude = adapter.model_usage_details
     if report.get("outcome") not in (_OUTCOMES | CLAUDE_OUTCOMES if claude else _OUTCOMES):
         raise CodexWorkerError()
     result = {key: report[key] for key in (
@@ -157,14 +161,14 @@ def _safe_report(report, provider):
     if (result["provider"] != provider or result["requested_model"] not in SUPPORTED_MODELS
             or result["effort"] not in SUPPORTED_EFFORTS
             or type(result["rerouted"]) is not bool
-            or result["read_containment"] != ("enforced" if claude else "advisory")
+            or result["read_containment"] != adapter.read_containment
             or type(result["wall_seconds"]) not in {int, float}
             or not math.isfinite(result["wall_seconds"]) or not 0 <= result["wall_seconds"] <= 1_000_000):
         raise CodexWorkerError()
     model = report.get("observed_model")
     result["observed_model"] = model if type(model) is str and model in SUPPORTED_MODELS else None
     usage = report.get("usage")
-    names = _CLAUDE_USAGE if claude else _CODEX_USAGE
+    names = adapter.worker_usage_fields
     result["usage"] = ({name: usage.get(name) for name in names} if type(usage) is dict and all(
         usage.get(name) is None or (type(usage.get(name)) is int and 0 <= usage[name] <= (1 << 63) - 1)
         for name in names) else None)
@@ -241,15 +245,9 @@ def _execute(payload, ticket, project_id, run_handle=None, recorder=None, client
                       role_prompt=data["role_prompt"], executable=data["executable"],
                       worker_result_path=data["worker_result_path"], deadline_seconds=deadline, _execution=ticket,
                       raw_answer=raw_answer)
-        if provider == "claude":
-            # Without its recorder a Claude child could not report a restriction: never launch it.
-            if recorder is None or type(run_handle) is not str or client_sha256 is None:
-                raise CodexWorkerError()
-            _, max_turns = bridge.effective_dispatch_limits(data["route"], assignment)
-            result, report = _RUN_CLAUDE(ledger=recorder, run_handle=run_handle, max_turns=max_turns,
-                                         schema=child_schema, **common)
-        else:
-            result, report = _RUN_CODEX(ledger=object(), schema=child_schema, **common)
+        result, report = provider_adapter(provider).run_worker(
+            sys.modules[__name__], common, run_handle=run_handle, recorder=recorder,
+            client_sha256=client_sha256, schema=child_schema)
         if keeper is not None:
             # Kept before validation can fence the answer, as on the bridge path; best effort.
             report["raw_answer"] = bridge._keep_raw_answer(keeper, project_id, raw_answer, data["environ"])

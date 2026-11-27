@@ -19,6 +19,7 @@
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
@@ -39,6 +40,8 @@
    "source": "tests/requirements/s17c.json#PP-2.1",
    "checks": [
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
+    "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare",
@@ -51,6 +54,9 @@
    "statement": "Adapters expose cancellation/stop and bounded compatibility/health diagnostics. Check: diagnostic requests carry a deadline and stopping a run uses its pinned adapter, even when the current context has a newer version of the same provider. Real process stop/death proof and containment are S20/S26 checks.",
    "source": "tests/requirements/s17c.json#PP-2.2",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
@@ -61,6 +67,7 @@
    "statement": "Each write adapter supplies a callable pre-effect gate transport. Check: registration rejects a write-declaring adapter without a gate with `ConfigurationError/capability_unsupported`, even if its catalogue only advertises read mode; it can never appear as a write choice. A bound decision authorizes only the matching run, effect and request; refusal, escalation, missing/malformed/stale decision, transport failure or timeout prevents execution. Test an actual write-capable stub, malformed effects (including missing `run_id`), explicit transport denial, malformed/missing replies, timeout and crash; all block the fake effect. An after-effect observation cannot satisfy this check.",
    "source": "tests/requirements/s17c.json#PP-3.1",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue"
@@ -77,6 +84,10 @@
    "statement": "Adapters normalize subscription identity, billing eligibility, usage, limits, reset times and availability, preserving unknown values. Check: shared admission accepts eligible stub evidence and refuses blocked evidence; its usage report shows stub tokens and retains an unknown limit/reset as `null`.",
    "source": "tests/requirements/s17c.json#PP-4.1",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+    "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns"
    ]
@@ -86,6 +97,7 @@
    "statement": "Shared admission retains spend, headroom, capacity and identity rules. Check: independently deny a spend block, exhausted headroom, zero capacity and unknown identity even when routing succeeds. Normalization cannot bypass these rules.",
    "source": "tests/requirements/s17c.json#PP-4.2",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards"
    ]
   },
@@ -105,6 +117,9 @@
    "statement": "Each adapter captures observed model identity, usage, activity, raw/final results and terminal state in a closed, validated shared envelope. Check: a stub result survives capture/read with its observed identity and unknown usage intact; adapter capture output with any missing or extra field is rejected. Stored envelopes with missing/extra fields, wrong schema version/type or malformed nested usage are rejected with `record_invalid`. Shared lifecycle code retains result custody, crash recovery and OS/container death proof (S26/S28 acceptance).",
    "source": "tests/requirements/s17c.json#PP-5.1",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+    "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run"
@@ -115,6 +130,8 @@
    "statement": "Shared health reports adapter diagnostics with a bounded deadline and names the provider. Check: stub diagnostics reach health unchanged in meaning; unavailable, failed and timed-out diagnostics give a named finding with the requested provider and specific code, never another provider's status.",
    "source": "tests/requirements/s17c.json#PP-5.2",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
    ]
@@ -189,6 +206,7 @@
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
     "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
@@ -213,6 +231,7 @@
    "statement": "Active runs retain their pinned adapter and registry/catalogue revisions until settled, even after removal. Check: retain the old registry/catalogue snapshot, remove the provider from a new snapshot, and capture its terminal result with unchanged pins. Also keep the provider installed at a newer adapter version and different revisions, then pass the old route with the new context: capture and stop must call only the pinned old adapter and retain the route's old revisions. Full restart/custody and promise-table evidence remains required in S17c, S29b and S30; these fast tests do not complete it.",
    "source": "tests/requirements/s17c.json#PP-8.3",
    "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes"

@@ -13,6 +13,8 @@ terminal time of its attempt), once, in whichever store holds it.
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet, provider_adapter
+
 import os
 import sqlite3
 import stat
@@ -122,7 +124,7 @@ def _usage_tokens(record):
         return False, None, None, None, None
     inputs, cached = record.get("input_tokens"), record.get("cached_input_tokens")
     outputs, creation = record.get("output_tokens"), record.get("cache_creation_input_tokens")
-    complete = None not in (inputs, cached, outputs) and (record.get("provider") != "claude" or creation is not None)
+    complete = None not in (inputs, cached, outputs) and (not provider_adapter(record["provider"]).model_usage_details or creation is not None)
     return complete, inputs, outputs, creation, cached
 
 
@@ -249,7 +251,7 @@ def usage_report(state, project_root, since_ms: int, until_ms: int, limit: int =
         total = models.setdefault((row["provider"], row["model"]), {
             "provider": row["provider"], "model": row["model"], "runs": 0, "runs_with_complete_usage": 0,
             # Codex counts cached tokens inside its input; Claude counts cache reads and creation apart from it.
-            "input_includes_cache_reads": row["provider"] == "codex",
+            "input_includes_cache_reads": provider_adapter(row["provider"]).input_includes_cache_reads,
             **{field: 0 for field in _TOKENS}})
         total["runs"] += 1
         total["runs_with_complete_usage"] += int(row["usage_complete"])
@@ -327,7 +329,7 @@ def _coverage(runs):
     counts too); not_reported: runs, but no count at all; no_runs: none.
     """
     children = {}
-    for provider in ("codex", "claude"):
+    for provider in CatalogueSet("providers"):
         mine = [run for run in runs if run["provider"] == provider]
         complete = sum(1 for run in mine if run["usage_complete"])
         some = sum(1 for run in mine if run["usage_complete"] or any(run[field] is not None for field in _TOKENS))
@@ -376,7 +378,7 @@ def service_run_usage(history, now_ms: int) -> dict:
         return reply
     except (sqlite3.OperationalError, _RunUsageExpired):
         return {"window_days": STATUS_USAGE_DAYS, "truncated": True,
-                "child_runs": {"codex": dict(RUN_USAGE_UNKNOWN), "claude": dict(RUN_USAGE_UNKNOWN)},
+                "child_runs": {p: dict(RUN_USAGE_UNKNOWN) for p in CatalogueSet("providers")},
                 "primary_session": {"state": "not_reported", "note": PRIMARY_SESSION_NOTE},
                 "partial_reason": "Reading this project's stored runs took longer than the service allows for "
                                   "status, so coverage is unknown (not zero): run learning-usage-report."}
@@ -415,7 +417,7 @@ def checked_run_usage(value) -> None:
                             and value["truncated"] is True))
     require(value["window_days"] == STATUS_USAGE_DAYS and type(value["truncated"]) is bool)
     children = value["child_runs"]
-    require(type(children) is dict and children.keys() == {"codex", "claude"})
+    require(type(children) is dict and children.keys() == set(CatalogueSet("providers")))
     for entry in children.values():
         require(type(entry) is dict and entry.keys() == {"state", "runs", "runs_with_complete_usage"})
         if partial:

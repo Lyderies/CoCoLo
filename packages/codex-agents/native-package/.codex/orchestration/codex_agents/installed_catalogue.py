@@ -20,7 +20,13 @@ _CURRENT_CONTEXT = ContextVar('provider_catalogue_context', default=None)
 
 
 def installed_context():
-    return _CURRENT_CONTEXT.get() or _default_context()
+    context = _CURRENT_CONTEXT.get() or _default_context()
+    # Callers that resolve installed configuration also establish the matching
+    # pure admission policy in their execution context. Cold metadata callers
+    # retain the immutable historical compatibility snapshot without I/O.
+    from .learning_contracts import _ADMISSION_SEMANTICS
+    _ADMISSION_SEMANTICS.set(dict(context[0].adapters))
+    return context
 
 
 @lru_cache(maxsize=1)
@@ -31,11 +37,14 @@ def _default_context():
 @contextmanager
 def using_context(registry, catalogue):
     """Bind one validated snapshot for legacy call graphs without global mutation."""
+    from .learning_contracts import _ADMISSION_SEMANTICS
+    semantics_token = _ADMISSION_SEMANTICS.set(dict(registry.adapters))
     token = _CURRENT_CONTEXT.set((registry, catalogue))
     try:
         yield
     finally:
         _CURRENT_CONTEXT.reset(token)
+        _ADMISSION_SEMANTICS.reset(semantics_token)
 
 
 @lru_cache(maxsize=1)
@@ -101,3 +110,32 @@ def verifier_role(provider):
     adapter = provider_adapter(provider)
     roles = adapter.policy_roles(policy)
     return roles['verification']
+
+
+def billing_probe_provider():
+    """Only the configured probe route can select a billing probe adapter."""
+    registry, catalogue = installed_context()
+    model = catalogue.routes.get('billing_probe')
+    if model is None:
+        from .provider_registry import ConfigurationError
+        raise ConfigurationError('capability_unsupported', 'billing_probe: no configured probe route')
+    provider = catalogue.provider_for_model(model)
+    adapter = registry.resolve_provider(provider)
+    if not getattr(adapter, 'needs_billing_probe', False):
+        from .provider_registry import ConfigurationError
+        raise ConfigurationError('capability_unsupported', f'{provider}: billing probe unavailable')
+    return provider
+
+
+def host_provider(host_client):
+    return installed_context()[0].resolve_host_client(host_client).provider_id
+
+
+def provider_host(provider):
+    registry, _ = installed_context()
+    registry.resolve_provider(provider)
+    hosts = registry.providers[provider]['host_clients']
+    if len(hosts) != 1:
+        from .provider_registry import ConfigurationError
+        raise ConfigurationError('capability_unsupported', f'{provider}: explicit host client required')
+    return hosts[0]

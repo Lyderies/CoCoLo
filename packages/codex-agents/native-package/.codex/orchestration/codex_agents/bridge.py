@@ -8,7 +8,9 @@ counts and typed codes; prompts and file contents never reach the ledger.
 
 from __future__ import annotations
 
-from .installed_catalogue import installed_context, model_belongs_to
+from .installed_catalogue import provider_adapter, CatalogueSet
+
+from .installed_catalogue import installed_context as installed_context, model_belongs_to as model_belongs_to
 
 import contextlib
 import copy
@@ -18,7 +20,7 @@ import os
 import re
 import selectors
 import signal
-import stat
+import stat as stat
 import subprocess
 import sys
 import time
@@ -28,10 +30,10 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from .owned_execution import ExecutionCustodyError, ExecutionTicket
 
-from .catalog import CatalogError, parse_claude_agent
-from .claude_activity import ClaudeActivity, ClaudeActivityError
-from .codex_activity import CodexActivity, CodexActivityError
-from . import event_shapes
+from .catalog import CatalogError as CatalogError, parse_claude_agent as parse_claude_agent
+from .claude_activity import ClaudeActivity as ClaudeActivity, ClaudeActivityError as ClaudeActivityError
+from .codex_activity import CodexActivity as CodexActivity, CodexActivityError as CodexActivityError
+from . import event_shapes as event_shapes
 from .contracts import (
     ADMISSION_STATES,
     EVIDENCE_FIELDS_RULE,
@@ -64,12 +66,12 @@ from .host_paths import (
     temp_roots,
 )
 from .learning_contracts import (
-    CLIENT_TOOL_NAMES,
-    CLIENT_ERROR_CODES,
-    CLIENT_EXIT_CODE_MAX,
-    CLIENT_EXIT_CODE_MIN,
-    CLIENT_RESULT_SUBTYPES,
-    SUPPORTED_MODELS,
+    CLIENT_TOOL_NAMES as CLIENT_TOOL_NAMES,
+    CLIENT_ERROR_CODES as CLIENT_ERROR_CODES,
+    CLIENT_EXIT_CODE_MAX as CLIENT_EXIT_CODE_MAX,
+    CLIENT_EXIT_CODE_MIN as CLIENT_EXIT_CODE_MIN,
+    CLIENT_RESULT_SUBTYPES as CLIENT_RESULT_SUBTYPES,
+    SUPPORTED_MODELS as SUPPORTED_MODELS,
 )
 from .process_tree import (
     TRACK_INTERVAL_SECONDS,
@@ -84,9 +86,9 @@ from .process_tree import (
 )
 from .providers import (
     api_keys_present,
-    claude_rate_limit_records,
-    client_environment,
-    codex_exec_options,
+    claude_rate_limit_records as claude_rate_limit_records,
+    client_environment as client_environment,
+    codex_exec_options as codex_exec_options,
     observation_failure_reason,
     resolve_client,
 )
@@ -544,7 +546,7 @@ def dispatch_preflight(
     if offset and expected_commit is None:
         raise BridgeRefused("later export pages require the expected export commit")
     provider = route.get("provider")
-    if route.get("dispatch") != "bridge" or provider not in {"codex", "claude"}:
+    if route.get("dispatch") != "bridge" or provider not in CatalogueSet("providers"):
         raise BridgeRefused("dispatch preflight requires a supported bridge route")
     permissions = assignment["permissions"]
     if (route.get("sandbox_mode") != "read-only" or permissions["network"] is not False
@@ -568,8 +570,8 @@ def dispatch_preflight(
             "provider": provider, "dispatch": "bridge", "sandbox": "read-only",
             "role": route["role"], "model": route["model"], "effort": route["effort"],
             "assignment_tools": permissions["tools"],
-            "client_tool_allowlist": list(CLAUDE_TOOLS) if provider == "claude" else None,
-            "observed_item_allowlist": sorted(CODEX_ALLOWED_ITEMS) if provider == "codex" else None,
+            "client_tool_allowlist": provider_adapter(provider).preflight_tools(sys.modules[__name__]),
+            "observed_item_allowlist": provider_adapter(provider).preflight_items(sys.modules[__name__]),
             "per_path_read_isolation": False, "network": False, "mcps": False,
             **bound_report,
             "basis": "runtime configuration; not client readiness or admission",
@@ -1297,13 +1299,7 @@ def child_prompt(assignment: dict[str, Any], *, worker_result_path: str | None =
 
 
 def claude_settings(model: str) -> dict[str, Any]:
-    return {
-        "disableAllHooks": True,
-        "availableModels": [model],
-        "switchModelsOnFlag": False,
-        "permissions": {"defaultMode": "dontAsk"},
-        "enabledPlugins": {name: False for name in CLAUDE_DISABLED_PLUGINS},
-    }
+    return provider_adapter('claude').bridge_claude_settings(sys.modules[__name__], model)
 
 
 def _private_file(path: Path, content: bytes) -> Path:
@@ -1320,362 +1316,31 @@ def _token_count(value: Any) -> int | None:
 
 
 def _claude_model_usage(model_usage: Any) -> list[dict[str, Any]]:
-    """Per-model token counts from Claude's `modelUsage`; unknown names are unnamed."""
-
-    if not isinstance(model_usage, dict):
-        return []
-    merged: dict[str, dict[str, Any]] = {}
-    for name, entry in model_usage.items():
-        if not isinstance(entry, dict):
-            continue
-        model = name if model_belongs_to(name, "claude") else None
-        counts = {
-            "input_tokens": _token_count(entry.get("inputTokens")),
-            "cached_input_tokens": _token_count(entry.get("cacheReadInputTokens")),
-            "cache_creation_input_tokens": _token_count(entry.get("cacheCreationInputTokens")),
-            "output_tokens": _token_count(entry.get("outputTokens")),
-            "reasoning_output_tokens": None,
-        }
-        key = model or ""
-        if key in merged:
-            # Unnamed models are summed; a missing count makes the sum unknown.
-            for field, value in counts.items():
-                previous = merged[key][field]
-                merged[key][field] = (
-                    None if previous is None or value is None else previous + value
-                )
-        else:
-            merged[key] = {"model": model, **counts}
-    return [merged[key] for key in sorted(merged)]
+    return provider_adapter('claude').bridge__claude_model_usage(sys.modules[__name__], model_usage)
 
 
 def _plugin_violation(plugin: Any) -> str | None:
-    """CI-1: why one init-frame plugin entry is refused, or None when it is the one accepted built-in."""
-
-    if not isinstance(plugin, dict) or plugin.keys() != _CLAUDE_PLUGIN_KEYS:
-        return "plugin_not_allowed"
-    name, path, source = plugin["name"], plugin["path"], plugin["source"]
-    if not (isinstance(name, str) and path == "builtin" and source == f"{name}@builtin"):
-        return "plugin_not_allowed"
-    if name in CLAUDE_ALLOWED_BUILTIN_PLUGINS:
-        return None
-    return "plugin_not_disabled" if f"{name}@builtin" in CLAUDE_DISABLED_PLUGINS else "plugin_not_allowed"
+    return provider_adapter('claude').bridge__plugin_violation(sys.modules[__name__], plugin)
 
 
 def _init_client_version(frame: dict[str, Any]) -> str | None:
-    """CI-4: the client version an init frame reports, only when it is a plain dotted number."""
-
-    version = frame.get("claude_code_version")
-    return version if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+", version) else None
+    return provider_adapter('claude').bridge__init_client_version(sys.modules[__name__], frame)
 
 
-def _check_claude_init(frame: dict[str, Any], model: str, allowed: tuple[str, ...] = CLAUDE_TOOLS,
-                       *, schema_held: bool = False) -> str | None:
-    """Return the first init-frame violation, or None when the frame is clean."""
-
-    if frame.get("apiKeySource") != "none":
-        return "api_key_source"
-    if frame.get("model") != model:
-        return "model_mismatch"
-    plugins = frame.get("plugins")
-    if not isinstance(plugins, list):
-        return "plugin_not_allowed"
-    violations = {_plugin_violation(plugin) for plugin in plugins} - {None}
-    if violations:
-        # A plugin nothing allows outranks one COCOLO's settings should have disabled.
-        return "plugin_not_allowed" if "plugin_not_allowed" in violations else "plugin_not_disabled"
-    if frame.get("mcp_servers") != []:
-        return "mcp_server_loaded"
-    tools = frame.get("tools")
-    if not isinstance(tools, list) or any(
-        not isinstance(tool, str) or tool not in allowed for tool in tools
-    ):
-        return "tool_not_allowed"
-    # CI-2: newer clients report these; one that does must report what COCOLO set (older ones report neither).
-    if "permissionMode" in frame and frame["permissionMode"] != CLAUDE_PERMISSION_MODE:
-        return "permission_mode_mismatch"
-    if "additional_directories" in frame and frame["additional_directories"] != []:
-        return "additional_directories_present"
-    # O10 VF-6: a client that reports a version too old to hold its result to the schema stops here.
-    # No version, or one that cannot be read, is refused like an old one (review 040-vf-dr-code).
-    if schema_held and _client_version(frame.get("claude_code_version")) < CLAUDE_SCHEMA_MIN_VERSION:
-        return "client_unsupported"
-    return None
+def _check_claude_init(frame: dict[str, Any], model: str, allowed: tuple[str, ...]=CLAUDE_TOOLS, *, schema_held: bool=False) -> str | None:
+    return provider_adapter('claude').bridge__check_claude_init(sys.modules[__name__], frame, model, allowed, schema_held=schema_held)
 
 
 def _client_observation_code(value: Any, allowed: frozenset[str], fallback: str) -> str:
-    return value if isinstance(value, str) and value in allowed else fallback
+    return provider_adapter('claude').bridge__client_observation_code(sys.modules[__name__], value, allowed, fallback)
 
 
 def _client_diagnostics(outcome: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    code = outcome.get("returncode")
-    return {
-        "exit_code": code if type(code) is int and CLIENT_EXIT_CODE_MIN <= code <= CLIENT_EXIT_CODE_MAX else None,
-        "result_frame_seen": state["result_frame_seen"],
-        "result_subtype": state["result_subtype"],
-        "error_code": state["client_error_code"],
-    }
+    return provider_adapter('claude').bridge__client_diagnostics(sys.modules[__name__], outcome, state)
 
 
-def run_claude(
-    *,
-    ledger: Any,
-    project_id: str,
-    run_handle: str,
-    route: dict[str, Any],
-    assignment: dict[str, Any],
-    role_prompt: str,
-    export: Path,
-    control: Path,
-    environ: Mapping[str, str],
-    deadline_seconds: float,
-    max_turns: int,
-    executable: str,
-    schema: bytes,
-    worker_result_path: str | None = None,
-    _execution: ExecutionTicket | None = None,
-    raw_answer: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    model = route["model"]
-    # O10 VF-1: the same strict schema a Codex child gets, so the client holds the result to it.
-    original_schema, strict_schema = codex_schemas(schema)
-    settings = _private_file(
-        control / "settings.json", json.dumps(claude_settings(model)).encode()
-    )
-    system_prompt = _private_file(control / "role-prompt.md", role_prompt.encode())
-    arguments = [
-        executable, "-p",
-        "--model", model,
-        "--effort", route["effort"],
-        "--tools", ",".join(CLAUDE_TOOLS),
-        "--permission-mode", "dontAsk",
-        "--setting-sources", "project",
-        "--settings", str(settings),
-        "--strict-mcp-config",
-        "--no-session-persistence",
-        "--output-format", "stream-json",
-        "--verbose",
-        # Partial messages give a long message liveness; fences below apply to them too.
-        "--include-partial-messages",
-        "--max-turns", str(max_turns),
-        "--json-schema", strict_schema.decode(),
-        "--append-system-prompt-file", str(system_prompt),
-        # The prompt starts with the assignment's objective; after `--` neither
-        # client can read it as an option (`-c...`, `--settings=...`).
-        "--",
-        child_prompt(assignment, worker_result_path=worker_result_path),
-    ]
-    state: dict[str, Any] = {
-        "init": None, "result": None, "rate_limit_events": 0, "rate_limit_kept": 0,
-        "result_frame_seen": False, "result_subtype": None, "client_error_code": None,
-        "rate_limit_failed": False, "frames": 0,
-        "models": set(),
-        "helper_models": set(), "denial_count": 0, "denied_tools": set(),
-    }
-    activity = (ClaudeActivity(model, CLAUDE_RUN_TOOLS) if type(_execution) is ExecutionTicket
-                and _execution.activity_enabled() else None)
-
-    def publish(category: str | None) -> None:
-        if category is not None:
-            try:
-                _execution.publish_activity(category)
-            except ExecutionCustodyError:
-                raise _Abort("monitor_unavailable") from None
-
-    def on_frame(frame: dict[str, Any]) -> None:
-        state["frames"] += 1
-        kind = frame.get("type")
-        # These are observed protocol facts, not failure causes or admission
-        # evidence. Observe them even if the first frame fails the init check.
-        if kind == "assistant" and frame.get("error") is not None:
-            state["client_error_code"] = _client_observation_code(
-                frame["error"], CLIENT_ERROR_CODES, "unrecognized_error"
-            )
-        if kind == "result":
-            state["result_frame_seen"] = True
-            state["result_subtype"] = _client_observation_code(
-                frame.get("subtype"), CLIENT_RESULT_SUBTYPES, "unrecognized_result"
-            )
-        if state["init"] is None:
-            if kind != "system" or frame.get("subtype") != "init":
-                raise _Abort("missing_init_frame")
-            violation = _check_claude_init(frame, model, CLAUDE_RUN_TOOLS, schema_held=True)
-            if violation is not None:
-                raise _Abort(f"init_{violation}")
-            state["init"] = frame
-            if activity is not None:
-                publish(activity.startup())
-            return
-        if kind == "rate_limit_event":
-            # Every event goes to the ledger, which keeps each one that is more
-            # restrictive than the run's earlier events.
-            state["rate_limit_events"] += 1
-            try:
-                kept = ledger.record_claude_rate_limit_event(
-                    project_id,
-                    run_handle=run_handle,
-                    rate_limit_info=frame.get("rate_limit_info"),
-                )
-            except (ContractError, LedgerError) as exc:
-                # The reading is lost, so say so in the ledger before stopping.
-                state["rate_limit_failed"] = True
-                with contextlib.suppress(ContractError, LedgerError):
-                    ledger.record_observation_unavailable(
-                        project_id, run_handle=run_handle, provider="claude",
-                        phase="during", reason_code="observation_failed",
-                    )
-                raise _Abort("rate_limit_event_invalid") from exc
-            state["rate_limit_kept"] += len(kept)
-            # Paid usage or a rejection seen mid-run stops the child at once.
-            if any(
-                record["record_type"] == "provider_billing"
-                and (record["paid_usage_usable"] is True or record["is_using_overage"] is True)
-                for record in kept
-            ):
-                raise _Abort("paid_usage_observed")
-            if any(
-                record["record_type"] == "provider_headroom" and record["status"] == "rejected"
-                for record in kept
-            ):
-                raise _Abort("provider_rejected")
-        elif kind == "result":
-            state["result"] = frame
-            denials = frame.get("permission_denials")
-            if isinstance(denials, list):
-                state["denial_count"] += len(denials)
-                state["denied_tools"].update(
-                    item["tool_name"] if isinstance(item, dict) and isinstance(item.get("tool_name"), str)
-                    and item["tool_name"] in CLIENT_TOOL_NAMES else "other"
-                    for item in denials)
-            usage = frame.get("modelUsage")
-            if isinstance(usage, dict):
-                for name in usage:
-                    name = str(name)
-                    if name == model:
-                        continue
-                    if name in CLAUDE_HELPER_MODELS:
-                        state["helper_models"].add(name)
-                    else:
-                        state["models"].add(name)
-        if kind == "stream_event":
-            event = frame.get("event")
-            event = event if isinstance(event, dict) else {}
-            started = event.get("message") if event.get("type") == "message_start" else None
-            if isinstance(started, dict) and started.get("model") is not None:
-                state["models"].add(str(started["model"]))
-            block = event.get("content_block") if event.get("type") == "content_block_start" else None
-            # A prohibited tool stops the child as soon as its call starts streaming.
-            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") not in CLAUDE_RUN_TOOLS:
-                raise _Abort("claude_tool_not_allowed")
-        if kind == "assistant":
-            message = frame.get("message")
-            served = message.get("model") if isinstance(message, dict) else None
-            if served is not None:
-                state["models"].add(str(served))
-            content = message.get("content") if isinstance(message, dict) else None
-            # The init check proved the advertised tools; a later call outside
-            # them stops the child at once, like a prohibited Codex item.
-            if isinstance(content, list) and any(
-                isinstance(block, dict) and block.get("type") == "tool_use"
-                and block.get("name") not in CLAUDE_RUN_TOOLS
-                for block in content
-            ):
-                raise _Abort("claude_tool_not_allowed")
-        # Work from another model is not this run's activity (the run is
-        # marked rerouted); classify only after every fence above has passed.
-        if activity is not None and not (state["models"] - {model}):
-            try:
-                category = activity.observe(frame)
-            except ClaudeActivityError as error:
-                _execution.fail_activity()
-                raise _Abort(error.reason_code) from None
-            publish(category)
-
-    # Off unless the owner asked for frame shapes; then every frame is noted before any fence.
-    shapes = event_shapes.recorder("claude", requested=model, effort=route["effort"], tools=CLAUDE_RUN_TOOLS)
-    started = time.monotonic()
-    try:
-        outcome = run_child(
-            arguments,
-            environment=client_environment(environ, control.parent / "tmp"),
-            cwd=export,
-            deadline_seconds=deadline_seconds,
-            on_frame=event_shapes.recorded(shapes, on_frame),
-            **({"_execution": _execution} if _execution is not None else {}),
-        )
-    except BaseException:
-        event_shapes.finished(shapes)
-        raise
-    event_shapes.finished(shapes, outcome)
-    report: dict[str, Any] = {
-        "provider": "claude",
-        "requested_model": model,
-        "observed_model": (state["init"] or {}).get("model"),
-        "effort": route["effort"],
-        "wall_seconds": round(time.monotonic() - started, 3),
-        "read_containment": "enforced",
-        # A fallback after a clean init serves another model; any working model
-        # other than the requested one leaves the result unreviewed.
-        "rerouted": bool(state["models"] - {model}),
-        "helper_models": sorted(state["helper_models"]),
-        "rate_limit_event_recorded": state["rate_limit_kept"] > 0,
-        "rate_limit_events": state["rate_limit_events"],
-        "rate_limit_records_kept": state["rate_limit_kept"],
-        "rate_limit_record_failed": state["rate_limit_failed"],
-        "usage": None,
-        "permission_denials": None,
-        "client_diagnostics": _client_diagnostics(outcome, state),
-    }
-    result_frame = state["result"]
-    if isinstance(result_frame, dict):
-        usage = result_frame.get("usage") if isinstance(result_frame.get("usage"), dict) else {}
-        report["usage"] = {
-            "input_tokens": usage.get("input_tokens"),
-            "output_tokens": usage.get("output_tokens"),
-            "cache_read_input_tokens": usage.get("cache_read_input_tokens"),
-            "cache_creation_input_tokens": usage.get("cache_creation_input_tokens"),
-            # An API-list-price estimate reported by the client; never a charge.
-            "api_equivalent_cost_usd_estimate": result_frame.get("total_cost_usd"),
-        }
-        report["model_usage"] = _claude_model_usage(result_frame.get("modelUsage"))
-    # L6.1: denials are kept as they are seen (every result frame), so a later clean frame never erases one.
-    # The client's frame does not tell a refused read/write/network call from a harmless prompt, so any
-    # denial fails closed. Names are the client's known tools or "other", never an arbitrary string.
-    if isinstance(result_frame, dict):
-        report["permission_denials"] = {"count": state["denial_count"], "tools": sorted(state["denied_tools"])}
-    if state["denial_count"] > 0:
-        # A denial wins over a concurrent stop: the stored reason never hides it.
-        return None, {**report, "outcome": "claude_tool_not_allowed"}
-    if outcome["abort"] is not None:
-        return None, {**report, "outcome": outcome["abort"]}
-    if raw_answer is not None and isinstance(result_frame, dict):
-        structured_answer = result_frame.get("structured_output")
-        if type(structured_answer) is dict:
-            try:
-                _offer_raw_answer(raw_answer, json.dumps(structured_answer, ensure_ascii=False).encode())
-            except (ValueError, RecursionError):
-                pass
-        elif isinstance(result_frame.get("result"), str):
-            _offer_raw_answer(raw_answer, result_frame["result"].encode("utf-8", "replace"))
-    missing = {**report, "outcome": "invalid_result", "result_validation_reason_code": "structured_output_missing"}
-    if isinstance(result_frame, dict) and result_frame.get("subtype") == "error_max_structured_output_retries":
-        # O10 VF-2: the client could not get a schema-valid result; recognised before the exit code,
-        # which may be an error for it (review 040-vf-dr-code).
-        return None, missing
-    if outcome["returncode"] != 0 or not isinstance(result_frame, dict):
-        return None, {**report, "outcome": "missing_result"}
-    if result_frame.get("is_error") is not False or result_frame.get("subtype") != "success":
-        return None, {**report, "outcome": "child_reported_error"}
-    # O10 VF-5: the result is the client's validated object, never the text or a tool call's input,
-    # with the strict schema's optional nulls removed as for Codex; the full validator follows.
-    structured = result_frame.get("structured_output")
-    if type(structured) is not dict:
-        return None, missing
-    try:
-        result = remove_optional_nulls(structured, original_schema)
-    except RecursionError:
-        return None, {**report, "outcome": "unparseable_result"}
-    return result, {**report, "outcome": "result"}
+def run_claude(*, ledger: Any, project_id: str, run_handle: str, route: dict[str, Any], assignment: dict[str, Any], role_prompt: str, export: Path, control: Path, environ: Mapping[str, str], deadline_seconds: float, max_turns: int, executable: str, schema: bytes, worker_result_path: str | None=None, _execution: ExecutionTicket | None=None, raw_answer: dict[str, Any] | None=None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    return provider_adapter('claude').bridge_run_claude(sys.modules[__name__], ledger=ledger, project_id=project_id, run_handle=run_handle, route=route, assignment=assignment, role_prompt=role_prompt, export=export, control=control, environ=environ, deadline_seconds=deadline_seconds, max_turns=max_turns, executable=executable, schema=schema, worker_result_path=worker_result_path, _execution=_execution, raw_answer=raw_answer)
 
 
 def _offer_raw_answer(sink: dict[str, Any], content: bytes) -> None:
@@ -1689,40 +1354,15 @@ def _offer_raw_answer(sink: dict[str, Any], content: bytes) -> None:
 
 
 def _command_limit(route: dict[str, Any], assignment: dict[str, Any]) -> int | None:
-    """The nominal tool-call limit of a Codex run: the lower of the route's and the assignment's.
-
-    A dispatched route always carries its bounds (validate_assignment checks them); a caller that
-    names only a model and effort is held to the assignment's own bound, never refused here. When
-    neither names a limit there is none: None, which the run reports as such (VF-INV-e).
-    """
-
-    limits = [bounds["max_tool_calls"] for bounds in (route.get("bounds"), assignment.get("bounds"))
-              if isinstance(bounds, dict) and type(bounds.get("max_tool_calls")) is int]
-    return min(limits) if limits else None
+    return provider_adapter('codex').bridge__command_limit(sys.modules[__name__], route, assignment)
 
 
 def _count_command(state: dict[str, Any], kind: str, identifier: Any) -> None:
-    """Count one command item once, whether the stream names it, starts it or only completes it."""
-
-    if type(identifier) is str and identifier:
-        if identifier not in state["command_ids"]:
-            state["command_ids"].add(identifier)
-            state["commands"] += 1
-    elif kind == "item.started":
-        state["commands"] += 1
-        state["open_unnamed"] += 1
-    elif state["open_unnamed"] > 0:
-        state["open_unnamed"] -= 1
-    else:
-        state["commands"] += 1
+    return provider_adapter('codex').bridge__count_command(sys.modules[__name__], state, kind, identifier)
 
 
 def _event_label(value: Any) -> str:
-    """A fixed protocol label, never arbitrary child-authored event text."""
-
-    if type(value) is not str or len(value) > 64:
-        return "unknown"
-    return value if value in CODEX_DENIED_ITEM_LABELS else "unknown"
+    return provider_adapter('codex').bridge__event_label(sys.modules[__name__], value)
 
 
 def codex_schemas(schema: bytes) -> tuple[dict[str, Any], bytes]:
@@ -1734,176 +1374,8 @@ def codex_schemas(schema: bytes) -> tuple[dict[str, Any], bytes]:
     return original_schema, json.dumps(strict_output_schema(original_schema), sort_keys=True).encode()
 
 
-def run_codex(
-    *,
-    ledger: Any,
-    project_id: str,
-    route: dict[str, Any],
-    assignment: dict[str, Any],
-    export: Path,
-    control: Path,
-    schema: bytes,
-    environ: Mapping[str, str],
-    deadline_seconds: float,
-    executable: str,
-    worker_result_path: str | None = None,
-    role_prompt: str,
-    _execution: ExecutionTicket | None = None,
-    raw_answer: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    model = route["model"]
-    original_schema, strict_schema = codex_schemas(schema)
-    schema_path = _private_file(
-        control / "result.schema.json",
-        strict_schema,
-    )
-    last_message = control / "last-message.json"
-    arguments = [
-        executable, "exec",
-        "-m", model,
-        "-c", f"model_reasoning_effort={route['effort']}",
-        "-s", "read-only",
-        "--ephemeral",
-        "--ignore-user-config",
-        "--ignore-rules",
-        *(
-            part
-            for feature in CODEX_DISABLED_FEATURES
-            for part in ("--disable", feature)
-        ),
-        "-c", CODEX_SUBAGENT_TOOLS_SETTING,
-        "-c", CODEX_WEB_SEARCH_SETTING,
-        "-c", CODEX_APPROVAL_SETTING,
-        # The verified instructions of the routed role, as a native child would get.
-        "-c", f"{CODEX_DEVELOPER_INSTRUCTIONS_KEY}={_toml_string(role_prompt)}",
-        "--skip-git-repo-check",
-        "-C", str(export),
-        "--json",
-        "--output-schema", str(schema_path),
-        "-o", str(last_message),
-        "--",
-        child_prompt(assignment, worker_result_path=worker_result_path),
-    ]
-    # VF-INV-e: the host counts the child's model turns and commands, and stops it above the
-    # nominal tool-call limit (the client has no limit of its own).
-    command_limit = _command_limit(route, assignment)
-    state: dict[str, Any] = {
-        "usage": None, "rerouted": False, "observed_model": None, "failed": False,
-        "turns": 0, "commands": 0, "peak_input": None, "command_ids": set(), "open_unnamed": 0,
-    }
-    activity = (CodexActivity() if type(_execution) is ExecutionTicket
-                and _execution.activity_enabled() else None)
-
-    def on_frame(frame: dict[str, Any]) -> None:
-        kind = frame.get("type")
-        if not isinstance(kind, str):
-            raise _Abort("codex_tool_not_allowed:unknown")
-        if kind in CODEX_REROUTE_EVENTS:
-            state["rerouted"] = True
-        elif kind not in CODEX_ALLOWED_EVENTS:
-            raise _Abort(f"codex_tool_not_allowed:{_event_label(kind)}")
-        elif kind in CODEX_ITEM_EVENTS:
-            item = frame.get("item")
-            item_type = item.get("type") if isinstance(item, dict) else None
-            if not isinstance(item_type, str) or item_type not in CODEX_ALLOWED_ITEMS:
-                raise _Abort(f"codex_tool_not_allowed:{_event_label(item_type)}")
-            if item_type == "command_execution" and kind != "item.updated":
-                _count_command(state, kind, item.get("id"))
-                if command_limit is not None and state["commands"] > command_limit:
-                    raise _Abort("tool_call_limit_exceeded")
-        for key in ("model", "to_model"):
-            value = frame.get(key)
-            if isinstance(value, str):
-                state["observed_model"] = value
-                if value != model:
-                    state["rerouted"] = True
-        if kind == "turn.completed":
-            state["turns"] += 1
-        if kind == "turn.completed" and isinstance(frame.get("usage"), dict):
-            usage = frame["usage"]
-            peak = usage.get("input_tokens")
-            if type(peak) is int and peak >= 0:
-                state["peak_input"] = max(state["peak_input"] or 0, peak)
-            state["usage"] = {
-                name: usage.get(name)
-                for name in (
-                    "input_tokens", "cached_input_tokens", "output_tokens",
-                    "reasoning_output_tokens",
-                )
-            }
-        if kind in {"turn.failed", "error"}:
-            state["failed"] = True
-        if activity is not None and not state["rerouted"] and not state["failed"]:
-            try:
-                category = activity.observe(frame)
-            except CodexActivityError as error:
-                _execution.fail_activity()
-                raise _Abort(error.reason_code) from None
-            if category is not None:
-                try:
-                    _execution.publish_activity(category)
-                except ExecutionCustodyError:
-                    raise _Abort("monitor_unavailable") from None
-
-    shapes = event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
-    started = time.monotonic()
-    try:
-        outcome = run_child(
-            arguments,
-            environment=client_environment(environ, control.parent / "tmp"),
-            cwd=export,
-            deadline_seconds=deadline_seconds,
-            on_frame=event_shapes.recorded(shapes, on_frame),
-            **({"_execution": _execution} if _execution is not None else {}),
-        )
-    except BaseException:
-        event_shapes.finished(shapes)
-        raise
-    event_shapes.finished(shapes, outcome)
-    report = {
-        "provider": "codex",
-        "requested_model": model,
-        "observed_model": state["observed_model"] or model,
-        "effort": route["effort"],
-        "wall_seconds": round(time.monotonic() - started, 3),
-        "read_containment": "advisory",
-        "rerouted": state["rerouted"],
-        "usage": state["usage"],
-        "codex_turns": state["turns"],
-        "codex_commands": state["commands"],
-        "peak_turn_input_tokens": state["peak_input"],
-        "command_limit": command_limit,
-    }
-    if outcome["abort"] is not None:
-        return None, {**report, "outcome": outcome["abort"]}
-    if outcome["returncode"] != 0 or state["failed"]:
-        return None, {**report, "outcome": "child_reported_error"}
-    try:
-        descriptor = os.open(last_message, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError:
-        return None, {**report, "outcome": "missing_result"}
-    with os.fdopen(descriptor, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            return None, {**report, "outcome": "missing_result"}
-        # A little past the cap: the kept answer is scrubbed before it is cut, and a secret that
-        # straddles the cap must be seen whole.
-        raw = handle.read(MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
-    if raw_answer is not None:
-        _offer_raw_answer(raw_answer, raw)
-    if len(raw) > MAX_RESULT_BYTES:
-        return None, {**report, "outcome": "unparseable_result"}
-    result = _result_object(raw.decode("utf-8", "replace"))
-    if result is None:
-        return None, {**report, "outcome": "unparseable_result"}
-    # The strict schema makes Codex fill optional keys with null; remove those
-    # so the result goes through the ordinary validation unchanged.
-    try:
-        normalized = remove_optional_nulls(result, original_schema)
-    except RecursionError:
-        # Some supported JSON parsers accept deeper values than this schema
-        # projection can traverse. Preserve the ordinary failed-result fence.
-        return None, {**report, "outcome": "unparseable_result"}
-    return normalized, {**report, "outcome": "result"}
+def run_codex(*, ledger: Any, project_id: str, route: dict[str, Any], assignment: dict[str, Any], export: Path, control: Path, schema: bytes, environ: Mapping[str, str], deadline_seconds: float, executable: str, worker_result_path: str | None=None, role_prompt: str, _execution: ExecutionTicket | None=None, raw_answer: dict[str, Any] | None=None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    return provider_adapter('codex').bridge_run_codex(sys.modules[__name__], ledger=ledger, project_id=project_id, route=route, assignment=assignment, export=export, control=control, schema=schema, environ=environ, deadline_seconds=deadline_seconds, executable=executable, worker_result_path=worker_result_path, role_prompt=role_prompt, _execution=_execution, raw_answer=raw_answer)
 
 
 def _toml_string(value: str) -> str:
@@ -1915,48 +1387,19 @@ def _toml_string(value: str) -> str:
 
 
 def managed_settings_paths() -> tuple[str, ...]:
-    platform = "darwin" if sys.platform == "darwin" else "linux"
-    return MANAGED_SETTINGS_PATHS[platform]
+    return provider_adapter('claude').bridge_managed_settings_paths(sys.modules[__name__])
 
 
 def managed_preference_paths() -> tuple[str, ...]:
-    import pwd
-
-    platform = "darwin" if sys.platform == "darwin" else "linux"
-    user = pwd.getpwuid(os.getuid()).pw_name
-    return tuple(
-        path.format(user=user) for path in MANAGED_PREFERENCE_PATHS[platform]
-    )
+    return provider_adapter('claude').bridge_managed_preference_paths(sys.modules[__name__])
 
 
 def managed_configuration_present() -> bool:
-    """Whether enterprise managed settings or MDM preferences exist for Claude Code."""
-
-    return any(
-        os.path.lexists(path)
-        for path in (*managed_settings_paths(), *managed_preference_paths())
-    )
+    return provider_adapter('claude').bridge_managed_configuration_present(sys.modules[__name__])
 
 
 def codex_managed_configuration_present() -> bool:
-    """Whether Codex system or managed configuration, or MDM preferences, exist."""
-
-    import pwd
-
-    account = pwd.getpwuid(os.getuid())
-    platform = "darwin" if sys.platform == "darwin" else "linux"
-    if any(
-        os.path.lexists(path.format(home=account.pw_dir, user=account.pw_name))
-        for path in CODEX_MANAGED_PATHS[platform]
-    ):
-        return True
-    try:
-        names = os.listdir(CODEX_SYSTEM_DIRECTORY)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return any(name.endswith(".toml") for name in names)
+    return provider_adapter('codex').bridge_codex_managed_configuration_present(sys.modules[__name__])
 
 
 def scratch_base() -> Path:
@@ -2000,22 +1443,7 @@ def private_workspace(prefix: str, *, claude: bool, project_root: Path | None) -
 
 
 def check_context_boundary(workspace: Path) -> None:
-    """Refuse when Claude would load context from a directory above the export.
-
-    The rule: no directory from the workspace up to `/` may hold CLAUDE.md,
-    CLAUDE.local.md or a .claude directory. There is no exception for the
-    user's own ~/.claude; workspaces live outside home, so one under home (an
-    unusual scratch base) is refused rather than trusted.
-    """
-
-    current = workspace.resolve()
-    while True:
-        for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude"):
-            if os.path.lexists(current / name):
-                raise BridgeRefused("context_boundary_violation")
-        if current.parent == current:
-            return
-        current = current.parent
+    return provider_adapter('claude').bridge_check_context_boundary(sys.modules[__name__], workspace)
 
 
 PROBE_MODEL = "claude-haiku-5-5"
@@ -2026,129 +1454,11 @@ MAX_PROBE_EVENTS = 64
 
 
 def _run_claude_billing_probe(arguments, *, environment, cwd, deadline_seconds, execution=None, observed=None):
-    """Fixed probe protocol; retain partial restrictions without claiming success.
-
-    `observed`, when given, receives the client version the init frame reported (CI-4), even when the
-    init check then stops the probe."""
-    state: dict[str, Any] = {"init": False, "infos": [], "result": False}
-
-    def on_frame(frame: dict[str, Any]) -> None:
-        if not state["init"]:
-            if frame.get("type") != "system" or frame.get("subtype") != "init":
-                raise _Abort("missing_init_frame")
-            if observed is not None:
-                observed["client_version"] = _init_client_version(frame)
-            violation = _check_claude_init(frame, PROBE_MODEL)
-            if violation is not None or frame.get("tools") != []:
-                raise _Abort(f"init_{violation or 'tool_not_allowed'}")
-            state["init"] = True
-        elif frame.get("type") == "system" and frame.get("subtype") == "init":
-            raise _Abort("probe_init_duplicate")
-        elif frame.get("type") in {"tool_use", "tool_result", "server_tool_use", "tool_progress"}:
-            raise _Abort("probe_tool_not_allowed")
-        elif frame.get("type") == "rate_limit_event":
-            state["infos"].append(frame.get("rate_limit_info"))
-            if len(state["infos"]) >= MAX_PROBE_EVENTS:
-                raise _Abort("too_many_rate_limit_events")
-            if state["result"]:
-                raise _Abort("probe_event_after_result")
-            # Classify only; the worker later normalizes with the original
-            # account/time and retains the event even when stopping here.
-            try:
-                headroom, billing = claude_rate_limit_records(frame.get("rate_limit_info"),
-                    account_fingerprint="0"*64, observed_at_ms=0)
-            except ContractError:
-                pass  # Preserve malformed metadata for incomplete normalization.
-            else:
-                if billing["paid_usage_usable"] is True or billing["is_using_overage"] is True:
-                    raise _Abort("paid_usage_observed")
-                if headroom["status"] == "rejected":
-                    raise _Abort("provider_rejected")
-        elif frame.get("type") == "result":
-            if state["result"]:
-                raise _Abort("probe_result_duplicate")
-            state["result"] = True
-            if frame.get("is_error") is not False or frame.get("subtype") != "success":
-                raise _Abort("probe_result_invalid")
-        elif frame.get("type") in {"assistant", "user"}:
-            message = frame.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            if isinstance(content, list) and any(isinstance(item, dict) and item.get("type") in {
-                    "tool_use", "tool_result", "server_tool_use"} for item in content):
-                raise _Abort("probe_tool_not_allowed")
-
-    try:
-        outcome = run_child(arguments, environment=environment, cwd=cwd,
-            deadline_seconds=deadline_seconds, on_frame=on_frame, _execution=execution)
-    except BaseException:
-        # run_child still owns actual cleanup. Retaining an observed restriction
-        # grants neither a successful probe nor confirmed execution release.
-        return state["infos"], "probe_process_failed"
-    reason = outcome["abort"]
-    if reason is None:
-        if outcome["returncode"] != 0:
-            reason = "probe_process_failed"
-        elif not state["result"]:
-            reason = "probe_result_missing"
-    return state["infos"], reason
+    return provider_adapter('claude').bridge__run_claude_billing_probe(sys.modules[__name__], arguments, environment=environment, cwd=cwd, deadline_seconds=deadline_seconds, execution=execution, observed=observed)
 
 
-def claude_billing_probe(
-    environ: Mapping[str, str],
-    *,
-    project_root: Path | None = None,
-    untrusted: tuple[Path, ...] = (),
-) -> tuple[list[Any], str | None]:
-    """Run one minimal locked Claude turn; return every rate_limit_info it reported
-    and why it failed, if it did.
-
-    The events seen are returned even when the probe aborts or times out, so
-    the ledger never loses a restriction the probe already received.
-
-    It uses a little subscription allowance but is never metered: it refuses an
-    API-key or alternate-backend environment, runs Haiku at low effort with no
-    tools in an empty private directory, and keeps only the rate-limit events.
-    """
-
-    from .claude_host import check_backend
-
-    if api_keys_present(environ):
-        raise BridgeRefused("a provider API key is set")
-    workspace = private_workspace("probe-", claude=True, project_root=project_root)
-    try:
-        if managed_configuration_present():
-            raise BridgeRefused("managed_settings_present")
-        empty = workspace / "export"
-        control = workspace / "control"
-        check_backend(environ, empty)
-        executable, _ = resolve_client("claude", untrusted=untrusted)
-        settings = _private_file(
-            control / "settings.json", json.dumps(claude_settings(PROBE_MODEL)).encode()
-        )
-        arguments = [
-            executable, "-p",
-            "--model", PROBE_MODEL,
-            "--effort", PROBE_EFFORT,
-            "--tools", "",
-            "--permission-mode", "dontAsk",
-            "--setting-sources", "project",
-            "--settings", str(settings),
-            "--strict-mcp-config",
-            "--no-session-persistence",
-            "--output-format", "stream-json",
-            "--verbose",
-            "--max-turns", "1",
-            "--",
-            PROBE_PROMPT,
-        ]
-        return _run_claude_billing_probe(
-            arguments,
-            environment=client_environment(environ, workspace / "tmp"),
-            cwd=empty,
-            deadline_seconds=PROBE_DEADLINE_SECONDS,
-        )
-    finally:
-        remove_private_directory(workspace)
+def claude_billing_probe(environ: Mapping[str, str], *, project_root: Path | None=None, untrusted: tuple[Path, ...]=()) -> tuple[list[Any], str | None]:
+    return provider_adapter('claude').bridge_claude_billing_probe(sys.modules[__name__], environ, project_root=project_root, untrusted=untrusted)
 
 
 def dispatch(
@@ -2177,8 +1487,10 @@ def dispatch(
     if route.get("dispatch") != "bridge":
         raise BridgeRefused("route is not a bridge dispatch")
     provider = route.get("provider")
-    if provider not in {"codex", "claude"}:
-        raise BridgeRefused("route provider is invalid")
+    try:
+        adapter = provider_adapter(provider)
+    except ValueError as exc:
+        raise BridgeRefused("route provider is invalid") from exc
     permissions = assignment.get("permissions", {}) if isinstance(assignment, dict) else {}
     if (
         route.get("sandbox_mode") != "read-only"
@@ -2207,19 +1519,14 @@ def dispatch(
     if api_keys_present(environ):
         raise BridgeRefused("a provider API key is set")
     paths = assignment_read_paths(assignment, worker_outcome_digest=worker_outcome_digest)
-    role_prompt = (
-        _claude_role_prompt(bundle_root, route) if provider == "claude"
-        else _codex_role_prompt(bundle_root, route)
-    )
+    role_prompt = adapter.role_prompt(sys.modules[__name__], bundle_root, route)
     # The tighter of the route's and the assignment's bounds applies.
     deadline_seconds, max_turns = effective_dispatch_limits(route, assignment)
-    if provider == "claude":
-        if managed_configuration_present():
-            raise BridgeRefused("managed_settings_present")
-    elif codex_managed_configuration_present():
-        raise BridgeRefused("codex_managed_config_present")
+    refusal = adapter.managed_configuration_refusal(sys.modules[__name__])
+    if refusal is not None:
+        raise BridgeRefused(refusal)
     workspace = private_workspace(
-        "dispatch-", claude=provider == "claude", project_root=project_root
+        "dispatch-", claude=adapter.workspace_needs_context_guard(), project_root=project_root
     )
     try:
         export = workspace / "export"
@@ -2257,18 +1564,11 @@ def dispatch(
             raise BridgeRefused("provider client version differs from the admitted client")
         if not ledger.client_version_reviewed(provider, identity["client_version"]):
             raise BridgeRefused("provider client version is not reviewed")
-        if provider == "claude" and _client_version(identity["client_version"]) < CLAUDE_SCHEMA_MIN_VERSION:
-            raise BridgeRefused("provider client cannot hold its result to the schema")  # O10 VF-6
         # The child is launched from the client the re-check just read.
         executable, digest = resolve_client(provider, untrusted=[project_root])
         if (executable, digest) != (identity["client_path"], identity["client_sha256"]):
             raise BridgeRefused("provider client changed during the launch re-check")
-        if provider == "codex":
-            # A Codex child must load no execpolicy rules: a client that cannot be
-            # told so is refused, never launched without the option.
-            options = codex_exec_options(executable, environ=environ, tmpdir=workspace / "tmp")
-            if not set(CODEX_REQUIRED_EXEC_OPTIONS) <= options:
-                raise BridgeRefused("codex_exec_options_unavailable")
+        adapter.validate_launch_client(sys.modules[__name__], identity, executable, environ, workspace)
         # Billing, headroom and plan are re-read too, account-wide and including
         # the fresh reading above; the run cap is not counted again.
         denied = ledger.launch_recheck(project_id, run_handle=run_handle, identity=identity)
@@ -2285,46 +1585,14 @@ def dispatch(
         )
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
         raw_answer: dict[str, Any] = {}
-        if provider == "claude":
-            result, report = installed_context()[0].resolve_provider(provider).run_read_only(
-                ledger=ledger, project_id=project_id, run_handle=run_handle,
-                route=route, assignment=assignment, role_prompt=role_prompt,
-                export=export, control=control, environ=environ,
-                deadline_seconds=deadline_seconds, max_turns=max_turns,
-                executable=executable, schema=result_schema, worker_result_path=worker_result_path,
-                _execution=execution, raw_answer=raw_answer,
-            )
-            if report["rate_limit_record_failed"]:
-                report.setdefault("observations_unavailable", []).append(
-                    {"phase": "during", "reason_code": "observation_failed"}
-                )
-            elif report["rate_limit_events"] == 0:
-                # Without an event the run left no headroom or billing reading.
-                _record_unavailable(
-                    ledger, project_id, run_handle, provider, "during",
-                    "no_rate_limit_event", report,
-                )
-        else:
-            result, report = installed_context()[0].resolve_provider(provider).run_read_only(
-                ledger=ledger, project_id=project_id, route=route,
-                assignment=assignment, export=export, control=control,
-                schema=result_schema, environ=environ,
-                deadline_seconds=deadline_seconds, executable=executable,
-                worker_result_path=worker_result_path, role_prompt=role_prompt,
-                _execution=execution, raw_answer=raw_answer,
-            )
-            try:
-                ledger.observe_provider(
-                    project_id, "codex", project_root=export, environ=environ,
-                    run_handle=run_handle, phase="after",
-                )
-                report["observation_after"] = "recorded"
-            except ContractError as exc:
-                report["observation_after"] = "unavailable"
-                _record_unavailable(
-                    ledger, project_id, run_handle, provider, "after",
-                    observation_failure_reason(exc), report,
-                )
+        result, report = adapter.run_admitted(
+            sys.modules[__name__], ledger=ledger, project_id=project_id, run_handle=run_handle,
+            route=route, assignment=assignment, role_prompt=role_prompt,
+            export=export, control=control, environ=environ,
+            deadline_seconds=deadline_seconds, max_turns=max_turns,
+            executable=executable, schema=result_schema, worker_result_path=worker_result_path,
+            _execution=execution, raw_answer=raw_answer,
+        )
         # VF-INV-a: the child's raw answer outlives this private directory, and is kept
         # before validation can fence it.
         report["raw_answer"] = _keep_raw_answer(ledger, project_id, raw_answer, environ)
@@ -2490,17 +1758,12 @@ def _record_usage(
         "output_tokens": _token_count(usage.get("output_tokens")),
         "reasoning_output_tokens": _token_count(usage.get("reasoning_output_tokens")),
     }
-    claude = provider == "claude"
     try:
         ledger.record_provider_usage(
             project_id, run_handle=run_handle, provider=provider,
             usage={
                 "requested_model": model,
-                "models": report.get("model_usage", []) if claude else [],
-                "helper_models": sorted(
-                    name for name in report.get("helper_models", [])
-                    if name in SUPPORTED_MODELS
-                ) if claude else [],
+                **provider_adapter(provider).usage_details(sys.modules[__name__], report),
                 **totals,
             },
         )
@@ -2510,63 +1773,11 @@ def _record_usage(
 
 
 def _claude_role_prompt(bundle_root: Path, route: dict[str, Any]) -> str:
-    from .learning_engine import _claude_agent_artifacts
-
-    agent_type = route.get("agent_type", route.get("role"))
-    if not isinstance(agent_type, str):
-        raise BridgeRefused("route agent is invalid")
-    agent_bytes, prompt, _ = _claude_agent_artifacts(bundle_root, route, agent_type)
-    expected = route.get("execution_configuration", {}).get("agent_digest")
-    if hashlib.sha256(agent_bytes).hexdigest() != expected:
-        raise BridgeRefused("installed Claude agent differs from the routed configuration")
-    try:
-        parse_claude_agent(agent_bytes)
-    except CatalogError as exc:
-        raise BridgeRefused("installed Claude agent is invalid") from exc
-    return prompt
+    return provider_adapter('claude').bridge__claude_role_prompt(sys.modules[__name__], bundle_root, route)
 
 
 def _codex_role_prompt(bundle_root: Path, route: dict[str, Any]) -> str:
-    """The routed Codex role's developer instructions, verified against the run.
-
-    They come from the role's agent file in the project (the packaged role or
-    the mapped project agent), and both the file and the instructions must
-    hash to what the route's execution configuration recorded, so the child
-    runs the configuration the ledger binds.
-    """
-
-    import tomllib
-
-    from .learning_engine import _read_managed_bytes
-
-    agent_type = route.get("agent_type", route.get("role"))
-    if not isinstance(agent_type, str):
-        raise BridgeRefused("route agent is invalid")
-    relative = route.get("agent_path") or f".codex/agents/{agent_type}.toml"
-    configuration = route.get("execution_configuration", {})
-    if (
-        not isinstance(relative, str)
-        or PurePosixPath(relative).parent != PurePosixPath(".codex/agents")
-        or PurePosixPath(relative).suffix != ".toml"
-    ):
-        raise BridgeRefused("route agent is invalid")
-    try:
-        agent_bytes = _read_managed_bytes(bundle_root, relative, max_bytes=1_048_576)
-        agent = tomllib.loads(agent_bytes.decode("utf-8"))
-    except (ContractError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        raise BridgeRefused("installed Codex agent is unavailable") from exc
-    if hashlib.sha256(agent_bytes).hexdigest() != configuration.get("agent_digest"):
-        raise BridgeRefused("installed Codex agent differs from the routed configuration")
-    prompt = agent.get("developer_instructions")
-    if (
-        agent.get("name") != agent_type
-        or not isinstance(prompt, str)
-        or not prompt
-        or hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-        != configuration.get("prompt_digest")
-    ):
-        raise BridgeRefused("installed Codex agent differs from the routed configuration")
-    return prompt
+    return provider_adapter('codex').bridge__codex_role_prompt(sys.modules[__name__], bundle_root, route)
 
 
 def _client_version(text: Any) -> tuple[int, ...]:

@@ -5,6 +5,8 @@ admitted row. This component authenticates no native caller or containment: the
 production adapter must prove those gates before calling launch. No public API
 is enabled by constructing it, and no callback/SQL owner crosses to a worker.
 """
+
+from .installed_catalogue import billing_probe_provider
 from dataclasses import dataclass
 import hashlib
 import os
@@ -65,7 +67,7 @@ class AccountBillingExecutions:
         identity = validate_learning_record(identity)
         raw_identity = canonical_json(identity)
         if (row['state'] != 'reserved' or identity['record_type'] != 'provider_identity'
-                or identity['provider'] != 'claude'
+                or identity['provider'] != billing_probe_provider()
                 or not reservation.created <= identity['observed_at_ms'] <= self._owner._now()):
             raise ProbeAdmissionError('probe_conflict')
         actual = self._owner._one('SELECT content,content_digest,source FROM records WHERE project_id=? AND record_id=?',
@@ -205,7 +207,7 @@ class AccountBillingExecutions:
         records = [validate_learning_record(r) for r in value['records']]
         kinds = [r['record_type'] for r in records]
         if (len(kinds) != len(set(kinds)) or any(k not in {'provider_headroom', 'provider_billing'} for k in kinds)
-                or any(r['provider'] != 'claude' or r['account_fingerprint'] != job.permit.account_fingerprint
+                or any(r['provider'] != billing_probe_provider() or r['account_fingerprint'] != job.permit.account_fingerprint
                     or r['observed_at_ms'] != observed for r in records)
                 or (value['reason_code'] is None and set(kinds) != {'provider_headroom', 'provider_billing'})):
             raise ProbeAdmissionError()

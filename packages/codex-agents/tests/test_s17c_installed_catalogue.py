@@ -187,3 +187,209 @@ class InstalledCatalogueTests(unittest.TestCase):
                 route = route_task(task, policy)
         self.assertEqual((route['provider'], route['model'], route['role']), ('stubprov', 'stub-model-1', 'builder'))
         self.assertEqual(adapters['installed.stubprov'].calls, [])
+
+
+class InstalledExecutionTests(unittest.TestCase):
+    @requirements('PP-2.1', 'PP-3.1')
+    def test_real_write_transports_are_declared_but_refused_before_preparation(self):
+        from codex_agents.providers import launch_registered
+        registry, catalogue = installed_context()
+        for provider in registry.providers:
+            adapter = registry.resolve_provider(provider)
+            transport = adapter.pre_effect_transport
+            self.assertIs(transport['enabled'], False)
+            self.assertTrue(transport['kind'])
+            if provider == 'codex':
+                self.assertEqual(transport['approvalPolicy'], 'untrusted')
+            model = next(m for m, row in catalogue.models.items() if row['provider'] == provider)
+            with mock.patch.object(adapter, 'prepare') as prepare:
+                reply = launch_registered({'provider': provider, 'model': model, 'effort': 'high',
+                                           'mode': 'contained-write'}, registry=registry, catalogue=catalogue)
+                self.assertEqual(reply['reason_code'], 'capability_unsupported')
+                prepare.assert_not_called()
+
+    @requirements('PP-2.2', 'PP-5.2')
+    def test_real_health_is_bounded_and_does_not_claim_an_unobserved_login(self):
+        from codex_agents import providers
+        from codex_agents.health_monitor import registered_provider_health
+        registry, catalogue = installed_context()
+        for provider in registry.providers:
+            with mock.patch.object(providers, 'resolve_client', return_value=('/trusted/client', 'a' * 64)), \
+                    mock.patch.object(providers, '_bounded_output', return_value=(
+                        b'2.1.123 (Claude Code)' if provider == 'claude' else b'codex-cli 0.164.0')) as output:
+                reply = registered_provider_health(provider, deadline_ms=37, registry=registry, catalogue=catalogue)
+                self.assertEqual(reply['provider'], provider)
+                self.assertEqual(reply['status'], 'ok')
+                self.assertIn('login', reply['message'])
+                self.assertLessEqual(output.call_args.kwargs['timeout'], .037)
+            with self.assertRaises(ValueError):
+                registry.resolve_provider(provider).health(deadline_ms=0)
+
+    @requirements('PP-4.1', 'PP-5.1')
+    def test_real_usage_and_capture_preserve_unknowns_and_observed_identity(self):
+        from codex_agents.result_contracts import capture_registered_result
+        from codex_agents.project_usage_report import registered_usage_report
+        registry, catalogue = installed_context()
+        for provider in registry.providers:
+            model = next(m for m, row in catalogue.models.items() if row['provider'] == provider)
+            route = route_registered({'provider': provider, 'model': model, 'effort': 'high', 'mode': 'read-only'},
+                                     registry=registry, catalogue=catalogue)
+            raw = {'observed_model': model, 'usage': {'input_tokens': 7, 'output_tokens': None},
+                   'activity': ['reading'], 'raw_result': 'answer', 'final_result': {'ok': True},
+                   'terminal_state': 'completed'}
+            record = capture_registered_result(route, raw, registry=registry, catalogue=catalogue)
+            self.assertEqual(record['observed_model'], model)
+            self.assertEqual(record['usage'], {'input_tokens': 7, 'output_tokens': None,
+                                               'limit': None, 'reset_at_ms': None})
+            self.assertEqual(record['raw_result'], 'answer')
+            self.assertEqual(record['final_result'], {'ok': True})
+            self.assertEqual(registered_usage_report([{'provider': provider, 'raw': raw['usage']}],
+                registry=registry, catalogue=catalogue)['providers'][provider], record['usage'])
+            for malformed in ({**raw, 'invented': True}, {k: v for k, v in raw.items() if k != 'observed_model'}):
+                with self.assertRaises(ValueError):
+                    capture_registered_result(route, malformed, registry=registry, catalogue=catalogue)
+
+    @requirements('PP-2.2', 'PP-8.3')
+    def test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid(self):
+        from codex_agents.owned_execution import ExecutionCustodyError, ExecutionSupervisor
+        owner = mock.Mock()
+        ticket = ExecutionSupervisor(owner)
+        for adapter in installed_adapters().values():
+            with self.assertRaises(ExecutionCustodyError):
+                adapter.stop('12345', deadline_ms=10)
+            reply = adapter.stop(ticket, deadline_ms=10)
+            self.assertEqual(reply, {'state': 'stop_requested'})
+        self.assertEqual(owner.supervisor_stop.call_count, 2)
+
+    @requirements('PP-1.2', 'PP-8.1')
+    def test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal(self):
+        from codex_agents import hosts
+        from codex_agents.installed_catalogue import using_context
+        config = configuration(('stubprov',))
+        adapter = config[2]['installed.stubprov']
+        adapter.host_markers = lambda env: (bool(env.get('OPAQUE_HOST')), bool(env.get('OPAQUE_HOST')))
+        with tempfile.TemporaryDirectory() as directory:
+            registry, catalogue = InstalledCatalogueTests().fixture(directory, config)
+            with using_context(registry, catalogue):
+                self.assertEqual(hosts.detect_host_client({'OPAQUE_HOST': '1'}), 'stubprov-cli')
+                with self.assertRaises(hosts.HostClientUnknown):
+                    hosts.detect_host_client({})
+
+
+def launch_transcript(module, provider):
+    """Pure transport transcript; no client, native process, socket or clock wait."""
+    from types import SimpleNamespace
+    from tests.learning_support import assignment
+    from codex_agents import providers
+    model = 'claude-sonnet-5-5' if provider == 'claude' else 'gpt-6.1-sol'
+    task_assignment = assignment()
+    task_assignment.update(model=model)
+    files = {}
+
+    def private_file(path, content):
+        files[str(path)] = content.decode()
+        return path
+
+    options = dict(ledger=object(), project_id='project', route={'model': model, 'effort': 'high'},
+        assignment=task_assignment, role_prompt='fixture instructions', export=Path('/work/export'),
+        control=Path('/work/control'), environ={'LANG': 'C.UTF-8'}, deadline_seconds=11,
+        executable='/trusted/client', schema=b'{"type":"object","properties":{},"additionalProperties":false}')
+    if provider == 'claude':
+        options.update(run_handle='owned-run', max_turns=2)
+    with mock.patch.object(module, '_private_file', side_effect=private_file), \
+            mock.patch.object(module, 'run_child', return_value={'abort': 'cancelled', 'returncode': None}) as run, \
+            mock.patch.object(module.time, 'monotonic', return_value=1.0), \
+            mock.patch.object(providers, '_home', return_value='/trusted/account'), \
+            mock.patch.object(providers, 'trusted_search_path', return_value='/trusted/bin'), \
+            mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')):
+        result, report = getattr(module, 'run_' + provider)(**options)
+        return {'argv': run.call_args.args[0], 'environment': run.call_args.kwargs['environment'],
+                'cwd': str(run.call_args.kwargs['cwd']), 'deadline_seconds': run.call_args.kwargs['deadline_seconds'],
+                'files': files, 'result': result, 'report': report}
+
+
+class ReadOnlyTranscriptTests(unittest.TestCase):
+    @requirements('PP-2.1', 'PP-4.1', 'PP-5.1')
+    def test_launch_argv_environment_control_bytes_and_records_match_round_one(self):
+        from codex_agents import bridge
+        path = Path(__file__).parent / 'fixtures' / 's17c-read-only-transcripts.json'
+        expected = json.loads(path.read_text())
+        for provider, transcript in expected.items():
+            with self.subTest(provider=provider):
+                self.assertEqual(launch_transcript(bridge, provider), transcript)
+
+
+class RealObservationTests(unittest.TestCase):
+    @requirements('PP-4.1', 'PP-4.2')
+    def test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates(self):
+        from codex_agents.admission_metadata import admit_registered
+        registry, catalogue = installed_context()
+        for provider in registry.providers:
+            model = next(m for m, row in catalogue.models.items() if row['provider'] == provider)
+            route = route_registered({'provider': provider, 'model': model, 'effort': 'high', 'mode': 'read-only'},
+                                     registry=registry, catalogue=catalogue)
+            common = {'provider': provider, 'account_fingerprint': 'a' * 64, 'observed_at_ms': 10}
+            raw = {'identity': {**common, 'logged_in': True, 'auth_method': 'claude.ai',
+                               'subscription_type': 'max', 'plan_type': 'pro'},
+                   'billing': {**common, 'paid_usage_usable': False, 'spend_control_reached': False},
+                   'headroom': {**common, 'status': 'allowed' if provider == 'claude' else None,
+                        'windows': [{'used_percent': 20, 'resets_at': None, 'window_minutes': 300, 'scope': None}]},
+                   'capacity_available': 1}
+            normalized = registry.resolve_provider(provider).normalize_observation(raw)
+            self.assertEqual(normalized['headroom_percent'], 80)
+            self.assertIsNone(normalized['limit'])
+            self.assertIsNone(normalized['reset_at_ms'])
+            self.assertEqual(admit_registered(route, raw, registry=registry, catalogue=catalogue), {'decision': 'pass'})
+            variants = [dict(raw, identity=None), dict(raw, capacity_available=0),
+                        dict(raw, billing={**raw['billing'], 'paid_usage_usable': True}),
+                        dict(raw, headroom={**raw['headroom'], 'windows': [
+                            {**raw['headroom']['windows'][0], 'used_percent': 95}]})]
+            if provider == 'codex':
+                variants.append(dict(raw, billing={**raw['billing'], 'spend_control_reached': True}))
+            for blocked in variants:
+                self.assertEqual(admit_registered(route, blocked, registry=registry, catalogue=catalogue)['decision'], 'deny')
+
+    @requirements('PP-2.2', 'PP-5.2')
+    def test_real_health_names_unavailable_and_timed_out_clients(self):
+        from codex_agents import providers
+        from codex_agents.health_monitor import registered_provider_health
+        registry, catalogue = installed_context()
+        for provider in registry.providers:
+            with mock.patch.object(providers, 'resolve_client', side_effect=providers.ObservationError(
+                    'unavailable', 'client_unavailable')):
+                finding = registered_provider_health(provider, deadline_ms=10,
+                    registry=registry, catalogue=catalogue)['finding']
+                self.assertEqual(finding, {'provider': provider, 'code': 'adapter_unavailable'})
+            with mock.patch.object(providers, 'resolve_client', return_value=('/trusted/client', 'a' * 64)), \
+                    mock.patch.object(providers, '_bounded_output', side_effect=providers.ObservationError(
+                        'timeout', 'observation_timed_out')):
+                finding = registered_provider_health(provider, deadline_ms=10,
+                    registry=registry, catalogue=catalogue)['finding']
+                self.assertEqual(finding, {'provider': provider, 'code': 'adapter_timeout'})
+
+
+def probe_transcript(bridge_module, worker_module):
+    from tests.test_bridge import PROBE_INIT, FAVOURABLE, result_frame
+    observed = {}
+
+    def transport(arguments, *, on_frame, **options):
+        for frame in (PROBE_INIT, FAVOURABLE, result_frame('OK')):
+            on_frame(deepcopy(frame))
+        return {'abort': None, 'returncode': 0}
+
+    with mock.patch.object(bridge_module, 'run_child', side_effect=transport):
+        infos, reason = bridge_module._run_claude_billing_probe(['/trusted/client'], environment={},
+            cwd=Path('/work/export'), deadline_seconds=3, execution=None, observed=observed)
+    with mock.patch.object(worker_module.secrets, 'token_hex', return_value='f' * 64):
+        raw, normalized_reason = worker_module._normalized(infos, reason,
+            {'account_fingerprint': 'a' * 64}, 100, observed.get('client_version'))
+    return {'infos': infos, 'reason': reason, 'observed': observed,
+            'record_bytes': raw.decode(), 'normalized_reason': normalized_reason}
+
+
+class BillingTranscriptTests(unittest.TestCase):
+    @requirements('PP-4.1', 'PP-5.1')
+    def test_probe_protocol_and_normalized_record_bytes_match_round_one(self):
+        from codex_agents import bridge, billing_probe_worker
+        expected = json.loads((Path(__file__).parent / 'fixtures' / 's17c-probe-transcript.json').read_text())
+        self.assertEqual(probe_transcript(bridge, billing_probe_worker), expected)
