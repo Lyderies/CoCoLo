@@ -4697,6 +4697,7 @@
  "S21-5a": {
   "checks": [
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_pre_build_reservation_alone_refuses_before_writing",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit"
   ],
