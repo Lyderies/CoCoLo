@@ -135,15 +135,25 @@ def runtime_for(project_id, machine, **options):
     return ContainerRuntime(project_id, **options)
 
 
-def launcher_for(project_id, journal, settings=None, *, machine=None):
-    """The project service's launcher, or None while the switch is off. S19b-2a: its runtime goes to the machine
-    of the journal's state folder (`machine_for`), never to podman's default machine."""
+def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_options=None):
+    """The project service's launcher, or None while the switch is off. S19b-2a/2c: every new launch goes to the
+    machine the journal's state folder has set AT THAT LAUNCH (`machine_for`, resolved again each time), never to
+    podman's default machine; a started container keeps the machine it was started on. `machine` fixes the answer
+    and `runtime_options` are extra ContainerRuntime options (tests: a fake podman)."""
     config = SETTINGS if settings is None else settings
     if config is None:
         return None
     if machine is None:
-        machine = machine_for(journal_state_root(journal))
-    return ContainerLauncher(runtime_for(project_id, machine, name_prefix=config.name_prefix), journal, config)
+        state_root = journal_state_root(journal)
+
+        def resolve():
+            return machine_for(state_root)
+    else:
+        def resolve():
+            return machine
+    options = {'name_prefix': config.name_prefix, **(runtime_options or {})}
+    return ContainerLauncher(runtime_for(project_id, resolve(), **options), journal, config, resolve=resolve,
+                             runtime_options=options)
 
 
 def vm_spec(state_root, *, switch=None):
@@ -181,6 +191,8 @@ class StartedContainer:
     # Decision 49: whether podman's own run time limit backs the deadline up ("applied (...)"), or why it was
     # skipped ("skipped: ..."); "" when the run had no deadline.
     timeout_backstop: str = ''
+    # S19b-2c: the machine it was started on (its launch record's `machine`); its stops and watchdog go there.
+    machine: str | None = None
 
 
 @dataclass
@@ -196,26 +208,68 @@ class _Stop:
 
 
 class ContainerLauncher:
-    def __init__(self, runtime, journal, config, *, attach=None, clock=time.monotonic):
+    """`runtime` is the launcher's runtime as made (its project and names). S19b-2c: with `resolve` (the project
+    service's, `launcher_for`), each new run's runtime is made from the machine set at its intent and checked again
+    at its start; each started container's stops, attach and watchdog use the machine it was started on. Without
+    `resolve` (a fixed runtime), `runtime` is used for everything, as before."""
+
+    def __init__(self, runtime, journal, config, *, attach=None, clock=time.monotonic, resolve=None,
+                 runtime_options=None):
         if not isinstance(runtime, ContainerRuntime) or not isinstance(config, ContainerLaunchConfig):
             raise ValueError('a container launcher needs a ContainerRuntime and a ContainerLaunchConfig')
         self.runtime, self.journal, self.config = runtime, journal, config
+        self._resolve, self._runtime_options = resolve, dict(runtime_options or {'name_prefix': runtime.name_prefix})
+        self._runtimes, self._machine_runtimes = {}, {}  # token -> the run's runtime; machine -> a stop runtime
         # Tests only: the local command that stands in for the attached container output.
         self._attach = attach
         self._clock = clock
         self._stops, self._stops_lock = {}, threading.Lock()  # token -> _Stop
         self._executor, self._closed = None, False
 
+    # -- S19b-2c: which runtime (and so which machine) each run uses
+    def current_runtime(self):
+        """A runtime for the machine set now (resolved again on every call), or the fixed runtime."""
+        if self._resolve is None:
+            return self.runtime
+        return runtime_for(self.runtime.project_id, self._resolve(), **self._runtime_options)
+
+    def runtime_on(self, machine):
+        """The runtime for containers started on `machine` (a CoCoLo machine name, or None: started unbound). An
+        unbound one on a Mac is refused: nothing there is ever asked of podman's default machine."""
+        if self._resolve is None:
+            return self.runtime
+        with self._stops_lock:
+            found = self._machine_runtimes.get(machine)
+            if found is None:
+                if machine is not None:
+                    found = ContainerRuntime(self.runtime.project_id, machine=machine, **self._runtime_options)
+                elif sys.platform == 'darwin':
+                    found = ContainerRuntime(self.runtime.project_id, unavailable=MACHINE_NOT_SET,
+                                             **self._runtime_options)
+                else:
+                    found = ContainerRuntime(self.runtime.project_id, **self._runtime_options)
+                self._machine_runtimes[machine] = found
+            return found
+
+    def runtime_of(self, started):
+        """The runtime of a started container: the one it was launched with, else one on its recorded machine."""
+        with self._stops_lock:
+            found = self._runtimes.get(started.token)
+        return found if found is not None else self.runtime_on(started.machine)
+
     def intent(self, *, run_handle, attempt, host_client, lease, identity_digest, claim_request_id,
                storage_evidence, workspace):
-        """Write the run's intent before its claim is sent; the launch token, or JournalError."""
+        """Write the run's intent before its claim is sent; the launch token, or JournalError. S19b-2c: the machine
+        set now is recorded on it (`machine`, only when bound)."""
         token = new_token()
-        identity = self.runtime.identity(token)
+        runtime = self.current_runtime()
+        identity = runtime.identity(token)
+        bound = {} if runtime.machine is None else {'machine': runtime.machine}
         self.journal.intent(token, project_id=self.runtime.project_id, container_name=identity.name,
                             labels=identity.labels, run_handle=run_handle, attempt=attempt,
                             host_client=host_client, lease=lease, identity_digest=identity_digest,
                             claim_request_id=claim_request_id, storage_evidence=storage_evidence,
-                            workspace=workspace)
+                            workspace=workspace, **bound)
         return token
 
     def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns):
@@ -230,6 +284,12 @@ class ContainerLauncher:
         if entry is None or entry['state'] != 'intent':
             raise ContainerLaunchRefused('no_intent', 'the run has no admitted container intent; nothing was started')
         token = entry['token']
+        # S19b-2c: the machine is resolved again for this launch. None usable now, or another machine than the
+        # intent recorded: refused before any podman command (never the default machine, never a moved run).
+        runtime = self.current_runtime()
+        if self._resolve is not None and runtime.unavailable is None and runtime.machine != entry.get('machine'):
+            raise ContainerLaunchRefused('machine_changed', "the machine set for CoCoLo changed after this run was "
+                                         'prepared, so its container was not started')
         remaining = (deadline_ns - time.monotonic_ns()) / 1e9
         if remaining <= 0:
             raise ContainerLaunchRefused('deadline_passed', 'the run\'s deadline passed before its container started')
@@ -244,13 +304,15 @@ class ContainerLauncher:
                 raise JournalError('the container is not the one the intent names')
             self.journal.check_intent(token, identity.name)
 
-        result = self.runtime.launch(spec, record)
+        result = runtime.launch(spec, record)
         if isinstance(result, Refusal):
             if result.cleanup is not None:
                 self._record_stop(token, 'launch_refused', result.cleanup.gone, result.cleanup.detail)
             raise ContainerLaunchRefused(result.reason, result.message, result)
         started = StartedContainer(token, result.identity.name, result.container_id, result.cgroup_path,
-                                   dict(result.checks).get('timeout backstop', ''))
+                                   dict(result.checks).get('timeout backstop', ''), runtime.machine)
+        with self._stops_lock:
+            self._runtimes[token] = runtime
         try:
             self.journal.started(token, result.container_id, result.cgroup_path)
         except JournalError as error:
@@ -262,7 +324,7 @@ class ContainerLauncher:
     def attach_arguments(self, started):
         if self._attach is not None:
             return list(self._attach(started))
-        return self.runtime.attach_arguments(started.name)
+        return self.runtime_of(started).attach_arguments(started.name)
 
     def watchdog_config(self, started):
         """C3: what the detached watchdog needs to stop this container through `ContainerRuntime.stop`
@@ -272,7 +334,8 @@ class ContainerLauncher:
         Decision 49: the argument also names the run (`run`: the token, whose labels the stop checks before
         it stops anything) and where the watchdog writes its result (`record`: beside the run's journal entry,
         owner-only, removed with the entry; None when the journal has no such place)."""
-        runner = self.runtime.runner
+        runtime = self.runtime_of(started)
+        runner = runtime.runner
         if not isinstance(runner, SubprocessPodman):
             return None
         machine = getattr(runner, 'machine', None)  # S19 round 3: a runtime bound to CoCoLo's machine
@@ -283,7 +346,7 @@ class ContainerLauncher:
         except OSError:
             return None
         record = getattr(self.journal, 'watchdog_result_path', None)
-        argument = {'project': self.runtime.project_id, 'prefix': self.runtime.name_prefix, 'podman': podman,
+        argument = {'project': runtime.project_id, 'prefix': runtime.name_prefix, 'podman': podman,
                     'global': list(runner.global_args), 'name': started.name, 'grace': self.config.grace_seconds,
                     'cgroup': started.cgroup_path or None, 'parent': os.getpid(), 'run': started.token,
                     'record': str(record(started.token)) if record is not None else None}
@@ -362,9 +425,10 @@ class ContainerLauncher:
             pass  # Stopped all the same; whether it is gone is recorded below if it can be.
         try:
             # C4: only a container that carries this run's own labels is stopped under its name.
-            result = self.runtime.stop(record.started.name, grace_seconds=self.config.grace_seconds,
-                                       cgroup_path=record.started.cgroup_path or None,
-                                       labels={PROJECT_LABEL: self.runtime.project_id, RUN_LABEL: record.started.token})
+            result = self.runtime_of(record.started).stop(
+                record.started.name, grace_seconds=self.config.grace_seconds,
+                cgroup_path=record.started.cgroup_path or None,
+                labels={PROJECT_LABEL: self.runtime.project_id, RUN_LABEL: record.started.token})
             gone, detail = result.gone, result.detail
         except Exception as error:  # A primitive fault is never "gone".
             gone, detail = False, f'the stop failed: {type(error).__name__}; hold its slot and tell the owner'
@@ -375,6 +439,8 @@ class ContainerLauncher:
             pass  # The OS's answer stands; the entry keeps its last recorded state.
         if gone:
             record.gone, record.retry_at = True, None
+            with self._stops_lock:
+                self._runtimes.pop(token, None)  # proven gone: its runtime is no longer needed
         else:
             record.retry_at = self._clock() + stop_retry_delay(record.attempts)
         return gone

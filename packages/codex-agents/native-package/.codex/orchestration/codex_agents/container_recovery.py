@@ -84,28 +84,40 @@ class ContainerRecovery:
         """One pass over these unsettled container entries (stopped instances' and adopted ones);
         {token: outcome} for each run settled now. Nothing is settled unless podman answered."""
         now = self._clock()
-        runtime = self.launcher.runtime
+        project_id = self.launcher.runtime.project_id
         pending = [entry for entry in entries
                    if entry.get('version') == 2 and entry['state'] != 'settled'
-                   and entry['project_id'] == runtime.project_id]
+                   and entry['project_id'] == project_id]
         due = [entry for entry in pending if now >= self._later.get(entry['token'], (0, 0.0))[1]]
         sweep_orphans = orphans and now >= self._orphans_at
         if (not due and not sweep_orphans) or now < self._listing_at:
             return {}
-        rows = runtime.list_project()
-        if isinstance(rows, Refusal):
-            self._listing_failures += 1
-            self._listing_at = now + stop_retry_delay(self._listing_failures)
-            self._report('unavailable', rows.message, len(pending))
-            return {}
+        # S19b-2c: each entry is asked of the machine it was launched on (its `machine`); the orphans of the
+        # machine set now. A runtime with no usable machine lists nothing (and asks no podman).
+        runtime = getattr(self.launcher, 'current_runtime', lambda: self.launcher.runtime)()
+        runtimes = {entry.get('machine'): self._runtime_on(entry.get('machine')) for entry in due}
+        if sweep_orphans and getattr(runtime, 'unavailable', None) is None:
+            runtimes.setdefault(runtime.machine, runtime)
+        else:
+            sweep_orphans = False
+        listings = {}
+        for machine, each in runtimes.items():
+            rows = each.list_project()
+            if isinstance(rows, Refusal):
+                self._listing_failures += 1
+                self._listing_at = now + stop_retry_delay(self._listing_failures)
+                self._report('unavailable', rows.message, len(pending))
+                return {}
+            listings[machine] = rows
         self._listing_failures, self._listing_at = 0, 0.0
-        listed = {row['Labels'].get(RUN_LABEL) for row in rows}
         settled = {}
         for entry in due:
+            listed = {row['Labels'].get(RUN_LABEL) for row in listings[entry.get('machine')]}
             outcome = self._recover_one(entry, entry['token'] in listed)
             if outcome is not None:
                 settled[entry['token']] = outcome
         if sweep_orphans:
+            rows = listings[runtime.machine]
             live = self.journal.tokens()  # read after the listing: a run being launched is in it
             if live is not None:
                 report = runtime.stop_orphans(rows, live, grace_seconds=self.launcher.config.grace_seconds)
@@ -113,6 +125,10 @@ class ContainerRecovery:
                 self._orphans_at = now + ORPHAN_SWEEP_SECONDS
         self._report('ok', None, len(pending) - len(settled))
         return settled
+
+    def _runtime_on(self, machine):
+        runtime_on = getattr(self.launcher, 'runtime_on', None)
+        return self.launcher.runtime if runtime_on is None else runtime_on(machine)
 
     def _recover_one(self, entry, listed):
         token = entry['token']
@@ -124,7 +140,7 @@ class ContainerRecovery:
             self.adopted.add(token)
         if entry['state'] != 'gone' or listed:
             started = StartedContainer(token, entry['container_name'], entry['container_id'] or '',
-                                       entry['cgroup_path'] or '')
+                                       entry['cgroup_path'] or '', machine=entry.get('machine'))
             try:
                 gone = self.launcher.stop(started, RECOVERY_REASON) is True
             except Exception:

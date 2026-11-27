@@ -216,7 +216,8 @@ class LauncherTests(StateCase):
         self.assertEqual(container_launch.machine_for(self.state), runtime.machine_spec)
         self.assertEqual(('--connection', 'cocolo'), runtime.runner.global_args[-2:])
         self.assertEqual('cocolo', runtime.host_files.machine)
-        started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64, '/x')
+        started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64, '/x',
+                                                    machine=runtime.machine)  # round 2: started on that machine
         argument = json.loads(launcher.watchdog_config(started)['argument'])
         self.assertEqual('cocolo', argument['machine'])
         self.assertNotIn('--connection', argument['global'])
@@ -391,6 +392,164 @@ class VmDiskTests(StateCase):
                 mock.patch.object(cr, 'run_guarded', no_podman):
             self.assertEqual('ready', project_driver.RunDriver._check_new_run(driver, 'orc', 1, 'd' * 64,
                                                                               'codex')['state'])
+
+
+class TransitionTests(StateCase):
+    """S19b-2c (round 2, review HIGH): the machine is resolved again before every new launch; a started container
+    keeps the machine it was started on for its stops, watchdog and recovery."""
+
+    def setUp(self):
+        super().setUp()
+        from tests.test_container_launch_journal import BRIDGE, write_intent, TimeoutPodman
+        from tests.test_container_runtime import FakeClock
+        from codex_agents.launch_journal import LaunchJournal
+        self.bridge, self.write_intent = BRIDGE, write_intent
+        self.workspace = self.root / 'run'
+        self.workspace.mkdir()
+        self.seccomp = self.tmp / 'seccomp.json'
+        self.seccomp.write_text('{}')
+        self.config = container_launch.ContainerLaunchConfig(image='python:3.12-slim',
+                                                             seccomp_profile=str(self.seccomp), grace_seconds=1)
+        class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
+            reported_timeout = None
+        self.fake = Fake(FakeHostFiles())
+        for name in ('cocolo', 'cocolo-b'):
+            self.fake.add_machine(name, shares=(str(self.root),))
+        self.clock = FakeClock()
+        self.options = {'runner': self.fake, 'monotonic': self.clock.monotonic, 'sleep': self.clock.sleep}
+        self.journal_folder = self.state / 'projects' / 'cocolo-test-project' / 'launches'
+        self.journal_folder.parent.mkdir(parents=True, mode=0o700)
+        self.launch_journal = LaunchJournal(self.journal_folder)
+        self.addCleanup(self.launch_journal.release)
+        self.enterContext(mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')))
+
+    def launcher(self):
+        return container_launch.launcher_for('cocolo-test-project', self.launch_journal, self.config,
+                                             runtime_options=self.options)
+
+    def prepared(self, launcher):
+        token = self.write_intent(launcher)
+        from tests.test_container_launch_journal import deadline_ms
+        self.launch_journal.admitted(token, self.bridge, deadline_ms())
+        return token
+
+    def start(self, launcher):
+        import time
+        return launcher.start(self.bridge, ('python3', '-c', 'print(1)'), workspace=str(self.workspace),
+                              run_tag='0' * 32, deadline_ns=time.monotonic_ns() + 30 * 10 ** 9)
+
+    def machines_used(self, calls):
+        used = set()
+        for call in calls:
+            if call[:1] == ('--connection',):
+                used.add(call[1])
+            elif call[:2] in (('machine', 'ssh'), ('machine', 'inspect'), ('machine', 'start')):
+                used.add(call[2])
+            else:
+                used.add(None)  # a container command with no connection: the default machine
+        return used
+
+    @requirements('S19b-2c')
+    def test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call(self):
+        for change, reason in ((lambda path: path.unlink(), 'machine_not_set'),
+                               (lambda path: path.write_text('{"machine": '), 'machine_setting_unreadable')):
+            path = self.write({'machine': self.machine()})
+            launcher = self.launcher()
+            self.assertEqual('cocolo', launcher.runtime.machine)  # the service started with a machine set
+            self.prepared(launcher)
+            change(path)
+            before = len(self.fake.raw_calls)
+            with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+                self.start(launcher)
+            self.assertEqual(reason, caught.exception.reason)
+            self.assertEqual(before, len(self.fake.raw_calls), reason)  # zero podman calls
+            self.assertEqual({}, self.fake.containers)
+            for entry in self.launch_journal.entries():
+                self.launch_journal._path(entry['token']).unlink()
+
+    @requirements('S19b-2c')
+    def test_a_machine_set_after_the_service_started_is_used_without_a_restart(self):
+        launcher = self.launcher()
+        self.assertEqual('machine_not_set', launcher.runtime.unavailable.reason)  # setup stores it later
+        self.write({'machine': self.machine()})
+        token = self.prepared(launcher)
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        started = self.start(launcher)
+        self.assertEqual('cocolo', started.machine)
+        self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls))
+        self.assertEqual('cocolo', self.launch_journal.entry(token)['machine'])
+        self.assertEqual('started', self.launch_journal.entry(token)['state'])
+
+    @requirements('S19b-2c')
+    def test_a_setting_changed_between_intent_and_start_refuses_before_podman(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        self.prepared(launcher)
+        self.write({'machine': self.machine(name='cocolo-b')})
+        before = len(self.fake.raw_calls)
+        with self.assertRaises(container_launch.ContainerLaunchRefused) as caught:
+            self.start(launcher)
+        self.assertEqual('machine_changed', caught.exception.reason)
+        self.assertEqual(before, len(self.fake.raw_calls))
+
+    @requirements('S19b-2c')
+    def test_a_container_started_on_one_machine_is_stopped_there_after_the_setting_changes(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        token = self.prepared(launcher)
+        started = self.start(launcher)
+        self.write({'machine': self.machine(name='cocolo-b')})
+        before = len(self.fake.raw_calls)
+        self.assertTrue(launcher.stop(started, 'run_ended'))
+        self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls[before:]))
+        self.assertEqual('gone', self.launch_journal.entry(token)['state'])
+
+    @requirements('S19b-2c')
+    def test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        token = self.prepared(launcher)
+        self.start(launcher)
+        (self.state / user_settings.FILENAME).unlink()
+        entry = self.launch_journal.entry(token)
+        later = self.launcher()  # the restarted service: no machine set now
+        self.assertEqual('machine_not_set', later.runtime.unavailable.reason)
+        started = container_launch.StartedContainer(token, entry['container_name'], entry['container_id'],
+                                                    entry['cgroup_path'] or '', machine=entry['machine'])
+        before = len(self.fake.raw_calls)
+        self.assertTrue(later.stop(started, 'service_lost'))
+        self.assertEqual({'cocolo'}, self.machines_used(self.fake.raw_calls[before:]))
+        self.assertTrue(self.fake.raw_calls[before:])
+        # An entry with no machine on a Mac is never asked of the default machine.
+        unbound = container_launch.StartedContainer('lnc_' + '9' * 32, 'cocolo-run-x', '', '', machine=None)
+        before = len(self.fake.raw_calls)
+        self.assertFalse(later.stop(unbound, 'service_lost'))
+        self.assertEqual(before, len(self.fake.raw_calls))
+
+    @requirements('S19b-2c')
+    def test_the_watchdog_of_a_started_container_keeps_its_machine(self):
+        podman = self.tmp / 'podman'
+        podman.write_text('#!/bin/sh\nexit 99\n')
+        podman.chmod(0o755)
+        self.write({'machine': self.machine()})
+        self.options['runner'] = cr.SubprocessPodman(str(podman))
+        launcher = self.launcher()
+        started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64, '/x',
+                                                    machine='cocolo')
+        self.write({'machine': self.machine(name='cocolo-b')})
+        self.assertEqual('cocolo', json.loads(launcher.watchdog_config(started)['argument'])['machine'])
+
+    @requirements('S19b-2c')
+    def test_the_launch_record_keeps_a_valid_machine_only(self):
+        from codex_agents import launch_journal
+        self.write({'machine': self.machine()})
+        token = self.prepared(self.launcher())
+        entry = self.launch_journal.entry(token)
+        self.assertIsNotNone(launch_journal.checked_entry(dict(entry)))
+        without = {key: value for key, value in entry.items() if key != 'machine'}
+        self.assertIsNotNone(launch_journal.checked_entry(without))  # an entry written before S19b
+        for bad in ('podman-machine-default', None, 5, 'Cocolo'):
+            self.assertIsNone(launch_journal.checked_entry({**entry, 'machine': bad}), bad)
 
 
 class InitPlanTests(StateCase):

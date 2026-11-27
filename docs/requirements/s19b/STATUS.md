@@ -19,9 +19,17 @@ Done:
 - setup: steps.vm_plan argv matches; effects VM reads/store; flow.vm_step in step 5 after login start (switch on, not
   an update; explicit "Yes, create it" before `podman machine init`; stores the setting on success).
 
+Round 2 (decision 473, Codex review HIGH: machine resolved once per service): S19b-2c. ContainerLauncher(resolve=)
+re-resolves at every intent (records `machine` on the launch entry) and again at start (refusal or `machine_changed`
+before any podman command); started containers keep their machine (StartedContainer.machine, per-token runtime,
+`runtime_on(machine)` for restarts; unbound on a Mac refuses); recovery lists each entry's recorded machine, orphans on
+the machine set now; the driver's close stop passes the entry's machine. TransitionTests (7).
+
 Not done / for the primary or owner:
 - Containers stay off (SETTINGS None): setup asks nothing and the collector issues no machine command until S26.
 - RunNetworks has no production constructor yet (S26): it takes `machine_for(state).name`.
+- Orphans (no journal entry) are swept on the machine set now only; orphans left on an earlier machine are not
+  listed after the setting changes (the HM-1 sweep also follows the current setting).
 - Owner-run checks on a real machine (none run here): after a real `init` the machine has no `/etc/containers`
   share (S19-1b refuses it otherwise); `--update-connection=false` leaves the default connection; `--connection`
   beats CONTAINER_HOST; whether `machine init` accepts a workspace root that does not exist yet (setup makes it first).

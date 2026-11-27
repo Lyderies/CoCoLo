@@ -50,3 +50,19 @@ FAILED (failures=5, errors=17)
 
 ## root:test_setup_vm_flow (the module cannot import: effects has no VM step functions)
 AttributeError: module 'setup_wizard.effects' has no attribute 'machine_names'
+
+## Round 2 (S19b-2c, review HIGH): TransitionTests on 2632e949's container_launch/launch_journal/container_recovery/project_driver
+(a) as is: all 7 error (launcher_for has no runtime_options hook). (b) behaviour, with a shim of round 1's launcher_for that only adds the hook (machine resolved once):
+ERROR: test_a_machine_set_after_the_service_started_is_used_without_a_restart (tests.test_container_machine_wiring.TransitionTests.test_a_machine_set_after_the_service_started_is_used_without_a_restart)
+KeyError: 'machine'
+ERROR: test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed (tests.test_container_machine_wiring.TransitionTests.test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed)
+KeyError: 'machine'
+ERROR: test_the_watchdog_of_a_started_container_keeps_its_machine (tests.test_container_machine_wiring.TransitionTests.test_the_watchdog_of_a_started_container_keeps_its_machine)
+TypeError: StartedContainer.__init__() got an unexpected keyword argument 'machine'
+FAIL: test_a_setting_changed_between_intent_and_start_refuses_before_podman (tests.test_container_machine_wiring.TransitionTests.test_a_setting_changed_between_intent_and_start_refuses_before_podman)
+AssertionError: ContainerLaunchRefused not raised
+FAIL: test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call (tests.test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call)
+AssertionError: ContainerLaunchRefused not raised
+Ran 7 tests in 0.023s
+FAILED (failures=2, errors=3)
+Positive controls green on round 1 by design: the stop-after-change test (a fixed runtime stops where it started) and the record-shape test.

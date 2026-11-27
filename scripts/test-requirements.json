@@ -4885,6 +4885,19 @@
   "source": "tests/requirements/s19b.json#S19b-2b",
   "statement": "The collector's HM-1 sweep goes to the configured machine at each pass and calls no podman without one."
  },
+ "S19b-2c": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_container_started_on_one_machine_is_stopped_there_after_the_setting_changes",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_machine_set_after_the_service_started_is_used_without_a_restart",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_changed_between_intent_and_start_refuses_before_podman",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_the_launch_record_keeps_a_valid_machine_only",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_the_watchdog_of_a_started_container_keeps_its_machine"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2c",
+  "statement": "The machine is resolved again before every new launch; a started container keeps its recorded machine for stops, watchdog and recovery."
+ },
  "S19b-3": {
   "checks": [
    "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman",
