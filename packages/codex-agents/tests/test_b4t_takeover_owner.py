@@ -1205,7 +1205,7 @@ class AmendmentA1Tests(unittest.TestCase):
             made=subprocess.run([sys.executable,'-B','-c',code,str(runtime),str(state),str(project)],capture_output=True,text=True,timeout=20)
             self.assertEqual(0,made.returncode,made.stderr)
             with closing(LearningLedger(LearningState(state), allow_schema_upgrade=True)) as owner:  # 352: 17 -> 18 is consented
-                self.assertEqual(18,owner._connection.execute('PRAGMA user_version').fetchone()[0])
+                self.assertEqual(19,owner._connection.execute('PRAGMA user_version').fetchone()[0])
                 self.assertEqual({'project_wake','project_wake_instances','project_starts'},set(LOCAL_TABLE_COLUMNS))
                 for table in LOCAL_TABLE_COLUMNS:
                     self.assertIn('project_id',[r[1] for r in owner._connection.execute('PRAGMA table_info('+table+')')])

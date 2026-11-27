@@ -103,6 +103,13 @@ def provider_adapter(provider):
     return installed_context()[0].resolve_provider(provider)
 
 
+def bootstrap_providers():
+    """Enabled providers whose adapter declares `billing_bootstrap`: the ones admission keeps pass evidence for."""
+    registry = installed_context()[0]
+    return tuple(sorted(provider for provider, adapter in registry.adapters.items()
+                        if registry.providers[provider]['enabled'] and getattr(adapter, 'billing_bootstrap', False) is True))
+
+
 def verifier_role(provider):
     # Family -> role policy is configuration, while catalogue ownership remains
     # authoritative for the role id itself.

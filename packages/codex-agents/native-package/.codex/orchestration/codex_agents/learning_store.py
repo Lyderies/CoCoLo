@@ -75,6 +75,9 @@ from .owned_execution import ExecutionCustodyError, OwnedExecutionKey, OwnedExec
 from .capacity_status_contracts import CapacityStatusInput, checked_capacity_status
 from .account_open_schema import HISTORY_OWNER_COLUMN, OPEN_OBJECTS, assert_open_schema, install_open_schema
 from .account_cleanup_schema import RELEASE_COLUMN, RELEASE_COLUMNS, RELEASE_SCHEMA, assert_cleanup_schema, check_cleanup_coverage, install_cleanup_schema
+from .provider_schema_step import (PROVIDER_CHECK_FRAGMENTS, matches_layout as provider_schema_matches,
+                                   upgrade_18_to_19 as upgrade_provider_schema)
+from .stored_providers import PROVIDER_SQL_CHECK, StoredProviderError, checked_provider, insert_launch_inputs
 from .account_observation_schema import (OBSERVATION_COLUMNS, OBSERVATION_SCHEMA, assert_observation_schema,
                                          OBSERVATION_ORIGIN_COLUMNS, OBSERVATION_ORIGIN_SCHEMA,
                                          check_observation_coverage, install_observation_schema)
@@ -863,7 +866,7 @@ CREATE TABLE IF NOT EXISTS launch_inputs (
     handle_digest TEXT NOT NULL,
     run_id TEXT NOT NULL,
     runtime_digest TEXT NOT NULL CHECK(length(runtime_digest)=64 AND runtime_digest NOT GLOB '*[^0-9a-f]*'),
-    provider TEXT NOT NULL CHECK(provider IN ('codex','claude')),
+    provider TEXT NOT NULL CHECK(@PROVIDER_CHECK@),
     model TEXT NOT NULL CHECK(typeof(model)='text' AND length(model) BETWEEN 1 AND 160),
     effort TEXT NOT NULL CHECK(typeof(effort)='text' AND length(effort) BETWEEN 1 AND 32),
     hard_timeout_seconds INTEGER NOT NULL CHECK(typeof(hard_timeout_seconds)='integer' AND hard_timeout_seconds>0),
@@ -871,7 +874,7 @@ CREATE TABLE IF NOT EXISTS launch_inputs (
     UNIQUE(project_id,run_id),
     FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 )
-"""
+""".replace("@PROVIDER_CHECK@", PROVIDER_SQL_CHECK)
 
 _LAUNCH_RECEIPT_PARENT_SCHEMA = """
 CREATE UNIQUE INDEX IF NOT EXISTS launch_receipt_parent
@@ -1063,7 +1066,7 @@ def _verify_project_backup_body(
     }:
         raise LedgerError("project backup body is invalid")
     schema_version = body["ledger_schema_version"]
-    if body["schema_version"] != 2 or schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}:
+    if body["schema_version"] != 2 or schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}:
         raise LedgerError("project backup body is invalid")
     if (
         expected_ledger_schema_version is not None
@@ -1610,7 +1613,10 @@ def _schema_behind(database: Path) -> int | None:
         raise LedgerError("the ledger cannot be read to check which version wrote it") from error
     # Step 16->17 adds only the machine-local owner epoch, like the additive
     # launch/wake steps: no project records change or need upgrade consent.
-    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in (16, 17) else None
+    # Step 18->19 (S17c PP-8.7) likewise changes no project record (three CHECKs
+    # loosened in place, a derived index rebuilt); it still needs the owner's
+    # explicit schema-upgrade authorization at open, as step 17->18 does.
+    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in (16, 17, 18) else None
 
 
 def ledger_schema_behind(state: "LearningState") -> int | None:
@@ -3282,7 +3288,10 @@ class LearningLedger:
         for kind, name, expected in schemas:
             row = self._connection.execute("SELECT sql FROM sqlite_master WHERE type=? AND name=?", (kind, name)).fetchone()
             if row is None or type(row[0]) is not str or normalized(row[0]) != normalized(expected):
-                raise LedgerError("launch claim state is unavailable or incompatible")
+                # Below schema 19 a table may still carry schema 18's provider check (the 18 -> 19 step loosens it).
+                if not (kind == "table" and name in PROVIDER_CHECK_FRAGMENTS
+                        and provider_schema_matches(self._connection, name, expected)):
+                    raise LedgerError("launch claim state is unavailable or incompatible")
 
     def _initialize_launch_operations_locked(self) -> None:
         self._connection.execute(_LAUNCH_RECEIPT_PARENT_SCHEMA)
@@ -3560,18 +3569,40 @@ class LearningLedger:
                 # the transaction that clears its pending marker), so a fresh create and the consented 17 -> 18
                 # step end with them and a plain open of an existing 18 ledger creates nothing.
                 self._connection.execute('PRAGMA user_version=18')
-        elif current == 18:
+            current, just_made_18 = 18, True
+        else:
+            just_made_18 = False
+        if current == 18:
+            if not just_made_18:  # the 17 -> 18 step above has just done all of this
+                if not pending(self._connection):
+                    self._validate_current_ledger()
+                with self._account_transaction():
+                    if pending(self._connection):
+                        if not self._allow_schema_upgrade:
+                            raise LedgerError(PENDING_MESSAGE)
+                        self._initialize_run_holds_locked(target_version=18)
+                        self._validate_current_ledger()
+                    # Keep the predecessor's additive repairs on ordinary current
+                    # opens too (notably a missing/incomplete hook aggregate).
+                    self._migrate_layout_locked(18, target_version=18)
+                    self._adopt_runtime_lineage_locked()
+            # S17c PP-8.7: 18 -> 19, a third provider in stored records (the consented upgrade, as every step).
+            if not self._allow_schema_upgrade and initial != 0:
+                raise LedgerError('ledger schema upgrade requires owner authorization')
+            with self._account_transaction():
+                try:
+                    upgrade_provider_schema(self._connection)
+                except ValueError:
+                    raise LedgerError('provider schema migration is unavailable or incompatible') from None
+                self._connection.execute('PRAGMA user_version=19')
+                self._validate_current_ledger()
+        elif current == 19:
             if not pending(self._connection):
                 self._validate_current_ledger()
             with self._account_transaction():
                 if pending(self._connection):
-                    if not self._allow_schema_upgrade:
-                        raise LedgerError(PENDING_MESSAGE)
-                    self._initialize_run_holds_locked(target_version=18)
-                    self._validate_current_ledger()
-                # Keep the predecessor's additive repairs on ordinary current
-                # opens too (notably a missing/incomplete hook aggregate).
-                self._migrate_layout_locked(18, target_version=18)
+                    raise LedgerError(PENDING_MESSAGE)
+                self._migrate_layout_locked(19, target_version=19)
                 self._adopt_runtime_lineage_locked()
         else:
             raise LedgerError('ledger schema is incompatible')
@@ -3593,7 +3624,7 @@ class LearningLedger:
                                  COLLECTOR_RUNTIME_DIGEST, transaction=self._account_transaction)
 
     def _validate_current_ledger(self):
-        """Keep every predecessor coverage refusal on ordinary schema-18 opens."""
+        """Keep every predecessor coverage refusal on ordinary opens (schema 18 and 19 share these objects)."""
         self._assert_launch_schema_locked(18)
         takeover_schema.check_layout(self._connection, takeover_schema.LEDGER_SCHEMA,
                                      lambda: LedgerError('takeover ledger schema is incompatible'))
@@ -4034,7 +4065,7 @@ class LearningLedger:
                 )
         # These tables are additive and deliberately keep user_version at 4 so a
         # registered 0.3.0 project can still cold-start the shared collector.
-        if current <= 18:
+        if current <= 19:
             with contextlib.nullcontext():
                 self._execute_schema_script_locked(
                     """
@@ -6462,8 +6493,8 @@ class LearningLedger:
                     (project_id, handle_digest, "host", timestamp),
                 )
                 if route.get("dispatch") == "bridge":
-                    self._connection.execute(
-                        "INSERT INTO launch_inputs VALUES(?,?,?,?,?,?,?,?)",
+                    insert_launch_inputs(
+                        self._connection,
                         (project_id, handle_digest, run_id, COLLECTOR_RUNTIME_DIGEST,
                          provider, checked_assignment["model"], checked_assignment["effort"],
                          min(route["bounds"]["timeout_seconds"], checked_assignment["bounds"]["timeout_seconds"])),
@@ -7897,6 +7928,10 @@ class LearningLedger:
         now = self._capacity_clock_reference()
         if not reference <= now < deadline_ns <= (1 << 63) - 1:
             raise ClaimError("claim_unavailable")
+        try:
+            checked_provider(provider)  # S17c PP-8.4: the schema checks only syntax
+        except StoredProviderError:
+            raise ClaimError("claim_unavailable") from None
         clock_owner = self._capacity_clock_owner(
             OwnedExecutionKey(project, handle, run, bridge), reference, deadline_ns, timestamp, deadline,
         )

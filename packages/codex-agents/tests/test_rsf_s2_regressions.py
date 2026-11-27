@@ -67,7 +67,7 @@ class FenceRegressionTests(unittest.TestCase):
         for epoch in (2,):
             ledger = learning_store.LearningLedger(self.state, allow_schema_upgrade=True)
             try:
-                self.assertEqual(18, ledger._connection.execute('PRAGMA user_version').fetchone()[0])
+                self.assertEqual(19, ledger._connection.execute('PRAGMA user_version').fetchone()[0])
                 self.assertEqual(epoch, ledger._connection.execute('SELECT epoch FROM runtime_takeover').fetchone()[0])
                 self.assertEqual(rows, [tuple(row) for row in ledger._connection.execute('SELECT * FROM records')])
                 self.assertEqual(0, ledger._connection.execute(
@@ -84,7 +84,7 @@ class FenceRegressionTests(unittest.TestCase):
             ledger = learning_store.LearningLedger(self.state, allow_schema_upgrade=True)
         try:
             self.assertEqual(rows, [tuple(row) for row in ledger._connection.execute('SELECT * FROM records')])
-            self.assertEqual(18, ledger._connection.execute('PRAGMA user_version').fetchone()[0])
+            self.assertEqual(19, ledger._connection.execute('PRAGMA user_version').fetchone()[0])
         finally:
             ledger.close()
 

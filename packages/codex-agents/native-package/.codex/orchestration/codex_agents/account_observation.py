@@ -9,6 +9,7 @@ import hmac
 import os
 from pathlib import Path
 
+from .account_observation_schema import insert_observation_request
 from .admission_metadata import api_keys_present
 from .history_contracts import _DIGEST, _ID, _PROJECT, matches, valid_integer
 from .learning_contracts import canonical_json, content_digest, keyed_digest, parse_bounded_json, parse_bounded_json_value
@@ -293,8 +294,7 @@ class AccountObservationOwner:
             self._ledger._connection.execute('INSERT INTO account_observation_origins VALUES(?,?,?,?,?)',
                 (project, key, parameters, now, self._origin_seal(row)))
             current()
-            self._ledger._connection.execute('INSERT INTO account_observation_requests VALUES(' + ','.join('?' for _ in range(14)) + ')',
-                                               (*row.values(), self._seal(row)))
+            insert_observation_request(self._ledger._connection, (*row.values(), self._seal(row)))
             if request.phase == 'before':
                 self._ledger._connection.execute('INSERT INTO launch_observations VALUES(?,?,?,?) '
                     'ON CONFLICT(project_id,handle_digest) DO UPDATE SET identity_digest=excluded.identity_digest,'
