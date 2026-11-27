@@ -38,6 +38,57 @@ class VerifiedBytecodeTests(unittest.TestCase):
         (self.root / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': digest}))
         return digest
 
+    def _process(self, run):
+        """A new module instance is a new process: its own memo, the same run folder variable."""
+        spec = importlib.util.spec_from_file_location('s13h_bytecode_p', ORCHESTRATION_ROOT / 'bytecode_runtime.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    @requirements('S13H-S9', why_not_scenario=REASON)
+    def test_one_setup_run_compiles_each_source_once_across_processes(self):
+        run = self.root.parent / (self.root.name + '-run')
+        run.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        data = (self.root / 'sample.py').read_bytes()
+        counts = []
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}):
+            first = None
+            for _ in range(4):
+                module = self._process(run)
+                real = compile
+                calls = []
+                def counting(*a, **k):
+                    calls.append(1)
+                    return real(*a, **k)
+                module.compile = counting  # module-level name shadows the builtin
+                result = module._compiled_bytes(self.root / 'sample.py', data)
+                counts.append(len(calls))
+                first = first or result
+                self.assertEqual(first, result)
+        self.assertEqual([1, 0, 0, 0], counts)
+
+    @requirements('S13H-S9', why_not_scenario=REASON)
+    def test_untrusted_run_folder_entries_are_ignored_and_recompiled(self):
+        run = self.root.parent / (self.root.name + '-run2')
+        run.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        data = (self.root / 'sample.py').read_bytes()
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}):
+            good = self._process(run)._compiled_bytes(self.root / 'sample.py', data)
+            (entry,) = list(run.iterdir())
+            entry.chmod(0o600)
+            entry.write_bytes(b'\x00' * 16 + good[16:])  # header does not match the verified source
+            entry.chmod(0o400)
+            self.assertEqual(good, self._process(run)._compiled_bytes(self.root / 'sample.py', data))
+            entry.chmod(0o444)  # wrong mode
+            self.assertEqual(good, self._process(run)._compiled_bytes(self.root / 'sample.py', data))
+        run.chmod(0o755)  # untrusted folder mode: never read
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}):
+            module = self._process(run)
+            self.assertEqual(good, module._compiled_bytes(self.root / 'sample.py', data))
+        run.chmod(0o700)
+
     @requirements('S13H-S1', 'S13H-3', why_not_scenario=REASON)
     def test_self_consistent_foreign_payload_is_not_a_fresh_compile(self):
         import marshal

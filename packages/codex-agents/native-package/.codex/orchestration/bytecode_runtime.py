@@ -308,17 +308,70 @@ def _canonical_constant(value):
 _COMPILED = {}
 
 
+def _run_folder():
+    """S13H-S9: the setup run's private compile folder, only when it is a real directory owned by this user, mode 0700."""
+    path = os.environ.get('COCOLO_SETUP_COMPILED')
+    if not path or not os.path.isabs(path):
+        return None
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        return None
+    return path
+
+
+def _run_read(folder, name, header):
+    try:
+        descriptor = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o400:
+            return None
+        with os.fdopen(os.dup(descriptor), 'rb') as handle:
+            result = handle.read()
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+    return result if result[:16] == header else None
+
+
+def _run_write(folder, name, result):
+    temporary = os.path.join(folder, '.tmp-' + str(os.getpid()) + '-' + name)
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+        with os.fdopen(descriptor, 'wb') as handle:
+            handle.write(result)
+        os.replace(temporary, os.path.join(folder, name))
+    except OSError:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+
+
 def _compiled_bytes(filename, data):
-    """Fresh compile of these exact source bytes, done once per process: the key is the filename, the digest of the
-    bytes and the interpreter, so a persisted file is still compared with a compile of the verified source and a
-    changed source never reuses an old result. One install pass compiles each file once, not once per check."""
+    """Fresh compile of these exact source bytes, done once per process and, inside one setup run, once for all its
+    processes (S13H-S9): the key is the filename, the digest of the bytes and the interpreter, so a persisted file is
+    still compared with a compile of the verified source and a changed source never reuses an old result."""
     key = (str(filename), _digest(data), sys.flags.optimize, _digest(importlib.util.MAGIC_NUMBER))
     result = _COMPILED.get(key)
     if result is None:
-        code = _canonical_constant(compile(data, str(filename), 'exec', dont_inherit=True,
-                                           optimize=sys.flags.optimize))
-        result = (importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00'
-                  + importlib.util.source_hash(data) + marshal.dumps(code))
+        header = importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00' + importlib.util.source_hash(data)
+        folder = _run_folder()
+        name = _digest(repr(key).encode()) + '.pyc'
+        if folder is not None:
+            result = _run_read(folder, name, header)
+        if result is None:
+            code = _canonical_constant(compile(data, str(filename), 'exec', dont_inherit=True,
+                                               optimize=sys.flags.optimize))
+            result = header + marshal.dumps(code)
+            if folder is not None:
+                _run_write(folder, name, result)
         _COMPILED[key] = result
     return result
 
