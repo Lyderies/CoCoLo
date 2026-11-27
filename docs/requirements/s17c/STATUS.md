@@ -246,3 +246,13 @@ called `observe_codex(project_root=..., ...)` with the root as a keyword, while 
 takes the root positionally (`held(root, **kwargs)`), as the worker did before adapters. The TypeError was swallowed inside the
 worker thread as `observation_unavailable`. Fix (product): the root is positional again (PP-8.13, test
 `ObservationEntryShapeTests`). The four tests and their assertions are unchanged and pass. Native-capable here too.
+
+## Round 5c (decision 466)
+
+LOW-1: `learning-migrate-project` takes the whole-ledger copy before 18 -> 19 (`_migrate_learning`). LOW-6: `learning-register`
+reports `ledger_upgraded_from` 18 after a successful 18 -> 19 and a failed one says where the copy is
+(`registration_incomplete_after_upgrade`, `ledger_copy`, `ledger_schema_version` 18). LOW-3: gate field-check proof restored (see
+assertions.md). LOW-4: relocation pin reads `moved_to`/`moved_entry`. LOW-5 (PP-8.14): `run_observation_probe` re-raises
+TypeError/AttributeError/NameError/Lookup/AssertionError so the lane's worker fault path publishes them (cause
+`observation_worker_failed`, type shown); expected failures stay `observation_unavailable`. LOW-2: residual recorded under PP-8.10 in
+`s17c.md` (generalized with plan step S29b). 23 affected modules incl. `test_account_observation_jobs` natively: 80 s green.

@@ -18,6 +18,7 @@ from unittest import mock
 
 from test_framework import requirements
 from tests import ledger_0874_shape
+from tests import test_account_observation_jobs as jobs_tests
 from tests import test_admission_history_growth as growth
 from tests.support import ORCHESTRATION_ROOT
 from tests.test_s17c_provider_adapters import StubAdapter, configuration
@@ -644,6 +645,56 @@ class InstallerPathUpgradeTests(unittest.TestCase):
         self.assertEqual(19, self.user_version())
         self.assertEqual(18, before[0])
 
+    def copies(self):
+        folder = self.cli.state_root / learning_store.UPGRADE_COPY_FOLDER
+        return sorted(folder.glob("*.sqlite3")) if folder.exists() else []
+
+    @requirements("PP-8.9", why_not_scenario=WHY)
+    def test_learning_migrate_project_copies_an_18_ledger_before_the_step(self):
+        ledger = LearningLedger(LearningState(self.cli.state_root, create=False))
+        as_0874(ledger)
+        ledger.close()
+        self.assertEqual([], self.copies())
+        self.cli._run("learning-migrate-project")
+        self.cli._stop_collector()
+        copies = self.copies()
+        self.assertEqual(1, len(copies))
+        with closing(sqlite3.connect(f"file:{copies[0]}?mode=ro", uri=True)) as db:
+            self.assertEqual(18, db.execute("PRAGMA user_version").fetchone()[0])
+            self.assertIn("IN ('codex','claude')", table_sql(db, "launch_inputs"))
+        self.assertEqual(19, self.user_version())
+
+    @requirements("PP-8.9", why_not_scenario=WHY)
+    def test_a_failed_18_to_19_registration_tells_the_owner_where_the_copy_is_and_success_names_the_step(self):
+        import contextlib
+        import io
+        import sys as system
+        import cli
+        ledger = LearningLedger(LearningState(self.cli.state_root, create=False))
+        as_0874(ledger)
+        ledger.close()
+        stdout = io.StringIO()
+        arguments = ["cli.py", "learning-register", "--state-root", str(self.cli.state_root),
+                     "--project-root", str(self.cli.project), "--upgrade-ledger"]
+        with mock.patch.object(system, "argv", arguments), contextlib.redirect_stdout(stdout), \
+                mock.patch.object(cli, "authorize_collector_runtime", side_effect=OSError("disk")):
+            self.assertEqual(2, cli.main())
+        report = json.loads(stdout.getvalue())
+        self.assertEqual("registration_incomplete_after_upgrade", report["reason_code"])
+        self.assertEqual(18, report["ledger_schema_version"])
+        self.assertTrue(Path(report["ledger_copy"]).is_file())
+        self.assertIn("keep the copy", report["error"])
+        self.assertEqual(19, self.user_version())
+
+    @requirements("PP-8.9", why_not_scenario=WHY)
+    def test_a_successful_18_to_19_registration_reports_the_schema_it_upgraded_from(self):
+        ledger = LearningLedger(LearningState(self.cli.state_root, create=False))
+        as_0874(ledger)
+        ledger.close()
+        report = self.cli._run("learning-register", "--upgrade-ledger")
+        self.cli._stop_collector()
+        self.assertEqual(18, report["ledger_upgraded_from"])
+
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "learning"
 
@@ -886,6 +937,81 @@ class ObservationEntryShapeTests(unittest.TestCase):
                 project_root=Path("/project"), run_id="run-1", phase="before", digest_key=b"k", observed_at_ms=1))
         self.assertEqual([(Path("/project"), {"run_id": "run-1", "phase": "before", "digest_key": b"k",
                                                "observed_at_ms": 1})], seen)
+
+
+class GateFieldChecksTests(unittest.TestCase):
+    @requirements("PP-3.1", "PP-8.1", why_not_scenario=WHY)
+    def test_field_invalid_decisions_that_the_authority_would_accept_are_refused_by_the_product_itself(self):
+        from tests.test_s17c_provider_adapters import NOW, request, write_configuration
+        from codex_agents.hook_config import registered_gate
+        from codex_agents.routing import route_registered
+        with tempfile.TemporaryDirectory() as directory:
+            config = write_configuration()
+            (Path(directory) / "registry.json").write_text(json.dumps(config[0]))
+            (Path(directory) / "catalogue.json").write_text(json.dumps(config[1]))
+            registry = load_registry(Path(directory) / "registry.json", trusted_adapters=config[2])
+            catalogue = load_catalogue(Path(directory) / "catalogue.json", registry=registry)
+            adapter = config[2]["installed.stubprov"]
+            route = route_registered(request(mode="contained-write"), registry=registry, catalogue=catalogue)
+            effect = {"run_id": "run-1", "effect_id": "effect-1", "request_digest": "a" * 64}
+            allow = {**effect, "outcome": "allow", "expires_at_ms": NOW + 100}
+            variants = [{**allow, "outcome": "deny"}, {**allow, "expires_at_ms": NOW}, {**allow, "expires_at_ms": "later"},
+                        {**allow, "run_id": "other"}, {**allow, "request_digest": "b" * 64}, {**allow, "extra": 1}]
+            for decision in variants:
+                with self.subTest(decision=decision):
+                    adapter.issue(decision)
+                    self.assertTrue(adapter.verify_gate_authority(route, effect, decision, now_ms=NOW))
+                    reply = registered_gate(route, effect, decision, now_ms=NOW, registry=registry, catalogue=catalogue)
+                    self.assertEqual("gate_decision_invalid", reply["reason_code"])
+            self.assertEqual([], adapter.calls)
+            self.assertEqual([], adapter.effects)
+
+
+class ObservationFailureKindsTests(unittest.TestCase):
+    """PP-8.14: expected observation failures stay `observation_unavailable`; programming errors are not hidden by it."""
+
+    def capture(self):
+        from codex_agents.account_observation import _CapturedProbe
+        ledger = new_ledger(self)
+        return _CapturedProbe("codex", 1_000, None, None, str(Path(ledger.state.root).resolve()),
+                              str(Path(ledger.state.root).resolve()), (), b"k" * 32, "C.UTF-8")
+
+    @requirements("PP-8.14", why_not_scenario=WHY)
+    def test_expected_failures_are_unavailable_and_programming_errors_reach_the_worker_fault_path(self):
+        from codex_agents import providers
+        from codex_agents.account_observation import run_observation_probe
+        from codex_agents.provider_observation_contracts import ObservationError
+        capture = self.capture()
+        for error in (ObservationError("observation_unavailable"), OSError("no client"), TimeoutError("slow"),
+                      ValueError("bad output")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(providers, "observe_codex", side_effect=error):
+                completion = run_observation_probe(capture)
+                self.assertEqual("observation_unavailable", completion.reason)
+        for error in (TypeError("shape"), AttributeError("name"), NameError("n"), KeyError("k"), IndexError("i"),
+                      AssertionError("a")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(providers, "observe_codex", side_effect=error):
+                with self.assertRaises(type(error)):
+                    run_observation_probe(capture)
+
+
+class ObservationWorkerFaultVisibleTests(unittest.TestCase):
+    setUp = jobs_tests.AccountObservationJobTests.setUp
+    stop_jobs = jobs_tests.AccountObservationJobTests.stop_jobs
+    request = jobs_tests.AccountObservationJobTests.request
+    begin = jobs_tests.AccountObservationJobTests.begin
+    wait = jobs_tests.AccountObservationJobTests.wait
+
+    @requirements("PP-8.14", why_not_scenario=WHY)
+    def test_a_programming_error_in_the_probe_path_is_published_as_a_worker_fault_with_its_type(self):
+        from codex_agents import providers
+        with mock.patch.object(providers, "observe_codex", side_effect=TypeError("call shape")):
+            self.begin()
+            self.wait(lambda: self.jobs.health.view()["faulted"])
+        view = self.jobs.health.view()
+        self.assertEqual(("observation_worker_failed", "TypeError"),
+                         (view["last_failure"]["cause"], view["last_failure"]["type"]))
+        self.assertNotIn("call shape", repr(view))
+        self.keeps_custody = True
 
 
 if __name__ == "__main__":

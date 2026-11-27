@@ -196,3 +196,16 @@ No existing assertion was edited. Setup-only or data changes, each listed:
 - `tests/test_contracts.py::test_assignment_accepts_mapped_coding_write_within_parent_grant` is UNCHANGED and passes again:
   the round-3 mode refusal is scoped to adapter dispatch (PP-8.12).
 - `tests/test_account_observation_jobs.py` untouched (4 native/sandbox failures belong to the primary's native rerun).
+
+## Round 5c (decision 466)
+
+- `tests/test_health_holds.py::test_unrelated_lifetime_caps_bytes_are_preserved`: STRENGTHENED, no assertion removed. For each relocation
+  entry (`new: null` with `moved_to`) it now also asserts `lifetime_caps.json[moved_to] == change.get('moved_entry', change['old'])`,
+  so a relocated cap changing at its new key is noticed (checked by editing `adapters/session_guard.py::_names` checks 1 -> 7: red).
+- `tests/s15-cap-shape-updates.json`: `claude_activity.py::_partial` gains `moved_entry` (the registered entry at
+  `adapters/claude_activity.py::_partial`: `checks` 3 -> 2, everything else equal). The count fell by one line when the function moved;
+  flagged for the primary to confirm that is the intended bound (the past-limit test is unchanged).
+- `tests/test_s17c_provider_adapters.py::test_gate_requires_bound_fresh_allow_and_denies_transport_failure`: one more setup line issues each
+  dict variant of the invalid decisions through the fixture owner, so the fixture authority would accept them and only the product's own
+  field checks (`registered_gate`) can refuse them (restores the pre-round-5 proof; assertions unchanged). New
+  `GateFieldChecksTests` proves it directly; with the product field checks removed both tests fail (mutation run, then restored).
