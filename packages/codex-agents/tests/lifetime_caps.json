@@ -3227,6 +3227,30 @@
    "ends": "A process-local memo of the last 256 parsed and validated staged record contents (pure function of the bytes, read-only to callers), so one chunk is not re-checked by each of its readers. At the limit the oldest entry is evicted; it holds no history, counts nothing across runs and ends with the process.",
    "test": "test_the_checked_content_keep_holds_the_limit_and_one_past_it_evicts_the_oldest",
    "kind": "count"
+  },
+  "workspace.py::history_context": {
+   "checks": 4,
+   "kind": "bytes",
+   "ends": "Per selected summary: bound encoded input and sanitized UTF-8 output, reject before recording or exposure; buffers end on return. Tests accept exact limits then exceed each by one byte.",
+   "test": "test_S21_8_history_sanitized_and_byte_edges"
+  },
+  "workspace.py::_listing": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Per preparation export: reject the fourth eligible file at a three-file cap; in-memory manifest/listing ends on refusal or completed preparation. Listing bytes bounded by hardened output helper.",
+   "test": "test_S21_5_byte_file_listing_and_deadline_edges"
+  },
+  "workspace.py::_snapshot": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Per preparation: sum committed blob bytes, accept exact aggregate cap, reject at cap minus one before staging is reserved; data ends after staging or refusal.",
+   "test": "test_S21_5_byte_file_listing_and_deadline_edges"
+  },
+  "workspace.py::prepare_workspace": {
+   "checks": 4,
+   "kind": "bytes",
+   "ends": "Per-workspace caller limits are validated before I/O; the actual memory-fit admission rejects a 400000-byte committed blob at a 1-MiB memory folder while normal small snapshots fit. Snapshot buffers end on return/refusal; staging ends on checked removal or HM-2b. No accumulated counters.",
+   "test": "test_S21_5_byte_file_listing_and_deadline_edges"
   }
  }
 }

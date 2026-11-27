@@ -3213,5 +3213,6 @@
  "codex:tests.test_b4t_takeover_owner": 2.24,
  "codex:tests.test_rsf_s3_resumable_project_kill": 4.1,
  "codex:tests.test_rsf_s3_resumable_project_last": 3.8,
- "codex:tests.test_rsf_s3_resumable_account": 5.6
+ "codex:tests.test_rsf_s3_resumable_account": 5.6,
+ "codex:tests.test_workspace": 6.0
 }
