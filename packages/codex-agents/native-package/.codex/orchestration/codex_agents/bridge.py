@@ -1610,6 +1610,9 @@ def dispatch(
     result, report, fenced, reviewed, terminal_state, result_validation_reason_code = prepare_dispatch_result(
         assignment, result, report,
     )
+    from .result_contracts import capture_registered_result
+    registered_route, registered_raw = _registered_capture_input(requested, report, terminal_state)
+    capture_registered_result(registered_route, registered_raw, registry=registry, catalogue=catalogue)
     # The ledger binds a keyed digest of this result and these flags to the run;
     # recording the run later requires the same result and terminal state.
     ledger.record_dispatch_result(
@@ -1630,6 +1633,29 @@ def dispatch(
         terminal_state=terminal_state,
     )
     return {"result": result, "bridge_report": report}
+
+
+def _registered_capture_input(requested, report, terminal_state):
+    """Route and raw input for the registered capture envelope (in memory only, nothing stored).
+
+    An unobserved model and an unverified terminal state stay None; none is invented.
+    """
+    from .installed_catalogue import installed_context
+    from .routing import route_registered
+    registry, catalogue = installed_context()
+    route = route_registered(requested, registry=registry, catalogue=catalogue)
+    usage = report.get("usage") if isinstance(report.get("usage"), dict) else {}
+
+    def count(value):
+        return value if type(value) is int and value >= 0 else None
+
+    observed = report.get("observed_model")
+    return route, {
+        "observed_model": observed if isinstance(observed, str) and observed else None,
+        "usage": {"input_tokens": count(usage.get("input_tokens")),
+                  "output_tokens": count(usage.get("output_tokens"))},
+        "activity": [], "raw_result": None, "final_result": None, "terminal_state": terminal_state,
+    }
 
 
 def prepare_dispatch_result(assignment, result, report):

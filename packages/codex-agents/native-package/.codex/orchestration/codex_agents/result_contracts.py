@@ -332,10 +332,15 @@ def read_registered_record(record, *, registry, catalogue):
         _registered_record_error('closed envelope fields')
     if type(record['schema_version']) is not int or record['schema_version'] != 1:
         _registered_record_error('schema_version')
-    for field in _REGISTERED_PIN_FIELDS | {'observed_model', 'terminal_state'}:
+    for field in _REGISTERED_PIN_FIELDS:
         if not isinstance(record[field], str) or not record[field]:
             _registered_record_error(field)
-    if record['terminal_state'] not in {'completed', 'cancelled', 'failed', 'timed_out', 'interrupted'}:
+    # An unobserved model and an unverified terminal state are retained as null, never invented.
+    if record['observed_model'] is not None and (
+            not isinstance(record['observed_model'], str) or not record['observed_model']):
+        _registered_record_error('observed_model')
+    if record['terminal_state'] is not None and record['terminal_state'] not in {
+            'completed', 'cancelled', 'failed', 'timed_out', 'interrupted'}:
         _registered_record_error('terminal_state')
     usage = record['usage']
     if not isinstance(usage, dict) or usage.keys() != _REGISTERED_USAGE_FIELDS:

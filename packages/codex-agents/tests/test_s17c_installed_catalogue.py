@@ -453,6 +453,16 @@ class SecurityCorrectionTests(unittest.TestCase):
             with self.assertRaises(ContractError):
                 route_task(task, policy)
 
+    @requirements('PP-2.1')
+    def test_low1_final_check_maps_the_real_sandbox_mode(self):
+        from codex_agents.routing import _registered_mode
+        from codex_agents.contracts import ContractError
+        self.assertEqual(_registered_mode('read-only'), 'read-only')
+        self.assertEqual(_registered_mode('workspace-write'), 'contained-write')
+        for unknown in ('danger-full-access', None, 'Read-Only'):
+            with self.assertRaises(ContractError):
+                _registered_mode(unknown)
+
     @requirements('PP-3.1')
     def test_low2_forged_allow_never_reaches_transport(self):
         from tests.test_s17c_provider_adapters import write_configuration, request, NOW

@@ -1857,11 +1857,19 @@ def _route_task(
     # catalogue's ownership/capability checks to every production selection.
     registry, catalogue = installed_context()
     checked = route_registered({'provider': provider, 'model': model, 'effort': effort,
-                                'mode': {'read-only': 'read-only', 'workspace-write': 'contained-write'}.get(
-                                    result['sandbox_mode'])}, registry=registry, catalogue=catalogue)
+                                'mode': _registered_mode(result['sandbox_mode'])},
+                               registry=registry, catalogue=catalogue)
     if checked.get('decision') == 'deny':
         raise ContractError(checked['message'])
     return result
+
+
+def _registered_mode(sandbox_mode):
+    """Map the route's real sandbox onto the closed registry mode vocabulary; never downgrade silently."""
+    mode = {'read-only': 'read-only', 'workspace-write': 'contained-write'}.get(sandbox_mode)
+    if mode is None:
+        raise ContractError(f'unsupported sandbox mode for a registered route: {sandbox_mode!r}')
+    return mode
 
 
 def route_task(
