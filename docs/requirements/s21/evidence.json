@@ -1,0 +1,22 @@
+{
+ "elapsed_seconds": 4.704940916970372,
+ "job_seconds": 8.040178709081374,
+ "metadata_errors": [],
+ "failed_units": [],
+ "tests": [],
+ "budget_failures": [],
+ "slowest_units": [],
+ "requirements": {
+  "S21-1": "passed",
+  "S21-10": "passed",
+  "S21-2": "passed",
+  "S21-3": "passed",
+  "S21-4": "passed",
+  "S21-5": "passed",
+  "S21-6": "passed",
+  "S21-7": "passed",
+  "S21-8": "passed",
+  "S21-9": "passed"
+ },
+ "note": "Named-module registry proof only, supplied Python plus local dependency bootstrap; no full suite. Runner exited 0, requirement_failures empty in printed report."
+}

@@ -425,6 +425,10 @@ class WorkspaceCheck(Check):
     nothing."""
 
     name = CHECK_NAME
+    owner_kind = host_paths.PREPARATION_OWNER_KIND
+
+    def _matches_name(self, name):
+        return name.startswith(FOLDER_PREFIX)
 
     def __init__(self, *, container=None, live=None, pending=None, state_root=None, remove=None, uid=None):
         self._container = None if container is None else Path(container)
@@ -485,7 +489,7 @@ class WorkspaceCheck(Check):
                         break
                     read += 1
                     pulled += 1
-                    if entry.name.startswith(FOLDER_PREFIX):
+                    if self._matches_name(entry.name):
                         names.append(entry.name)
                 if ended:
                     self.close()
@@ -561,7 +565,7 @@ class WorkspaceCheck(Check):
             return None, None
         root = os.path.realpath(self._state_root)
         if (type(value) is not dict or set(value) != _MARKER_FIELDS or value['version'] != 1
-                or value['kind'] != host_paths.PREPARATION_OWNER_KIND or value['state_root'] != root
+                or value['kind'] != self.owner_kind or value['state_root'] != root
                 or type(value['project_id']) is not str or not PROJECT_ID.fullmatch(value['project_id'])
                 or type(value['instance']) is not str or not _INSTANCE.fullmatch(value['instance'])):
             return None, None
@@ -715,5 +719,33 @@ def register(monitor, state_root, *, pending, **options):
     the owner thread, E1b-1)."""
     check = WorkspaceCheck(live=journal_live_workspaces(state_root), pending=pending, state_root=state_root,
                            **options)
+    monitor.register(check)
+    return check
+
+
+class WriteWorkspaceCheck(WorkspaceCheck):
+    """HM-2b: one explicitly supplied project's staging container, never discovered through links.
+
+    The caller must register this with complete live/pending readers before enabling write runs.
+    Inherits HM-2a's owner lock proof, descriptor safety, scan/removal budgets and retry state.
+    """
+
+    name = 'write_workspaces'
+    owner_kind = 'cocolo_write_workspace'
+
+    def _matches_name(self, name):
+        return re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,95}', name) is not None
+
+    def run(self, context):
+        return [Finding(self.name, f.scope, f.subject, f.outcome, f.reason_code,
+                        f.text.replace('preparation folder', 'write workspace')
+                        .replace('scratch folder', 'write staging folder'))
+                for f in super().run(context)]
+
+
+def register_write_workspace(monitor, state_root, container, *, pending, **options):
+    """Explicit, I/O-free HM-2b registration; no launch path is enabled here."""
+    check = WriteWorkspaceCheck(container=container, state_root=state_root,
+                                live=journal_live_workspaces(state_root), pending=pending, **options)
     monitor.register(check)
     return check
