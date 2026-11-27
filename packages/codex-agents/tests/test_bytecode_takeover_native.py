@@ -18,6 +18,41 @@ from test_framework import requirements
 class BytecodeTakeoverNativeTests(unittest.TestCase):
     __why_not_scenario__ = 'Real archived services, real provider child and complete setup update in a disposable World.'
 
+    def start_real_predecessor(self, world, before):
+        """Stop the stand-in-launched archived service (by its exact pid, after its arguments name the archived
+        entry of this World) and start the same entry with the real launch line. Returns the new process."""
+        from codex_agents.process_tree import process_gone
+        from codex_agents.takeover_process import Kernel
+        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+        from tests.test_project_start import wait_for
+        (old,) = before.service_pids
+        argv = Kernel().identity(old)['argv']
+        boot = str(world.home / '.e2e-bin' / 'boot.py')
+        self.assertIn(boot, argv)
+        arguments = argv[argv.index(boot) + 2:]
+        self.assertEqual(['--state-root', '--project-root'], arguments[0::2])
+        # The installer starts an installed project's service from its recorded launch copy (decision 372); the
+        # stand-in's first start ran the clone's own entry, which no trusted tree of this project names.
+        copies = [p for p in (world.home / '.codex/agent-orchestration').glob('*/*')
+                  if len(p.name) == 64 and (p / '.codex/orchestration').is_dir()]
+        self.assertEqual(1, len(copies), copies)
+        entry = copies[0] / '.codex/orchestration/project_host.py'
+        self.assertTrue(entry.is_file())
+        os.kill(old, 15)
+        wait_for(self, lambda: process_gone(old), 35, 'the stand-in service did not stop')
+        real = world.real_service(entry, *arguments)
+        from codex_agents.collector_paths import CollectorPaths
+        from codex_agents.learning_store import LearningState
+        from codex_agents.project_host_client import _hinted_host
+        import e2e_checks_shared as shared
+        paths = CollectorPaths(LearningState(shared.state_dir(world), create=False).root)
+        wait_for(self, lambda: (_hinted_host(paths, world.project, any_runtime=True) or (None, None, False))[2], 30,
+                 lambda: f'the real-launched service never served: {real.poll()}')
+        identity = Kernel().identity(real.pid)['argv']
+        self.assertEqual([*PYTHON_ISOLATION_FLAGS], identity[1:1 + len(PYTHON_ISOLATION_FLAGS)])
+        self.assertNotIn(boot, identity)
+        return real
+
     def update(self, *, active):
         import e2e_support
         import e2e_checks_update_safety as update
@@ -32,6 +67,16 @@ class BytecodeTakeoverNativeTests(unittest.TestCase):
             update.set_up_previous(world, clone)
             before = update.observe(world, ready=True)
             self.assertTrue(before.service_pids)
+            real = None
+            if active:
+                # Decision 427: the World's stand-in interpreter puts .e2e-bin/boot.py in the service's argument
+                # line, which the takeover's exact launch-line proof (A1 I3) rightly refuses. The archived service
+                # is therefore replaced here by one started exactly as the installer starts it (the real trusted
+                # interpreter, the product's isolation flags, the archived entry, its two arguments, no stand-in).
+                real = self.start_real_predecessor(world, before)
+                self.addCleanup(lambda: real.poll() is None and real.kill())
+                before = update.observe(world, ready=True)
+                self.assertEqual([real.pid], before.service_pids)
             copies = [p for p in (world.home / '.codex/agent-orchestration').glob('*/*')
                       if len(p.name) == 64 and (p / '.codex/orchestration').is_dir()]
             self.assertTrue(copies)
@@ -54,6 +99,8 @@ class BytecodeTakeoverNativeTests(unittest.TestCase):
             done, faults = threading.Event(), []
             def watch():
                 while not done.wait(0.01):
+                    if real is not None:
+                        real.poll()  # this test started the service: reap it, or an exited one stays a zombie
                     if any(not folder.exists() for folder in folders):
                         if any(not process_gone(pid) for pid in before.service_pids):
                             faults.append('old bytecode removed while predecessor was alive')
@@ -71,6 +118,8 @@ class BytecodeTakeoverNativeTests(unittest.TestCase):
                 done.set()
                 thread.join(5)
             self.assertFalse(thread.is_alive())
+            if real is not None:
+                real.wait(30)
             self.assertEqual([], faults)
             self.assertEqual(0, result.run.code, result.run.text)
             self.assertTrue(result.after.ready)

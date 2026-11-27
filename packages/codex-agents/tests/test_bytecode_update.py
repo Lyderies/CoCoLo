@@ -1,7 +1,6 @@
 """S13H-U: prepare before takeover and keep each interpreter on its own bytes."""
 import importlib.util
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
