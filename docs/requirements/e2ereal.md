@@ -21,3 +21,12 @@ while the proof expects the recorded launch copy's, and `boot.py` would still le
 file): `World.replace_service_as_installed` restarts the service from the launch copy with `World.real_service`'s line
 (the pattern `bytecode_takeover_native_support.start_real_predecessor` already uses), called by the L12.3/G6 child scene
 before the child runs. The shim and its TESTSPEED-2 shared cache for setup and installer starts are unchanged.
+
+## Assertion changed (old -> new)
+
+`l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost`, `update.steps == ['setup_update']` ("the busy
+update is one command") -> `sorted(update.steps) == ['dispatch', 'setup_update']` (same message plus the dispatch note).
+Reason: that assertion never held on an update that goes ahead. The run's background `dispatch` (started by the check
+itself) ends when the update stops its child and records its own step inside the update's window; seen live on 072326a0
+(`['dispatch', 'setup_update']`, update exit 0). The update is still one command: exactly one `setup_update`, no stop
+or retry step.

@@ -593,7 +593,10 @@ def l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost(phase: 
     phase.expect(run.open_code == 0 and (run.opened or {}).get('admission') == 'admitted', 'the run opens admitted')
     phase.expect((scene.running.get('liveness') or {}).get('last_activity_category') == 'startup'
                  and scene.running.get('stop_requested') is False, 'the child really runs before the update')
-    phase.expect(update.steps == ['setup_update'], 'the busy update is one command')
+    # E2EREAL-1: the run's own background dispatch ends during a busy update that goes ahead, so its step is recorded in
+    # the update's window: the update itself is still the one command, and the dispatch is that one step beside it.
+    phase.expect(sorted(update.steps) == ['dispatch', 'setup_update'] and update.steps.count('setup_update') == 1,
+                 'the busy update is one command (the run\'s own dispatch ends beside it)')
     phase.expect(not update.run.timed_out and update.run.code == 0 and 'FAIL' not in states_of(update).values(),
                  'the busy update goes ahead without an idle wait or manual stop')
     phase.expect(replaced(update.before.pids, update.after.pids, recovery.alive)
