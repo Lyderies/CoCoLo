@@ -3216,5 +3216,10 @@
  "codex:tests.test_rsf_s3_resumable_project_kill": 4.1,
  "codex:tests.test_rsf_s3_resumable_project_last": 3.8,
  "codex:tests.test_rsf_s3_resumable_account": 5.6,
- "codex:tests.test_s17c_stored_records": 16.0
+ "codex:tests.test_s17c_stored_records": 16.0,
+ "codex:tests.test_container_machine": 2,
+ "codex:tests.test_health_vm": 3,
+ "root:test_setup_vm_step": 0.1,
+ "codex:tests.test_container_machine_wiring": 2,
+ "root:test_setup_vm_flow": 0.2
 }

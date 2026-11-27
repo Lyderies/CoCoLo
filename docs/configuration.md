@@ -113,6 +113,22 @@ plain warning and uses the defaults. Use an ordinary file owned by your account;
 symlinks and special files are reported as invalid. Duplicate/unknown keys and
 non-integer values also make the whole file invalid; warnings contain no file content.
 
+S19b: the optional `machine` key is CoCoLo's own podman machine on a Mac. Setup writes it after you say yes to
+creating the machine (it keeps every other key); you can also edit it:
+
+```json
+{
+  "machine": {"name": "cocolo", "memory_mib": 4096, "cpus": 2, "disk_gib": 30,
+              "workspace_root": "<CoCoLo's scratch folder>", "workspace_base": "<the folder that holds it>"}
+}
+```
+
+All six fields are required; `name` is `cocolo` or `cocolo-` and a suffix, the sizes are whole numbers, the folders
+absolute paths. Any other shape makes the whole file invalid. The size minimums (3 GiB, 2 CPUs, 20 GiB) and the folder
+rules (never your home or above it, strictly inside the base) are checked when the machine is used, with a plain
+reason. Children that run in containers (from S26) use only this machine: with no `machine` on a Mac, or an invalid
+file, a container launch is refused and your own podman machine is never used.
+
 This is the single file and shared `codex_agents.user_settings.load` loader for
 all user limits. S10 uses `disk_free_bytes` (default 2 GiB, minimum 1 MiB) and
 `disk_free_percent` (default 5, range 1-99): a new run is refused when free space
@@ -123,7 +139,8 @@ read the run is also refused. The check happens before anything is recorded for 
 run; the open command then exits with an error that gives the reason. Low disks are also
 shown in the status warning list, and so is an invalid settings file (the open command's
 reply also carries `settings_warning` while the defaults are in force).
-The VM disk joins in S19. `memory_available_percent` (default 10, range 1-99)
+The same two limits apply to the disk of CoCoLo's podman virtual machine on a Mac (S19): below
+the larger of the two, new runs are refused and the status list says so (no new setting). `memory_available_percent` (default 10, range 1-99)
 only reports memory pressure in status; it never refuses a run. S35 will use
 `no_merge_warning_ms` (default 5,400,000 ms = 1.5 h, minimum 60,000 ms) for the
 no-merge warning. Integer limits have a maximum of 2^63-1

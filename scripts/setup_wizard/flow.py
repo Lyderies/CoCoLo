@@ -1403,6 +1403,7 @@ class Wizard:
                 return
             t.list_add("ok", "This project's service: running")
             self.login_start_step()
+            self.vm_step()
             if not self.takeover_checkpoint('complete'):
                 t.list_add('fail', 'Update hand-over not finished. Run ./setup.sh --update to finish.')
                 self.mark_step(5, 'fail', 'update hand-over not finished')
@@ -1467,6 +1468,69 @@ class Wizard:
             t.list_add("ok" if status.state == "on" else "skip", f"Login start: {status.state}.")
         elif lines is not None:
             t.list_add(*lines)
+
+    def vm_step(self) -> None:
+        """S19b-4 (S19-5, SW-10, decision 85): CoCoLo's own podman machine, asked about once the collector runs.
+        Only while this setup's orchestrator runs children in containers, and never in an update. It reads (system,
+        podman's fixed path, the machine names), asks the pick-list, and runs the init command only after an explicit
+        yes; then it stores the machine setting. Nothing here ends the step badly."""
+        if self.update or not effects.containers_on():
+            return
+        t = self.t
+        system = platform.system()
+        podman = effects.podman_path() if system == "Darwin" else None
+        names = effects.machine_names(podman) if podman else []
+        if names is None:
+            t.list_add("warn", "Containers: podman's machines could not be listed, so CoCoLo's machine was not set "
+                               "up. Run setup again.")
+            return
+        question = steps.vm_question(system, podman, names)
+        if question.kind == "skip":
+            t.list_add("skip", "Containers: " + question.explanation)
+            return
+        if question.kind == "keep":
+            if effects.stored_machine_name() == question.machine:
+                t.list_add("ok", "Containers: " + question.explanation)
+            else:
+                t.list_add("warn", f"Containers: CoCoLo's machine ({question.machine}) exists, but user-settings.json "
+                                   "does not name it, so no child runs in a container yet (see docs/configuration.md).")
+            return
+        t.body(question.explanation)
+        index = t.menu(question.default, question.items)
+        if index == len(steps.VM_SIZES):
+            t.list_add("skip", "Containers: " + steps.vm_plan(question, index, "").note)
+            return
+        workspace = effects.vm_workspace()
+        if workspace is None:
+            t.list_add("warn", "Containers: CoCoLo's private folder could not be found, so no machine was created.")
+            return
+        root, base = workspace
+        try:
+            plan = steps.vm_plan(question, index, root, base)
+            shared = steps.vm_workspace_root(root, base)
+        except steps.ChoiceError as error:
+            t.list_add("warn", f"Containers: {error}; no machine was created.")
+            return
+        size = steps.VM_SIZES[index]
+        t.body(f"This creates CoCoLo's machine ({size.label}, stopped) sharing only {shared}. Command: podman "
+               + " ".join(plan.argv) + ". Create it now?")
+        if t.menu(1, ["Yes, create it", "No, not now"]) != 0:
+            t.list_add("skip", "Containers: CoCoLo's machine was not created and nothing ran. Run setup again to "
+                               "create it.")
+            return
+        if not effects.ensure_folder(shared):
+            t.list_add("warn", "Containers: CoCoLo's private folder could not be made, so no machine was created.")
+            return
+        if self.run("Creating CoCoLo's machine", [podman, *plan.argv]) != 0:
+            t.list_add("warn", "Containers: CoCoLo's machine could not be created, so nothing was stored. Run setup "
+                               "again to retry.")
+            return
+        error = effects.store_machine({"name": steps.VM_NAME, "memory_mib": size.memory_mib, "cpus": size.cpus,
+                                       "disk_gib": size.disk_gib, "workspace_root": shared, "workspace_base": base})
+        if error is not None:
+            t.list_add("warn", f"Containers: CoCoLo's machine was created, but its setting was not stored: {error}.")
+            return
+        t.list_add("ok", f"Containers: CoCoLo's machine was created ({size.label}); the health check starts it.")
 
     # Step 6: billing and the owner key ------------------------------------------------------
 

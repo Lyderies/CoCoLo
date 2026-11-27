@@ -4981,6 +4981,324 @@
   "source": "tests/requirements/s15.json#S15-RS8-SETTLEMENT",
   "statement": "RS-8 / B0-6: lease, reservation, open-binding and result-custody settlement rows recover across pre-settlement stops, cuts before and after release, and lost post-commit replies, with stable replay and baseline live capacity."
  },
+ "S19-1": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_exactly_the_root_mounted_is_accepted",
+   "codex:tests.test_container_machine.MachineCheckTests.test_an_extra_or_missing_share_refuses_runs_and_creates_no_container",
+   "codex:tests.test_container_machine.MachineInitTests.test_a_root_that_is_the_home_or_unsafe_is_refused",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_plan_mounts_exactly_the_workspace_root",
+   "codex:tests.test_health_vm.ReportTests.test_an_extra_mount_is_reported_and_says_runs_are_refused"
+  ],
+  "source": "tests/requirements/s19.json#S19-1",
+  "statement": "CoCoLo's machine mounts exactly the workspace root; a machine whose shares differ refuses new runs."
+ },
+ "S19-10": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_the_vm_disk_probe_reads_total_used_and_free",
+   "codex:tests.test_health_resources.VmDiskTests.test_an_unreadable_vm_disk_refuses_and_says_so_without_the_system_words",
+   "codex:tests.test_health_resources.VmDiskTests.test_no_vm_means_no_vm_row",
+   "codex:tests.test_health_resources.VmDiskTests.test_the_health_check_reports_a_low_vm_disk",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_disk_just_below_equal_and_above_the_floor",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_floor_follows_the_user_settings",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_floor_is_the_larger_of_bytes_and_percent_on_the_vm_disk"
+  ],
+  "source": "tests/requirements/s19.json#S19-10",
+  "statement": "Free space on the VM disk below the Q1 floor refuses new runs and is reported; equal and above allow; unreadable refuses."
+ },
+ "S19-1a": {
+  "checks": [
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_a_root_must_be_strictly_inside_the_workspace_base",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_no_base_or_an_unsafe_base_is_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_home_in_another_letter_case_is_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_homes_parents_and_the_top_folder_are_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_plan_carries_the_resolved_root",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_real_home_as_a_path_as_tilde_and_through_a_symlink_is_refused",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base"
+  ],
+  "source": "tests/requirements/s19.json#S19-1a",
+  "statement": "The workspace root is resolved (symlinks, ~, trailing slash, letter case) and refused when it is the home, a parent of it, / or not strictly inside the workspace base."
+ },
+ "S19-1b": {
+  "checks": [
+   "codex:tests.test_container_machine.MountCompareTests.test_a_foreign_source_at_the_root_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_a_realistic_machine_with_only_the_root_is_accepted",
+   "codex:tests.test_container_machine.MountCompareTests.test_a_share_beside_the_root_with_an_escaped_name_is_not_taken_for_it",
+   "codex:tests.test_container_machine.MountCompareTests.test_any_additional_share_of_any_type_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_any_mount_nested_under_the_root_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_the_root_given_with_a_trailing_slash_matches_its_share",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_a_root_in_another_letter_case_expects_the_share_of_the_folders_own_name",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_a_symlinked_root_expects_the_share_of_its_real_folder"
+  ],
+  "source": "tests/requirements/s19.json#S19-1b",
+  "statement": "Shares are compared by host source tag and guest target over every mount of any type; a foreign source, another share or a nested mount refuses runs."
+ },
+ "S19-1c": {
+  "checks": [
+   "codex:tests.test_container_machine.ResolvedShareTests.test_an_unframed_or_partial_answer_is_unreadable_not_empty",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_the_shares_come_from_the_named_machines_framed_answer_not_another_reader"
+  ],
+  "source": "tests/requirements/s19.json#S19-1c",
+  "statement": "Shares are read through the named machine's real framed ssh reader, with Podman 6.1 fixture shapes."
+ },
+ "S19-1d": {
+  "checks": [
+   "codex:tests.test_container_machine.CaseVolumeTests.test_on_a_case_insensitive_volume_another_case_is_the_same_folder",
+   "codex:tests.test_container_machine.CaseVolumeTests.test_on_a_case_sensitive_volume_another_case_of_the_base_is_another_folder",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_never_folds_case_on_a_case_sensitive_volume"
+  ],
+  "source": "tests/requirements/s19.json#S19-1d",
+  "statement": "Folders are compared by on-disk identity, never by folding case: another case of the base is refused on a case-sensitive volume."
+ },
+ "S19-2": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_that_is_as_set_lets_the_launch_go_on",
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_another_memory_size_refuses_runs",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_plan_carries_the_memory_as_set",
+   "codex:tests.test_health_vm.ReportTests.test_a_memory_size_other_than_set_is_reported"
+  ],
+  "source": "tests/requirements/s19.json#S19-2",
+  "statement": "The machine's memory is as set; a machine with another memory size refuses new runs."
+ },
+ "S19-3": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_launch_against_the_default_machine_is_refused_before_anything_is_read",
+   "codex:tests.test_container_machine.MachineCheckTests.test_inspect_never_trusts_a_machine_answer_for_another_name",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_default_machine_and_other_names_are_refused",
+   "codex:tests.test_health_vm.ReportTests.test_a_machine_that_is_not_cocolos_is_never_touched"
+  ],
+  "source": "tests/requirements/s19.json#S19-3",
+  "statement": "A machine that is not CoCoLo's own (the default machine) is refused and never touched."
+ },
+ "S19-3a": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineBindingTests.test_a_reader_machine_or_connection_for_another_machine_is_refused_at_construction",
+   "codex:tests.test_container_machine.MachineBindingTests.test_a_runtime_given_only_the_machine_spec_reads_and_runs_in_the_named_machine",
+   "codex:tests.test_container_machine.MachineBindingTests.test_inspect_reads_the_shares_only_inside_the_named_machine",
+   "codex:tests.test_container_machine.MachineBindingTests.test_the_attach_and_watchdog_client_carries_the_machines_connection",
+   "codex:tests.test_container_machine.MachineBindingTests.test_the_exact_commands_of_a_checked_launch"
+  ],
+  "source": "tests/requirements/s19.json#S19-3a",
+  "statement": "Every machine and container operation is bound to the checked machine (named ssh, --connection); a reader or connection for another machine is refused."
+ },
+ "S19-3b": {
+  "checks": [
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_a_runtime_given_only_a_machine_is_bound",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_a_watchdog_argument_for_another_machine_is_refused",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_hm1_sweep_and_run_networks_go_to_the_machine",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_watchdogs_gone_check_reads_the_cgroup_inside_the_named_machine_only",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_watchdogs_stop_never_asks_the_default_machine"
+  ],
+  "source": "tests/requirements/s19.json#S19-3b",
+  "statement": "The watchdog, the HM-1 sweep and run networks are bound to the machine; gone is never proven from the default machine."
+ },
+ "S19-4": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_an_existing_machine_below_the_minimum_refuses_runs",
+   "codex:tests.test_container_machine.MachineInitTests.test_a_size_below_the_minimum_is_refused_with_a_plain_reason",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_minimum_is_the_smallest_working_tier"
+  ],
+  "source": "tests/requirements/s19.json#S19-4",
+  "statement": "A machine size below the minimum is refused with a plain reason, for a plan and for an existing machine."
+ },
+ "S19-4a": {
+  "checks": [
+   "codex:tests.test_container_machine.ExistingMinimumTests.test_an_existing_machine_below_the_minimum_names_its_value_and_the_minimum"
+  ],
+  "source": "tests/requirements/s19.json#S19-4a",
+  "statement": "An existing machine below the minimum is refused with the numeric minimum."
+ },
+ "S19-5": {
+  "checks": [
+   "root:test_setup_vm_step.VmStepTests.test_a_choice_outside_the_list_is_refused",
+   "root:test_setup_vm_step.VmStepTests.test_an_existing_cocolo_machine_is_kept",
+   "root:test_setup_vm_step.VmStepTests.test_an_unsafe_workspace_folder_gives_no_plan",
+   "root:test_setup_vm_step.VmStepTests.test_asking_gives_no_plan_and_a_choice_gives_exactly_the_init_command",
+   "root:test_setup_vm_step.VmStepTests.test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum",
+   "root:test_setup_vm_step.VmStepTests.test_no_question_without_podman_or_off_a_mac_and_the_reason_is_plain",
+   "root:test_setup_vm_step.VmStepTests.test_on_a_mac_with_podman_and_no_cocolo_machine_it_asks_with_three_sizes_and_not_now"
+  ],
+  "source": "tests/requirements/s19.json#S19-5",
+  "statement": "Setup's VM step is a pick-list that asks and never acts; only a chosen size gives the plan."
+ },
+ "S19-5a": {
+  "checks": [
+   "root:test_setup_vm_step.VmStepTests.test_an_existing_suffixed_cocolo_machine_is_kept_and_named"
+  ],
+  "source": "tests/requirements/s19.json#S19-5a",
+  "statement": "An existing cocolo-<suffix> machine is kept with no plan, and named."
+ },
+ "S19-6": {
+  "checks": [
+   "codex:tests.test_health_vm.JournalLiveTests.test_no_journal_entry_and_no_projects_folder_is_no_live_run",
+   "codex:tests.test_health_vm.StartTests.test_a_start_that_fails_is_reported_and_tried_again_next_pass",
+   "codex:tests.test_health_vm.StartTests.test_a_stopped_machine_with_no_run_live_is_started"
+  ],
+  "source": "tests/requirements/s19.json#S19-6",
+  "statement": "A stopped CoCoLo machine with no run live is started by the health check and reported fixed."
+ },
+ "S19-7": {
+  "checks": [
+   "codex:tests.test_health_vm.JournalLiveTests.test_a_container_entry_in_a_project_journal_is_a_live_run",
+   "codex:tests.test_health_vm.StartTests.test_a_live_run_that_cannot_be_told_counts_as_live",
+   "codex:tests.test_health_vm.StartTests.test_a_stopped_machine_with_a_run_live_is_reported_and_not_started"
+  ],
+  "source": "tests/requirements/s19.json#S19-7",
+  "statement": "A stopped machine with a run live is reported and not started."
+ },
+ "S19-7a": {
+  "checks": [
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_journal_folder_container_tokens_cannot_read_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_launches_path_that_is_not_a_folder_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_project_with_no_launches_folder_holds_no_run",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_projects_folder_that_cannot_be_listed_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_an_answer_that_is_not_true_or_false_is_unknown"
+  ],
+  "source": "tests/requirements/s19.json#S19-7a",
+  "statement": "Liveness that cannot be told (unreadable journal, unlistable projects, unknown answer) never starts the machine and is reported unknown."
+ },
+ "S19-8": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_missing_machine_and_a_stopped_machine_are_plain_refusals",
+   "codex:tests.test_container_machine.MachineCheckTests.test_podman_not_answering_is_a_refusal_not_an_exception",
+   "codex:tests.test_health_vm.RegisterTests.test_register_adds_the_check_to_a_monitor",
+   "codex:tests.test_health_vm.ReportTests.test_a_check_that_is_cut_short_leaves_its_worker_and_is_never_doubled",
+   "codex:tests.test_health_vm.ReportTests.test_a_healthy_running_machine_reports_nothing",
+   "codex:tests.test_health_vm.ReportTests.test_a_missing_machine_is_reported_and_never_created",
+   "codex:tests.test_health_vm.ReportTests.test_no_machine_setting_means_no_podman_call",
+   "codex:tests.test_health_vm.ReportTests.test_podman_not_answering_is_reported"
+  ],
+  "source": "tests/requirements/s19.json#S19-8",
+  "statement": "The health check reports a missing machine, an unreachable podman and an extra mount and creates nothing; containers off make no podman call."
+ },
+ "S19-9": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_no_destructive_machine_command_is_ever_issued",
+   "codex:tests.test_health_vm.ReportTests.test_only_inspect_start_and_reads_are_ever_issued"
+  ],
+  "source": "tests/requirements/s19.json#S19-9",
+  "statement": "Only inspect, start and read-only ssh reads are issued; never init, rm, stop, reset or set."
+ },
+ "S19b-1": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_a_file_without_the_machine_key_loads_as_before",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_a_stored_machine_setting_loads_and_gives_the_runtimes_spec",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_any_other_machine_shape_makes_the_whole_file_invalid",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_the_name_rule_is_the_runtimes_own"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-1",
+  "statement": "The machine setting is the optional machine key of user-settings.json with a strict shape; anything else makes the whole file invalid."
+ },
+ "S19b-1a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_creates_a_missing_file",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_keeps_every_other_key_and_writes_an_owner_only_file",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_a_file_past_the_size_limit",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_and_leaves_the_file_as_it_was"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-1a",
+  "statement": "store_machine writes the machine key keeping every other key, owner-only and atomically, and refuses an invalid current file."
+ },
+ "S19b-2": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_an_unreadable_setting_or_an_unknown_state_folder_refuses",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_the_configured_machine_is_used_on_any_system"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2",
+  "statement": "One resolver gives every container path the configured machine, a plain refusal on a Mac without one, never the default machine."
+ },
+ "S19b-2a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_a_launch_through_the_factory_checks_the_named_machine_first",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_the_factory_binds_the_runtime_and_the_watchdog_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_with_no_usable_machine_a_launch_refuses_before_any_podman_command"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2a",
+  "statement": "The launch factory binds its runtime and watchdog to the configured machine, and refuses before podman without one."
+ },
+ "S19b-2b": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_sweep_resolves_the_machine_at_each_pass"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2b",
+  "statement": "The collector's HM-1 sweep goes to the configured machine at each pass and calls no podman without one."
+ },
+ "S19b-2c": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_container_started_on_one_machine_is_stopped_there_after_the_setting_changes",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_machine_set_after_the_service_started_is_used_without_a_restart",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_changed_between_intent_and_start_refuses_before_podman",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_the_launch_record_keeps_a_valid_machine_only",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_the_watchdog_of_a_started_container_keeps_its_machine"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2c",
+  "statement": "The machine is resolved again before every new launch; a started container keeps its recorded machine for stops, watchdog and recovery."
+ },
+ "S19b-2d": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable",
+   "codex:tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_legacy_record_with_no_machine_is_held_and_never_blocks_machine_a"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2d",
+  "statement": "Recovery lists, backs off and reports each machine on its own; one that cannot be listed never holds up another."
+ },
+ "S19b-2e": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_in_bs_listing_holds_only_b",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_while_recovering_b_holds_only_b_and_names_its_type",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_other_malformed_listings_are_that_machines_refusal",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_the_reviewers_malformed_listing_on_b_first_never_blocks_a"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2e",
+  "statement": "A malformed listing row or a program error on one machine is that machine's refusal and back-off; every other machine still recovers."
+ },
+ "S19b-3": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_with_the_switch_on_hm5_inspects_the_named_machine"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-3",
+  "statement": "The collector registers HM-5 (vm), checking the configured machine only while the container switch is on."
+ },
+ "S19b-3a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_collectors_row_reports_a_low_or_unreadable_vm_disk",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_driver_refuses_a_new_run_on_a_low_vm_disk",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_vm_row_reads_the_named_machines_disk"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-3a",
+  "statement": "With the switch on and a machine stored, the VM disk is a status row and refuses new runs in the driver."
+ },
+ "S19b-4": {
+  "checks": [
+   "root:test_setup_vm_flow.VmFlowTests.test_a_failed_init_stores_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_kept_machine_is_never_created_again",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_listing_that_fails_or_no_podman_asks_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_size_and_an_explicit_yes_run_exactly_the_plan_and_store_the_setting",
+   "root:test_setup_vm_flow.VmFlowTests.test_no_after_a_size_runs_and_stores_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_not_now_runs_nothing_and_says_read_only",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_collector_step_offers_the_vm_step",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_machine_listing_is_read_only_and_names_are_plain",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_switch_follows_the_runtimes_own_setting",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_switch_off_or_an_update_shows_and_runs_nothing"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-4",
+  "statement": "Setup's numbered flow asks the VM pick-list, runs init only after an explicit yes, and stores the setting."
+ },
+ "S19b-5": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.InitPlanTests.test_the_plan_shares_only_the_root_and_never_moves_the_default_connection"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-5",
+  "statement": "The init plan passes exactly one volume (replacing podman's default shares) and never updates the default connection."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
