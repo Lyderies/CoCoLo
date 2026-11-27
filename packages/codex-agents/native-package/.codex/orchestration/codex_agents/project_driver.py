@@ -2456,7 +2456,7 @@ class RunDriver:
                 or entry['container_id'] is None):
             return False  # Never started (an intent): its recovery fences the claim (C4).
         started = container_launch.StartedContainer(entry['token'], entry['container_name'], entry['container_id'],
-                                                    entry['cgroup_path'] or '')
+                                                    entry['cgroup_path'] or '', machine=entry.get('machine'))
         try:
             return self._containers.stop(started, 'service_close', now=True) is True
         except Exception:

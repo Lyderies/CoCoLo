@@ -24,3 +24,11 @@ the values they took before (a callable is new).
 Registry change (tests/lifetime_caps.json, not an assertion): the entry `user_settings.py::load` (bytes, 4096-byte
 read, test test_shared_settings_byte_cap_rejects_valid_json_one_byte_over) is renamed `user_settings.py::_read` with
 the same kind, limit and test, because S19b moved the read into `_read` unchanged; three new entries are added.
+
+## Round 2 (S19b-2c)
+
+No assertion changed or removed. One fixture changed, following S19b-2c (a started container carries the machine it
+was started on): test_container_machine_wiring LauncherTests.test_the_factory_binds_the_runtime_and_the_watchdog_to_the
+_stored_machine builds its StartedContainer with `machine=runtime.machine`; its assertions (`argument['machine'] ==
+'cocolo'`, no `--connection` in `global`) are unchanged. Record shape: a container launch entry may carry `machine`
+(a CoCoLo machine name); entries without it (all earlier ones) read as before and keep their exact keys.
