@@ -80,3 +80,35 @@ the new tests cannot build on 02eae4ce, its probes fail 5 probe tests and its wo
 Still unobserved on a real ubuntu-24.04 run: whether the host can read `/sys/fs/cgroup<CgroupPath>` (memory.events,
 memory.peak, pids.*) for a rootless container, and whether the scope sets `memory.oom.group=1` (then the whole
 container is killed, no result is written and memory fails closed as "unknown"; adjust the probe if so).
+
+## Round 4 (decision 472, FINAL): identity, not search; complete comparable snapshots
+Red first (`red-round4.txt`, reproducible with `repro-round4-on-2e46f536.py.txt`): on 2e46f536 a 16 MiB descendant
+OOM with a stale ancestor peak, a decoy capped subtree (memory and pids) and a counter unreadable at the baseline all
+give an overall PASS. All now FAIL (`ReviewRound4FalsePassTests`, RealEnv decoy / descendant / unreadable tests).
+- Identity: the probe writes `ready` as `pid=<pid> cgroup=<its /proc/self/cgroup path>`. The host takes podman's
+  `State.Pid`, requires its innermost `NSpid` == the reported pid, reads P from `/proc/<pid>/cgroup` (must end with the
+  reported path unless that is "/"), and requires P == C (podman's CgroupPath) or C's only child cgroup, with no
+  processes of C's own when nested, and the probe alone in P at the baseline.
+- One rule for the cap: on C (`memory.max`/`pids.max` == cap) and nowhere below (P's limit `max` when nested).
+- Snapshots: a fixed list of each cgroup's OWN files, read at the baseline and again at the hold; any None at either
+  point, or different file lists, is unknown. No subtree sums, no search (`read_counter`/`find_capped` removed).
+- Memory: C's `memory.events.local` oom rose and P's `memory.events.local` oom_kill rose; usage = C's `memory.peak` reset
+  at the baseline through a kept fd (kernel 6.12+) else C's `memory.current` sampled every 20 ms during the load (the
+  child sleeps 0.1 s per 4 MiB step). `mib 4 -> enforced` kept: the reviewer's payload for it now fails (assertions.md).
+- Pids: tasks by identity: P's `cgroup.threads` mapped through `/proc/<tid>/status` NSpid must equal {probe} plus the
+  children pids the probe reported (`children` file), count == cap, C's `pids.current` == cap, max event rose.
+- Identifier scanner: `scripts/check_identifiers.py` read the kernel's `*.events.local` cgroup file names as `.local`
+  hostnames; `events.local` added to `ALLOWED_HOSTNAMES` (red first: new test `test_cgroup_local_event_files_are_allowed`;
+  a real `<name>.local` host is still flagged).
+- Green: 5 modules (+ `root:test_check_identifiers`) 92 tests, `metadata_errors: []`, `requirement_failures: []`;
+  catalogue twice identical; ruff clean; scanner PASS.
+
+### Needs a real ubuntu-24.04 run (implemented fail-closed)
+1. Host readability of C/P files for a rootless container (`memory.events.local`, `cgroup.procs`, `cgroup.threads`,
+   `pids.*`) and of `/proc/<pid>/status` / `/proc/<pid>/cgroup` for its processes: unreadable -> unknown -> FAIL.
+2. crun's layout: probe in C itself or in C's one child (e.g. `container`) with the limit on C. If the runtime puts the
+   limit on the leaf instead, or C has other children, the job FAILS with the reason; the rule then needs the owner.
+3. Which pids file counts the hit: `P pids.events` (kernels without `pids.events.local`, e.g. 6.8) or
+   `C pids.events.local` (newer). If neither rises, pids FAILS as unknown.
+4. `memory.peak` reset support (6.12+); otherwise the sampled memory.current must come within 4 MiB of the cap, or
+   memory FAILS as unknown. `memory.oom.group=1` (whole container killed, no result) also FAILS closed.

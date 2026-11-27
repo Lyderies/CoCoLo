@@ -136,6 +136,13 @@ class ScanTextTests(unittest.TestCase):
         self.assertEqual(categories("https://codex-agents" + ".local" + "/schemas/x.json"), [])
         self.assertEqual(categories("ping build-box" + ".local" + " now"), ["hostname"])
 
+    def test_cgroup_local_event_files_are_allowed(self) -> None:
+        # cgroup v2 interface files (memory.events.local, pids.events.local) name no machine (S29a round 4).
+        for name in ("memory", "pids"):
+            with self.subTest(name=name):
+                self.assertEqual(categories(f"read {name}.events" + ".local" + " oom"), [])
+        self.assertEqual(categories("ping events-box" + ".local" + " now"), ["hostname"])
+
     def test_denylisted_terms_match_case_insensitively(self) -> None:
         self.assertEqual(categories("Written by Jane Example", ("jane example",)), ["denylisted-term"])
 

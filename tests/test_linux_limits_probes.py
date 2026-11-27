@@ -59,6 +59,10 @@ class ProbeCommandTests(unittest.TestCase):
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:
                 self.wait_for(Path(folder, "ready"), process)
+                # The probe names itself: its own pid and cgroup (the host checks them against what it reads).
+                ready = Path(folder, "ready").read_text().strip()
+                self.assertRegex(ready, r"^pid=\d+ cgroup=\S+$")
+                self.assertEqual(f"pid={process.pid}", ready.split()[0])
                 time.sleep(0.3)
                 self.assertEqual({"ready"}, set(os.listdir(folder)) - {"ready.tmp"}, "the load started before go")
                 Path(folder, "go").write_text("1\n")
@@ -68,6 +72,7 @@ class ProbeCommandTests(unittest.TestCase):
                 self.assertIsNone(process.poll(), "the probe stopped holding before the release")
                 Path(folder, "release").write_text("1\n")
                 self.assertEqual(0, process.wait(timeout=20))
+                self.files = {name: Path(folder, name).read_text() for name in os.listdir(folder)}
                 return Path(folder, "result.txt").read_text().strip()
             finally:
                 if process.poll() is None:
@@ -114,6 +119,9 @@ class ProbeCommandTests(unittest.TestCase):
     @requirements("S29a-2")
     def test_S29a_2_pids_probe_forks_only_after_go_and_holds_its_children_until_released(self):
         self.assertEqual("count=3 error=", self.assert_handshake(llc.PIDS_PROBE, "3", "saturated"))
+        children = self.files["children"].split()  # the held children's pids, for the host's identity check
+        self.assertEqual(3, len(set(children)))
+        self.assertTrue(all(child.isdigit() for child in children))
         self.assertNotIn("range(300)", llc.PIDS_PROBE)  # no timed wait: the host releases it
 
     @requirements("S29a-3")
