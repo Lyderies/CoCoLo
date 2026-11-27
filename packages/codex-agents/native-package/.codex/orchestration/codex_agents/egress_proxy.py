@@ -29,17 +29,22 @@ Standard library only, and self-contained: run_network passes this file's text t
 from __future__ import annotations
 
 # S13H-2: source-only bootstrap; ordinary bytecode lookup stays disabled.
+# Inside the proxy container this text runs as `python3 -I -c <source>` (run_network): there is no
+# file, no install and no bytecode folder, so only the no-write settings apply there and the proxy
+# runs from its source (standard library only). Run as a file from an install, it activates the
+# verified loader like every other entry point.
 if __name__ == '__main__':
     import os as _bc_os
     import sys as _bc_sys
     _bc_sys.dont_write_bytecode = True
     _bc_sys.pycache_prefix = '/dev/null'
-    _bc_root = _bc_os.path.dirname(_bc_os.path.dirname(__file__))
-    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
-    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
-    with open(_bc_file, 'rb') as _bc_handle:
-        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
-    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+    if '__file__' in globals():
+        _bc_root = _bc_os.path.dirname(_bc_os.path.dirname(__file__))
+        _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+        _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+        with open(_bc_file, 'rb') as _bc_handle:
+            exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+        _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
 
 
 import argparse

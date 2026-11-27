@@ -410,3 +410,41 @@ class JsonLoaderDeepNestingTests(unittest.TestCase):
             with mock.patch.object(claude_host.json, 'loads', side_effect=RecursionError('deep')):
                 with self.assertRaises(claude_host.ClaudeHostDenied):
                     claude_host._settings(path)
+
+    # Deep enough that json.loads raises RecursionError on every supported Python (3.14 included).
+    DEEP = b'[' * 1_000_000 + b']' * 1_000_000
+
+    @requirements('S9-HM4-4', why_not_scenario='Setup preparation reads its own manifest in-process; no service or CLI boundary is involved.')
+    def test_release_preparation_treats_a_deeply_nested_install_manifest_as_unreadable(self):
+        import tempfile
+        from pathlib import Path
+        from tests.support import ORCHESTRATION_ROOT
+        spec = importlib.util.spec_from_file_location('s9_deep_bytecode', ORCHESTRATION_ROOT / 'bytecode_runtime.py')
+        bc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bc)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'install-manifest.json').write_bytes(self.DEEP)
+            with mock.patch.object(bc, '_location_problem', return_value=None), \
+                    mock.patch.object(bc, 'build', return_value='a' * 64) as build:
+                bc.prepare_release(root, {'cli.py': '0' * 64}, '9.9.9')
+            build.assert_called_once()
+            self.assertEqual({'format': 1, 'version': '9.9.9', 'files': {'cli.py': '0' * 64}, 'bytecode_digest': 'a' * 64},
+                             json.loads((root / 'install-manifest.json').read_bytes()))
+
+    @requirements('S9-HM4-4', why_not_scenario='The copy check reads its manifest in-process; no service or CLI boundary is involved.')
+    def test_runtime_copy_check_reports_a_deeply_nested_copy_manifest_as_a_plain_problem(self):
+        from pathlib import Path
+        from codex_agents import host_commands as hc
+        copy, root = Path('/nonexistent/copy-digest'), Path('/nonexistent/project')
+        records = {hc.BINDING_RELATIVE: b'binding', hc.MANIFEST_RELATIVE: self.DEEP}
+        binding = {'project_root': str(root), 'runtime_digest': copy.name, 'version': '9.9.9'}
+        with mock.patch.object(hc, 'trusted_location_problem', return_value=None), \
+                mock.patch.object(hc, '_read_nofollow', side_effect=lambda _base, relative, _limit: records[relative]), \
+                mock.patch.object(hc, '_parse_binding', return_value=binding), \
+                mock.patch.object(hc, '_runtime_contents', return_value={}), \
+                mock.patch.object(hc, 'runtime_digest', return_value=copy.name), \
+                mock.patch.object(hc, '_manifest_files', return_value={}):
+            problem = hc.runtime_copy_problem(copy, root)
+        self.assertIsInstance(problem, str)
+        self.assertTrue(problem and '\n' not in problem and '[' not in problem, problem)

@@ -457,6 +457,34 @@ print(json.dumps({key:hashlib.sha256(bc._compiled_bytes(*value)).hexdigest() for
                 record = session_guard._read_session(descriptor, path.name, THREAD, '2026-11-01')
                 self.assertEqual(THREAD, record.thread_id)
 
+    @requirements('S13H-S5', 'S13d-2', why_not_scenario=REASON)
+    def test_git_pin_follows_a_tmpdir_change_without_a_tmp_probe(self):
+        # The pin's key holds what temp_roots() depends on (process, TMPDIR), not temp_roots() itself:
+        # a moved TMPDIR still re-resolves with the new root excluded, and a stable one costs one lookup.
+        from codex_agents import git_plumbing
+        git_plumbing._trusted_git_candidates.cache_clear()
+        self.addCleanup(git_plumbing._trusted_git_candidates.cache_clear)
+        first, second = self.root / 'tmp-a', self.root / 'tmp-b'
+        first.mkdir()
+        second.mkdir()
+        tool = str(second / 'git')
+
+        def problem(path, roots):  # only the TMPDIR-derived root decides here (/tmp holds both folders)
+            return 'temporary' if Path(os.environ['TMPDIR']) in {Path(root) for root in roots} \
+                and git_plumbing.within(path, Path(os.environ['TMPDIR'])) else None
+
+        with mock.patch.object(git_plumbing, 'git_candidates', return_value=(tool,)), \
+             mock.patch.object(git_plumbing, '_observe', side_effect=lambda candidate: (candidate, ('id',))), \
+             mock.patch.object(git_plumbing.os, 'stat', return_value=os.stat(sys.executable)), \
+             mock.patch.object(git_plumbing.os, 'access', return_value=True), \
+             mock.patch.object(git_plumbing.sys, 'platform', 'linux'), \
+             mock.patch.object(git_plumbing, 'executable_location_problem', side_effect=problem), \
+             mock.patch.object(tempfile, 'gettempdir', side_effect=AssertionError('tmp probe')):
+            with mock.patch.dict(os.environ, {'TMPDIR': str(first)}):
+                self.assertEqual([tool, tool], [git_plumbing.git_executable() for _ in range(2)])
+            with mock.patch.dict(os.environ, {'TMPDIR': str(second)}):
+                self.assertIsNone(git_plumbing.git_executable())
+
     @requirements('S13H-S4', 'S13H-U1', why_not_scenario=REASON)
     def test_interpreter_upgrade_gets_a_new_immutable_folder_automatically(self):
         self.build()

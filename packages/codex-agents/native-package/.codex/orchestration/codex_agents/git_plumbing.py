@@ -179,7 +179,7 @@ def _observe(candidate: str) -> tuple[str, tuple | None]:
 
 
 @lru_cache(maxsize=1)
-def _trusted_git_candidates(pid: int, temporary: tuple[str, ...]) -> tuple[tuple[str, ...], tuple]:
+def _trusted_git_candidates(pid: int, temporary: str) -> tuple[tuple[str, ...], tuple]:
     """Pin trusted installation paths lazily, once per process/temp environment.
 
     Returns the trusted real paths and a snapshot of every candidate's identity
@@ -187,11 +187,15 @@ def _trusted_git_candidates(pid: int, temporary: tuple[str, ...]) -> tuple[tuple
     that an installation changed (removed, replaced, retargeted symlink, new
     permissions) and re-resolve with the full trust checks.
 
-    The PID prevents a fork from inheriting its parent's pin. These locations
+    The PID prevents a fork from inheriting its parent's pin. `temporary` is the
+    TMPDIR value: temp_roots() depends only on it within a process (fixed /tmp and
+    /var/tmp, the per-process Darwin user-temp confstr), so a moved TMPDIR re-resolves
+    while a stable one computes the roots once, with no gettempdir probe (S13H-S5,
+    S13d-2). These locations
     cannot be changed by a sandboxed caller; caller-controlled roots are checked
     separately on every use. The cache has one entry, including a failed lookup.
     """
-    untrusted = [Path(root) for root in temporary]
+    untrusted = list(temp_roots())
     trusted = []
     snapshot = []
     for candidate in git_candidates():
@@ -228,7 +232,7 @@ def git_executable(untrusted: Iterable[Path] = ()) -> str | None:
     No PATH lookup or import-time I/O.
     """
     roots = tuple(Path(os.path.realpath(root)) for root in untrusted)
-    key = (os.getpid(), tuple(sorted(str(root) for root in temp_roots())))
+    key = (os.getpid(), os.environ.get('TMPDIR', ''))
     pinned, snapshot = _trusted_git_candidates(*key)
     if not _pin_is_current(snapshot):
         _trusted_git_candidates.cache_clear()

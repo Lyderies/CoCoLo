@@ -696,6 +696,32 @@ class ProxyContainerTests(NetworkCase):
         self.assertIsInstance(again, rn.ProxyReady)
         self.assertEqual(1, len(self.podman.commands("create")))
 
+    def test_the_proxy_program_runs_exactly_as_the_container_launch_line_runs_it(self):
+        # 0.8.75 full run: the S13h bootstrap read __file__, which `python3 -I -c <source>` never defines,
+        # so the proxy container exited at once and no run network could start. Run the real recorded
+        # create and exec lines with this interpreter as the container's python3 entrypoint.
+        self.prepared("run:a")
+        create = list(self.podman.commands("create")[0])
+        self.assertIn("--entrypoint=" + json.dumps(["python3"]), create)
+        program = create[create.index("python:3.12-slim") + 1:]
+        self.assertEqual(["-I", "-c", Path(ep.__file__).read_text()], program[:3])
+        execs = [list(call) for call in self.podman.commands("exec") if "--set-policy" in call]
+        self.assertTrue(execs)
+        self.assertEqual(["python3", "-I", "-c", program[2]], execs[-1][2:6])
+        with tempfile.TemporaryDirectory(dir=SHORT_TMP) as folder:
+            env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
+            started = subprocess.run([sys.executable, *program, "--help"], cwd=folder, env=env,
+                                     capture_output=True, text=True, timeout=15)
+            self.assertEqual(0, started.returncode, started.stderr)
+            self.assertIn("usage: cocolo-egress-proxy", started.stdout)
+            policy = os.path.join(folder, "egress", "policy.json")
+            pushed = subprocess.run([sys.executable, *execs[-1][3:], "--policy", policy], cwd=folder, env=env,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(0, pushed.returncode, pushed.stderr)
+            self.assertEqual(ep.policy_digest(self.podman.policy), pushed.stdout.strip())
+            self.assertEqual(self.podman.policy, ep.validate_policy(json.loads(Path(policy).read_text())))
+            self.assertEqual([], [name for name in os.listdir(folder) if name != "egress"])
+
     def test_each_run_gets_only_its_providers_hosts(self):
         codex = self.prepared("run:codex", "codex")
         claude = self.prepared("run:claude", "claude")

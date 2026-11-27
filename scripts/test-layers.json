@@ -479,5 +479,9 @@
  "codex:tests.test_bytecode_update": "scenario",
  "codex:tests.test_bytecode_takeover_native": "scenario",
  "codex:tests.test_bytecode_takeover_native_active": "scenario",
- "codex:tests.test_bytecode_takeover_native_security": "scenario"
+ "codex:tests.test_bytecode_takeover_native_security": "scenario",
+ "codex:tests.test_billing_gate_named": "scenario",
+ "codex:tests.test_project_start_backoff": "scenario",
+ "codex:tests.test_project_start_drain": "scenario",
+ "codex:tests.test_project_start_stranded": "scenario"
 }

@@ -722,6 +722,8 @@ def runtime_copy_problem(
             return "the project's installed version differs from the runtime copy's"
         if _runtime_contents(root) != ours:
             return "the runtime copy differs from the project's installed files"
+    except RecursionError:  # S9-HM4-4: a deeply nested manifest is a plain refusal, never a crash
+        return "the runtime copy's manifest is invalid"
     except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
         return "bytecode verification failed: " + str(exc)
     except HostCommandError as exc:
