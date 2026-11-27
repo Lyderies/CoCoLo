@@ -106,7 +106,7 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
     test.seccomp = os.path.join(root, 'seccomp.json')
-    Path(test.seccomp).write_text('{}')
+    Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
     test.host = FakeHostFiles()
     test.podman = TimeoutPodman(test.host)
     test.clock = FakeClock()
@@ -116,7 +116,7 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
         journal = LaunchJournal(Path(root) / 'launches')
         test.addCleanup(journal.release)
     test.journal = journal
-    config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=test.seccomp,
+    config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=test.seccomp,
                                                     grace_seconds=grace_seconds)
     return container_launch.ContainerLauncher(runtime, journal, config, attach=attach)
 
@@ -412,7 +412,7 @@ CRASHING_SERVICE = textwrap.dedent('''
         raise AssertionError("podman must not be called")
     journal = LaunchJournal(Path(sys.argv[2]))
     runtime = cr.ContainerRuntime("cocolo-test-project", runner=refuse, host_files=object())
-    config = container_launch.ContainerLaunchConfig(image="python:3.12-slim", seccomp_profile=sys.argv[3])
+    config = container_launch.ContainerLaunchConfig(image="python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", seccomp_profile=sys.argv[3])
     launcher = container_launch.ContainerLauncher(runtime, journal, config)
     token = launcher.intent(run_handle=sys.argv[4], attempt=1, host_client="codex-host-v1",
                             lease=json.loads(sys.argv[5]), identity_digest=sys.argv[6], claim_request_id=sys.argv[7],
@@ -429,7 +429,7 @@ class CrashBetweenIntentAndStartTests(unittest.TestCase):
         root = private_folder(self)
         directory = Path(root) / 'launches'
         seccomp = os.path.join(root, 'seccomp.json')
-        Path(seccomp).write_text('{}')
+        Path(seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         service = subprocess.Popen(
             [sys.executable, '-I', '-B', '-c', CRASHING_SERVICE, str(ORCHESTRATION_ROOT), str(directory), seccomp,
              HANDLE, json.dumps(lease_dict()), IDENTITY, CLAIM, EVIDENCE.decode(), step, BRIDGE],
@@ -663,13 +663,12 @@ class RealContainerLaunchTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        host = cr.default_host_files(cr.SubprocessPodman(REAL_PODMAN))
-        profile = cr.read_default_seccomp_profile(host)
-        if isinstance(profile, cr.Refusal):
-            raise unittest.SkipTest("the podman host's default seccomp profile is unreadable: " + profile.message)
+        from linux_limits_check import pinned_local_image
+        global REAL_IMAGE
+        REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
         cls.folder = os.path.realpath(tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP))
         cls.seccomp = os.path.join(cls.folder, 'seccomp.json')
-        Path(cls.seccomp).write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     @classmethod
     def tearDownClass(cls):

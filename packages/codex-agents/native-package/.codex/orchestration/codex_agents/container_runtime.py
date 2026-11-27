@@ -140,6 +140,7 @@ MIN_TIMEOUT_PODMAN_VERSION = (4, 0)
 GUARD_FLAGS = ("-I", "-S", "-B")
 CPU_PERIOD_US = 100_000
 CLONE_NEWUSER = 0x10000000
+BUNDLED_SECCOMP_SHA256 = "2ad7b8ba6d45e8760d10a208a84ff5437d008d846a97ba0fa4c041b5cfab99a5"
 DEFAULT_SECCOMP_PATH = "/usr/share/containers/seccomp.json"
 # Fixed paths, never a search path (the same rule as process_tree's ps).
 PODMAN_PATHS = ("/opt/podman/bin/podman", "/opt/homebrew/bin/podman", "/usr/local/bin/podman", "/usr/bin/podman")
@@ -162,6 +163,18 @@ _GATE_SCRIPT = (f'while [ ! -e {GATE_FILE} ]; do sleep 0.1; done; rm -f {GATE_FI
 _ATTACH_SCRIPT = ('p=$1; n=$2; shift 2; "$p" "$@" logs --follow "$n" || exit 125; '
                   'c=$("$p" "$@" wait "$n") || exit 125; '
                   'case $c in ""|*[!0-9]*) exit 125;; esac; [ "$c" -le 255 ] || exit 125; exit "$c"')
+TMPFS_PROBE = """import json, os
+mounts = {}
+with open('/proc/self/mountinfo') as stream:
+ for line in stream:
+  left, right = line.split(' - ', 1)
+  mounts[left.split()[4]] = right.split()[0]
+answer = {}
+for path in ('/tmp', '/var/cocolo-home'):
+ stat = os.statvfs(path)
+ answer[path] = [mounts.get(path), stat.f_frsize * stat.f_blocks]
+print(json.dumps(answer))
+"""
 _UNREACHABLE_MARKS = ("cannot connect to podman", "unable to connect to podman")
 _NO_SUCH_CONTAINER = ("no such container", "no container with name or id")
 _RUNNING_STATES = ("running", "paused", "stopping", "removing", "restarting", "unknown")
@@ -201,6 +214,8 @@ class ContainerSpec:
     limits: ContainerLimits = field(default_factory=ContainerLimits)
     # C2: the run's deadline, set on the container (podman --timeout); None sets none.
     timeout_seconds: int | None = None
+    seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
+    login: object | None = None
 
 
 @dataclass(frozen=True)
@@ -1135,6 +1150,7 @@ class ContainerRuntime:
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not _PREFIX.fullmatch(name_prefix):
             raise ValueError("name prefix must be lowercase letters, digits and dashes, ending with a dash")
+        self._login_leases = {}
         self.project_id = project_id
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
@@ -1221,8 +1237,9 @@ class ContainerRuntime:
         problems = []
         if not isinstance(spec.run_id, str) or not _ID.fullmatch(spec.run_id):
             problems.append("the run id must be 1-128 letters, digits or : . _ -")
-        if not isinstance(spec.image, str) or not _IMAGE.fullmatch(spec.image):
-            problems.append("the image must be a plain image reference")
+        if (not isinstance(spec.image, str) or not _IMAGE.fullmatch(spec.image)
+                or not re.fullmatch(r"[^@]+@sha256:[0-9a-f]{64}", spec.image)):
+            problems.append("the image must be pinned by an exact sha256 digest")
         if not spec.command or not all(isinstance(part, str) and "\0" not in part for part in spec.command):
             problems.append("the command must be a non-empty list of strings")
         workspace = spec.workspace
@@ -1235,11 +1252,24 @@ class ContainerRuntime:
         profile = spec.seccomp_profile
         if not isinstance(profile, str) or not os.path.isabs(profile) or "," in profile or not os.path.isfile(profile):
             problems.append("the seccomp profile must be an existing file named by an absolute path")
+        problems.extend(self._profile_problems(spec))
+        from .login_store import safe_workspace, validate_login
+        try:
+            safe_workspace(spec.workspace)
+            if spec.login is not None:
+                validate_login(spec.login, require_writer=True)
+        except (ValueError, TypeError, OSError):
+            problems.append("the workspace or login path is unsafe or unreadable")
         if spec.network is not None and not _NETWORK.fullmatch(spec.network):
             problems.append("the network must be a plain network name")
         for name, value in dict(spec.environment).items():
             if not _ENV_NAME.fullmatch(str(name)) or not isinstance(value, str) or "\0" in value:
                 problems.append(f"environment entry {name!r} is not a plain NAME=value")
+        from .login_store import validate_extra_environment
+        try:
+            validate_extra_environment(spec.environment)
+        except ValueError as error:
+            problems.append(str(error))
         if "HOME" in dict(spec.environment):
             problems.append("environment entry HOME is set by the profile")
         timeout = spec.timeout_seconds
@@ -1251,14 +1281,29 @@ class ContainerRuntime:
             problems.extend(spec.limits.problems())
         return problems
 
+    def _profile_problems(self, spec):
+        try:
+            if os.path.realpath(spec.seccomp_profile) != spec.seccomp_profile:
+                return ["the seccomp profile must not be a symlink"]
+            with open(spec.seccomp_profile, "rb") as stream:
+                digest = hashlib.sha256(stream.read(1024 * 1024 + 1)).hexdigest()
+            if not re.fullmatch(r"[0-9a-f]{64}", spec.seccomp_sha256) or digest != spec.seccomp_sha256:
+                return ["the seccomp profile digest differs from its trusted sha256"]
+        except (OSError, TypeError):
+            return ["the seccomp profile digest could not be read"]
+        return []
+
     def create_arguments(self, spec: ContainerSpec, identity: ContainerIdentity) -> list[str]:
         """The hardened profile (spike, PC-1..4). Every option uses the --name=value form."""
+        from .login_store import child_environment, login_mount
         limits = spec.limits
+        environment = child_environment(None if spec.login is None else spec.login.provider, spec.environment)
+        mount = None if spec.login is None else login_mount(spec.login)
         uid, gid = CONTAINER_USER
         args = [
             "create", f"--name={identity.name}",
             *(f"--label={key}={value}" for key, value in identity.labels.items()),
-            "--pull=never", "--read-only",
+            "--pull=never", "--read-only", "--init",
             f"--tmpfs=/tmp:size={limits.tmpfs_bytes}",
             f"--tmpfs={CONTAINER_HOME}:size={limits.tmpfs_bytes},mode=0700,U",
             f"--env=HOME={CONTAINER_HOME}",
@@ -1272,7 +1317,8 @@ class ContainerRuntime:
             f"--volume={spec.workspace}:{WORKSPACE_TARGET}:{'rw' if spec.workspace_writable else 'ro'}",
             "--stop-signal=SIGTERM",
             *([f"--timeout={spec.timeout_seconds}"] if spec.timeout_seconds is not None else []),
-            *(f"--env={name}={value}" for name, value in dict(spec.environment).items()),
+            *([f"--volume={mount[0]}:{mount[1]}:rw"] if mount else []),
+            *(f"--env={name}={value}" for name, value in environment.items()),
             "--entrypoint=" + json.dumps(["/bin/sh", "-c", _GATE_SCRIPT, "cocolo-gate"]),
             spec.image, *spec.command,
         ]
@@ -1304,6 +1350,12 @@ class ContainerRuntime:
             arguments = self.create_arguments(spec, identity)
             if not backstop:  # a podman that does not take `--timeout`: the run goes without it (and says so)
                 arguments = [argument for argument in arguments if not argument.startswith("--timeout=")]
+            if spec.login is not None:
+                try:
+                    spec.login.writer.claim(identity.name)
+                except ValueError as error:
+                    return Refusal("invalid_spec", str(error))
+                self._login_leases[identity.name] = spec.login.writer
             created = self._podman(arguments)
             if created.returncode != 0:
                 text = created.stderr.lower()
@@ -1400,7 +1452,7 @@ class ContainerRuntime:
     def _start_checks(self, spec: ContainerSpec, identity: ContainerIdentity,
                       info: Mapping, backstop: bool = True) -> tuple[list[tuple[str, str]], list[str]]:
         checks: list[tuple[str, str]] = []
-        problems: list[str] = []
+        problems: list[str] = self._profile_problems(spec)
 
         def expect(label: str, found: str | None, wanted: str) -> None:
             checks.append((label, "" if found is None else found))
@@ -1420,8 +1472,12 @@ class ContainerRuntime:
         if host.get("ReadonlyRootfs") is not True:
             problems.append("the root filesystem is not read-only")
         mounts = [(m.get("Source"), m.get("Destination"), m.get("RW")) for m in info.get("Mounts") or []]
-        if mounts != [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable))]:
-            problems.append(f"the mounts are {mounts}, expected only the workspace")
+        from .login_store import login_mount
+        wanted_mounts = [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable))]
+        if spec.login is not None:
+            wanted_mounts.append(login_mount(spec.login))
+        if mounts != wanted_mounts:
+            problems.append("the mounts differ from the workspace and selected CoCoLo login")
         networks = sorted((info.get("NetworkSettings") or {}).get("Networks") or {})
         if spec.network is None:
             if host.get("NetworkMode") != "none" or networks not in ([], ["none"]):
@@ -1466,6 +1522,17 @@ class ContainerRuntime:
             expect(key, status.get(key), _ZERO_CAPS)
         expect("NoNewPrivs", status.get("NoNewPrivs"), "1")
         expect("Seccomp", status.get("Seccomp"), "2")
+        # Decision 464: observe BOTH actual mounts before releasing any client command.
+        result = self._podman(["exec", identity.name, "python3", "-I", "-S", "-c", TMPFS_PROBE])
+        try:
+            observed = json.loads(result.stdout) if result.returncode == 0 else None
+            for target in ("/tmp", CONTAINER_HOME):
+                value = observed.get(target) if isinstance(observed, dict) else None
+                found = (f"{value[0]} {value[1]}" if isinstance(value, list) and len(value) == 2
+                         and isinstance(value[0], str) and type(value[1]) is int else None)
+                expect("tmpfs " + target, found, f"tmpfs {limits.tmpfs_bytes}")
+        except (ValueError, TypeError):
+            problems.append("the tmpfs mount type and capacity could not be read")
         # Nested user namespaces must be denied by the kernel, inside the container.
         result = self._podman(["exec", identity.name, "unshare", "-Ur", "true"])
         if result.returncode == 0:
@@ -1536,7 +1603,12 @@ class ContainerRuntime:
                 + 4 * self.command_timeout
         budget = _Budget(deadline, self.monotonic)
         try:
-            return self._stop(ref, grace_seconds, gone_timeout, cgroup_path, labels, budget)
+            result = self._stop(ref, grace_seconds, gone_timeout, cgroup_path, labels, budget)
+            if result.gone:
+                lease = self._login_leases.pop(ref, None)
+                if lease is not None:
+                    lease.finish(gone=True)
+            return result
         except _Refused as refused:
             return StopResult("refused", refused.refusal.message + "; the container is not known to be gone",
                               refusal=refused.refusal)

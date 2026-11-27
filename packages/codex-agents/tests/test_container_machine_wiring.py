@@ -28,7 +28,7 @@ from codex_agents.history_contracts import HistoryError
 from test_framework import requirements
 
 PROJECT = 'prj_' + 'a' * 32
-CONFIG = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile='/x/seccomp.json')
+CONFIG = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile='/x/seccomp.json')
 
 
 def no_podman(*args, **kwargs):
@@ -201,10 +201,10 @@ class LauncherTests(StateCase):
         self.podman.chmod(0o755)
         self.enterContext(mock.patch.object(cr, 'PODMAN_PATHS', (str(self.podman),)))
         self.seccomp = self.tmp / 'seccomp.json'
-        self.seccomp.write_text('{}')
+        self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     def container_spec(self):
-        return cr.ContainerSpec(run_id='lnc_' + '1' * 32, image='python:3.12-slim', command=('true',),
+        return cr.ContainerSpec(run_id='lnc_' + '1' * 32, image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', command=('true',),
                                 workspace=str(self.root), seccomp_profile=str(self.seccomp))
 
     @requirements('S19b-2a')
@@ -406,8 +406,8 @@ class MachineLaunchCase(StateCase):
         self.workspace = self.root / 'run'
         self.workspace.mkdir()
         self.seccomp = self.tmp / 'seccomp.json'
-        self.seccomp.write_text('{}')
-        self.config = container_launch.ContainerLaunchConfig(image='python:3.12-slim',
+        self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
+        self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                                                              seccomp_profile=str(self.seccomp), grace_seconds=1)
         class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
             reported_timeout = None

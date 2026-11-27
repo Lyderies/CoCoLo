@@ -1,0 +1,50 @@
+{
+ "authority": "docs/requirements/s20.md",
+ "requirements": [
+  {
+   "id": "S20-1",
+   "source": "tests/requirements/s20.json#S20-1",
+   "statement": "A child image must be an exact sha256 reference; tags and malformed or unpinned images refuse before create. The reviewed local recipe description has no invented output digest; owner build and trust review remain required."
+  },
+  {
+   "id": "S20-2",
+   "source": "tests/requirements/s20.json#S20-2",
+   "statement": "The seccomp profile is a bundled default-deny file with a trusted sha256; unreadable, symlinked or mismatching bytes refuse before create and are checked again before opening the gate."
+  },
+  {
+   "id": "S20-3",
+   "source": "tests/requirements/s20.json#S20-3",
+   "statement": "Every child uses --init; a fake process tree demonstrates orphan adoption and reaping by init."
+  },
+  {
+   "id": "S20-4",
+   "source": "tests/requirements/s20.json#S20-4",
+   "statement": "CoCoLo logins live under a dedicated owner-only logins/provider/login layout, never in or mounted from owner credential stores; unsafe paths and symlinks refuse. Login and child command construction use the installed provider adapter, Claude then Codex."
+  },
+  {
+   "id": "S20-5",
+   "source": "tests/requirements/s20.json#S20-5",
+   "statement": "Mount and environment builders accept only the workspace and the selected CoCoLo login. No owner credential/config path, inherited git config, credential helper, SSH agent, alternate HOME or provider credential override reaches the child; git uses an empty helper and file-only transport. Container settings stay off."
+  },
+  {
+   "id": "S20-6",
+   "source": "tests/requirements/s20.json#S20-6",
+   "statement": "A Codex login has at most one writer, including login refresh and child execution, enforced by a nonblocking OS file lock held until the container is proven gone; read-only users cannot bypass the writer lease by refreshing credentials."
+  },
+  {
+   "id": "S20-7",
+   "source": "tests/requirements/s20.json#S20-7",
+   "statement": "Before the start gate opens, /tmp and the home mount must each read back as tmpfs at exactly the configured capacity. Missing, malformed, unreadable, wrong type or wrong size refuses and removes the container without opening the gate."
+  },
+  {
+   "id": "S20-8",
+   "source": "tests/requirements/s20.json#S20-8",
+   "statement": "The offline reviewed image recipe description requires git >= 2.50.1, Python, sh, unshare, init support and pinned provider artifacts; an owner must supply reviewed base/input/output sha256 digests before building or enabling it."
+  },
+  {
+   "id": "S20-9",
+   "source": "tests/requirements/s20.json#S20-9",
+   "statement": "The test runner preserves COCOLO_SKIP_REAL_PODMAN=1 for discovery and workers while stripping provider credentials."
+  }
+ ]
+}

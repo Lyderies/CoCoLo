@@ -783,7 +783,7 @@ class WatchdogBindingTests(unittest.TestCase):
         runner = cr.SubprocessPodman(self.podman_path, global_args=('--log-level=error',))
         runtime = cr.ContainerRuntime('cocolo-test-project', runner=runner, machine_spec=spec())
         launcher = container_launch.ContainerLauncher(runtime, object(), container_launch.ContainerLaunchConfig(
-            image='python:3.12-slim', seccomp_profile='/x/seccomp.json'))
+            image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile='/x/seccomp.json'))
         argument = json.loads(launcher.watchdog_config(self.started)['argument'])
         watcher = process_tree.container_watcher(json.dumps(argument))
         return argument, watcher, sys.modules[type(watcher.runtime).__module__]
@@ -856,12 +856,12 @@ class WatchdogBindingTests(unittest.TestCase):
         listing = [call for call in self.fake.raw_calls if 'ps' in call]
         self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}=run',
                            '--format=json')], listing)
-        networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python:3.12-slim', runner=self.fake,
+        networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', runner=self.fake,
                                            machine='cocolo')
         networks.runner(['network', 'ls'], 5)
         self.assertEqual(('--connection', 'cocolo', 'network', 'ls'), self.fake.raw_calls[-1])
         with self.assertRaises(ValueError):
-            run_network.RunNetworks('cocolo-test-project', self.tmp, 'python:3.12-slim', runner=self.fake,
+            run_network.RunNetworks('cocolo-test-project', self.tmp, 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', runner=self.fake,
                                     machine='podman-machine-default')
 
 if __name__ == '__main__':

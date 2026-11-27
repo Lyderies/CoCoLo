@@ -24,6 +24,17 @@ class ClaudeAdapter(ReadOnlyAdapter):
     agent_format = 'claude-md'
     agent_aliases = (None, 'sonnet', 'opus', 'haiku')
 
+    def container_login_command(self):
+        """S20: interactive owner sign-in, using only the mounted CoCoLo login."""
+        return ('/usr/local/bin/claude', 'auth', 'login')
+
+    def container_command(self, request):
+        """S20: fixed in-image command, never the host client's credential environment."""
+        prompt = request.get('prompt') if isinstance(request, dict) else None
+        if not isinstance(prompt, str) or not prompt or '\0' in prompt:
+            raise ValueError('a nonempty contained prompt is required')
+        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json', '--tools', 'Read,Glob,Grep', '--', prompt)
+
     def run_read_only(self, **arguments):
         from .. import bridge
         return bridge.run_claude(**arguments)

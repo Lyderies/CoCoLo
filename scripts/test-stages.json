@@ -472,5 +472,8 @@
  "codex:tests.test_container_machine_wiring": "integration",
  "root:test_setup_vm_flow": "unit",
  "codex:tests.test_workspace": "integration",
- "codex:tests.test_patch_out": "integration"
+ "codex:tests.test_patch_out": "integration",
+ "codex:tests.test_s20_image": "integration",
+ "codex:tests.test_s20_logins": "integration",
+ "root:test_s20_test_safety": "unit"
 }

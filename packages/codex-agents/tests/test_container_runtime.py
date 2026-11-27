@@ -78,7 +78,7 @@ class FakePodman:
         self.containers: dict[str, FakeContainer] = {}
         self.networks = {"podman": False}
         self.network_labels: dict[str, dict] = {}  # C4: a per-run network carries its run's labels
-        self.images = {"python:3.12-slim"}
+        self.images = {"python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "python:3.12-slim"}
         self.calls: list[tuple[str, ...]] = []
         self.missing = False
         self.unreachable = False
@@ -244,6 +244,13 @@ class FakePodman:
             if container is None or container.status != "running":
                 return cr.PodmanResult(125, "", "Error: can only create exec sessions on running containers")
             command = args[2:]
+            if command[:4] == ("python3", "-I", "-S", "-c") and '/proc/self/mountinfo' in command[-1]:
+                mounts = {}
+                for value in option_values(container.args, "--tmpfs"):
+                    target, options = value.split(':', 1)
+                    size = next(int(option[5:]) for option in options.split(',') if option.startswith('size='))
+                    mounts[target] = ['tmpfs', size]
+                return cr.PodmanResult(0, json.dumps(mounts), '')
             if command[:1] == ("unshare",):
                 if self.unshare_result is not None:
                     return cr.PodmanResult(self.unshare_result[0], "", self.unshare_result[1])
@@ -313,7 +320,7 @@ class RuntimeCase(unittest.TestCase):
         self.workspace = os.path.join(self.root, "workspace")
         os.mkdir(self.workspace)
         self.seccomp = os.path.join(self.root, "seccomp.json")
-        Path(self.seccomp).write_text("{}")
+        Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.host = FakeHostFiles()
         self.podman = FakePodman(self.host)
         self.clock = FakeClock()
@@ -326,7 +333,7 @@ class RuntimeCase(unittest.TestCase):
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
 
     def spec(self, run_id="run:" + "a" * 64, **changes):
-        values = dict(run_id=run_id, image="python:3.12-slim", command=("python3", "-c", "print(1)"),
+        values = dict(run_id=run_id, image="python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", command=("python3", "-c", "print(1)"),
                       workspace=self.workspace, seccomp_profile=self.seccomp)
         values.update(changes)
         return cr.ContainerSpec(**values)
@@ -395,7 +402,7 @@ class LaunchIdentityTests(RuntimeCase):
         self.assertFalse([arg for arg in args if arg.startswith(("--mount", "-v", "--privileged", "--cap-add",
                                                                  "--device", "--env-host", "--pid=", "--ipc=host"))])
         # The image, then the gate entrypoint's arguments: the command itself.
-        self.assertEqual(("python:3.12-slim", "python3", "-c", "print(1)"), args[-4:])
+        self.assertEqual(("python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "python3", "-c", "print(1)"), args[-4:])
 
     def test_writable_workspace_is_the_only_writable_mount(self):
         launched = self.launch(self.spec(workspace_writable=True))
@@ -465,7 +472,7 @@ class LaunchIdentityTests(RuntimeCase):
         self.assertEqual([], self.podman.commands("stop") + self.podman.commands("rm"))
 
     def test_a_missing_image_is_refused_and_never_pulled(self):
-        result = self.launch(self.spec(image="example.org/nosuch:1"))
+        result = self.launch(self.spec(image="example.org/nosuch@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
         self.assert_refused(result, "image_missing")
         self.assertIn("--pull=never", self.podman.commands("create")[0])
         self.assertEqual({}, self.podman.containers)
@@ -1339,12 +1346,12 @@ class RealPodmanTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.host = cr.default_host_files(cr.SubprocessPodman(REAL_PODMAN))
-        profile = cr.read_default_seccomp_profile(cls.host)
-        if isinstance(profile, cr.Refusal):
-            raise unittest.SkipTest("the podman host's default seccomp profile is unreadable: " + profile.message)
+        from linux_limits_check import pinned_local_image
+        global REAL_IMAGE
+        REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
         cls.folder = tempfile.mkdtemp(prefix="cocolo-test-", dir=SHORT_TMP)
         cls.seccomp = os.path.join(os.path.realpath(cls.folder), "seccomp.json")
-        Path(cls.seccomp).write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     @classmethod
     def tearDownClass(cls):

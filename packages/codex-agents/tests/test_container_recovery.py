@@ -91,12 +91,12 @@ class RecoveryCase(unittest.TestCase):
         self.workspace = os.path.join(root, 'workspace')
         os.mkdir(self.workspace)
         self.seccomp = os.path.join(root, 'seccomp.json')
-        Path(self.seccomp).write_text('{}')
+        Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.host = FakeHostFiles()
         self.podman = TimeoutPodman(self.host)
         self.clock = FakeClock()
         self.directory = Path(root) / 'launches'
-        self.config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=self.seccomp,
+        self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                              grace_seconds=1)
         self.earlier_journal = LaunchJournal(self.directory)
         self.addCleanup(self.earlier_journal.release)
@@ -615,12 +615,12 @@ class NetworkLabelTests(unittest.TestCase):
         self.runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=self.podman, host_files=self.host,
                                            monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         self.seccomp = os.path.join(root, 'seccomp.json')
-        Path(self.seccomp).write_text('{}')
+        Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.workspace = root
         self.podman.networks['cocolo-run-net'] = True
 
     def launch(self, run_id='run:one'):
-        spec = cr.ContainerSpec(run_id=run_id, image='python:3.12-slim', command=('true',), workspace=self.workspace,
+        spec = cr.ContainerSpec(run_id=run_id, image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', command=('true',), workspace=self.workspace,
                                 seccomp_profile=self.seccomp, network='cocolo-run-net')
         return self.runtime.launch(spec, lambda identity: None)
 
@@ -655,7 +655,7 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(folder.cleanup)
         self.seccomp = os.path.join(os.path.realpath(folder.name), 'seccomp.json')
-        Path(self.seccomp).write_text('{}')
+        Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
@@ -663,7 +663,7 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         def launcher_for(project_id, journal, settings=None):
             runtime = cr.ContainerRuntime(project_id, runner=self.podman, host_files=self.podman_host,
                                           monotonic=clock.monotonic, sleep=clock.sleep)
-            config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=self.seccomp,
+            config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1)
             return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
 
@@ -747,13 +747,12 @@ class RealRecoveryTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        host = cr.default_host_files(cr.SubprocessPodman(REAL_PODMAN))
-        profile = cr.read_default_seccomp_profile(host)
-        if isinstance(profile, cr.Refusal):
-            raise unittest.SkipTest("the podman host's default seccomp profile is unreadable: " + profile.message)
+        from linux_limits_check import pinned_local_image
+        global REAL_IMAGE
+        REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
         cls.folder = os.path.realpath(tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP))
         cls.seccomp = os.path.join(cls.folder, 'seccomp.json')
-        Path(cls.seccomp).write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     @classmethod
     def tearDownClass(cls):

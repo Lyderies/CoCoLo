@@ -97,7 +97,7 @@ def stop_launcher(test, *, grace_seconds=1):
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
     test.seccomp = os.path.join(root, 'seccomp.json')
-    Path(test.seccomp).write_text('{}')
+    Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
     test.host = FakeHostFiles()
     test.podman = RunningPodman(test.host, root)
     test.clock = FakeClock()
@@ -105,7 +105,7 @@ def stop_launcher(test, *, grace_seconds=1):
                                   monotonic=test.clock.monotonic, sleep=test.clock.sleep)
     test.journal = LaunchJournal(Path(root) / 'launches')
     test.addCleanup(test.journal.release)
-    config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=test.seccomp,
+    config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=test.seccomp,
                                                     grace_seconds=grace_seconds)
 
     def attach(started):
@@ -1236,13 +1236,12 @@ class RealContainerStopTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        host = cr.default_host_files(cr.SubprocessPodman(REAL_PODMAN))
-        profile = cr.read_default_seccomp_profile(host)
-        if isinstance(profile, cr.Refusal):
-            raise unittest.SkipTest("the podman host's default seccomp profile is unreadable: " + profile.message)
+        from linux_limits_check import pinned_local_image
+        global REAL_IMAGE
+        REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
         cls.folder = os.path.realpath(tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP))
         cls.seccomp = os.path.join(cls.folder, 'seccomp.json')
-        Path(cls.seccomp).write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     @classmethod
     def tearDownClass(cls):
