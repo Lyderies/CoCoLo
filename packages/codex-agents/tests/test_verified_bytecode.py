@@ -897,3 +897,162 @@ with contextlib.redirect_stdout(io.StringIO()):
         with mock.patch.object(self.bc, '_location_problem', wraps=self.bc._production_location_problem):
             self.assertIn('location', self.bc.problem(self.root) or '')
         self.assertFalse(marker.exists(), 'a project-controlled trust policy executed before location validation')
+
+    # S13H-S9 round 8 -------------------------------------------------------------------------------------------------
+
+    ACTIVATE_COUNTING = '''
+import importlib.util, json, os, pathlib, sys, types
+root, module_file, home, argv = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+spec = importlib.util.spec_from_file_location('bc', module_file); bc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bc)
+bc._location_problem = lambda root: None
+bc._account_home = lambda: pathlib.Path(home)
+sys.argv = ['entry.py', *argv]
+real, loads = bc.marshal, []
+bc.marshal = types.SimpleNamespace(loads=lambda data: (loads.append(1), real.loads(data))[1], dumps=real.dumps)
+reason = bc.activate(root)
+sys.path.insert(0, str(root)); import sample
+assert sample.VALUE == 42
+print(json.dumps({'reason': reason, 'pyc_loaded': len(loads)}))
+'''
+
+    def _activation(self, root, argv=(), home=None):
+        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', '-c',
+                               self.ACTIVATE_COUNTING, str(root), str(ORCHESTRATION_ROOT / 'bytecode_runtime.py'),
+                               str(home or self.root / 'home'), json.dumps(list(argv))],
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def _protected_copy(self):
+        """A protected-launch-copy-shaped runtime (container/<12 hex>/<64 hex>/.codex/orchestration) with a verified
+        cache and its external install record, so activation loads its pyc unless something forbids it."""
+        project = self.root / 'acct/agent-orchestration' / ('a' * 12)
+        root = project / ('b' * 64) / '.codex/orchestration'
+        root.mkdir(parents=True)
+        (root / 'sample.py').write_text('VALUE = 42\n')
+        bound = self.bc.build(root, include_stdlib=False)
+        pins = project / '.pins'
+        pins.mkdir(mode=0o700)
+        record = self.bc.install_record_path(root)
+        record.write_text(json.dumps({'runtime_digest': self.bc.runtime_digest(root), 'bytecode_digest': bound}))
+        record.chmod(0o600)
+        return root, pins
+
+    @requirements('S13H-S9e', why_not_scenario=REASON)
+    def test_unproven_record_makes_a_protected_copy_and_the_clone_run_from_source(self):
+        root, pins = self._protected_copy()
+        self.assertEqual({'reason': None, 'pyc_loaded': 1}, self._activation(root), 'control: the verified pyc loads')
+        (pins / 'bytecode-unproven.json').write_text('{}')
+        (pins / 'bytecode-unproven.json').chmod(0o600)
+        found = self._activation(root)
+        self.assertEqual(0, found['pyc_loaded'], 'an unproven record: no persisted bytecode is loaded')
+        self.assertIn('setup.sh --update', found['reason'] or '')
+        # This clone's CLI run for a project (--project-root) obeys that project's record in the account home.
+        clone = self.root / 'clone/packages/codex-agents/native-package/.codex/orchestration'
+        clone.mkdir(parents=True)
+        (clone / 'sample.py').write_text('VALUE = 42\n')
+        digest = self.bc.build(clone, include_stdlib=False)
+        (clone / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': digest}))
+        project = self.root / 'project'
+        project.mkdir()
+        home = self.root / 'home'
+        home.mkdir()
+        argv = ('learning-status', '--project-root', str(project))
+        self.assertEqual({'reason': None, 'pyc_loaded': 1}, self._activation(clone, argv, home))
+        with mock.patch.object(self.bc, '_account_home', return_value=home):
+            self.bc.mark_unproven(project, home)
+        found = self._activation(clone, argv, home)
+        self.assertEqual(0, found['pyc_loaded'])
+        self.assertIn('setup.sh --update', found['reason'] or '')
+        other = self.root / 'other'
+        other.mkdir()
+        self.assertEqual(1, self._activation(clone, ('learning-status', '--project-root', str(other)), home)['pyc_loaded'],
+                         'another project without a record is unaffected')
+
+    @requirements('S13H-S9e', why_not_scenario=REASON)
+    def test_unproven_record_is_private_atomic_and_needs_the_account_home(self):
+        home = self.root / 'home'
+        home.mkdir()
+        project = self.root / 'project'
+        project.mkdir()
+        expected = (home / '.codex/agent-orchestration'
+                    / hashlib.sha256(str(project).encode()).hexdigest()[:12] / '.pins/bytecode-unproven.json')
+        with mock.patch.object(self.bc, '_account_home', return_value=home):
+            with mock.patch.dict(os.environ, {'HOME': str(self.root / 'elsewhere')}):
+                self.assertIsNone(self.bc.record_home(), 'a HOME that is not the account home writes no record')
+            with mock.patch.dict(os.environ, {'HOME': str(home)}):
+                self.assertEqual(home, self.bc.record_home())
+            self.assertEqual(expected, self.bc.unproven_marker(project))
+            self.assertEqual(expected, self.bc.mark_unproven(project, home))
+            self.assertEqual(0o600, stat.S_IMODE(expected.stat().st_mode))
+            for folder in (expected.parent, expected.parent.parent, home / '.codex/agent-orchestration', home / '.codex'):
+                self.assertEqual(0o700, stat.S_IMODE(folder.stat().st_mode), folder)
+            self.assertEqual(str(project), json.loads(expected.read_text())['project_root'])
+            self.assertEqual([expected.name], os.listdir(expected.parent), 'no temporary file is left')
+            self.assertTrue(self.bc.unproven_recorded(project, home))
+            self.bc.clear_unproven(project, home)
+            self.assertFalse(os.path.lexists(expected))
+            self.bc.clear_unproven(project, home)  # already gone: nothing to do
+            # A symlink on the way is never followed.
+            shutil.rmtree(expected.parent)
+            (self.root / 'aside').mkdir(mode=0o700)
+            expected.parent.symlink_to(self.root / 'aside')
+            with self.assertRaises(OSError):
+                self.bc.mark_unproven(project, home)
+            self.assertEqual([], os.listdir(self.root / 'aside'))
+
+    @requirements('S13H-S9e', why_not_scenario=REASON)
+    def test_status_names_the_fix_while_the_record_exists(self):
+        import bytecode_runtime
+        from codex_agents.client_runtime import status_client
+        home = self.root / 'home'
+        home.mkdir()
+        project = self.root / 'project'
+        project.mkdir()
+        with mock.patch.object(bytecode_runtime, '_account_home', return_value=home):
+            self.assertIsNone(status_client(self.root / 'state', project)['bytecode'])
+            bytecode_runtime.mark_unproven(project, home)
+            line = status_client(self.root / 'state', project)['bytecode']
+        self.assertEqual("Setup did not finish proving this project's installed bytecode, so CoCoLo runs it from "
+                         f"source. Run ./setup.sh --update {project}.", line)
+
+    @requirements('S13H-S9f', why_not_scenario=REASON)
+    def test_final_proof_fails_closed_when_the_target_or_manifest_cannot_be_loaded(self):
+        from tests.test_installer import InstallerTests, installer, trust_hook_python
+        trust_hook_python(self)
+        fixture = InstallerTests()
+        target = fixture.target(self.tmp.name)
+        installer.install(target, apply=True, **fixture.project_inputs(self.tmp.name))
+        runtime = target / '.codex/orchestration'
+        self.assertTrue(self.bc.folder(runtime).exists())
+        manifest = runtime / 'install-manifest.json'
+        manifest.chmod(0o600)
+        manifest.write_text('{not json')
+        with self.assertRaises(installer.InstallError) as caught:
+            installer.verify_bytecode(target)
+        self.assertIn('check failed', str(caught.exception))
+        self.assertFalse(os.path.lexists(runtime / self.bc.FOLDER), 'a manifest that cannot load: the folder goes')
+        # The target root itself cannot be resolved: the release folder is still removed.
+        self.build()
+        with (mock.patch.object(installer, 'ORCHESTRATION_ROOT', self.root),
+              mock.patch.object(installer.bytecode_runtime, '_location_problem', return_value=None),
+              mock.patch.object(installer, '_target_root', side_effect=installer.InstallError('target is not stable'))):
+            with self.assertRaises(installer.InstallError) as caught:
+                installer.verify_bytecode(target)
+        self.assertIn('check failed', str(caught.exception))
+        self.assertFalse(os.path.lexists(self.root / self.bc.FOLDER), 'the release folder is removed')
+
+    @requirements('S13H-S9f', why_not_scenario=REASON)
+    def test_final_proof_removes_an_installed_folder_no_manifest_binds(self):
+        from tests.test_installer import InstallerTests, installer, trust_hook_python
+        trust_hook_python(self)
+        fixture = InstallerTests()
+        target = fixture.target(self.tmp.name)
+        installer.install(target, apply=True, **fixture.project_inputs(self.tmp.name))
+        runtime = target / '.codex/orchestration'
+        (runtime / 'install-manifest.json').unlink()  # a failed first install whose rollback was incomplete
+        self.assertTrue(self.bc.folder(runtime).exists())
+        with self.assertRaisesRegex(installer.InstallError, 'installed'):
+            installer.verify_bytecode(target)
+        self.assertFalse(os.path.lexists(runtime / self.bc.FOLDER), 'no manifest binds it: it is removed')

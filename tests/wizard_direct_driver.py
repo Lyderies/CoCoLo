@@ -71,9 +71,11 @@ class _DirectTerminal(terminal.Terminal):
         super().__init__(**kwargs)
         self.driver = driver
 
-    def run_cmd(self, label, argv, *, logdir, slow_seconds=10, width=None, quiet=False, reason=None, draw=None):
+    def run_cmd(self, label, argv, *, logdir, slow_seconds=10, width=None, quiet=False, reason=None, draw=None,
+                timeout=None):
         """Terminal.run_cmd's order and environment (log files first, COCOLO_PHASES=1, the redraw after
-        the start); its live spinner and process group are the kept terminal runs' to show."""
+        the start); its live spinner and process group are the kept terminal runs' to show. `timeout` (S13H-S9h,
+        the exit proof's limit) is accepted; emulated launches end on their own."""
         self.command_count = getattr(self, "command_count", 0) + 1
         if quiet:
             self.last_out = self.last_err = None

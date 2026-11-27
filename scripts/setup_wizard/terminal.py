@@ -120,7 +120,13 @@ def _unheld(mask):
     """Run in the child before the command: the signal mask the wizard had before it held its signals,
     so a started process never inherits them held (review 040-s5-wizard-5 a). The wizard starts no
     thread, so a preexec function is safe here."""
-    return lambda: signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    def child() -> None:
+        # S13H-S9h: a command never inherits ignored termination signals (the exit proof ignores them in the
+        # wizard), so kill -TERM always ends it.
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    return child
 
 
 def phase_of(path) -> str:
@@ -519,11 +525,14 @@ class Terminal:
     # Running commands -----------------------------------------------------------------------
 
     def run_cmd(self, label: str, argv: list[str], *, logdir, slow_seconds: int = 10, width=live_width,
-                quiet: bool = False, reason=None, draw=None) -> int:
+                quiet: bool = False, reason=None, draw=None, timeout: float | None = None) -> int:
         """setup.sh's run_cmd: run `argv` in its own process group with a spinner, the seconds so far,
         the command's phase and, after `slow_seconds`, that it can take a few minutes. Output goes to
-        private logs in `logdir` (never shown), or nowhere when `quiet`. Returns the exit status."""
+        private logs in `logdir` (never shown), or nowhere when `quiet`. Returns the exit status.
+        S13H-S9h: with `timeout`, a command still running after that many seconds has its whole process group
+        stopped (SIGTERM, then SIGKILL) and the status is 124 with `last_timed_out` set."""
         self.command_count = getattr(self, "command_count", 0) + 1
+        self.last_timed_out = False
         if quiet:
             self.last_out = self.last_err = None
             stdout = stderr = subprocess.DEVNULL
@@ -553,6 +562,10 @@ class Terminal:
                 draw()  # After the start: a redraw that blocks never holds the command back.
             self.hide_cursor()
             while process.poll() is None:
+                if timeout is not None and time.monotonic() - started >= timeout:
+                    self.stop_active()
+                    self.last_timed_out = True
+                    break
                 waited = int(time.monotonic() - started)
                 hint = "  (still working: this can take a few minutes)" if waited >= slow_seconds else ""
                 phase = "" if quiet else phase_of(self.last_err)
@@ -569,7 +582,8 @@ class Terminal:
             self.stop_active()
             raise
         self.active = None
-        status = process.returncode if process.returncode >= 0 else 128 - process.returncode
+        status = 124 if self.last_timed_out else (
+            process.returncode if process.returncode >= 0 else 128 - process.returncode)
         self.last_rc = status
         self.write("\r\033[K")
         self.show_cursor()

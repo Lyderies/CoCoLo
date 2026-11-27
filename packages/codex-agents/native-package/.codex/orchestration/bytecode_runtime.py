@@ -60,12 +60,7 @@ def _production_location_problem(root):
     if not clone and os.path.lexists(binding_path):
         record = json.loads(_source_bytes(binding_path))
     elif clone:
-        project_arg = None
-        for index, arg in enumerate(sys.argv[1:], 1):
-            if arg == '--project-root' and index + 1 < len(sys.argv):
-                project_arg = sys.argv[index + 1]
-            elif arg.startswith('--project-root='):
-                project_arg = arg.partition('=')[2]
+        project_arg = _project_argument()
         if project_arg is not None:
             project = Path(os.path.realpath(project_arg))
             project_key = _digest(str(project).encode())[:12]
@@ -769,11 +764,148 @@ def prepare_release(root, files, version):
     os.replace(temporary, destination)
 
 
+# S13H-S9e: setup's on-disk record that a project's persisted bytecode is not yet proven. Setup writes it before its
+# first persisting command and deletes it only after a passed fresh proof, so an exit Python cannot catch (SIGKILL, a
+# crash, a closed terminal) leaves it behind. While it exists every entry of that project runs from source.
+UNPROVEN = 'bytecode-unproven.json'
+UNPROVEN_FIX = 'run ./setup.sh --update'
+_CLONE_PARTS = ('packages', 'codex-agents', 'native-package', '.codex', 'orchestration')
+
+
+def _account_home():
+    import pwd
+    return Path(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+
+
+def record_home():
+    """The account home when HOME is it, else None: with another HOME no protected copy or launch pin can be made
+    (codex_home refuses), so nothing such a setup run persists can be activated and no record is needed."""
+    home = _account_home()
+    configured = os.environ.get('HOME')
+    if not configured or not os.path.isabs(configured) or Path(os.path.realpath(configured)) != home:
+        return None
+    return home
+
+
+def unproven_marker(project_root, home=None):
+    """<account home>/.codex/agent-orchestration/<project digest>/.pins/bytecode-unproven.json: beside the project's
+    launch pins, keyed like its protected launch copy (sha256 of the resolved project root, first 12 hex digits)."""
+    home = _account_home() if home is None else Path(home)
+    key = _digest(str(Path(os.path.realpath(project_root))).encode())[:12]
+    return home / '.codex' / 'agent-orchestration' / key / '.pins' / UNPROVEN
+
+
+def _private_folders(home, parts):
+    """Open (creating 0700 when missing) each folder below `home` with O_NOFOLLOW; each must be this user's own and
+    no one else's to write. Returns the last descriptor."""
+    descriptor = os.open(home, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parts:
+            try:
+                os.mkdir(part, 0o700, dir_fd=descriptor)
+            except FileExistsError:
+                pass
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+            info = os.fstat(descriptor)
+            if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                raise PermissionError('unsafe folder for the bytecode record: ' + part)
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def mark_unproven(project_root, home):
+    """Setup only: write the project's record atomically (temporary file, fsync, rename, fsync), mode 0600."""
+    marker = unproven_marker(project_root, home)
+    folder = _private_folders(Path(home), marker.relative_to(Path(home)).parts[:-1])
+    try:
+        import secrets
+        temporary = '.' + UNPROVEN + '.' + secrets.token_hex(8) + '.tmp'
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+        try:
+            with os.fdopen(descriptor, 'wb') as handle:
+                handle.write(json.dumps({'format': 1, 'project_root': str(Path(os.path.realpath(project_root)))},
+                                        sort_keys=True).encode() + b'\n')
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, UNPROVEN, src_dir_fd=folder, dst_dir_fd=folder)
+        except BaseException:
+            try:
+                os.unlink(temporary, dir_fd=folder)
+            except OSError:
+                pass
+            raise
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+    return marker
+
+
+def unproven_recorded(project_root, home=None):
+    return _present(unproven_marker(project_root, home))
+
+
+def clear_unproven(project_root, home):
+    """Setup only, after a PASSED fresh proof of the project: delete its record (already gone is fine)."""
+    marker = unproven_marker(project_root, home)
+    try:
+        folder = os.open(marker.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    try:
+        try:
+            os.unlink(UNPROVEN, dir_fd=folder)
+        except FileNotFoundError:
+            return
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def _present(path):
+    """Fail closed: anything at the path, or a path that cannot be checked, counts as a record."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _project_argument():
+    found = None
+    for index, arg in enumerate(sys.argv[1:], 1):
+        if arg == '--project-root' and index + 1 < len(sys.argv):
+            found = sys.argv[index + 1]
+        elif arg.startswith('--project-root='):
+            found = arg.partition('=')[2]
+    return found
+
+
+def _unproven_record(root):
+    """The record that governs this runtime root: a protected launch copy's own project, or the project this clone's
+    entry was started for (--project-root). None for any other root, which the location check refuses anyway."""
+    root = Path(os.path.realpath(root))
+    if root.parts[-5:] == _CLONE_PARTS:
+        project = _project_argument()
+        return None if project is None else unproven_marker(project)
+    if len(root.parents) > 3 and root.parts[-2:] == ('.codex', 'orchestration') and root.parents[3].name == 'agent-orchestration':
+        return root.parents[2] / '.pins' / UNPROVEN
+    return None
+
+
 def activate(root):
     """Entry-point call, never import-time I/O. On any failure use source only."""
     sys.dont_write_bytecode = True
     sys.pycache_prefix = '/dev/null'
     try:
+        record = _unproven_record(root)
+        if record is not None and _present(record):
+            raise ValueError('setup has not proven this bytecode yet; ' + UNPROVEN_FIX + ' <project>')
         verified = _load(root)
         reason = None
     except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, EOFError, StopIteration, SyntaxError) as error:
