@@ -161,6 +161,144 @@ class Case(unittest.TestCase):
         return sorted(item.reason_code for item in found)
 
 
+class WriteWorkspaceTests(Case):
+    """S21 HM-2b uses the same bounded, pinned owner-proof machinery as HM-2a."""
+
+    def folder(self, name=None, **options):
+        path = super().folder(name=name or 'child-' + os.urandom(4).hex(), **options)
+        if (path / MARKER).exists():
+            value = json.loads((path / MARKER).read_bytes())
+            value['kind'] = 'cocolo_write_workspace'
+            old = (path / MARKER).stat().st_mtime
+            (path / MARKER).write_text(json.dumps(value))
+            os.utime(path / MARKER, (old, old))
+        return path
+
+    def check(self, **options):
+        defaults = {'container': self.container, 'live': lambda: self.live, 'pending': lambda: self.pending,
+                    'state_root': self.state}
+        return workspaces().WriteWorkspaceCheck(**(defaults | options))
+
+    @requirements('S21-9')
+    def test_S21_9_orphan_removed_live_and_pending_kept(self):
+        orphan, live, pending = self.folder(), self.folder(), self.folder()
+        self.live, self.pending = {str(live)}, {str(pending)}
+        check = self.check()
+        found = self.run_check(check)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(live.exists())
+        self.assertTrue(pending.exists())
+        self.assertEqual(['orphan_removed'], self.reasons(found))
+        for _ in range(workspaces().PENDING_REPORT_PASSES):
+            found = self.run_check(check)
+        self.assertIn('removal_still_pending', self.reasons(found))
+        self.assertTrue(pending.exists())
+        self.assertTrue(all(f.check == 'write_workspaces' for f in found))
+        self.assertTrue(all('preparation' not in f.text for f in found))
+
+    @requirements('S21-9')
+    def test_S21_9_driver_lock_unknown_records_and_failure_keep_proof(self):
+        path = self.folder()
+        with self.owner_lock().open('rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual([], self.run_check())
+            self.assertTrue(path.exists())
+        self.live = None
+        self.assertIn('records_unreadable', self.reasons(self.run_check()))
+        self.assertTrue(path.exists())
+        self.live = set()
+        with mock.patch.object(workspaces().os, 'rmdir', side_effect=PermissionError):
+            self.assertIn('orphan_removal_failed', self.reasons(self.run_check()))
+        self.assertTrue((path / MARKER).exists())
+        self.assertIn('orphan_removed', self.reasons(self.run_check()))
+
+    @requirements('S21-9')
+    def test_S21_9_explicit_registration_is_inert_and_monitor_accepts_findings(self):
+        monitor = hm.HealthMonitor.with_builtin_checks(sweep_interval_seconds=60)
+        with mock.patch.object(os, 'scandir', side_effect=AssertionError('registration did I/O')):
+            check = workspaces().register_write_workspace(monitor, self.state, self.container,
+                                                         pending=lambda: self.pending)
+        orphan = self.folder()
+        found = check.run(context())
+        self.assertFalse(orphan.exists())
+        self.assertEqual(found, hm.HealthMonitor._checked(check.name, found)[1])
+
+    @requirements('S21-10')
+    def test_S21_10_foreign_symlink_unproven_and_wrong_kind_reported_never_removed(self):
+        unproven = self.folder(marker=False)
+        wrong = self.folder()
+        self.marker(wrong)
+        old = time.time() - 2 * DAY_SECONDS
+        os.utime(wrong / MARKER, (old, old))
+        link = self.container / 'child-link'
+        target = self.outside / 'keep'
+        target.write_text('sentinel')
+        link.symlink_to(self.outside, target_is_directory=True)
+        found = self.run_check()
+        self.assertIn('folder_is_a_link', self.reasons(found))
+        self.assertIn('owner_unknown', self.reasons(found))
+        self.assertTrue(unproven.exists())
+        self.assertTrue(wrong.exists())
+        self.assertTrue(link.is_symlink())
+        self.assertEqual('sentinel', target.read_text())
+        foreign = self.folder()
+        found = self.run_check(self.check(uid=os.geteuid() + 1))
+        self.assertIn('folder_foreign_owner', self.reasons(found))
+        self.assertTrue(foreign.exists())
+
+    @requirements('S21-10')
+    def test_S21_10_symlinked_container_never_reached(self):
+        path = self.folder()
+        real = self.container
+        self.container = self.base / 'linked-staging'
+        self.container.symlink_to(real, target_is_directory=True)
+        self.assertEqual(['container_unsafe'], self.reasons(self.run_check()))
+        self.assertTrue(path.exists())
+
+
+class MountBoundaryTests(Case):
+    @requirements('S21-10a')
+    def test_S21_10a_mount_device_refused_and_reported(self):
+        hw = workspaces()
+        real_stat, real_fstat = os.stat, os.fstat
+        for write, top in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(write=write, top=top):
+                path = self.folder()
+                if write:
+                    value = json.loads((path / MARKER).read_bytes())
+                    value['kind'] = 'cocolo_write_workspace'
+                    (path / MARKER).write_text(json.dumps(value))
+                    old = time.time() - 2 * DAY_SECONDS
+                    os.utime(path / MARKER, (old, old))
+                mount = path if top else path / 'export'
+                ino = mount.stat().st_ino
+
+                def changed(info):
+                    if info.st_ino != ino:
+                        return info
+                    fields = list(info)
+                    fields[2] += 1  # stat_result st_dev
+                    return os.stat_result(fields)
+
+                def fake_stat(*args, **kwargs):
+                    return changed(real_stat(*args, **kwargs))
+
+                def fake_fstat(*args, **kwargs):
+                    return changed(real_fstat(*args, **kwargs))
+
+                check = (hw.WriteWorkspaceCheck(container=self.container, state_root=self.state,
+                                                live=lambda: set(), pending=lambda: set())
+                         if write else self.check())
+                with mock.patch.object(os, 'stat', side_effect=fake_stat), \
+                        mock.patch.object(os, 'fstat', side_effect=fake_fstat):
+                    found = self.run_check(check)
+                self.assertIn('orphan_removal_failed', self.reasons(found))
+                self.assertEqual('data', (path / 'export/file.txt').read_text())
+                self.assertTrue((path / MARKER).exists())
+                self.run_check(check)  # once unmounted, cleanup can finish
+                self.assertFalse(path.exists())
+
+
 class OrphanTests(Case):
     @requirements('HM2A-1')
     def test_HM2A_1_an_orphan_folder_is_removed_and_reported_fixed(self):

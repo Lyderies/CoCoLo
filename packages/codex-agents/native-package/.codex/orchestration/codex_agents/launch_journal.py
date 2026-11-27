@@ -279,6 +279,7 @@ class LaunchJournal:
         except OSError as error:
             raise JournalError('launch journal is unavailable') from error
         self._released = False
+        self._lock_pid = os.getpid()
         # Where the next bounded listing starts, per purpose: successive passes reach every file.
         self._cursors = {}
         for attempt in range(LOCK_ATTEMPTS):
@@ -768,6 +769,23 @@ class LaunchJournal:
                 continue
             finally:
                 os.close(descriptor)
+
+    def owns_instance_lock(self, directory, instance):
+        """Proof from this journal's lock lifetime, never a flock on a second descriptor.
+
+        The journal acquires its exclusive lock before publication and only closes it
+        on release. A fork inherits the descriptor, but cannot issue this proof.
+        """
+        if (self._released or self._lock_fd is None or self._lock_pid != os.getpid()
+                or self.instance != instance or self.directory != Path(directory)):
+            return False
+        try:
+            pinned = os.fstat(self._lock_fd)
+            named = os.lstat(self._lock_path(instance))
+            return (stat.S_ISREG(pinned.st_mode) and pinned.st_uid == os.geteuid()
+                    and (pinned.st_dev, pinned.st_ino) == (named.st_dev, named.st_ino))
+        except OSError:
+            return False
 
     def release(self):
         """This instance's threads have stopped: later instances may settle its runs."""

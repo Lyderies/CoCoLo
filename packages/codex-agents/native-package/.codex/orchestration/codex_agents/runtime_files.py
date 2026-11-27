@@ -258,6 +258,8 @@ RUNTIME_FILES = (
     "codex_agents/user_settings.py",
     "codex_agents/validation.py",
     "codex_agents/wake_contracts.py",
+    "codex_agents/workspace.py",
+    "codex_agents/patch_out.py",
     "codex_agents/write_merge.py",
     "collector_host.py",
     "config/discovery-policy.json",
