@@ -10,12 +10,16 @@ import json
 import os
 from pathlib import Path
 import shlex
+import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import SHORT_TMP
 from tests.test_container_runtime import FakeHostFiles, FakePodman, RuntimeCase
+from codex_agents import container_launch, health_containers, process_tree, run_network
 from codex_agents import container_runtime as cr
 from test_framework import requirements
 
@@ -684,6 +688,181 @@ class ResolvedShareTests(RuntimeCase):
                 return cr.PodmanResult(0, result.stdout + 'garbage\n', '')
             return result
         self.assertEqual('machine_unreadable', cr.inspect_machine(short_line, machine).reason)
+
+
+def exact_identity(path):
+    """A case-SENSITIVE volume's view of a folder: its identity only when every name in the path is spelt as on disk."""
+    parts = [part for part in path.split('/') if part]
+    here = '/'
+    for part in parts:
+        try:
+            if part not in os.listdir(here):
+                return None
+        except OSError:
+            return None
+        here = os.path.join(here, part)
+    info = os.stat(here)
+    return info.st_dev, info.st_ino
+
+
+class CaseVolumeTests(unittest.TestCase):
+    """S19-1d (round 3, confirm review new HIGH): folders are compared by identity on disk, never by folding case."""
+
+    __why_not_scenario__ = 'Real folders under a temporary directory; a case-sensitive volume is faked at the seams.'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        self.addCleanup(folder.cleanup)
+        self.tmp = os.path.realpath(folder.name)
+        self.base = os.path.join(self.tmp, 'WorkspaceBase')
+        os.makedirs(os.path.join(self.base, 'ws'))
+
+    def plan(self, root, base=None):
+        return cr.machine_init_args(spec(workspace_root=root, workspace_base=base or self.base))
+
+    def case_sensitive_volume(self):
+        """Names resolve as given (no case is corrected) and a folder exists only under its exact name."""
+        stack = [mock.patch.object(cr, '_canonical', os.path.realpath),
+                 mock.patch.object(cr, '_identity', exact_identity, create=True)]
+        for patch in stack:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    @requirements('S19-1d')
+    def test_on_a_case_sensitive_volume_another_case_of_the_base_is_another_folder(self):
+        self.case_sensitive_volume()
+        escape = self.plan(os.path.join(self.tmp, 'workspacebase', 'ws'))
+        self.assertIsInstance(escape, cr.Refusal)
+        self.assertEqual('machine_spec', escape.reason)
+        self.assertIn('workspace base', escape.message)
+        self.assertIsInstance(self.plan(os.path.join(self.base, 'ws'), os.path.join(self.tmp, 'workspacebase')),
+                              cr.Refusal)
+        root = os.path.join(self.base, 'ws')  # positive control: the exact names are inside
+        self.assertEqual(f'{root}:{root}', self.plan(root)[self.plan(root).index('--volume') + 1])
+
+    @requirements('S19-1d')
+    def test_on_a_case_insensitive_volume_another_case_is_the_same_folder(self):
+        if not case_insensitive(self.base):
+            self.skipTest('this filesystem is case-sensitive')
+        root = os.path.join(self.base, 'ws')
+        plan = self.plan(os.path.join(self.tmp, 'workspacebase', 'WS'))
+        self.assertEqual(f'{root}:{root}', plan[plan.index('--volume') + 1])  # the folder's own name
+        with mock.patch.object(cr, '_canonical', os.path.realpath):  # no name correction: identity alone decides
+            self.assertNotIsInstance(self.plan(os.path.join(self.tmp, 'workspacebase', 'ws')), cr.Refusal)
+
+
+class WatchdogBindingTests(unittest.TestCase):
+    """S19-3b (round 3, confirm review HIGH-2): the watchdog, the HM-1 sweep and run networks are bound as well."""
+
+    __why_not_scenario__ = 'A fake podman behind the watchdog\'s own guarded runner; no real machine or process.'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        self.addCleanup(folder.cleanup)
+        self.tmp = os.path.realpath(folder.name)
+        self.podman_path = os.path.join(self.tmp, 'podman')
+        Path(self.podman_path).write_text('#!/bin/sh\nexit 99\n')  # never run: the guarded runner is replaced
+        os.chmod(self.podman_path, 0o755)
+        self.host = FakeHostFiles()
+        self.fake = MachineFake(self.host)
+        self.fake.add_machine()
+        self.captured = []
+        self.started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64,
+                                                         '/machine.slice/libpod-3.scope')
+
+    def guarded(self, argv, timeout):
+        """What run_guarded would run: recorded exactly, then answered by the fake (the client's own option off)."""
+        argv = tuple(argv)
+        self.captured.append(argv)
+        self.assertEqual(self.podman_path, argv[0])
+        rest = argv[1:]
+        self.assertEqual('--log-level=error', rest[0])
+        return self.fake(rest[1:], timeout)
+
+    def watcher(self):
+        runner = cr.SubprocessPodman(self.podman_path, global_args=('--log-level=error',))
+        runtime = cr.ContainerRuntime('cocolo-test-project', runner=runner, machine_spec=spec())
+        launcher = container_launch.ContainerLauncher(runtime, object(), container_launch.ContainerLaunchConfig(
+            image='python:3.12-slim', seccomp_profile='/x/seccomp.json'))
+        argument = json.loads(launcher.watchdog_config(self.started)['argument'])
+        watcher = process_tree.container_watcher(json.dumps(argument))
+        return argument, watcher, sys.modules[type(watcher.runtime).__module__]
+
+    @requirements('S19-3b')
+    def test_the_watchdogs_gone_check_reads_the_cgroup_inside_the_named_machine_only(self):
+        events = f'/sys/fs/cgroup{self.started.cgroup_path}/cgroup.events'
+        self.host.files[events] = 'populated 1\nfrozen 0\n'  # inside cocolo the run's cgroup still has processes
+        argument, watcher, module = self.watcher()
+        with mock.patch.object(module, 'run_guarded', self.guarded):
+            state = watcher.runtime._gone_state(self.started.name, self.started.cgroup_path)
+        # The default machine has no such cgroup: reading it there would "prove" gone.
+        self.assertEqual('present', state.state, state)
+        script = ("for p in " + shlex.quote(events) + "; do printf '\\036%s\\n' \"$p\"; "
+                  "if [ -e \"$p\" ]; then cat \"$p\" || printf '\\025'; else printf '\\030'; fi; done")
+        self.assertEqual([
+            (self.podman_path, '--log-level=error', '--connection', 'cocolo', 'container', 'inspect', self.started.name),
+            (self.podman_path, '--log-level=error', 'machine', 'ssh', 'cocolo', script)], self.captured)
+        self.assertEqual('cocolo', argument['machine'])
+        self.assertEqual(['--log-level=error'], argument['global'])  # rebound from the client's own options
+        self.assertEqual(('--log-level=error', '--connection', 'cocolo'), watcher.runtime.runner.global_args)
+
+    @requirements('S19-3b')
+    def test_the_watchdogs_stop_never_asks_the_default_machine(self):
+        self.fake.add_container(self.started.name, {cr.PROJECT_LABEL: 'cocolo-test-project',
+                                                    cr.RUN_LABEL: 'lnc_' + '1' * 32})
+        events = f'/sys/fs/cgroup{self.started.cgroup_path}/cgroup.events'
+        self.host.files[events] = 'populated 1\nfrozen 0\n'  # inside cocolo the cgroup outlives the container
+        _, watcher, module = self.watcher()
+        with mock.patch.object(module, 'run_guarded', self.guarded):
+            result = watcher.stop(time.monotonic() + 2)
+        self.assertNotEqual('gone', result.outcome, result)  # the default machine's missing cgroup proves nothing
+        reads = [argv for argv in self.captured if 'machine' in argv]
+        self.assertTrue(reads)
+        for argv in reads:
+            self.assertEqual((self.podman_path, '--log-level=error', 'machine', 'ssh', 'cocolo'), argv[:5], argv)
+        for argv in self.captured:
+            if argv not in reads:
+                self.assertEqual(('--connection', 'cocolo'), argv[2:4], argv)
+
+    @requirements('S19-3b')
+    def test_a_watchdog_argument_for_another_machine_is_refused(self):
+        argument, _, _ = self.watcher()
+        for bad in ({**argument, 'machine': 'podman-machine-default'}, {**argument, 'machine': 5},
+                    {**argument, 'machine': None}, {**argument, 'global': ['--connection', 'other']}):
+            with self.assertRaises(ValueError, msg=bad):
+                process_tree.container_watcher(json.dumps(bad))
+        unbound = {key: value for key, value in argument.items() if key != 'machine'}
+        self.assertIsNone(process_tree.container_watcher(json.dumps(unbound)).runtime.machine)  # as before S19
+
+    @requirements('S19-3b')
+    def test_a_runtime_given_only_a_machine_is_bound(self):
+        runtime = cr.ContainerRuntime('cocolo-test-project', runner=self.fake, machine='cocolo')
+        self.assertEqual('cocolo', runtime.machine)
+        self.assertIsInstance(runtime.host_files, cr.MachineHostFiles)
+        self.assertEqual('cocolo', runtime.host_files.machine)
+        runtime.stop_orphans([], set())
+        self.assertTrue(runtime.host_files.read(['/proc/mounts'])['/proc/mounts'])
+        self.assertEqual(('machine', 'ssh', 'cocolo'), self.fake.raw_calls[-1][:3])
+        for name in ('podman-machine-default', 'Cocolo', ''):
+            with self.assertRaises(ValueError, msg=name):
+                cr.ContainerRuntime('cocolo-test-project', runner=self.fake, machine=name)
+
+    @requirements('S19-3b')
+    def test_the_hm1_sweep_and_run_networks_go_to_the_machine(self):
+        state = os.path.join(self.tmp, 'state')
+        os.makedirs(os.path.join(state, 'projects'), mode=0o700)
+        check = health_containers.ContainerCheck(state, runner=self.fake, host_files=self.host, machine='cocolo')
+        self.assertEqual([], check._sweep(None))
+        listing = [call for call in self.fake.raw_calls if 'ps' in call]
+        self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}=run',
+                           '--format=json')], listing)
+        networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python:3.12-slim', runner=self.fake,
+                                           machine='cocolo')
+        networks.runner(['network', 'ls'], 5)
+        self.assertEqual(('--connection', 'cocolo', 'network', 'ls'), self.fake.raw_calls[-1])
+        with self.assertRaises(ValueError):
+            run_network.RunNetworks('cocolo-test-project', self.tmp, 'python:3.12-slim', runner=self.fake,
+                                    machine='podman-machine-default')
 
 if __name__ == '__main__':
     unittest.main()

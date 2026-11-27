@@ -24,3 +24,10 @@ Fixture and call-site changes (no assertion changed):
   (test_asking_gives_no_plan..., test_every_size_plan_equals..., its MachineSpec, test_an_unsafe_workspace_folder...).
 Behaviour kept for callers: `MachineSpec.workspace_base` and `MachineState.mounts` default to None; `vm_plan`'s
 `workspace_base` is a new optional argument (None: a size choice is refused, skip/keep/Not now unchanged).
+
+## Round 3
+
+No existing assertion changed or removed. Added: test_container_machine CaseVolumeTests (2), WatchdogBindingTests (5);
+test_setup_vm_step VmRootTests.test_vm_plan_never_folds_case_on_a_case_sensitive_volume. Round 2's "every new test
+red" was too broad: the positive controls (for example the no-launches-folder test, a realistic root-only machine,
+the escaped sibling share, the case-insensitive same-folder test) are green on the old code by design.

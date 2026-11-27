@@ -798,14 +798,21 @@ def _vm_canonical(path: str) -> str:
         head = parent
 
 
-def _vm_same(first: str, second: str) -> bool:
-    if (first.casefold() == second.casefold()) if sys.platform == "darwin" else first == second:
-        return True
+def _vm_identity(path: str):
+    """The folder's identity on disk (device, inode), or None when it is not there (a test fakes a volume here)."""
     try:
-        one, two = os.stat(first), os.stat(second)
+        info = os.stat(path)
     except OSError:
-        return False
-    return (one.st_dev, one.st_ino) == (two.st_dev, two.st_ino)
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _vm_same(first: str, second: str) -> bool:
+    """Same path, or both there with one identity on disk; letter case is never folded by name (S19 round 3)."""
+    if first == second:
+        return True
+    one = _vm_identity(first)
+    return one is not None and one == _vm_identity(second)
 
 
 def _vm_plain(value) -> str | None:

@@ -86,6 +86,8 @@ Requirements:
   at the root, any other share and any nested mount refuse; and a runtime with a `machine_spec` is bound to that
   machine (`bind_to_machine`: container commands carry `--connection <name>`, machine commands must name it, the
   shares are read by `podman machine ssh <name>`), never the default machine.
+  Round 3: `machine=` alone binds the same way (the watchdog's and the HM-1 sweep's runtime), and folders are
+  compared by their identity on disk, never by folding letter case.
 
 The caller's duties (not done here): include every run whose identity it recorded in the live set
 it gives the sweep (a launch between its snapshot and the listing would otherwise be swept), keep
@@ -771,14 +773,23 @@ def _canonical(path: str) -> str:
         head = parent
 
 
-def _same_folder(first: str, second: str) -> bool:
-    if (first.casefold() == second.casefold()) if sys.platform == "darwin" else first == second:
-        return True
+def _identity(path: str) -> tuple[int, int] | None:
+    """The folder's identity on disk (device, inode), or None when it is not there (a test fakes a volume here)."""
     try:
-        one, two = os.stat(first), os.stat(second)
+        info = os.stat(path)
     except OSError:
-        return False
-    return (one.st_dev, one.st_ino) == (two.st_dev, two.st_ino)
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _same_folder(first: str, second: str) -> bool:
+    """The same folder: the same (canonical) path, or both there with one identity on disk. Letter case is never
+    folded by name (S19 round 3): on a case-insensitive volume the two names have one identity, on a case-sensitive
+    one they are two folders (or one is missing)."""
+    if first == second:
+        return True
+    one = _identity(first)
+    return one is not None and one == _identity(second)
 
 
 def _home_and_above() -> list[str]:
@@ -912,6 +923,11 @@ class MachineBoundPodman(SubprocessPodman):
         self.machine = machine
         self._plain = podman
 
+    @property
+    def unbound(self) -> SubprocessPodman:
+        """The client before binding (its own global options): what a detached watchdog rebinds from."""
+        return self._plain
+
     def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
         args = list(args)
         if args[:1] == ["machine"]:
@@ -947,7 +963,10 @@ def _check_machine_args(args: list[str], machine: str) -> None:
 
 
 def bind_to_machine(runner: PodmanRunner, machine: str) -> PodmanRunner:
-    """S19-3a: `runner` with every command bound to `machine` (see MachineBoundPodman)."""
+    """S19-3a: `runner` with every command bound to `machine` (see MachineBoundPodman); ValueError for a name that is
+    not CoCoLo's machine."""
+    if type(machine) is not str or _MACHINE_NAME.fullmatch(machine) is None:
+        raise ValueError("the machine is not CoCoLo's own machine")
     if isinstance(runner, (MachineBoundPodman, _MachineBoundRunner)):
         if runner.machine != machine:
             raise ValueError("the podman client is bound to another machine")
@@ -1088,20 +1107,24 @@ class ContainerRuntime:
         self.project_id = project_id
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
-        if machine_spec is not None:
-            # S19-3a: everything this runtime does goes to the checked machine, never to the default one.
-            name = machine_spec.name
+        if machine_spec is not None or machine is not None:
+            # S19-3a: everything this runtime does goes to the checked machine, never to the default one. A
+            # `machine` alone (the watchdog's and the recovery's runtime, S19 round 3) binds the same way.
+            name = machine_spec.name if machine_spec is not None else machine
             if machine is not None and machine != name:
                 raise ValueError("the machine named is not the machine the setting checks")
             if isinstance(host_files, LocalHostFiles) or (isinstance(host_files, MachineHostFiles)
                                                            and host_files.machine != name):
                 raise ValueError("the podman host reader is not bound to the machine the setting checks")
             if type(name) is not str or _MACHINE_NAME.fullmatch(name) is None:
+                if machine_spec is None:
+                    raise ValueError("the machine is not CoCoLo's own machine")
                 self.runner = _refusing_runner  # not CoCoLo's: the launch refuses before podman, and so does all else
             else:
                 self.runner = bind_to_machine(self.runner, name)
             if host_files is None:
                 host_files = MachineHostFiles(self.runner, name if type(name) is str else None)
+        self.machine = getattr(self.runner, "machine", None)  # the machine this runtime is bound to, or None
         self.host_files = host_files if host_files is not None else default_host_files(self.runner, machine)
         self.monotonic = monotonic
         self.sleep = sleep

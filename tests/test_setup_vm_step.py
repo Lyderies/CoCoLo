@@ -174,5 +174,29 @@ class VmRootTests(unittest.TestCase):
                 setup = None
             self.assertEqual(None if isinstance(runtime, cr.Refusal) else list(runtime), setup, root)
 
+    @requirements("S19-1d")
+    def test_vm_plan_never_folds_case_on_a_case_sensitive_volume(self):
+        import os
+        base = os.path.join(self.tmp, "WorkspaceBase")
+        os.makedirs(os.path.join(base, "ws"))
+
+        def exact(path):
+            here = "/"
+            for part in [part for part in path.split("/") if part]:
+                try:
+                    if part not in os.listdir(here):
+                        return None
+                except OSError:
+                    return None
+                here = os.path.join(here, part)
+            info = os.stat(here)
+            return info.st_dev, info.st_ino
+        with mock.patch.object(steps, "_vm_canonical", os.path.realpath), \
+                mock.patch.object(steps, "_vm_identity", exact, create=True):
+            with self.assertRaises(steps.ChoiceError):
+                steps.vm_plan(self.question, 1, os.path.join(self.tmp, "workspacebase", "ws"), base)
+            plan = steps.vm_plan(self.question, 1, os.path.join(base, "ws"), base)  # positive control
+            self.assertIn(f"{base}/ws:{base}/ws", plan.argv)
+
 if __name__ == "__main__":
     unittest.main()

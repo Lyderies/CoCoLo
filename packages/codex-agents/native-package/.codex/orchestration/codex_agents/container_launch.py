@@ -208,6 +208,9 @@ class ContainerLauncher:
         runner = self.runtime.runner
         if not isinstance(runner, SubprocessPodman):
             return None
+        machine = getattr(runner, 'machine', None)  # S19 round 3: a runtime bound to CoCoLo's machine
+        if machine is not None:
+            runner = runner.unbound  # the watchdog rebinds from the client's own options and `machine`
         try:
             podman = runner.path()
         except OSError:
@@ -217,6 +220,8 @@ class ContainerLauncher:
                     'global': list(runner.global_args), 'name': started.name, 'grace': self.config.grace_seconds,
                     'cgroup': started.cgroup_path or None, 'parent': os.getpid(), 'run': started.token,
                     'record': str(record(started.token)) if record is not None else None}
+        if machine is not None:
+            argument['machine'] = machine  # every podman command and host read of its stop goes to this machine
         environment = {name: os.environ[name] for name in PODMAN_ENVIRONMENT if name in os.environ}
         return {'argument': json.dumps(argument, sort_keys=True, separators=(',', ':')), 'environment': environment}
 

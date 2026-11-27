@@ -4700,6 +4700,15 @@
   "source": "tests/requirements/s19.json#S19-1c",
   "statement": "Shares are read through the named machine's real framed ssh reader, with Podman 6.1 fixture shapes."
  },
+ "S19-1d": {
+  "checks": [
+   "codex:tests.test_container_machine.CaseVolumeTests.test_on_a_case_insensitive_volume_another_case_is_the_same_folder",
+   "codex:tests.test_container_machine.CaseVolumeTests.test_on_a_case_sensitive_volume_another_case_of_the_base_is_another_folder",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_never_folds_case_on_a_case_sensitive_volume"
+  ],
+  "source": "tests/requirements/s19.json#S19-1d",
+  "statement": "Folders are compared by on-disk identity, never by folding case: another case of the base is refused on a case-sensitive volume."
+ },
  "S19-2": {
   "checks": [
    "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_that_is_as_set_lets_the_launch_go_on",
@@ -4730,6 +4739,17 @@
   ],
   "source": "tests/requirements/s19.json#S19-3a",
   "statement": "Every machine and container operation is bound to the checked machine (named ssh, --connection); a reader or connection for another machine is refused."
+ },
+ "S19-3b": {
+  "checks": [
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_a_runtime_given_only_a_machine_is_bound",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_a_watchdog_argument_for_another_machine_is_refused",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_hm1_sweep_and_run_networks_go_to_the_machine",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_watchdogs_gone_check_reads_the_cgroup_inside_the_named_machine_only",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_watchdogs_stop_never_asks_the_default_machine"
+  ],
+  "source": "tests/requirements/s19.json#S19-3b",
+  "statement": "The watchdog, the HM-1 sweep and run networks are bound to the machine; gone is never proven from the default machine."
  },
  "S19-4": {
   "checks": [
