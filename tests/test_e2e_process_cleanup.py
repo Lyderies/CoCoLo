@@ -336,6 +336,18 @@ class WorldCleanupTests(unittest.TestCase):
         self.assertEqual([], remaining)
         self.assertEqual(2, wait.call_count, 'cleanup returned while its verified child was not yet reaped')
 
+    @requirements('E2EREAL-3', why_not_scenario='Harness requirement: it pins how a lifecycle scene resumes spawning after a mid-scene stop of its World; the scenario is L12.6a in the lifecycle e2e.')
+    def test_a_mid_scene_stop_can_reopen_the_world_and_teardown_stays_closed(self):
+        with tempfile.TemporaryDirectory() as folder, self.watched_world(Path(folder)) as world:
+            world.stop_processes()
+            with self.assertRaisesRegex(RuntimeError, 'World is closing'):
+                subprocess.Popen([sys.executable, '-c', 'pass'], env={'HOME': str(world.home)})
+            world.stop_processes(reopen=True)
+            child = subprocess.Popen([sys.executable, '-c', 'pass'], env={**os.environ, 'HOME': str(world.home)})
+            self.assertEqual(0, child.wait(10))
+            world.stop_processes()
+            self.assertTrue((world.base / '.e2e-closing').exists())
+
     def watched_world(self, base):
         """Isolate the harness's process-global hooks, preserving the caller's handlers."""
         import contextlib

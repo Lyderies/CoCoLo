@@ -594,13 +594,8 @@ def l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost(phase: 
     phase.expect(run.open_code == 0 and (run.opened or {}).get('admission') == 'admitted', 'the run opens admitted')
     phase.expect((scene.running.get('liveness') or {}).get('last_activity_category') == 'startup'
                  and scene.running.get('stop_requested') is False, 'the child really runs before the update')
-    # E2EREAL-1: the update is one command; the only other step in its window is THIS scene's own background dispatch, which
-    # ends when the update stops its child (exactly one `dispatch` step, the one started with refuses=True, whose exit code
-    # is the run's recorded code). Any other command issued by or during the update still fails this.
-    others = [step for step in update.step_records if step["step"] != "setup_update"]
-    phase.expect(update.steps.count('setup_update') == 1 and len(others) == 1 and others[0]["step"] == "dispatch"
-                 and others[0]["refuses"] is True and not run.thread.is_alive() and others[0]["code"] == run.code,
-                 'the busy update is one command (only the scene\'s own dispatch ends beside it)')
+    # E2EREAL-1/2: the update is one command; only THIS scene's own background dispatch ends beside it (see one_command).
+    phase.expect(one_command(update, run), 'the busy update is one command (only the scene\'s own dispatch ends beside it)')
     phase.expect(not update.run.timed_out and update.run.code == 0 and 'FAIL' not in states_of(update).values(),
                  'the busy update goes ahead without an idle wait or manual stop')
     phase.expect(replaced(update.before.pids, update.after.pids, recovery.alive)
@@ -759,12 +754,30 @@ def l11_2_update_failed_part_way_is_rolled_back_records_unchanged_next_attempt_s
                  "the seeded child's history is still readable after the next update (its outcome record and the account's per-run read)")
 
 
-def update_problems(update, *, replaces_earlier: bool) -> list[str]:
+def one_command(update, own_dispatch=None) -> bool:
+    """E2EREAL-1/2: the update is exactly one `setup_update` command. For an update that ends a running child, the one other
+    step allowed in its window is that scene's own background dispatch (`own_dispatch`, the run): exactly one `dispatch`
+    step, recorded with refuses=True (only the scene's background dispatch is started so), whose exit code is the run's
+    recorded code, the dispatch thread finished. Any other command issued by or during the update fails."""
+    records = getattr(update, "step_records", None)
+    if records is None:
+        records = [{"step": step} for step in update.steps]
+    others = [step for step in records if step["step"] != "setup_update"]
+    if update.steps.count("setup_update") != 1:
+        return False
+    if own_dispatch is None:
+        return not others
+    return (len(others) == 1 and others[0]["step"] == "dispatch" and others[0].get("refuses") is True
+            and own_dispatch.thread is not None and not own_dispatch.thread.is_alive()
+            and others[0].get("code") == own_dispatch.code)
+
+
+def update_problems(update, *, replaces_earlier: bool, own_dispatch=None) -> list[str]:
     """What is wrong with one update of the slice that must succeed (empty: nothing). Fixed names only: exit 0 by itself (the
     harness stops nothing), the one command, no failing step, and the project ends with exactly one collector, from this
     build, ready and not stale (the earlier one alive right before and gone after, where one ran)."""
     found = []
-    if update.steps != ["setup_update"]:
+    if not one_command(update, own_dispatch):
         found.append("not_the_only_command")
     if update.run.timed_out or update.run.code != 0:
         found.append("needed_a_hand_stop_or_failed")
@@ -803,7 +816,7 @@ def g6_update_never_needs_the_collector_stopped_by_hand_and_ends_healthy_on_the_
                          and (main.u1.after.earlier or {}).get("holding") == 0) else ["summary_or_earlier_runs_not_clean"]
     judged = (("first_update", update_problems(main.u1, replaces_earlier=True) + first_extra),
               ("second_update", update_problems(main.u2, replaces_earlier=False) + second_extra),
-              ("running_child", update_problems(child.updated, replaces_earlier=True)),
+              ("running_child", update_problems(child.updated, replaces_earlier=True, own_dispatch=child.run)),
               ("after_discarding_the_file", update_problems(dirty.final, replaces_earlier=True)),
               ("after_the_forced_failure", update_problems(fail.nxt, replaces_earlier=False)))
     for tag, problems in judged:

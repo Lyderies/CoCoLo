@@ -483,7 +483,7 @@ def grow_old_history(scene) -> None:
                                         "permission_mode": "default", "hook_event_name": "UserPromptSubmit",
                                         "turn_id": "e2e-turn-1", "model": "gpt-6-luna", "transcript_path": None,
                                         "prompt": "x"})
-    world.stop_processes()
+    world.stop_processes(reopen=True)  # E2EREAL-3: the scene goes on with this World
     connection = sqlite3.connect(ledger_path(world))
     connection.row_factory = sqlite3.Row
     try:
