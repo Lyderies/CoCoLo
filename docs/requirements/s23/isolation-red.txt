@@ -1,0 +1,17 @@
+F.
+======================================================================
+FAIL: test_owner_config_cannot_include_child_metadata (tests.test_patch_out.PatchOutTests.test_owner_config_cannot_include_child_metadata)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s23/packages/codex-agents/tests/test_patch_out.py", line 349, in test_owner_config_cannot_include_child_metadata
+    self.good(self.extract())
+    ~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s23/packages/codex-agents/tests/test_patch_out.py", line 55, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_base_mismatch', message='The pinned committed base is unavailable or does not match the workspace.')
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.502s
+
+FAILED (failures=1)

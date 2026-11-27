@@ -461,5 +461,6 @@
  "codex:tests.test_rsf_s3_resumable_project_kill": "scenario",
  "codex:tests.test_rsf_s3_resumable_project_last": "scenario",
  "codex:tests.test_rsf_s3_resumable_account": "scenario",
- "codex:tests.test_workspace": "scenario"
+ "codex:tests.test_workspace": "scenario",
+ "codex:tests.test_patch_out": "scenario"
 }
