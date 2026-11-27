@@ -76,3 +76,14 @@ new tests in total were appended; all pre-existing installed-module bytes remain
 an unchanged prefix. Ten shared process/export/environment primitives were
 separately checked AST-identical to `dd49e946`. Persistent schema pins and the
 release-equality assertion were not edited.
+
+## Round 3 setup changes (assertions unchanged)
+
+- `tests/test_bridge.py::test_client_change_before_launch_aborts`: the narrower-range case previously set
+  `policy["providers"]["claude"]["client_versions"]["maximum_exclusive"] = "2.1.100"`; it now patches
+  `routing.reviewed_client_versions` to the same narrower range. The assertion (`BridgeRefused` "not reviewed")
+  is identical. Reason: round 3 LOW-4 makes the installed catalogue the single source of reviewed client ranges
+  (policy `client_versions` are compatibility mirrors), so a policy edit no longer narrows admission.
+- `tests/test_s17c_provider_adapters.py::WriteAdapter`: adds fixture `verify_gate_authority` (the trusted installed
+  adapter's owner/host authority) because round 3 LOW-2 refuses a gate allow that the adapter cannot authenticate.
+  No assertion in `test_gate_requires_bound_fresh_allow_and_denies_transport_failure` changed.

@@ -78,6 +78,10 @@ class WriteAdapter(StubAdapter):
         self.gate_error = None
         self.effects = []
 
+    def verify_gate_authority(self, route, effect, decision, *, now_ms):
+        """Fixture owner/host authority: only the fixture's own decisions are authentic."""
+        return isinstance(decision, dict)
+
     def gate(self, effect, decision, *, now_ms):
         self.calls.append(("gate", deepcopy(effect), deepcopy(decision), now_ms))
         if self.gate_error is not None:
