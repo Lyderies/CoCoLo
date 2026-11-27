@@ -67,6 +67,283 @@ class WorkspaceTests(unittest.TestCase):
         return {key: value for key, value in tree_map(self.project).items()
                 if key != '.cocolo/staging' and not key.startswith('.cocolo/staging/')}
 
+    @requirements('S21-6a')
+    def test_S21_6a_held_driver_lock_removal(self):
+        from codex_agents.launch_journal import LaunchJournal, instance_stopped
+        module = workspace()
+        journal = LaunchJournal(self.state / 'projects' / PROJECT / 'launches')
+        self.addCleanup(journal.release)
+        result = self.good(self.prepare(instance=journal.instance))
+        self.assertFalse(instance_stopped(journal.directory, journal.instance))  # REALLY held
+        self.assertFalse(module.remove_workspace(result, stopped=False).ok)
+        self.assertFalse(module.remove_workspace(result, stopped=True).ok)  # no driver's proof
+        with mock.patch('codex_agents.launch_journal.instance_stopped',
+                        side_effect=AssertionError('second flock must not establish in-process proof')):
+            removed = module.remove_workspace(result, stopped=True, owner_journal=journal)
+        self.assertTrue(removed.ok, getattr(removed, 'message', ''))
+        self.assertFalse(result.path.exists())
+        self.assertFalse(instance_stopped(journal.directory, journal.instance))  # still held
+
+    @requirements('S21-5a')
+    def test_S21_5a_staging_count_and_bytes_recover_past_limit(self):
+        module = workspace()
+        with mock.patch.object(module, 'MAX_STAGING_WORKSPACES', 2, create=True):
+            first = self.good(self.prepare(child_id='one'))
+            self.good(self.prepare(child_id='two'))  # exact count edge
+            over = self.prepare(child_id='three')
+            self.assertFalse(over.ok)
+            self.assertEqual('workspace_staging_full', over.reason)
+            self.assertFalse((first.path.parent / 'three').exists())
+            self.assertTrue(module.remove_workspace(first, stopped=True).ok)
+            self.good(self.prepare(child_id='three'))  # past lifetime count after reclaim
+        with mock.patch.object(module, 'MAX_STAGING_BYTES', 1, create=True):
+            over = self.prepare(child_id='byte-over')
+            self.assertFalse(over.ok)
+            self.assertEqual('workspace_staging_full', over.reason)
+            self.assertFalse((first.path.parent / 'byte-over').exists())
+        self.good(self.prepare(child_id='bytes-recovered'))
+
+    @requirements('S21-5a')
+    def test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity(self):
+        module = workspace()
+        with mock.patch.object(module, 'MAX_STAGING_BYTES', 110_000, create=True):
+            result = self.good(self.prepare())
+            payload = result.path / 'retained-data'
+            payload.write_bytes(b'x' * 110_000)
+            reply = self.prepare(child_id='over-retained-bytes')
+            self.assertFalse(reply.ok)
+            self.assertEqual('workspace_staging_full', reply.reason)
+            self.assertFalse((result.path.parent / 'over-retained-bytes').exists())
+            payload.unlink()
+            self.good(self.prepare(child_id='recovered-bytes'))
+        unknown = result.path.parent / 'unproven'
+        unknown.mkdir(mode=0o700)
+        with mock.patch.object(module, 'MAX_STAGING_WORKSPACES', 3, create=True):
+            self.assertEqual('workspace_staging_full', self.prepare(child_id='over-unknown').reason)
+        import fcntl
+        lock = os.open(result.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertFalse(self.prepare(child_id='concurrent').ok)
+        finally:
+            os.close(lock)
+        self.assertFalse((result.path.parent / 'concurrent').exists())
+
+    @requirements('S21-5a')
+    def test_S21_5a_completed_build_cannot_exceed_project_bytes(self):
+        module = workspace()
+        materialize = module._materialize
+
+        def oversized(folder, blobs, deadline):
+            materialize(folder, blobs, deadline)
+            module._file(folder, 'additional-output', b'x' * 110_001)
+
+        with mock.patch.object(module, 'MAX_STAGING_BYTES', 110_000, create=True), \
+                mock.patch.object(module, '_materialize', side_effect=oversized):
+            reply = self.prepare()
+        self.assertFalse(reply.ok)
+        self.assertEqual('workspace_staging_full', reply.reason)
+        self.assertFalse((self.project / '.cocolo/staging/child-1').exists())
+        self.good(self.prepare())
+
+    @requirements('S21-6a')
+    def test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers(self):
+        from dataclasses import replace
+        from codex_agents.launch_journal import LaunchJournal
+        module = workspace()
+        directory = self.state / 'projects' / PROJECT / 'launches'
+        journal, other = LaunchJournal(directory), LaunchJournal(directory)
+        self.addCleanup(journal.release)
+        self.addCleanup(other.release)
+        result = self.good(self.prepare(instance=journal.instance))
+        self.assertFalse(module.remove_workspace(result, stopped=True, owner_journal=other).ok)
+        self.assertFalse(module.remove_workspace(replace(result, _issuer=(object(), os.getpid())),
+                                                stopped=True, owner_journal=journal).ok)
+        with mock.patch.object(os, 'getpid', return_value=os.getpid() + 1):
+            self.assertFalse(journal.owns_instance_lock(directory, journal.instance))
+            self.assertFalse(module.remove_workspace(result, stopped=True, owner_journal=journal).ok)
+        marker = result.path / 'cocolo-owner.json'
+        raw = marker.read_bytes()
+        marker.write_bytes(raw + b' ')
+        self.assertFalse(module.remove_workspace(result, stopped=True, owner_journal=journal).ok)
+        marker.write_bytes(raw)
+        # Release normally unlinks its lock. An old proof must never authorize removal.
+        journal.release()
+        self.assertFalse(journal.owns_instance_lock(directory, journal.instance))
+        self.assertFalse(module.remove_workspace(result, stopped=True, owner_journal=journal).ok)
+        self.assertTrue(marker.exists())
+
+    @requirements('S21-6c')
+    def test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable(self):
+        module = workspace()
+        real_file = module._file
+        path = self.project / '.cocolo/staging/child-1'
+
+        def partial_marker(parent, name, *args, **kwargs):
+            if name == 'cocolo-owner.json':
+                real_file(parent, name, b'{partial')
+                raise OSError('write interrupted')
+            return real_file(parent, name, *args, **kwargs)
+
+        with mock.patch.object(module, '_file', side_effect=partial_marker):
+            self.assertFalse(self.prepare().ok)
+        self.assertFalse(path.exists())
+
+        def expire(folder, blobs, deadline):
+            real_file(folder, 'partial', b'partial materialization')
+            module._deadline(time.monotonic() - 1)
+
+        with mock.patch.object(module, '_materialize', side_effect=expire):
+            reply = self.prepare()
+        self.assertEqual('workspace_deadline', reply.reason)
+        self.assertFalse(path.exists())
+        self.good(self.prepare())
+
+    @requirements('S21-6b')
+    def test_S21_6b_parent_identity_swap_refused(self):
+        result = self.good(self.prepare())
+        staging = result.path.parent
+        moved = staging.with_name('moved-staging')
+        real_open = os.open
+        swapped = False
+
+        def swapped_open(path, flags, *args, **kwargs):
+            nonlocal swapped
+            fd = real_open(path, flags, *args, **kwargs)
+            if Path(path) == staging and not swapped:
+                swapped = True
+                staging.rename(moved)
+                staging.mkdir(mode=0o700)
+            return fd
+
+        with mock.patch.object(os, 'open', side_effect=swapped_open):
+            reply = workspace().remove_workspace(result, stopped=True)
+        self.assertTrue(swapped)
+        self.assertFalse(reply.ok)
+        self.assertTrue((moved / result.path.name / 'cocolo-owner.json').exists())
+
+    @requirements('S21-5b')
+    def test_S21_5b_owner_add_ignores_staging_and_marker_hides_root(self):
+        result = self.good(self.prepare())
+        marker = (result.path / 'cocolo-owner.json').read_bytes()
+        self.assertNotIn(str(self.state).encode(), marker)
+        self.assertEqual(b'*\n', (result.path.parent / '.gitignore').read_bytes())
+        fixture_git(self.project, 'add', '-A')
+        staged = fixture_git(self.project, 'diff', '--cached', '--name-only', '-z').stdout
+        self.assertEqual([], [p for p in staged.split(b'\0') if p.startswith(b'.cocolo/staging/')])
+        from codex_agents import health_workspaces as hw
+        from codex_agents.health_monitor import CheckContext
+        old = time.time() - 2 * hw.MIN_ORPHAN_AGE_SECONDS
+        os.utime(result.path / hw.MARKER, (old, old))
+        check = hw.WriteWorkspaceCheck(container=result.path.parent, state_root=self.state,
+                                       live=lambda: set(), pending=lambda: set())
+        found = check.run(CheckContext(time.monotonic() + 5, int(time.time() * 1000), None))
+        self.assertIn('orphan_removed', [f.reason_code for f in found])
+        self.assertFalse(result.path.exists())
+
+    @requirements('S21-6c')
+    def test_S21_6c_marker_failure_and_deadline_retry(self):
+        module = workspace()
+        real_file = module._file
+
+        def fail_marker(parent, name, *args, **kwargs):
+            if name == 'cocolo-owner.json':
+                raise OSError('marker write failed')
+            return real_file(parent, name, *args, **kwargs)
+
+        with mock.patch.object(module, '_file', side_effect=fail_marker):
+            self.assertFalse(self.prepare().ok)
+        path = self.project / '.cocolo/staging/child-1'
+        self.assertFalse(path.exists())
+        first = self.good(self.prepare())
+        self.assertTrue(module.remove_workspace(first, stopped=True).ok)
+
+        def expire(folder, blobs, deadline):
+            real_file(folder, 'partial', b'partial build')
+            module._deadline(time.monotonic() - 1)
+
+        with mock.patch.object(module, '_materialize', side_effect=expire):
+            reply = self.prepare()
+        self.assertEqual('workspace_deadline', reply.reason)
+        self.assertFalse(path.exists())
+        self.good(self.prepare())
+
+    @requirements('S21-5b')
+    def test_S21_5b_git_add_never_stages_staging(self):
+        result = self.good(self.prepare())
+        fixture_git(self.project, 'add', '-A')
+        staged = fixture_git(self.project, 'diff', '--cached', '--name-only', '-z').stdout
+        self.assertEqual([], [p for p in staged.split(b'\0') if p.startswith(b'.cocolo/staging/')])
+        self.assertEqual(b'*\n', (result.path.parent / '.gitignore').read_bytes())
+
+    @requirements('S21-6c')
+    def test_S21_6c_retry_finishes_deferred_failed_build_cleanup(self):
+        from codex_agents import health_workspaces as hw
+        module = workspace()
+
+        def expire(folder, blobs, deadline):
+            module._file(folder, 'partial', b'partial bytes')
+            module._deadline(time.monotonic() - 1)
+
+        with mock.patch.object(module, '_materialize', side_effect=expire), \
+                mock.patch.object(hw, '_remove_tree', return_value=False):
+            self.assertEqual('workspace_deadline', self.prepare().reason)
+        path = self.project / '.cocolo/staging/child-1'
+        self.assertTrue((path / 'cocolo-owner.json').is_file())
+        result = self.good(self.prepare())
+        self.assertEqual(path, result.path)
+        self.assertFalse((path / 'partial').exists())
+        self.assertFalse((path / '.building').exists())
+
+    @requirements('S21-6c')
+    def test_S21_6c_deadline_retry_alone(self):
+        module = workspace()
+        real_materialize = module._materialize
+
+        def expire(folder, blobs, deadline):
+            real_materialize(folder, blobs, deadline)
+            module._deadline(time.monotonic() - 1)
+
+        with mock.patch.object(module, '_materialize', side_effect=expire):
+            self.assertEqual('workspace_deadline', self.prepare().reason)
+        self.assertFalse((self.project / '.cocolo/staging/child-1').exists())
+        self.good(self.prepare())
+
+    @requirements('S21-8a')
+    def test_S21_8a_serialization_stops_at_first_over_limit_chunk(self):
+        module = workspace()
+        rows = [{'subject': 'x' * 100}]
+        edge = len(json.dumps(rows, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode())
+        encode = json.JSONEncoder.iterencode
+
+        def chunks(encoder, value, *args, **kwargs):
+            yield from encode(encoder, value, *args, **kwargs)
+            raise AssertionError('serialization continued beyond the input byte limit')
+
+        with mock.patch.object(json.JSONEncoder, 'iterencode', new=chunks):
+            reply = module.history_context(rows, approved=True, record=lambda _: self.fail('recorded excess'),
+                                           max_input_bytes=edge - 1)
+        self.assertEqual('history_too_large', reply.reason)
+
+    @requirements('S21-8a')
+    def test_S21_8a_bounded_history_serialization_and_full_commit_ids(self):
+        module = workspace()
+        # iterencode alone still yields an entire string token: measure input traversal as well.
+        class WatchedString(str):
+            def __iter__(self):
+                raise AssertionError('oversize string traversed')
+        rows = [{'subject': WatchedString('x' * 200_000)}]
+        with mock.patch.object(module.json, 'dumps', side_effect=AssertionError('unbounded dumps')):
+            reply = module.history_context(rows, approved=True, record=lambda _: self.fail('recorded oversize'))
+        self.assertEqual('history_too_large', reply.reason)
+        for bad in (self.base[:39], self.base[:7], 'a' * 41, 'a' * 63, 'a' * 65):
+            with self.subTest(base=bad):
+                self.assertEqual('workspace_arguments', self.prepare(base_commit=bad).reason)
+        text = self.good(module.history_context([{'subject': 'Alice fixed abcdef1 and ' + 'a' * 40}],
+                                               approved=True, record=lambda _: True)).text
+        self.assertIn(b'Alice fixed abcdef1', text)
+        self.assertNotIn(b'a' * 40, text)
+
     @requirements('S21-1')
     def test_S21_1_committed_bytes_modes_and_manifest(self):
         expected = {name: (self.project / name).read_bytes()

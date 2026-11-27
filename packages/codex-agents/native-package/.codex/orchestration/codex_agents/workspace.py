@@ -8,11 +8,13 @@ All file creation/removal goes through pinned no-follow directory descriptors.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import math
 import os
 import re
+import stat
 import struct
 import subprocess
 import time
@@ -30,6 +32,8 @@ MAX_HISTORY_BYTES = 16_384
 MAX_HISTORY_INPUT_BYTES = 65_536
 PREPARATION_SECONDS = 30
 MEMORY_BYTES = 64 * 1_048_576
+MAX_STAGING_WORKSPACES = 8
+MAX_STAGING_BYTES = 256 * 1_048_576
 _CHILD = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,95}')
 _OID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})')
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0)
@@ -55,6 +59,7 @@ class HistoryContext:
 
 
 _HISTORY_SEAL = object()
+_WORKSPACE_SEAL = object()
 
 
 @dataclass(frozen=True)
@@ -66,6 +71,7 @@ class PreparedWorkspace:
     state_root: Path
     identity: tuple[int, int]
     marker: bytes
+    _issuer: tuple[object, int]
 
     @property
     def ok(self):
@@ -93,6 +99,47 @@ def _json(value):
     return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
 
 
+def _history_input_size(value, limit):
+    """Bound traversal and individual encoder tokens, then count JSON UTF-8 as it streams.
+
+    iterencode alone can allocate an arbitrarily large string token or sorted key
+    list. The first pass bounds those allocations by the same input budget. It
+    counts a lower bound, without copying text or containers, and stops immediately.
+    """
+    remaining = limit
+
+    def visit(item):
+        nonlocal remaining
+        if isinstance(item, str):
+            remaining -= max(2, len(item))
+        elif type(item) is int:
+            remaining -= max(1, item.bit_length() // 4)
+        else:
+            remaining -= 1
+        if remaining < 0:
+            raise _Stop('history_too_large', 'History context is larger than the allowed byte limit.')
+        if type(item) is dict:
+            for key, child in item.items():
+                if type(key) is not str:
+                    raise ValueError
+                visit(key)
+                visit(child)
+        elif type(item) is list:
+            for child in item:
+                visit(child)
+        elif not isinstance(item, (str, int, float, bool, type(None))):
+            raise ValueError
+
+    visit(value)
+    size = 0
+    encoder = json.JSONEncoder(sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    for chunk in encoder.iterencode(value):
+        size += len(chunk.encode('utf-8'))
+        if size > limit:
+            raise _Stop('history_too_large', 'History context is larger than the allowed byte limit.')
+    return size
+
+
 def history_context(rows, *, approved=False, record=None, max_bytes=MAX_HISTORY_BYTES,
                     max_input_bytes=MAX_HISTORY_INPUT_BYTES):
     """Sanitize an explicitly selected text summary, record its digest, then expose bytes.
@@ -108,9 +155,7 @@ def history_context(rows, *, approved=False, record=None, max_bytes=MAX_HISTORY_
             or type(max_input_bytes) is not int or not 0 <= max_input_bytes <= MAX_HISTORY_INPUT_BYTES):
         return hg.Refusal('history_too_large', 'History context is larger than the allowed byte limit.')
     try:
-        raw = _json(rows)
-        if len(raw) > max_input_bytes:
-            return hg.Refusal('history_too_large', 'History context is larger than the allowed byte limit.')
+        _history_input_size(rows, max_input_bytes)
         if type(rows) is not list:
             raise ValueError
         lines = []
@@ -128,6 +173,8 @@ def history_context(rows, *, approved=False, record=None, max_bytes=MAX_HISTORY_
                     if line:
                         lines.append(line)
         text = ('\n'.join(lines) + '\n').encode('utf-8')
+    except _Stop as stopped:
+        return stopped.refusal
     except (TypeError, ValueError, UnicodeError, RecursionError):
         return hg.Refusal('history_unsafe', 'History context must contain plain selected summary text.')
     if len(text) > max_bytes:
@@ -303,13 +350,132 @@ def _materialize(folder, blobs, deadline):
         _file(git, 'index', bytes(index) + hashlib.sha1(index).digest())
 
 
+def _ignore_staging(parent):
+    """Publish the local ignore atomically, like the existing library staging folders."""
+    temporary = '.gitignore-' + os.urandom(12).hex()
+    try:
+        _file(parent, temporary, b'*\n')
+        os.replace(temporary, '.gitignore', src_dir_fd=parent, dst_dir_fd=parent)
+        os.fsync(parent)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary, dir_fd=parent)
+
+
+def _staging_admission(parent, reserve, deadline, additional=1):
+    """Count all retained wrappers and bytes through pinned no-follow descriptors.
+
+    Called under the container flock through completion, so simultaneous builders
+    cannot both spend the same capacity. Unknown leftovers consume capacity too.
+    Child edits are measured on each admission; runtime quotas belong to S28.
+    """
+    count, total = additional, reserve
+
+    def full():
+        raise _Stop('workspace_staging_full', 'Project staging is full; remove stopped workspaces before trying again.')
+
+    def walk(fd):
+        nonlocal total
+        with os.scandir(fd) as listing:
+            for entry in listing:
+                _deadline(deadline)
+                info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
+                if info.st_dev != os.fstat(parent).st_dev or info.st_uid != os.geteuid():
+                    raise OSError('unsafe staging entry')
+                total += max(0, info.st_size)
+                if total > MAX_STAGING_BYTES:
+                    full()
+                if stat.S_ISDIR(info.st_mode):
+                    child = _open_directory(fd, entry.name)
+                    try:
+                        opened = os.fstat(child)
+                        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+                            raise OSError('staging changed')
+                        walk(child)
+                    finally:
+                        os.close(child)
+                elif not stat.S_ISREG(info.st_mode):
+                    raise OSError('unsafe staging entry')
+
+    with os.scandir(parent) as listing:
+        for entry in listing:
+            _deadline(deadline)
+            if entry.name != '.gitignore':
+                count += 1
+                if count > MAX_STAGING_WORKSPACES:
+                    full()
+    if count > MAX_STAGING_WORKSPACES or total > MAX_STAGING_BYTES:
+        full()
+    walk(parent)
+
+
+def _control_matches(folder, name, data):
+    try:
+        fd = os.open(name, hw._MARKER_READ, dir_fd=folder)
+        try:
+            info = os.fstat(fd)
+            return (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                    and info.st_size == len(data) and os.read(fd, len(data) + 1) == data)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+
+
+def _cleanup_failed_build(parent, child_id, ident, marker):
+    """A fresh bounded cleanup share; retain both owner and retry proof if unfinished."""
+    from .health_monitor import CheckContext
+    budget = hw._Budget(CheckContext(time.monotonic() + PREPARATION_SECONDS, int(time.time() * 1000), None))
+    if ident[0] != os.fstat(parent).st_dev:
+        return
+    if hw._remove_tree(parent, child_id, ident, os.geteuid(), budget):
+        return
+    folder = hw._look_folder(parent, child_id, ident, os.geteuid())
+    if folder is not None:
+        try:
+            if _control_matches(folder, hw.MARKER, marker):
+                with contextlib.suppress(FileExistsError):
+                    _file(folder, '.building', b'1\n')
+        finally:
+            os.close(folder)
+
+
+def _retry_failed_build(parent, child_id, marker):
+    """Only an unfinished, never-returned build can be reclaimed by preparation.
+
+    The exclusive staging flock excludes any active builder. Successful preparation
+    removes .building before returning; duplicate completed ids stay unavailable.
+    """
+    try:
+        info = os.stat(child_id, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if hw._entry_problem(info, os.geteuid()) or info.st_dev != os.fstat(parent).st_dev:
+        raise OSError('unsafe existing workspace')
+    folder = _open_directory(parent, child_id)
+    try:
+        pinned = os.fstat(folder)
+        if ((pinned.st_dev, pinned.st_ino) != (info.st_dev, info.st_ino)
+                or not _control_matches(folder, hw.MARKER, marker)
+                or not _control_matches(folder, '.building', b'1\n')):
+            raise FileExistsError('workspace already reserved')
+    finally:
+        os.close(folder)
+    _cleanup_failed_build(parent, child_id, (info.st_dev, info.st_ino), marker)
+    try:
+        os.stat(child_id, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    raise OSError('failed build cleanup still pending')
+
+
 def prepare_workspace(*, project_root, base_commit, child_id, state_root, project_id, instance,
                       executable=None, max_bytes=MAX_WORKSPACE_BYTES, max_files=MAX_WORKSPACE_FILES,
                       max_listing_bytes=MAX_LISTING_BYTES, memory_bytes=MEMORY_BYTES, deadline=None, history=None):
     """Prepare a private recorded `.cocolo/staging/<id>/repo`; failures never launch a child.
 
-    A crash or failed materialization leaves its wrapper and owner proof for HM-2b. A
-    preflight refusal creates no wrapper. A successful value is cleanup evidence for
+    A crash leaves its wrapper and owner proof for HM-2b. Handled build failures
+    attempt bounded cleanup; preflight refusals create no wrapper. A successful value is cleanup evidence for
     this process; restart cleanup uses the marker plus launch-journal lock proof.
     """
     project = Path(project_root)
@@ -330,6 +496,7 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
     try:
         marker_value = json.loads(host_paths.preparation_owner_marker(state_root, project_id, instance))
         marker_value['kind'] = hw.WriteWorkspaceCheck.owner_kind
+        marker_value['state_root'] = 'sha256:' + hashlib.sha256(os.fsencode(marker_value['state_root'])).hexdigest()
         marker = _json(marker_value)
         _deadline(deadline)
         executable = hg.git_executable() if executable is None else executable
@@ -356,39 +523,68 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
             for name in ('.cocolo', 'staging'):
                 parent = _open_directory(parent, name, create=True)
                 stack.callback(os.close, parent)
+            # One preparation per project at a time; the descriptor is already pinned.
+            fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _ignore_staging(parent)
+            _retry_failed_build(parent, child_id, marker)
+            reserve = sum(e.size for e, _ in blobs) * 3 + len(blobs) * 4096 + 65_536
+            if history is not None:
+                reserve += len(history.text)
+            _staging_admission(parent, reserve, deadline)
             # Exclusive reservation: an existing record is never overwritten.
             os.mkdir(child_id, 0o700, dir_fd=parent)
-            folder = _open_directory(parent, child_id)
-            stack.callback(os.close, folder)
-            info = os.fstat(folder)
-            _file(folder, hw.MARKER, marker)
-            manifest = tuple(entry for entry, _ in blobs)
-            _file(folder, 'manifest.json', _json([vars(e) for e in manifest]))
-            if history is not None:
-                _file(folder, 'history.txt', history.text)
-            _materialize(folder, blobs, deadline)
-            _deadline(deadline)
-            path = project / '.cocolo' / 'staging' / child_id
-            named = os.lstat(path)
-            if ((named.st_dev, named.st_ino) != (info.st_dev, info.st_ino)
-                    or os.path.realpath(path) != str(path)):
-                raise OSError('staging changed')
-            return PreparedWorkspace(path, path / 'repo', manifest,
-                                     f'/workspace:rw,size={memory_bytes},mode=0700', Path(state_root),
-                                     (info.st_dev, info.st_ino), marker)
+            folder = None
+            marker_written = False
+            try:
+                folder = _open_directory(parent, child_id)
+                info = os.fstat(folder)
+                _file(folder, hw.MARKER, marker)
+                marker_written = True
+                _file(folder, '.building', b'1\n')
+                manifest = tuple(entry for entry, _ in blobs)
+                _file(folder, 'manifest.json', _json([vars(e) for e in manifest]))
+                if history is not None:
+                    _file(folder, 'history.txt', history.text)
+                _materialize(folder, blobs, deadline)
+                _staging_admission(parent, 0, deadline, additional=0)
+                _deadline(deadline)
+                path = project / '.cocolo' / 'staging' / child_id
+                named = os.lstat(path)
+                if ((named.st_dev, named.st_ino) != (info.st_dev, info.st_ino)
+                        or os.path.realpath(path) != str(path)):
+                    raise OSError('staging changed')
+                os.unlink('.building', dir_fd=folder)
+                return PreparedWorkspace(path, path / 'repo', manifest,
+                                         f'/workspace:rw,size={memory_bytes},mode=0700', Path(state_root),
+                                         (info.st_dev, info.st_ino), marker, (_WORKSPACE_SEAL, os.getpid()))
+            except BaseException as error:
+                if marker_written and isinstance(error, (OSError, ValueError, _Stop, subprocess.SubprocessError)):
+                    with contextlib.suppress(OSError):
+                        _cleanup_failed_build(parent, child_id, (info.st_dev, info.st_ino), marker)
+                elif not marker_written:
+                    # Nothing but a possibly partial marker can precede publication.
+                    if folder is not None:
+                        with contextlib.suppress(FileNotFoundError):
+                            os.unlink(hw.MARKER, dir_fd=folder)
+                    os.rmdir(child_id, dir_fd=parent)
+                raise
+            finally:
+                if folder is not None:
+                    os.close(folder)
     except _Stop as stopped:
         return stopped.refusal
     except hg.GitOutputLimitError:
         return hg.Refusal('workspace_too_large', 'The committed tree listing exceeds the workspace byte limit.')
     except subprocess.TimeoutExpired:
         return hg.Refusal('workspace_deadline', 'Preparing the workspace took too long; try again.')
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         return hg.Refusal('workspace_unavailable', 'The workspace could not be prepared safely; any recorded leftover was kept for cleanup.')
 
 
-def remove_workspace(workspace, *, stopped=False, deadline=None):
+def remove_workspace(workspace, *, stopped=False, deadline=None, owner_journal=None):
     """Checked, bounded cleanup; no Git reads of child metadata, no deletion of a live run."""
-    if type(workspace) is not PreparedWorkspace or stopped is not True:
+    if (type(workspace) is not PreparedWorkspace or stopped is not True
+            or workspace._issuer != (_WORKSPACE_SEAL, os.getpid())):
         return hg.Refusal('workspace_live', 'The workspace stays until its run and service have stopped.')
     path = workspace.path
     try:
@@ -396,11 +592,17 @@ def remove_workspace(workspace, *, stopped=False, deadline=None):
             raise OSError('unsafe staging')
         parent = os.open(path.parent, _DIRECTORY)
         try:
+            pinned, named = os.fstat(parent), os.lstat(path.parent)
+            if (not stat.S_ISDIR(pinned.st_mode) or pinned.st_uid != os.geteuid()
+                    or (named.st_dev, named.st_ino) != (pinned.st_dev, pinned.st_ino)
+                    or os.path.realpath(path.parent) != str(path.parent)):
+                raise OSError('staging parent changed')
             info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
             if hw._entry_problem(info, os.geteuid()) or (info.st_dev, info.st_ino) != workspace.identity:
                 raise OSError('workspace changed')
             check = hw.WriteWorkspaceCheck(container=path.parent, state_root=workspace.state_root)
-            owner, _ = check._owner(parent, path.name, workspace.identity)
+            owner, _ = check._owner(parent, path.name, workspace.identity,
+                                    owner_journal=owner_journal, expected_marker=workspace.marker)
             if owner != 'stopped':
                 return hg.Refusal('workspace_live', 'The workspace stays until its run and service have stopped.')
             from .health_monitor import CheckContext

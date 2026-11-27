@@ -3229,7 +3229,7 @@
    "kind": "count"
   },
   "workspace.py::history_context": {
-   "checks": 4,
+   "checks": 3,
    "kind": "bytes",
    "ends": "Per selected summary: bound encoded input and sanitized UTF-8 output, reject before recording or exposure; buffers end on return. Tests accept exact limits then exceed each by one byte.",
    "test": "test_S21_8_history_sanitized_and_byte_edges"
@@ -3251,6 +3251,24 @@
    "kind": "bytes",
    "ends": "Per-workspace caller limits are validated before I/O; the actual memory-fit admission rejects a 400000-byte committed blob at a 1-MiB memory folder while normal small snapshots fit. Snapshot buffers end on return/refusal; staging ends on checked removal or HM-2b. No accumulated counters.",
    "test": "test_S21_5_byte_file_listing_and_deadline_edges"
+  },
+  "workspace.py::_history_input_size": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "S21-8a: lower-bound traversal limits encoder tokens and sorted keys; streaming UTF-8 JSON accounting stops at the first excess chunk without joining the input. Temporary encoder data ends on return.",
+   "test": "test_S21_8a_serialization_stops_at_first_over_limit_chunk"
+  },
+  "workspace.py::_staging_admission": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S21-5a: per-project admission permits at most 8 retained wrappers and 256 MiB measured staging bytes plus a conservative build reservation. Exclusive container flock serializes builders. Checked removal/HM-2b frees capacity; unproven leftovers count too; deadline bounds scans.",
+   "test": "test_S21_5a_staging_count_and_bytes_recover_past_limit"
+  },
+  "workspace.py::walk": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S21-5a: no-follow descriptor walk measures all retained bytes including incomplete work and refuses the first entry above the project cap, counting a conservative next-build allowance. Removing retained data or checked workspace removal restores capacity; buffers/descriptors end on return.",
+   "test": "test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity"
   }
  }
 }

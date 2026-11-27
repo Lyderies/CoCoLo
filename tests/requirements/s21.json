@@ -50,6 +50,41 @@
    "id": "S21-10",
    "source": "tests/requirements/s21.json#S21-10",
    "statement": "HM-2b/SW-8: foreign-owned, symlinked, unproven or mismatched-kind staging folders are reported and never removed or followed; container symlinks and swaps cannot redirect deletion."
+  },
+  {
+   "id": "S21-6a",
+   "source": "tests/requirements/s21.json#S21-6a",
+   "statement": "MED-1: a PreparedWorkspace issued in this process may be removed after stopped=True while its owning LaunchJournal still holds the instance lock; prove the live journal, process, marker identity and original locked descriptor without a second flock. Unissued, mismatched, forked or released proofs cannot bypass owner checks."
+  },
+  {
+   "id": "S21-5a",
+   "source": "tests/requirements/s21.json#S21-5a",
+   "statement": "MED-1: serialize project staging admission and cap retained wrappers (8) and aggregate logical bytes (256 MiB), reserving a conservative build allowance before creation; count incomplete/unproven folders too, refuse unsafe/unbounded scans, and recover capacity on checked removal. This is admission control, not a runtime disk quota."
+  },
+  {
+   "id": "S21-6b",
+   "source": "tests/requirements/s21.json#S21-6b",
+   "statement": "LOW-1: removal pins the opened staging parent to its lstat device/inode, owner, directory type and checked real path, matching HM-2a. A swapped parent causes refusal before deletion."
+  },
+  {
+   "id": "S21-5b",
+   "source": "tests/requirements/s21.json#S21-5b",
+   "statement": "LOW-2: atomically publish the staging-local .gitignore containing * using the existing staging convention; owner git add -A stages no staging content. New write-workspace markers store a digest of the canonical state-root path, never its absolute text; HM-2b still recognizes existing markers."
+  },
+  {
+   "id": "S21-6c",
+   "source": "tests/requirements/s21.json#S21-6c",
+   "statement": "LOW-3: an error before owner-marker publication leaves no unprovable wrapper. Handled build failures and mid-build deadlines clean up or retain verifiable proof; the same child id retries cleanup of a marked unfinished build under the staging lock, then builds afresh; completed workspaces are never reclaimed by preparation. Unexpected crashes retain owner proof."
+  },
+  {
+   "id": "S21-8a",
+   "source": "tests/requirements/s21.json#S21-8a",
+   "statement": "LOW-4: enforce input UTF-8 JSON byte bounds during serialization without constructing the full encoding first, including a single oversized string; accept only full 40- or 64-hex base commit ids. History sanitization removes full OIDs only; approved selected prose may retain abbreviated OIDs and personal names under d48(2)."
+  },
+  {
+   "id": "S21-10a",
+   "source": "tests/requirements/s21.json#S21-10a",
+   "statement": "LOW-5: HM-2a and HM-2b removers refuse and report filesystem device changes at every descent, including the top wrapper relative to its container, before entering or changing a mount point. Preserve owner proof and mounted contents. Same-device bind mounts require future S28 unmount discipline."
   }
  ]
 }
