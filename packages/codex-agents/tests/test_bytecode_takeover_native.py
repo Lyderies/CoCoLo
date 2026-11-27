@@ -5,6 +5,7 @@ Run with a short TMPDIR outside the builder sandbox, after primary refreshes rel
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
 import threading
 import unittest
 
@@ -75,7 +76,14 @@ class BytecodeTakeoverNativeTests(unittest.TestCase):
             self.assertTrue(result.after.ready)
             self.assertTrue(all(process_gone(pid) for pid in before.service_pids))
             self.assertTrue(all(not folder.exists() for folder in folders), 'old folder remains after completed update')
-            self.assertIsNone(bc.problem(world.project / '.codex/orchestration', check_location=False))
+            # The World's service interpreter (its stand-in) installed this folder, so its interpreter key
+            # is the one that must verify; this test process runs under another executable.
+            checked = subprocess.run(
+                [str(world.shim), '-I', '-B', '-c',
+                 'import sys; sys.path.insert(0, sys.argv[1]); import bytecode_runtime as b; '
+                 'print(b.problem(sys.argv[1], check_location=False))', str(world.project / '.codex/orchestration')],
+                capture_output=True, text=True, timeout=120)
+            self.assertEqual('None', checked.stdout.strip(), checked.stderr)
             if active:
                 ctl.finish(run)
                 self.assertEqual('run_lost', ctl.status(run, refuses=True).get('reason_code'))

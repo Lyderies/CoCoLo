@@ -618,7 +618,9 @@ class Wizard:
                 return False
             self.ledger_upgrade_approved = True
             self.begin_step(4)
-        if not self.prepare_bytecode_update():
+        # A first install has no running predecessor or installed source to protect; the installer's own
+        # --apply compiles before it writes. Only an existing install is prepared ahead (S13H-U2).
+        if self.install_exists and not self.prepare_bytecode_update():
             return False
         if plan.get('takeover') not in {'planned', 'resume'}:
             return True
