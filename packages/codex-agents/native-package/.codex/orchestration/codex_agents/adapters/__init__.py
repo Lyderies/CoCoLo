@@ -1,0 +1,11 @@
+"""Installer-owned adapter inventory. No imports from project configuration."""
+from .claude import ClaudeAdapter
+from .codex import CodexAdapter
+
+
+def installed_adapters():
+    return {'builtin.claude': ClaudeAdapter(), 'builtin.codex': CodexAdapter()}
+
+
+RUNTIME_FILES = ('codex_agents/adapters/__init__.py', 'codex_agents/adapters/claude.py',
+                 'codex_agents/adapters/codex.py')

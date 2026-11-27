@@ -10,13 +10,15 @@ of which still pass those gates.
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 from collections.abc import Mapping
 
 from .contracts import ContractError
 
 CODEX_HOST_CLIENT = "codex-host-v1"
 CLAUDE_HOST_CLIENT = "claude-host-v1"
-HOST_CLIENTS = (CODEX_HOST_CLIENT, CLAUDE_HOST_CLIENT)
+HOST_CLIENTS = CatalogueSet('hosts')
 # The owner's own terminal commands (setup, status, attestation), which run with
 # no client's markers. Like the host classes it is a label, not an identity: a
 # project's service accepts it only for the owner learning operations, the

@@ -1,0 +1,103 @@
+"""Lazy installed configuration access for legacy record and routing consumers.
+
+Importing client modules never reads configuration or persistence. Loaders accept
+explicit immutable contexts; the installed accessor is only for legacy APIs that
+have no context parameter yet. Active operations retain their original snapshots.
+"""
+
+from collections.abc import Sequence, Mapping
+from functools import lru_cache
+from contextlib import contextmanager
+from contextvars import ContextVar
+from pathlib import Path
+
+from .contracts import CatalogueSet as CatalogueSet
+from .model_catalogue import load_catalogue
+from .provider_registry import load_registry
+
+
+_CURRENT_CONTEXT = ContextVar('provider_catalogue_context', default=None)
+
+
+def installed_context():
+    return _CURRENT_CONTEXT.get() or _default_context()
+
+
+@lru_cache(maxsize=1)
+def _default_context():
+    return load_context(Path(__file__).resolve().parent.parent / 'config')
+
+
+@contextmanager
+def using_context(registry, catalogue):
+    """Bind one validated snapshot for legacy call graphs without global mutation."""
+    token = _CURRENT_CONTEXT.set((registry, catalogue))
+    try:
+        yield
+    finally:
+        _CURRENT_CONTEXT.reset(token)
+
+
+@lru_cache(maxsize=1)
+def installed_policy():
+    import json
+    root = Path(__file__).resolve().parent.parent / 'config'
+    return json.loads((root / 'routing-policy.json').read_text())
+
+
+def load_context(configuration_root):
+    from .adapters import installed_adapters
+    root = Path(configuration_root)
+    registry = load_registry(root / 'provider-registry.json', trusted_adapters=installed_adapters())
+    catalogue = load_catalogue(root / 'model-catalogue.json', registry=registry)
+    return registry, catalogue
+
+
+class ProviderSequence(Sequence):
+    def __getitem__(self, index):
+        return tuple(installed_context()[0].providers)[index]
+
+    def __len__(self):
+        return len(installed_context()[0].providers)
+
+
+class ProviderPolicies(Mapping):
+    def __getitem__(self, provider):
+        return installed_context()[1].provider_policy[provider]['egress']
+
+    def __iter__(self):
+        return iter(installed_context()[1].provider_policy)
+
+    def __len__(self):
+        return len(installed_context()[1].provider_policy)
+
+
+def model_provider(model):
+    return installed_context()[1].provider_for_model(model)
+
+
+def model_belongs_to(model, provider):
+    registry, catalogue = installed_context()
+    return isinstance(model, str) and model in catalogue.models and catalogue.models[model]['provider'] == provider
+
+
+def selected_model(name):
+    return installed_context()[1].routes[name]
+
+
+def usage_fields(model):
+    registry, catalogue = installed_context()
+    return registry.adapters[catalogue.provider_for_model(model)].usage_fields
+
+
+def provider_adapter(provider):
+    return installed_context()[0].resolve_provider(provider)
+
+
+def verifier_role(provider):
+    # Family -> role policy is configuration, while catalogue ownership remains
+    # authoritative for the role id itself.
+    policy = installed_policy()
+    adapter = provider_adapter(provider)
+    roles = adapter.policy_roles(policy)
+    return roles['verification']

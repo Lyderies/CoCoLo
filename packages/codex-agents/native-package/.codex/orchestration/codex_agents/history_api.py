@@ -7,6 +7,8 @@ back to SQLite, and never retries an ambiguously delivered mutation automaticall
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 import base64
 import hashlib
 import re
@@ -326,7 +328,7 @@ def _validate_host_reference(result, binding, digest, *, verification):
     if (not _closed(result, {'binding', 'host_outcome_digest', 'provider', 'task_family', 'host_open_record_id',
                 'host_open_content_digest', 'result_digest', 'body_size', 'terminal_record_id', 'expires_at_ms'})
                 or result['binding'] != binding or result['host_outcome_digest'] != digest
-                or type(result['provider']) is not str or result['provider'] not in {'codex', 'claude'}
+                or type(result['provider']) is not str or result['provider'] not in CatalogueSet('providers')
                 or type(result['task_family']) is not str or result['task_family'] not in TASK_FAMILIES
                 or (result['task_family'] == 'verification') != verification
                 or not all(matches(result[n], _DIGEST) for n in ('result_digest', 'host_open_content_digest'))
@@ -480,7 +482,7 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
             raise HistoryError('history_invalid_response')
     elif operation == 'history.worker_reference':
         _validate_host_reference(result, request.payload['binding'], request.payload['host_outcome_digest'], verification=False)
-        if result['provider'] not in {'codex', 'claude'}:
+        if result['provider'] not in CatalogueSet('providers'):
             raise HistoryError('history_invalid_response')
     elif operation == 'history.record_host_open':
         if not _closed(result, {'record', 'metadata'}):

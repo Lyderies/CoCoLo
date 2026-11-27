@@ -7,6 +7,8 @@ and normal-client migration remain mandatory before production activation.
 """
 from __future__ import annotations
 
+from .installed_catalogue import model_provider
+
 from dataclasses import dataclass, replace
 import contextlib
 import os
@@ -1022,7 +1024,7 @@ class ResultPersistenceLane:
                                         selected.fenced, selected.reviewed, selected.terminal_state,
                                         selected.validation_reason,
                                         None if type(report) is not dict else report.get("client_diagnostics"))
-        provider = "claude" if assignment["model"].startswith("claude-") else "codex"
+        provider = model_provider(assignment["model"])
         if report is not None and (type(report) is not dict or report.get("provider") != provider
                                    or report.get("requested_model") != assignment["model"]):
             raise HistoryError("history_invalid_input")

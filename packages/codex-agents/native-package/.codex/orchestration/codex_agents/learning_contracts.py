@@ -6,6 +6,8 @@ and ingest time are assigned by the collector and are not fields a producer may 
 
 from __future__ import annotations
 
+from .contracts import CatalogueSet
+
 import hashlib
 import hmac
 import json
@@ -120,18 +122,7 @@ EVENT_CODES = {
     "repair",
     "escalation",
 }
-ROLES = {
-    "codex_agents_researcher",
-    "codex_agents_planner",
-    "codex_agents_implementation_worker",
-    "codex_agents_security_reviewer",
-    "codex_agents_verification_worker",
-    "claude_agents_researcher",
-    "claude_agents_planner",
-    "claude_agents_implementation_worker",
-    "claude_agents_security_reviewer",
-    "claude_agents_verification_worker",
-}
+ROLES = CatalogueSet('roles')
 TASK_FAMILIES = {
     "inventory",
     "research",
@@ -251,19 +242,7 @@ TARGET_CHANGE_PATHS = {
     "verification": {"verification.additional_checks"},
     "bounds": {"bounds.limits"},
 }
-SUPPORTED_MODELS = {
-    "gpt-5.6-luna",
-    "gpt-5.6-terra",
-    "gpt-5.6-sol",
-    "gpt-6-luna",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.1-terra",
-    "gpt-6-astra",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-    "claude-haiku-5-5",
-}
+SUPPORTED_MODELS = CatalogueSet('models')
 SUPPORTED_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra"}
 BOUND_KEYS = {
     "max_attempts",
@@ -419,21 +398,20 @@ def _enum(value: Any, choices: set[str], field: str, *, nullable: bool = False) 
 
 
 def provider_for_model(model: Any) -> str:
-    """Derive the provider from a model name; records never store it separately."""
-
-    if isinstance(model, str) and model.startswith("gpt-"):
-        return "codex"
-    if isinstance(model, str) and model.startswith("claude-"):
-        return "claude"
-    raise ContractError("model does not belong to a supported provider")
+    """Resolve explicit catalogue ownership; spelling carries no authority."""
+    from .installed_catalogue import installed_context
+    try:
+        return installed_context()[1].provider_for_model(model)
+    except ValueError as exc:
+        raise ContractError("model does not belong to a supported provider") from exc
 
 
 def provider_for_role(role: Any) -> str:
-    if isinstance(role, str) and role.startswith("codex_agents_"):
-        return "codex"
-    if isinstance(role, str) and role.startswith("claude_agents_"):
-        return "claude"
-    raise ContractError("role does not belong to a supported provider")
+    from .installed_catalogue import installed_context
+    try:
+        return installed_context()[1].provider_for_role(role)
+    except ValueError as exc:
+        raise ContractError("role does not belong to a supported provider") from exc
 
 
 def _provider_consistent(model: Any, role: Any, label: str) -> None:
@@ -1726,7 +1704,7 @@ def validate_learning_export(data: Any) -> dict[str, Any]:
     return data
 
 
-PROVIDER_NAMES = {"codex", "claude"}
+PROVIDER_NAMES = CatalogueSet('providers')
 PROVIDER_IDENTITY_FIELDS = {
     "schema_version", "record_type", "record_id", "provider", "account_fingerprint",
     "logged_in", "auth_method", "subscription_type", "plan_type", "client_path",

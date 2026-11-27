@@ -446,3 +446,24 @@ def status_run_usage(service_reply) -> dict:
 def _iso(milliseconds: int) -> str:
     import datetime
     return datetime.datetime.fromtimestamp(milliseconds / 1000, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def registered_usage_report(records, *, registry, catalogue):
+    """Report normalized adapter usage, preserving unknown counts and limits."""
+    providers = {}
+    fields = {'input_tokens', 'output_tokens', 'limit', 'reset_at_ms'}
+    for record in records:
+        provider = record['provider']
+        usage = registry.resolve_provider(provider).normalize_usage(record['raw'])
+        if (not isinstance(usage, dict) or usage.keys() != fields
+                or any(value is not None and (type(value) is not int or value < 0) for value in usage.values())):
+            raise ValueError(f'{provider}: malformed normalized usage')
+        if provider not in providers:
+            providers[provider] = dict(usage)
+        else:
+            aggregate = providers[provider]
+            for field in ('input_tokens', 'output_tokens'):
+                aggregate[field] = (None if aggregate[field] is None or usage[field] is None
+                                    else aggregate[field] + usage[field])
+            aggregate.update({key: usage[key] for key in ('limit', 'reset_at_ms')})
+    return {'providers': providers}

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -186,3 +187,36 @@ def parse_local_manifest(raw: bytes) -> tuple[Path, dict[str, str]]:
     if path_problem(record["interpreter"]) is not None:
         raise HookConfigError("the local install record names an unusable interpreter")
     return Path(record["interpreter"]), dict(record["files"])
+
+
+def registered_gate(route, effect, decision, *, now_ms, registry, catalogue):
+    """Validate a bound, fresh decision before entering an adapter gate transport."""
+    provider = route['provider']
+
+    def deny(code):
+        return {'decision': 'deny', 'reason_code': code, 'message': f'{provider}: {code}'}
+
+    fields = {'run_id', 'effect_id', 'request_digest'}
+    if (not isinstance(effect, dict) or effect.keys() != fields
+            or any(not isinstance(value, str) or not value for value in effect.values())
+            or re.fullmatch(r'[0-9a-f]{64}', effect['request_digest']) is None):
+        return deny('gate_effect_invalid')
+    if (not isinstance(decision, dict) or decision.keys() != fields | {'outcome', 'expires_at_ms'}
+            or decision['outcome'] != 'allow' or type(decision['expires_at_ms']) is not int
+            or type(now_ms) is not int or decision['expires_at_ms'] <= now_ms
+            or any(decision[field] != effect[field] for field in fields)):
+        return deny('gate_decision_invalid')
+    adapter = registry.pinned_adapter(route)
+    if route.get('mode') != 'contained-write' or not callable(getattr(adapter, 'gate', None)):
+        return deny('capability_unsupported')
+    try:
+        reply = adapter.gate(effect, decision, now_ms=now_ms)
+    except TimeoutError:
+        return deny('gate_timeout')
+    except Exception:
+        return deny('gate_failed')
+    if reply == {'decision': 'deny'}:
+        return deny('gate_refused')
+    if reply != {'decision': 'allow'}:
+        return deny('gate_transport_invalid')
+    return {'decision': 'allow'}

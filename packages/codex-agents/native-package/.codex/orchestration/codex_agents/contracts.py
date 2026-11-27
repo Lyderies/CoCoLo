@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+
+from collections.abc import Set
+
 import math
 import re
 from typing import Any
@@ -131,6 +134,37 @@ BOUND_FIELDS = {
     "timeout_seconds",
     "max_tool_calls",
 }
+
+
+class CatalogueSet(Set):
+    """A closed enum evaluated at use time, without import-time I/O."""
+    def __init__(self, kind, provider=None):
+        self.kind, self.provider = kind, provider
+
+    def _values(self):
+        from .installed_catalogue import installed_context
+        registry, catalogue = installed_context()
+        if self.kind == 'providers':
+            return registry.providers
+        if self.kind == 'hosts':
+            return registry.hosts
+        if self.kind == 'roles':
+            return catalogue.roles
+        return {name for name, model in catalogue.models.items()
+                if self.provider is None or model['provider'] == self.provider}
+
+    def __contains__(self, value):
+        return isinstance(value, str) and value in self._values()
+
+    def __iter__(self):
+        return iter(self._values())
+
+    def __len__(self):
+        return len(self._values())
+
+    @classmethod
+    def _from_iterable(cls, values):
+        return frozenset(values)
 
 
 class ContractError(ValueError):
@@ -278,7 +312,7 @@ def validate_task(data: Any, *, allow_unadjudicated_failures: bool = False) -> d
                 field="task.verification_for_provider",
             )
         if not isinstance(verification_for_provider, str) or (
-            verification_for_provider not in {"codex", "claude"}
+            verification_for_provider not in CatalogueSet('providers')
         ):
             raise ContractError(
                 "verification_for_provider is unsupported",
@@ -514,6 +548,7 @@ def validate_assignment_execution_limits(
     projected to a different unit or treated as an observed-event cutoff.
     """
 
+    from .installed_catalogue import provider_adapter
     if "execution_limits" not in assignment:
         return {}
     limits = _execution_limits_shape(assignment["execution_limits"])
@@ -522,7 +557,8 @@ def validate_assignment_execution_limits(
                             field="assignment.execution_limits.max_tool_calls")
     if not isinstance(route, dict):
         raise ContractError("route must be an object", field="route")
-    if route.get("provider") != "claude" or route.get("dispatch") != "bridge":
+    if (route.get("provider") not in CatalogueSet('providers')
+            or not provider_adapter(route["provider"]).explicit_model_turn_limits or route.get("dispatch") != "bridge"):
         raise ContractError("model-turn limits are unavailable for this route",
                             field="assignment.execution_limits.max_model_turns")
     for label, item in (("route", route), ("assignment", assignment)):
@@ -1205,9 +1241,10 @@ def effective_dispatch_limits(route: dict[str, Any], assignment: dict[str, Any])
 def effective_dispatch_bounds(route: dict[str, Any], assignment: dict[str, Any]) -> dict[str, Any]:
     """The same requested/effective unit report for preflight and dispatch."""
 
+    from .installed_catalogue import provider_adapter
     deadline, turns = effective_dispatch_limits(route, assignment)
-    claude = route.get("provider") == "claude" and route.get("dispatch") == "bridge"
-    codex = route.get("provider") == "codex" and route.get("dispatch") == "bridge"
+    claude = provider_adapter(route.get("provider")).explicit_model_turn_limits and route.get("dispatch") == "bridge"
+    codex = not provider_adapter(route.get("provider")).explicit_model_turn_limits and route.get("dispatch") == "bridge"
     explicit = assignment.get("execution_limits", {})
     return {
         "execution_limit_contract": "explicit" if explicit else "legacy",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import selected_model
+
 import base64
 import errno
 import hashlib
@@ -3324,7 +3326,7 @@ def apply_candidate_to_route(
                     "configuration"
                 )
             if (
-                after["model"] == "gpt-6-astra"
+                after["model"] == selected_model("hard_end_to_end")
                 and result.get("reason") != "hard_end_to_end_evidence"
             ):
                 raise ContractError(

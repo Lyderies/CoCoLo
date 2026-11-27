@@ -12,6 +12,8 @@ automatic retry or production client migration is enabled here.
 """
 from __future__ import annotations
 
+from .installed_catalogue import model_belongs_to
+
 from dataclasses import dataclass, replace
 import hashlib
 import math
@@ -129,7 +131,7 @@ def _decode_input(payload):
             or route.get("sandbox_mode") != "read-only" or permissions.get("network") is not False
             or permissions.get("mcps") or any(not item.endswith(":read") for item in permissions.get("filesystem", []))
             or route.get("model") not in SUPPORTED_MODELS
-            or not route["model"].startswith("gpt-" if provider == "codex" else "claude-")
+            or not model_belongs_to(route["model"], provider)
             or type(environment) is not dict or len(environment) > 256
             or any(type(k) is not str or type(v) is not str or len(k) > 256 or len(v) > 16_384
                    for k, v in environment.items()) or bridge.api_keys_present(environment)):

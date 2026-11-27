@@ -8,6 +8,8 @@ durations only, never task text, results or paths.
 
 from __future__ import annotations
 
+from .installed_catalogue import selected_model
+
 import re
 
 from .history_contracts import HistoryError, matches
@@ -183,7 +185,7 @@ def orchestration_report(history, orchestration_id, runtime_digest=None):
         statuses[str(outcome["status"])] = statuses.get(str(outcome["status"]), 0) + 1
         repairs += int(outcome["repairs"])
         no_progress += int(outcome["no_progress_events"])
-        astra += int(outcome["model"] == "gpt-6-astra")
+        astra += int(outcome["model"] == selected_model("hard_end_to_end"))
         for field in usage_fields:
             value = outcome["usage"][field]
             if value is None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import selected_model
+
 from .store_fence import StoreFence, EPOCH_SCHEMA, FENCE_MESSAGE
 from . import takeover_schema
 
@@ -6070,7 +6072,7 @@ class LearningLedger:
             status_counts[status] = status_counts.get(status, 0) + 1
             repairs += int(outcome["repairs"])
             no_progress += int(outcome["no_progress_events"])
-            astra_runs += int(outcome["model"] == "gpt-6-astra")
+            astra_runs += int(outcome["model"] == selected_model("hard_end_to_end"))
             for field in usage_fields:
                 value = outcome["usage"][field]
                 if value is None:
