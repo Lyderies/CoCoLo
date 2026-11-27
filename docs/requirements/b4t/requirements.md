@@ -7,6 +7,7 @@ The source is accepted design Draft 2 (decision 326), its fix round and final fi
 | RS-B-B4t-0 | Update with a child running proceeds; lost settlement, retained committed custody and phase recovery; all other preflight refusals write nothing. |
 | RS-B-B4t-1 | No idle wait or manual stop for a verified predecessor. |
 | RS-B-B4t-2 | Committed results and open/paused orchestrations stay recordable under current authority. |
+| RS-B-B4t-2.1 | After a service hand-over (an update's takeover or any restart of the project service), a result committed before it is recorded and rechecked on the successor as the primary records it (no route given), with the same admission and never a second; its owner is proven from the project store's durable records, so another host class and a run the store never held are still refused. (decision 481, 0.8.75 e2e L12.3) |
 | RS-B-B4t-3 | Proven predecessor exit before adoption; lifetime lock and epoch fence; schema and version floor prevent reopen. |
 | RS-B-B4t-4 | Updated project's running children end lost; other work follows D2.5 and other projects survive. |
 | RS-B-B4t-5 | One recording or settlement effect per binding across versions and retries. |
