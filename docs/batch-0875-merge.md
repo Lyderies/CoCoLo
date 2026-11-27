@@ -15,3 +15,16 @@ Conflicts (all five were additive on both sides; both sides kept):
   requirement and check S13h added is present in the regenerated catalogue.
 
 ## 2. fix/0875-setup-warn (5866a9de)
+
+No conflicts (clean automatic merge). Catalogue regenerated after the merge.
+
+Found after the merge (not a conflict): the new runtime file codex_agents/setup_command.py was not in
+runtime_files.RUNTIME_FILES, so codex:tests.test_runtime_release failed; it is registered there (the runtime digest
+therefore includes it).
+
+## 3. Bump to 0.8.75
+
+VERSION 0.8.75; runtime-releases 0.8.74 stays 0cfa25cd's digest eda62cec... (installed), 0.8.75 = f12a9b38...;
+claude-agents previous-releases gets 0.8.74 (source 0cfa25cd, same bundle eb34209d); takeover floor 0.8.75
+(test_b4t_takeover_store); native predecessor proof target 0.8.75 (test_b4t_native_p69, fixtures README);
+CHANGELOG entry; catalogue regenerated twice (byte-identical), stale 0.8.74-floor test names replaced.

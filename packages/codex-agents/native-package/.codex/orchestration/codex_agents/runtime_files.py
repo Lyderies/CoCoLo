@@ -221,6 +221,7 @@ RUNTIME_FILES = (
     "codex_agents/service_record.py",
     "codex_agents/service_transport.py",
     "codex_agents/session_guard.py",
+    "codex_agents/setup_command.py",
     "codex_agents/shutdown_watchdog.py",
     "codex_agents/signature_execution.py",
     "codex_agents/signature_input_wire.py",
