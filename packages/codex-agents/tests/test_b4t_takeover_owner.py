@@ -231,6 +231,7 @@ class OwnerIntegrationTests(unittest.TestCase):
         wizard.project, wizard.t = '/project', mock.Mock()
         wizard.takeover_plan = dict(takeover='planned', children=1, service_version='0.8.66', records_upgrade=True)
         wizard.ledger_upgrade_approved, wizard.takeover_active = False, False
+        wizard.install_exists = False  # S13H-U2 prepares the verified bytecode only for an existing install; not under test here
         wizard.approve_ledger_upgrade = mock.Mock(return_value=True)
         wizard.last_reply = dict(ready=True, takeover=True, phase='account_done', predecessor_version='0.8.66',
                                   successor_version='0.8.67', runs=1, lost=1, finished_kept=2, killed=False,
@@ -275,6 +276,7 @@ class OwnerIntegrationTests(unittest.TestCase):
         wizard.project, wizard.t = '/project', mock.Mock()
         wizard.takeover_plan = dict(takeover='planned', children=1, service_version='0.8.66', records_upgrade=True)
         wizard.ledger_upgrade_approved, wizard.takeover_active = False, False
+        wizard.install_exists = False  # S13H-U2 prepares the verified bytecode only for an existing install; not under test here
         wizard.approve_ledger_upgrade = mock.Mock(return_value=False)
         wizard.run_owner_cli = mock.Mock(return_value=2)
         wizard.forget_refused, wizard.begin_step = mock.Mock(), mock.Mock()
