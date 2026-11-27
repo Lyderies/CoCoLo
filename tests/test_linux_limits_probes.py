@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -39,31 +40,81 @@ class ProbeCommandTests(unittest.TestCase):
         return subprocess.run([sys.executable, "-B", "-c", source, *arguments], capture_output=True, text=True,
                               timeout=60, stdin=subprocess.DEVNULL)
 
+    def released(self, folder):
+        """The host's side of the handshake done up front: go and release already there."""
+        for name in ("go", "release"):
+            Path(folder, name).write_text("1\n")
+
+    def wait_for(self, path, process, seconds=20):
+        deadline = time.monotonic() + seconds
+        while not path.exists():
+            self.assertIsNone(process.poll(), f"the probe ended before writing {path.name}")
+            self.assertLess(time.monotonic(), deadline, f"no {path.name} within {seconds} s")
+            time.sleep(0.02)
+
+    def assert_handshake(self, source, target, signal):
+        """ready -> (nothing happens until go) -> result + signal -> (held, no timeout) -> ends only on release."""
+        with tempfile.TemporaryDirectory() as folder:
+            process = subprocess.Popen([sys.executable, "-B", "-c", source, folder, target], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                self.wait_for(Path(folder, "ready"), process)
+                time.sleep(0.3)
+                self.assertEqual({"ready"}, set(os.listdir(folder)) - {"ready.tmp"}, "the load started before go")
+                Path(folder, "go").write_text("1\n")
+                self.wait_for(Path(folder, signal), process)
+                self.assertTrue(Path(folder, "result.txt").exists(), "the signal came before the result")
+                time.sleep(1.0)
+                self.assertIsNone(process.poll(), "the probe stopped holding before the release")
+                Path(folder, "release").write_text("1\n")
+                self.assertEqual(0, process.wait(timeout=20))
+                return Path(folder, "result.txt").read_text().strip()
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+                process.stderr.close()
+
     @requirements("S29a-1")
     def test_S29a_1_memory_probe_reports_done_when_nothing_stops_it(self):
         with tempfile.TemporaryDirectory() as folder:
             result = Path(folder, "result.txt")
-            done = self.run_probe(llc.MEMORY_PROBE, str(result), "16")
+            self.released(folder)
+            done = self.run_probe(llc.MEMORY_PROBE, folder, "16")
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual("done 16", result.read_text().strip())
             self.assertEqual("unenforced", llc.interpret("memory", outcome(result=result.read_text(), exit_code=0)).status)
+
+    @requirements("S29a-1")
+    def test_S29a_1_memory_probe_reports_the_childs_kill_signal_and_progress(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.released(folder)
+            # The allocating child is SIGKILLed on its third chunk, as an out-of-memory kill would do.
+            patch = ("import builtins, os\nreal = builtins.bytearray\ncalls = [0]\n"
+                     "def chunk(size):\n    calls[0] += 1\n"
+                     "    if calls[0] > 2:\n        os.kill(os.getpid(), 9)\n    return real(size)\n"
+                     "builtins.bytearray = chunk\n")
+            done = self.run_probe(patch + llc.MEMORY_PROBE, folder, "64")
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertEqual("killed signal=9 mib=8", Path(folder, "result.txt").read_text().strip())
+
+    @requirements("S29a-1")
+    def test_S29a_1_memory_probe_allocates_only_after_go_and_holds_until_released(self):
+        self.assertEqual("done 8", self.assert_handshake(llc.MEMORY_PROBE, "8", "finished"))
 
     @requirements("S29a-2")
     def test_S29a_2_pids_probe_reports_its_count_and_no_error_when_nothing_stops_it(self):
         with tempfile.TemporaryDirectory() as folder:
             result = Path(folder, "result.txt")
-            done = self.run_probe(llc.PIDS_PROBE, str(result), "3")
+            self.released(folder)
+            done = self.run_probe(llc.PIDS_PROBE, folder, "3")
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual("count=3 error=", result.read_text().strip())
 
     @requirements("S29a-2")
-    def test_S29a_2_pids_probe_in_hold_mode_waits_for_the_release_file_then_ends(self):
-        with tempfile.TemporaryDirectory() as folder:
-            result, release = Path(folder, "result.txt"), Path(folder, "release")
-            release.write_text("1")  # already released: the probe must not wait the full 30 s
-            done = self.run_probe(llc.PIDS_PROBE, str(result), "2", "hold", str(release))
-            self.assertEqual(0, done.returncode, done.stderr)
-            self.assertEqual("count=2 error=", result.read_text().strip())
+    def test_S29a_2_pids_probe_forks_only_after_go_and_holds_its_children_until_released(self):
+        self.assertEqual("count=3 error=", self.assert_handshake(llc.PIDS_PROBE, "3", "saturated"))
+        self.assertNotIn("range(300)", llc.PIDS_PROBE)  # no timed wait: the host releases it
 
     @requirements("S29a-3")
     def test_S29a_3_disk_probe_reports_bytes_written_and_no_error_when_nothing_stops_it(self):

@@ -44,9 +44,7 @@ Three false passes fixed, each reproduced red first (`red-round2.txt`: 5 failure
   `pids.current` == cap, existing tasks >= 1, children >= 1 and a `max` event.
 - disk: the probe reports mount type, capacity, available space and bytes written; needs tmpfs, capacity == cap and writes
   reaching the available space before ENOSPC (zero progress fails).
-- Actions are still pinned by version tag, not commit SHA: no pinned workflow exists in the repo and no network was used.
-  OWNER STEP (needs network): resolve the SHAs (`gh api repos/actions/checkout/git/ref/tags/v7.0.1` etc. for checkout v7.0.1,
-  setup-python v7.0.0, upload-artifact v7.0.2) and pin the `linux-limits` job's `uses:` lines (the other jobs use the same tags).
+- Actions pinning: done in round 3 (below).
 - tmpfs start-time read-back recorded as a product follow-up for S20/S26 in `docs/requirements/s29a.md`.
 Still unobserved: the real ubuntu-24.04 run (delegation step, image pull, and whether the cgroup is readable at the host path
 `/sys/fs/cgroup<CgroupPath>` for the oom_kill/pids reads after a rootless start).
@@ -54,3 +52,31 @@ Still unobserved: the real ubuntu-24.04 run (delegation step, image pull, and wh
 ## Findings for the primary
 - Disk (tmpfs) cap has no start-time read-back in `ContainerRuntime._start_checks`: see the follow-up in `docs/requirements/s29a.md`.
 - `git` in the "Linux CI image" is the runner's git (`git --version` on the host); the child image recipe is S20.
+
+## Round 3 (confirm NOT-READY on 02eae4ce): every claim needs positive, attributable, readable evidence
+Red first (`red-round3.txt`): the confirm's four payloads give an overall PASS on 02eae4ce (mib 40 + OOMKilled +
+unreadable cgroup through RealEnv; oom_kill=1 from a global OOM; count=1 current=32 max=1; tmpfs avail=4096 written=0);
+the new tests cannot build on 02eae4ce, its probes fail 5 probe tests and its workflow fails the SHA-pin test.
+- Evidence: `CgroupEvidence` is read on the host from the capped cgroup = the shallowest level at or below the
+  container's `CgroupPath` whose `memory.max` / `pids.max` equals the cap (`find_capped`). Events are summed over that
+  cgroup's subtree (kernel 6.8 counts a pids event in the forking leaf, newer kernels at the limit). Missing container
+  path, counters from outside it, a limit that is not the cap, or any unreadable value -> "unknown" -> FAIL.
+- Live handshake (`_HANDSHAKE`, `CgroupWatch`): probe writes `ready` -> host reads the baseline, writes `go` -> probe's
+  load, `result.txt`, then `finished`/`saturated` -> host reads again (children still alive), writes `release` -> probe
+  ends. No timed wait in the probes; the host's 120 s deadline and `runtime.stop` end a stuck probe (-> error -> FAIL).
+- Memory: the probe's child (oom_score_adj 1000) allocates; the first process reports `killed signal=9 mib=N`. Enforced
+  only with SIGKILL + `oom_kill` AND `oom` rising in the capped cgroup (global OOM raises only oom_kill) + memory.peak
+  (else max sampled memory.current) within 4 MiB below the cap; above the cap -> unenforced. OOMKilled is reported only.
+  Half-cap progress heuristic dropped.
+- Pids: pids.max == cap, pids.events max rose from the baseline, pids.current at saturation == cap == tasks before +
+  children forked (>= 1 each).
+- Disk: zero bytes written fails explicitly ("no bytes ... zero progress"), then written >= avail - one page.
+- CI: the `linux-limits` job's actions are pinned to commit SHAs with the tag as a comment: checkout 3d3c42e5 (v7.0.1),
+  setup-python 5fda3b95 (v7.0.0), upload-artifact cf430e03 (v7.0.2). The job uses no download-artifact, so that pin
+  (37930b1c, v7.0.0) has nowhere to go. All OTHER jobs remain tag-pinned (owner choice: they carry the required checks).
+- Green: 4 modules (`root:test_linux_limits_check`, `root:test_linux_limits_probes`, `root:test_generate_test_metadata`,
+  `root:test_ci_stages`) 66 tests, `metadata_errors: []`, `requirement_failures: []`, 17 s wall; catalogue regenerated
+  twice byte-identical; `ruff check .` clean.
+Still unobserved on a real ubuntu-24.04 run: whether the host can read `/sys/fs/cgroup<CgroupPath>` (memory.events,
+memory.peak, pids.*) for a rootless container, and whether the scope sets `memory.oom.group=1` (then the whole
+container is killed, no result is written and memory fails closed as "unknown"; adjust the probe if so).

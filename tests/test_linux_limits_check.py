@@ -37,9 +37,36 @@ def tmpfs(total, avail, written, error, fstype="tmpfs"):
     return f"fstype={fstype} total={total} avail={avail} written={written} error={error}"
 
 
+# The container's own cgroup as podman reports it (State.CgroupPath) and crun's leaf below it.
+CONTAINER = "/user.slice/user-1001.slice/user-session.slice/libpod-0123abcd.scope"
+
+
+def memory_evidence(**changes):
+    """What the host reads from the capped cgroup around an out-of-memory kill caused by the cap."""
+    values = dict(path=CONTAINER, limit=llc.MEMORY_CAP_BYTES, before={"max": 0, "oom": 0, "oom_kill": 0},
+                  after={"max": 14, "oom": 1, "oom_kill": 1}, usage_peak=llc.MEMORY_CAP_BYTES)
+    return llc.CgroupEvidence(**{**values, **changes})
+
+
+def pids_evidence(**changes):
+    """What the host reads from the capped cgroup before the forks and while the children are held."""
+    values = dict(path=CONTAINER, limit=llc.PIDS_CAP, before={"max": 0}, after={"max": 3}, tasks_before=1,
+                  tasks_saturated=llc.PIDS_CAP)
+    return llc.CgroupEvidence(**{**values, **changes})
+
+
+def memory_outcome(result="killed signal=9 mib=56", **changes):
+    return outcome(result=result, exit_code=0, oom_killed=False, cgroup_path=CONTAINER,
+                   cgroup=memory_evidence(**changes))
+
+
+def pids_outcome(result="count=31 error=EAGAIN", **changes):
+    return outcome(result=result, exit_code=0, cgroup_path=CONTAINER, cgroup=pids_evidence(**changes))
+
+
 ENFORCED = {
-    "memory": outcome(result="mib 60", exit_code=137, oom_killed=True, oom_kill_events=1),
-    "pids": outcome(result="count=30 error=EAGAIN", exit_code=0, pids_current=32, pids_max_events=3),
+    "memory": memory_outcome(),
+    "pids": pids_outcome(),
     "disk": outcome(result=tmpfs(8 * MIB, 8 * MIB, 8 * MIB, "ENOSPC"), exit_code=0),
 }
 NOT_ENFORCED = {
@@ -96,9 +123,12 @@ class CapInterpretationTests(unittest.TestCase):
     @requirements("S29a-1")
     def test_S29a_1_memory_killed_past_the_cap_is_enforced(self):
         self.assertEqual("enforced", llc.interpret("memory", ENFORCED["memory"]).status)
-        # The cgroup's own memory.events count is evidence too, with or without podman's OOMKilled flag.
-        by_events = outcome(result="mib 48", exit_code=137, oom_killed=False, oom_kill_events=1)
+        # The capped cgroup's own memory.events is the evidence, with or without podman's OOMKilled flag (the probe's
+        # allocating child is killed, not the container's first process); OOMKilled alone is not.
+        by_events = memory_outcome(result="killed signal=9 mib=48")
         self.assertEqual("enforced", llc.interpret("memory", by_events).status)
+        flag_only = outcome(result="killed signal=9 mib=48", exit_code=137, oom_killed=True, cgroup_path=CONTAINER)
+        self.assertEqual("unknown", llc.interpret("memory", flag_only).status)
 
     @requirements("S29a-1")
     def test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced(self):
@@ -119,7 +149,7 @@ class CapInterpretationTests(unittest.TestCase):
     @requirements("S29a-2")
     def test_S29a_2_pids_forks_past_the_cap_are_unenforced(self):
         self.assertEqual("unenforced", llc.interpret("pids", NOT_ENFORCED["pids"]).status)
-        self.assertEqual("unenforced", llc.interpret("pids", outcome(result=f"count={llc.PIDS_CAP + 40} error=EAGAIN", pids_current=llc.PIDS_CAP + 41, pids_max_events=1)).status)
+        self.assertEqual("unenforced", llc.interpret("pids", pids_outcome(result=f"count={llc.PIDS_CAP + 40} error=EAGAIN", tasks_saturated=llc.PIDS_CAP + 41)).status)
 
     @requirements("S29a-2")
     def test_S29a_2_pids_refusal_and_unreadable_results(self):
@@ -140,26 +170,29 @@ class CapInterpretationTests(unittest.TestCase):
 
     @requirements("S29a-1")
     def test_S29a_1_memory_needs_progress_near_the_cap(self):
-        base = dict(exit_code=137, oom_killed=True, oom_kill_events=1)
-        self.assertEqual("unknown", llc.interpret("memory", outcome(result="mib 4", **base)).status)
-        self.assertEqual("unknown", llc.interpret("memory", outcome(result="", **base)).status)
-        self.assertEqual("unenforced", llc.interpret("memory", outcome(result="mib 200", **base)).status)
-        self.assertEqual("unknown", llc.interpret("memory", outcome(result="mib 60", exit_code=137,
-                                                                     oom_killed=None, oom_kill_events=0)).status)
+        # Round 3: "near the cap" is the capped cgroup's measured usage (memory.peak), not the probe's own progress
+        # count (interpreter and page-cache charges make a legitimate kill below half the target possible).
+        self.assertEqual("enforced", llc.interpret("memory", memory_outcome(result="killed signal=9 mib=4")).status)
+        self.assertEqual("unknown", llc.interpret("memory", memory_outcome(result="")).status)
+        self.assertEqual("unenforced", llc.interpret("memory", memory_outcome(result="killed signal=9 mib=200")).status)
+        self.assertEqual("unknown", llc.interpret("memory", memory_outcome(after={"max": 0, "oom": 0,
+                                                                                  "oom_kill": 0})).status)
+        self.assertEqual("unknown", llc.interpret("memory", memory_outcome(usage_peak=8 * MIB)).status)
 
     @requirements("S29a-2")
     def test_S29a_2_pids_must_saturate_at_the_cap_counting_existing_tasks_and_raise_pids_events(self):
         result = "count=30 error=EAGAIN"
-        cases = {  # (pids.current, pids.events max) -> status
-            (32, 1): "enforced",       # 2 existing tasks + 30 forked = the cap
-            (31, 1): "unknown",        # stopped below the cap: something else refused the fork
-            (32, 0): "unknown",        # at the cap but the cgroup never counted a max event
-            (35, 1): "unenforced",     # more tasks than the cap
-            (30, 1): "unknown",        # no existing task at all: not this cgroup's accounting
+        cases = {  # (pids.current at saturation, pids.events max rise, pids.current before the forks) -> status
+            (32, 1, 2): "enforced",       # 2 existing tasks + 30 forked = the cap
+            (31, 1, 1): "unknown",        # stopped below the cap: something else refused the fork
+            (32, 0, 2): "unknown",        # at the cap but the cgroup never counted a max event
+            (35, 1, 5): "unenforced",     # more tasks than the cap
+            (30, 1, 0): "unknown",        # no existing task at all: not this cgroup's accounting
         }
-        for (current, events), status in cases.items():
+        for (current, events, existing), status in cases.items():
             with self.subTest(current=current, events=events):
-                found = outcome(result=result, pids_current=current, pids_max_events=events)
+                found = pids_outcome(result=result, tasks_saturated=current, after={"max": events},
+                                     tasks_before=existing)
                 self.assertEqual(status, llc.interpret("pids", found).status, (current, events))
         self.assertEqual("unknown", llc.interpret("pids", outcome(result=result)).status)
 
@@ -353,6 +386,85 @@ class ReviewRound2FalsePassTests(unittest.TestCase):
         self.assertEqual(1, code, text)
 
 
+class ReviewRound3FalsePassTests(unittest.TestCase):
+    """Codex confirm of 02eae4ce: four results that still passed overall without attributable evidence."""
+
+    def assert_fails(self, cap, found):
+        self.assertNotEqual("enforced", llc.interpret(cap, found).status)
+        code, text, report = run_main(FakeEnv(caps={**ENFORCED, cap: found}), "--require-enforced")
+        self.assertEqual(1, code, text)
+        self.assertTrue(any(failure.startswith(cap + ":") for failure in report["failures"]), report["failures"])
+
+    @requirements("S29a-1")
+    def test_S29a_1_oom_killed_with_unreadable_cgroup_files_is_not_a_memory_pass(self):
+        for result in ("mib 40", "killed signal=9 mib=40"):
+            with self.subTest(result=result):
+                self.assert_fails("memory", outcome(result=result, exit_code=137, oom_killed=True))
+                self.assert_fails("memory", outcome(result=result, exit_code=137, oom_killed=True,
+                                                    cgroup_path=CONTAINER))
+        unreadable = dict(before=None, after=None, usage_peak=None)
+        for field in unreadable:
+            with self.subTest(unreadable=field):
+                self.assert_fails("memory", memory_outcome(**{field: None}))
+        self.assert_fails("memory", memory_outcome(limit=None))
+
+    @requirements("S29a-1")
+    def test_S29a_1_oom_kill_from_a_global_oom_or_counted_in_a_parent_is_not_a_memory_pass(self):
+        # A global OOM kill counts oom_kill but no memcg limit event (oom): the cap did not cause it.
+        self.assert_fails("memory", memory_outcome(after={"max": 0, "oom": 0, "oom_kill": 1}))
+        # The rise was read in a parent of the container's cgroup, not in it.
+        parent = CONTAINER.rsplit("/", 1)[0]
+        self.assert_fails("memory", memory_outcome(path=parent))
+        self.assert_fails("memory", memory_outcome(path=CONTAINER + "-other.scope"))
+        # The counters of a cgroup whose limit is not the configured cap.
+        self.assert_fails("memory", memory_outcome(limit=2 * llc.MEMORY_CAP_BYTES))
+        # No rise: the same counts before and after.
+        self.assert_fails("memory", memory_outcome(before={"max": 14, "oom": 1, "oom_kill": 1}))
+
+    @requirements("S29a-1")
+    def test_S29a_1_memory_peak_must_reach_the_cap(self):
+        self.assert_fails("memory", memory_outcome(usage_peak=llc.MEMORY_CAP_BYTES // 2))
+        self.assertEqual("unenforced", llc.interpret("memory", memory_outcome(
+            usage_peak=llc.MEMORY_CAP_BYTES + 8 * MIB)).status)
+        self.assert_fails("memory", memory_outcome(result="killed signal=15 mib=56"))
+
+    @requirements("S29a-2")
+    def test_S29a_2_count_1_current_32_without_an_event_rise_is_not_a_pids_pass(self):
+        # The confirm's payload: count=1, current=32, max=1, now with the baseline the host reads before the forks.
+        self.assert_fails("pids", pids_outcome(result="count=1 error=EAGAIN", before={"max": 1}, after={"max": 1},
+                                               tasks_before=31))
+        # Without a baseline there is no rise to see.
+        self.assert_fails("pids", pids_outcome(result="count=1 error=EAGAIN", before=None, after={"max": 1},
+                                               tasks_before=None))
+        # A rise, but the cgroup's tasks do not add up to the existing ones plus the probe's children.
+        self.assert_fails("pids", pids_outcome(result="count=1 error=EAGAIN", tasks_before=2))
+        # The limit read from the cgroup is not the configured cap, or the counters are a parent's.
+        self.assert_fails("pids", pids_outcome(limit=64))
+        self.assert_fails("pids", pids_outcome(path=CONTAINER.rsplit("/", 1)[0]))
+        self.assert_fails("pids", pids_outcome(tasks_saturated=None))
+
+    @requirements("S29a-3")
+    def test_S29a_3_zero_bytes_written_on_a_nearly_full_tmpfs_is_not_a_disk_pass(self):
+        found = outcome(result=tmpfs(8 * MIB, 4096, 0, "ENOSPC"))
+        self.assert_fails("disk", found)
+        self.assertIn("no bytes", llc.interpret("disk", found).detail)
+
+    @requirements("S29a-1")
+    def test_S29a_1_mib_40_oom_killed_with_an_unreadable_cgroup_through_real_env(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        cr = FakeRuntimeModule(result="mib 40\n")
+        cr.cgroup_path = "/gone.scope"
+        env = object.__new__(llc.RealEnv)
+        env.cr, env.image, env.folder = cr, "img:1", Path(folder.name).resolve()
+        env.seccomp, env.runner = env.folder / "seccomp.json", FakeRunner({"Status": "exited", "ExitCode": 137,
+                                                                          "OOMKilled": True})
+        env.host = cr.LocalHostFiles()
+        with mock.patch.object(llc, "CGROUP_ROOT", str(env.folder / "sys")):
+            found = env.run_cap("memory")
+        self.assert_fails("memory", found)
+
+
 class FakeRuntimeModule:
     """Stands in for the product's container_runtime module so RealEnv's own logic runs without podman."""
 
@@ -445,36 +557,119 @@ class RealEnvLogicTests(unittest.TestCase):
                 self.assertFalse(Path(cr.specs[0].workspace).exists())
                 self.assertTrue(cr.specs[0].workspace_writable)
 
+    def cgroup(self, relative, **files):
+        folder = self.folder / "sys" / relative.lstrip("/")
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            Path(folder, name.replace("_", ".")).write_text(text)
+        return folder
+
+    def simulated(self, cr, env, signal, load):
+        """Play the probe's side of the handshake from inside the fake container (one step per inspect)."""
+        steps = []
+
+        def step():
+            workspace = Path(cr.workspace)
+            if not steps:
+                (workspace / "ready").write_text("1\n")
+                steps.append("ready")
+            elif steps[-1] == "ready" and (workspace / "go").exists():
+                load()  # the probe's load runs only after the host has read the baseline and said go
+                (workspace / signal).write_text("1\n")
+                steps.append("held")
+            elif steps[-1] == "held" and (workspace / "release").exists():
+                import shutil  # noqa: PLC0415
+
+                shutil.rmtree(self.folder / "sys" / CONTAINER.lstrip("/"))  # the cgroup goes with the container
+                env.runner.state = {"Status": "exited", "ExitCode": 0, "OOMKilled": False}
+                steps.append("released")
+
+        env.runner.on_inspect = step
+        return steps
+
     @requirements("S29a-1")
-    def test_S29a_1_the_memory_probe_reads_the_capped_cgroups_oom_kill_count_while_it_runs(self):
-        cgroup = self.folder / "sys" / "machine.slice" / "scope"
-        (cgroup / "container").mkdir(parents=True)
-        (cgroup / "container" / "memory.events").write_text("low 0\nhigh 0\nmax 9\noom 1\noom_kill 1\n")
-        cr = FakeRuntimeModule(result="mib 60\n")
-        cr.cgroup_path = "/machine.slice/scope"
-        env = self.env(cr, {"Status": "exited", "ExitCode": 137, "OOMKilled": False})
-        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")):
+    def test_S29a_1_the_memory_probe_reads_the_capped_cgroup_before_and_after_the_kill_through_a_live_handshake(self):
+        # A parent cgroup outside the container with its own oom_kill count: never read.
+        self.cgroup("/user.slice", **{"memory_events": "oom 9\noom_kill 9\n", "memory_max": "max\n"})
+        scope = self.cgroup(CONTAINER, memory_max=f"{llc.MEMORY_CAP_BYTES}\n",
+                            memory_events="low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+                            memory_peak="9000000\n", memory_current="9000000\n")
+        self.cgroup(CONTAINER + "/container", memory_max="max\n")
+        cr = FakeRuntimeModule()
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "running"})
+
+        def load():
+            (scope / "memory.events").write_text("low 0\nhigh 0\nmax 17\noom 1\noom_kill 1\noom_group_kill 0\n")
+            (scope / "memory.peak").write_text(f"{llc.MEMORY_CAP_BYTES}\n")
+            Path(cr.workspace, "result.txt").write_text("killed signal=9 mib=56\n")
+
+        steps = self.simulated(cr, env, "finished", load)
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")), mock.patch("time.sleep", lambda s: None):
             result = env.run_cap("memory")
-        self.assertEqual((1, False), (result.oom_kill_events, result.oom_killed))
+        self.assertEqual(["ready", "held", "released"], steps)
+        self.assertEqual(CONTAINER, result.cgroup_path)
+        self.assertEqual(CONTAINER, result.cgroup.path)
+        self.assertEqual(llc.MEMORY_CAP_BYTES, result.cgroup.limit)
+        self.assertEqual((0, 0), (result.cgroup.before["oom"], result.cgroup.before["oom_kill"]))
+        self.assertEqual((1, 1), (result.cgroup.after["oom"], result.cgroup.after["oom_kill"]))
+        self.assertEqual(llc.MEMORY_CAP_BYTES, result.cgroup.usage_peak)
+        self.assertEqual("enforced", llc.interpret("memory", result).status)
+        self.assertEqual(("python3", "-c", llc.MEMORY_PROBE, "/workspace"), tuple(cr.specs[0].command[:4]))
+
+    @requirements("S29a-1")
+    def test_S29a_1_the_capped_cgroup_is_the_level_that_carries_the_cap(self):
+        self.cgroup(CONTAINER, memory_max="max\n", memory_events="oom 0\noom_kill 0\n")
+        leaf = self.cgroup(CONTAINER + "/container", memory_max=f"{llc.MEMORY_CAP_BYTES}\n",
+                           memory_events="oom 0\noom_kill 0\n")
+        cr = FakeRuntimeModule()
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "running"})
+
+        def load():
+            (leaf / "memory.events").write_text("max 3\noom 1\noom_kill 1\n")
+            (leaf / "memory.peak").write_text(f"{llc.MEMORY_CAP_BYTES - 4096}\n")
+            Path(cr.workspace, "result.txt").write_text("killed signal=9 mib=52\n")
+
+        self.simulated(cr, env, "finished", load)
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")), mock.patch("time.sleep", lambda s: None):
+            result = env.run_cap("memory")
+        self.assertEqual(CONTAINER + "/container", result.cgroup.path)
         self.assertEqual("enforced", llc.interpret("memory", result).status)
 
     @requirements("S29a-2")
     def test_S29a_2_the_pids_probe_is_released_only_after_the_cgroup_was_read_at_saturation(self):
-        cgroup = self.folder / "sys" / "scope"
-        cgroup.mkdir(parents=True)
-        (cgroup / "pids.current").write_text("32\n")
-        (cgroup / "pids.events").write_text("max 4\n")
-        cr = FakeRuntimeModule(result="count=30 error=EAGAIN\n")
-        cr.cgroup_path = "/scope"
-        env = self.env(cr, {"Status": "exited", "ExitCode": 0})
-        released = []
-        env.runner.on_inspect = lambda: released.append(Path(cr.workspace, "release").exists())
-        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")):
+        scope = self.cgroup(CONTAINER, pids_max=f"{llc.PIDS_CAP}\n", pids_current="1\n", pids_events="max 0\n")
+        leaf = self.cgroup(CONTAINER + "/container", pids_max="max\n", pids_current="1\n", pids_events="max 0\n")
+        cr = FakeRuntimeModule()
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "running"})
+
+        def load():
+            (scope / "pids.current").write_text(f"{llc.PIDS_CAP}\n")
+            (leaf / "pids.events").write_text("max 4\n")  # kernel 6.8 counts the event in the forking cgroup
+            Path(cr.workspace, "result.txt").write_text(f"count={llc.PIDS_CAP - 1} error=EAGAIN\n")
+
+        steps = self.simulated(cr, env, "saturated", load)
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")), mock.patch("time.sleep", lambda s: None):
             result = env.run_cap("pids")
-        self.assertEqual((32, 4), (result.pids_current, result.pids_max_events))
-        self.assertEqual([True], released)
+        self.assertEqual(["ready", "held", "released"], steps)
+        evidence = result.cgroup
+        self.assertEqual((CONTAINER, llc.PIDS_CAP, 1, llc.PIDS_CAP), (evidence.path, evidence.limit,
+                                                                       evidence.tasks_before, evidence.tasks_saturated))
+        self.assertEqual(({"max": 0}, {"max": 4}), (evidence.before, evidence.after))
         self.assertEqual("enforced", llc.interpret("pids", result).status)
-        self.assertEqual("hold", cr.specs[0].command[5])
+        self.assertEqual(("python3", "-c", llc.PIDS_PROBE, "/workspace"), tuple(cr.specs[0].command[:4]))
+
+    @requirements("S29a-1", "S29a-2")
+    def test_S29a_1_a_probe_that_never_says_ready_leaves_no_cgroup_evidence(self):
+        cr = FakeRuntimeModule(result="killed signal=9 mib=40\n")
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "exited", "ExitCode": 137, "OOMKilled": True})
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")):
+            result = env.run_cap("memory")
+        self.assertIsNone(result.cgroup)
+        self.assertEqual("unknown", llc.interpret("memory", result).status)
 
     @requirements("S29a-2")
     def test_S29a_2_read_counter_sums_the_tree_and_reports_nothing_when_unreadable(self):
@@ -539,6 +734,21 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("git --version", job)
         self.assertNotIn("sudo podman", job)  # rootless: podman never runs as root
         self.assertNotIn("continue-on-error", job)
+
+    @requirements("S29a-8")
+    def test_S29a_8_the_linux_limits_job_pins_its_actions_to_commit_shas(self):
+        pins = {"actions/checkout": ("3d3c42e5aac5ba805825da76410c181273ba90b1", "v7.0.1"),
+                "actions/setup-python": ("5fda3b95a4ea91299a34e894583c3862153e4b97", "v7.0.0"),
+                "actions/upload-artifact": ("cf430e030ddbb5b0abf93d22962f4752f3646cd9", "v7.0.2")}
+        found = re.findall(r"uses: ([\w-]+/[\w-]+)@(\S+)(?: # (\S+))?", self.jobs["linux-limits"])
+        self.assertEqual(sorted(pins), sorted(name for name, _, _ in found))
+        for name, ref, comment in found:
+            with self.subTest(action=name):
+                self.assertRegex(ref, r"^[0-9a-f]{40}$")
+                self.assertEqual(pins[name], (ref, comment))
+        # The other jobs keep their version tags (required checks; the owner's choice).
+        self.assertIn("uses: actions/checkout@v7.0.1\n", self.jobs["unit"])
+        self.assertIn("uses: actions/download-artifact@v7.0.0\n", self.jobs["requirements"])
 
     @requirements("S29a-8")
     def test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet(self):

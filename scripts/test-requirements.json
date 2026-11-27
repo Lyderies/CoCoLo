@@ -4646,15 +4646,23 @@
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_killed_past_the_cap_is_enforced",
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_needs_progress_near_the_cap",
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_start_refused_for_memory_is_refused_and_for_anything_else_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_a_probe_that_never_says_ready_leaves_no_cgroup_evidence",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
-   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_the_memory_probe_reads_the_capped_cgroups_oom_kill_count_while_it_runs",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_the_capped_cgroup_is_the_level_that_carries_the_cap",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_the_memory_probe_reads_the_capped_cgroup_before_and_after_the_kill_through_a_live_handshake",
    "root:test_linux_limits_check.ReviewRound2FalsePassTests.test_S29a_1_sigkill_without_oom_evidence_is_not_a_memory_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_memory_peak_must_reach_the_cap",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_mib_40_oom_killed_with_an_unreadable_cgroup_through_real_env",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_oom_kill_from_a_global_oom_or_counted_in_a_parent_is_not_a_memory_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_oom_killed_with_unreadable_cgroup_files_is_not_a_memory_pass",
    "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_allocates_only_after_go_and_holds_until_released",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_done_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_the_childs_kill_signal_and_progress",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
   ],
   "source": "tests/requirements/s29a.json#S29a-1",
-  "statement": "A memory cap that is reported but not enforced (the command allocates past it) fails the Linux limits check unless the start was refused; an out-of-memory kill passes."
+  "statement": "A memory cap that is reported but not enforced (the command allocates past it) fails the Linux limits check unless the start was refused; it passes only on an out-of-memory kill attributable to the capped cgroup (memory.max equals the cap, oom and oom_kill rose, memory.peak at the cap)."
  },
  "S29a-2": {
   "checks": [
@@ -4662,17 +4670,19 @@
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_forks_past_the_cap_are_unenforced",
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_must_saturate_at_the_cap_counting_existing_tasks_and_raise_pids_events",
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_refusal_and_unreadable_results",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_a_probe_that_never_says_ready_leaves_no_cgroup_evidence",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_2_read_counter_sums_the_tree_and_reports_nothing_when_unreadable",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_2_the_pids_probe_is_released_only_after_the_cgroup_was_read_at_saturation",
    "root:test_linux_limits_check.ReviewRound2FalsePassTests.test_S29a_2_eagain_with_no_children_is_not_a_pids_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_2_count_1_current_32_without_an_event_rise_is_not_a_pids_pass",
    "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
-   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_2_pids_probe_in_hold_mode_waits_for_the_release_file_then_ends",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_2_pids_probe_forks_only_after_go_and_holds_its_children_until_released",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_2_pids_probe_reports_its_count_and_no_error_when_nothing_stops_it",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
   ],
   "source": "tests/requirements/s29a.json#S29a-2",
-  "statement": "A pids cap that is reported but not enforced (forks go past it without EAGAIN) fails the Linux limits check unless the start was refused; EAGAIN below the cap passes."
+  "statement": "A pids cap that is reported but not enforced (forks go past it without EAGAIN) fails the Linux limits check unless the start was refused; it passes only on EAGAIN with the capped cgroup saturated at the cap (tasks before plus children forked) and pids.events max risen."
  },
  "S29a-3": {
   "checks": [
@@ -4682,13 +4692,14 @@
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_writes_past_the_cap_are_unenforced",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
    "root:test_linux_limits_check.ReviewRound2FalsePassTests.test_S29a_3_enospc_with_no_bytes_written_is_not_a_disk_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_3_zero_bytes_written_on_a_nearly_full_tmpfs_is_not_a_disk_pass",
    "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_3_disk_probe_reports_bytes_written_and_no_error_when_nothing_stops_it",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_3_disk_probe_reports_enospc_when_the_fill_runs_out_of_space",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
   ],
   "source": "tests/requirements/s29a.json#S29a-3",
-  "statement": "A disk (tmpfs) cap that is reported but not enforced (writes go past it) fails the Linux limits check unless the start was refused; ENOSPC within the cap passes."
+  "statement": "A disk (tmpfs) cap that is reported but not enforced (writes go past it) fails the Linux limits check unless the start was refused; it passes only on ENOSPC on a tmpfs of exactly the cap after writes that reached the available space (zero progress fails)."
  },
  "S29a-4": {
   "checks": [
@@ -4735,6 +4746,7 @@
  "S29a-8": {
   "checks": [
    "root:test_linux_limits_check.WorkflowTests.test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet",
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_pins_its_actions_to_commit_shas",
    "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_runs_the_check_on_ubuntu_24_04_with_rootless_podman"
   ],
   "source": "tests/requirements/s29a.json#S29a-8",

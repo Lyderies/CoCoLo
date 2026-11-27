@@ -376,12 +376,13 @@ jobs:
     # S29a (docs/requirements/s29a.md): rootless podman on a real Linux runner must enforce the memory, pids and
     # disk caps through the product's own ContainerRuntime, or refuse the start; git in this image must be 2.50.1 or
     # newer (GA-12). Not a required check yet: adding it to the main ruleset is the owner's decision
-    # (docs/requirements/s29a/STATUS.md). Not in the requirements job's needs.
+    # (docs/requirements/s29a/STATUS.md). Not in the requirements job's needs. Its actions are pinned to commit
+    # SHAs (tag in the comment); the other jobs keep their version tags (owner choice, required checks).
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
       - name: Install rootless podman and show the git version
@@ -410,7 +411,7 @@ jobs:
         run: python -B scripts/linux_limits_check.py --image docker.io/library/python:3.12-slim --require-enforced --report "$RUNNER_TEMP/linux-limits.json"
       - name: Retain the limits report
         if: always()
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-limits-report
           path: ${{ runner.temp }}/linux-limits.json
