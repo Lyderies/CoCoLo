@@ -2090,6 +2090,8 @@ class Wizard:
                 raise OSError("no private working folder")
             self.logdir = Path(folder)
             (self.logdir / "inputs").mkdir(mode=0o700)
+            (self.logdir / "compiled").mkdir(mode=0o700)  # S13H-S9: one compile per setup run
+            os.environ["COCOLO_SETUP_COMPILED"] = str(self.logdir / "compiled")
         except OSError as exc:
             self.logdir = None
             raise Stop(1, "Could not create a private working folder for setup, so nothing was changed.\nOn macOS it "
