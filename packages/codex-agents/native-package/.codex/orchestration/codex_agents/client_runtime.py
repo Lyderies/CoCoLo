@@ -521,7 +521,9 @@ def status_client(state_root, project_root):
               # machine's); each reported one is also an owner alert (attention). None: not reported.
               'health_monitor': None,
               # RS-E E2a-11: a plain line when setup's launch record is missing (null when it exists).
-              'recovery': None}
+              'recovery': None,
+              # S13H-S9e: a plain line while setup's "bytecode unproven" record exists (null otherwise).
+              'bytecode': _bytecode_line(project_root)}
     try:
         state = CollectorPaths(state_root)
         report['client_failures'] = client_health_snapshot(state, project_root)
@@ -612,7 +614,26 @@ def status_client(state_root, project_root):
     report['account_health'] = _account_health(report, this_project)
     _container_attention(report)
     _health_attention(report)
+    if report['bytecode'] is not None and type(report.get('account_health')) is dict \
+            and type(report['account_health'].get('attention')) is list:
+        report['account_health']['attention'] = [*report['account_health']['attention'], report['bytecode']]
+        if report['account_health'].get('state') == 'ok':
+            report['account_health']['state'] = 'degraded'
     return report
+
+
+def _bytecode_line(project_root):
+    """S13H-S9e: setup left this project's persisted bytecode unproven (killed, crashed or closed before its proof);
+    every entry runs it from source until setup proves it. A record that cannot be checked counts as present."""
+    try:
+        import bytecode_runtime
+        recorded = bytecode_runtime.unproven_recorded(project_root)
+    except (ImportError, OSError, ValueError, KeyError):
+        recorded = True
+    if not recorded:
+        return None
+    return ("Setup did not finish proving this project's installed bytecode, so CoCoLo runs it from source. "
+            f"Run ./setup.sh --update {Path(os.path.realpath(project_root))}.")
 
 
 def _container_attention(report):

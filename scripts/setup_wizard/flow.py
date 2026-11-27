@@ -20,6 +20,21 @@ NATIVE_PACKAGE = CLONE / "packages" / "codex-agents" / "native-package"
 INSTALLER = CLONE / "scripts" / "install.py"
 ATTEST = CLONE / "scripts" / "attest.py"
 PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
+# S13H-S9h: the exit proof's wall-clock limit; a proof that reaches it is stopped and "could not be checked".
+PROOF_SECONDS = 300
+TIMED_OUT = 124
+_RECORDS: list = []
+
+
+def bytecode_records():
+    """S13H-S9e: this clone's bytecode_runtime (record helpers), loaded once from source. No I/O at import."""
+    if not _RECORDS:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("_cocolo_setup_bytecode_records", ORCH_DIR / "bytecode_runtime.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _RECORDS.append(module)
+    return _RECORDS[0]
 GIT_SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false",
             "-c", "tag.gpgSign=false", "-c", "gc.auto=0", "-c", "maintenance.auto=false"]
 # The only Git the wizard starts itself; everything else is the installer's plumbing (install.py).
@@ -230,13 +245,15 @@ class Wizard:
 
     # Running --------------------------------------------------------------------------------
 
-    def run(self, label: str, argv: list[str], *, quiet: bool = False, fixed: bool = False, draw=None) -> int:
+    def run(self, label: str, argv: list[str], *, quiet: bool = False, fixed: bool = False, draw=None,
+            timeout: float | None = None) -> int:
         """setup.sh's run_cmd; the reply (standard output as JSON) is kept for the step's checks. `draw`
-        draws the screen once the command has started."""
+        draws the screen once the command has started; `timeout` bounds it (S13H-S9h)."""
         self.last_fixed = fixed
         self.note_persisting(argv)
         status = self.t.run_cmd(label, argv, logdir=self.logdir, slow_seconds=self.slow_seconds, quiet=quiet,
-                                reason=lambda path: steps.reason(_load(path), fixed), draw=draw)
+                                reason=lambda path: steps.reason(_load(path), fixed), draw=draw,
+                                **({} if timeout is None else {"timeout": timeout}))
         self.last_reply = None if quiet else _load(self.t.last_out)
         return status
 
@@ -257,7 +274,21 @@ class Wizard:
         target = next((rest[i + 1] for i, part in enumerate(rest[:-1]) if part in ("--target", "--project-root")), "") \
             or self.project
         if target:
+            self.record_unproven(str(target))
             self.bytecode_unproven.add(str(target))
+
+    def record_unproven(self, project: str) -> None:
+        """S13H-S9e: the on-disk record, written before the persisting command starts; if it cannot be written the
+        command does not start."""
+        records = bytecode_records()
+        try:
+            home = records.record_home()
+            if home is not None:
+                records.mark_unproven(project, home)
+        except (OSError, ValueError, KeyError) as exc:
+            raise Stop(1, "Setup could not record that this project's bytecode is not yet proven (" + type(exc).__name__
+                       + "), so nothing was changed. Check that ~/.codex is your own folder, then run setup again.",
+                       stderr=True) from exc
 
     def python_argv(self, *args: str) -> list[str]:
         """The trusted interpreter, isolated (W1.3): the one way the wizard starts Python."""
@@ -1985,29 +2016,46 @@ class Wizard:
         try:
             native = CLONE / "packages" / "codex-agents" / "scripts" / "install.py"
             status = self.run("Proving the installed bytecode",
-                              self.python_argv(str(native), "verify-bytecode", "--target", project), draw=self.t.render)
+                              self.python_argv(str(native), "verify-bytecode", "--target", project), draw=self.t.render,
+                              timeout=PROOF_SECONDS)
         except Exception as exc:  # fail closed: the proof could not even run
             return ("The installed bytecode could not be checked (" + type(exc).__name__ + "), so it may be unproven; "
                     "run setup again")
         finally:
             if saved is not None:
                 os.environ["COCOLO_SETUP_COMPILED"] = saved
+        if status == TIMED_OUT and getattr(self.t, "last_timed_out", None) is True:
+            # S13H-S9h: stopped at its limit; the on-disk record stays, so launch keeps running from source.
+            self.bytecode_unproven.discard(project)
+            return ("The installed bytecode could not be checked (the check did not finish within its time limit of "
+                    f"{PROOF_SECONDS} seconds), so it may be unproven; run setup again")
         if status == 0:
             self.bytecode_unproven.discard(project)
-            return None
+            return self.clear_record(project)
         reply = self.last_reply
         if isinstance(reply, dict) and isinstance(reply.get("error"), str):
-            self.bytecode_unproven.discard(project)  # the installer ran, said why and removed what failed
+            # The installer ran, said why and removed what failed; the on-disk record stays (S13H-S9e, S9f).
+            self.bytecode_unproven.discard(project)
             return steps.plain(reply["error"])
         return "The installed bytecode could not be checked (the check process failed), so it may be unproven; run setup again"
 
-    def final_bytecode_proof(self) -> str | None:
-        """S13H-S9a: prove every project whose bytecode may have been persisted. Runs on EVERY exit, before the run
-        folder is removed, and ignores further signals while it runs. None when nothing is pending or all passed."""
-        if not self.bytecode_unproven:
-            return None
+    def clear_record(self, project: str) -> str | None:
+        """S13H-S9e: after a PASSED proof only, delete the project's on-disk record."""
+        records = bytecode_records()
+        try:
+            home = records.record_home()
+            if home is not None:
+                records.clear_unproven(project, home)
+        except (OSError, ValueError, KeyError) as exc:
+            return ("The installed bytecode was proven, but setup could not clear its unproven record ("
+                    + type(exc).__name__ + "), so CoCoLo keeps running this project from source; run setup again")
+        return None
+
+    def final_bytecode_proof(self, projects: list[str] | None = None) -> str | None:
+        """S13H-S9a: prove every project whose bytecode may have been persisted (or `projects`). Runs on EVERY exit,
+        before the run folder is removed. S13H-S9g: further signals are ignored BEFORE the active command is stopped,
+        so no second signal can land between the two. None when nothing is pending or all passed."""
         import signal
-        self.t.stop_active()
         saved = {}
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             try:
@@ -2015,12 +2063,37 @@ class Wizard:
             except ValueError:  # not the main thread
                 break
         try:
-            problems = [problem for project in sorted(self.bytecode_unproven)
-                        if (problem := self.prove_bytecode(project))]
+            pending = sorted(self.bytecode_unproven) if projects is None else projects
+            if not pending:
+                return None
+            self.t.stop_active()
+            problems = [problem for project in pending if (problem := self.prove_bytecode(project))]
         finally:
             for number, handler in saved.items():
                 signal.signal(number, handler)
         return "; ".join(problems) or None
+
+    def prove_left_unproven(self) -> None:
+        """S13H-S9e: a record an earlier setup run left (killed, crashed or closed before its proof) is proven first,
+        before any other step for the project. A failed start proof removed what it could not prove and keeps the
+        record; the run goes on, so the install or update rebuilds what this run's exit proof then proves."""
+        project = self.project
+        if not project or project in self.bytecode_unproven:
+            return  # nothing chosen yet, or this run's own exit proof covers it
+        records = bytecode_records()
+        try:
+            home = records.record_home()
+            left = home is not None and records.unproven_recorded(project, home)
+        except (OSError, ValueError, KeyError):
+            left = True
+        if not left:
+            return
+        failure = self.final_bytecode_proof([project])
+        if failure is None:
+            self.t.list_add("ok", "Bytecode an earlier setup run left unproven was checked: it is proven")
+        else:
+            self.t.list_add("warn", "Bytecode an earlier setup run left unproven was checked and not proven: "
+                            + failure + ". What could not be proven was removed; this run rebuilds it.")
 
     def step_bytecode_proof(self) -> None:
         """A clean finish is proven before the Done screen; every other exit is proven by main()."""
@@ -2176,20 +2249,42 @@ class Wizard:
                           "session sets.", stderr=True) from exc
 
     def main(self) -> None:
-        """S13H-S9a: whatever way setup ends, bytecode it may have persisted is proven before the run folder goes."""
+        """S13H-S9a: whatever way setup ends, bytecode it may have persisted is proven before the run folder goes.
+        S13H-S9g: the proof runs in `finally`, so a second signal that lands while the first exit is being handled
+        cannot skip it, and exit_proof ignores signals before anything else."""
+        caught = None
         try:
             self.run_main()
         except BaseException as exc:
-            failure = self.final_bytecode_proof()
-            if failure is None:
-                raise
-            first = exc.message if isinstance(exc, Stop) and exc.message else ""
-            raise Stop(1, (first + "\n" if first else "") + "Setup stopped: " + failure + ". Run setup again.",
-                       stderr=True) from exc
-        else:
-            failure = self.final_bytecode_proof()  # nothing is pending after a clean pass; belt and braces
+            caught = exc
+            raise
+        finally:
+            failure = self.exit_proof()
             if failure is not None:
-                raise Stop(1, "Setup stopped: " + failure + ". Run setup again.", stderr=True)
+                first = caught.message if isinstance(caught, Stop) and caught.message else ""
+                raise Stop(1, (first + "\n" if first else "") + "Setup stopped: " + failure + ". Run setup again.",
+                           stderr=True) from caught
+
+    def exit_proof(self) -> str | None:
+        """S13H-S9g: SIGINT, SIGTERM and SIGHUP are set to ignored first (a signal that lands before that is caught here
+        and the ignoring is retried), then the final proof runs; the handlers are restored after it."""
+        import signal
+        saved = {}
+        for _attempt in range(8):
+            try:
+                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                    if number not in saved:
+                        saved[number] = signal.signal(number, signal.SIG_IGN)
+                break
+            except (Stop, KeyboardInterrupt):
+                continue  # a second signal landed before it could be ignored: the proof still runs
+            except ValueError:  # not the main thread
+                break
+        try:
+            return self.final_bytecode_proof()
+        finally:
+            for number, handler in saved.items():
+                signal.signal(number, handler)
 
     def run_main(self) -> None:
         start = self.start_dir
@@ -2215,6 +2310,7 @@ class Wizard:
             self.hooks_trusted = False
             self.step_project(start)
             start = self.project
+            self.prove_left_unproven()  # S13H-S9e: before any other step for the project
             if self.mode == "full":
                 if not self.step_providers():
                     self.mark_step(4, "skip", self.fail_reason)
