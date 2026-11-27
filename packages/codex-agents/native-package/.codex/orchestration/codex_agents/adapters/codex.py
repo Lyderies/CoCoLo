@@ -601,7 +601,9 @@ class CodexAdapter(ReadOnlyAdapter):
         lines += ["  }", "}"]
         return ("\n".join(lines) + "\n").encode("ascii")
     def observe_snapshot(self, *, project_root, run_id, phase, **arguments):
-        return self.observe(project_root=project_root, run_id=run_id, phase=phase, **arguments)
+        # The root stays positional, as before adapters: callers/instrumentation of the public entry rely on it (PP-8.13).
+        from ..providers import observe_codex
+        return observe_codex(project_root, run_id=run_id, phase=phase, **arguments)
 
     worker_usage_fields = ('input_tokens', 'cached_input_tokens', 'output_tokens', 'reasoning_output_tokens')
 
