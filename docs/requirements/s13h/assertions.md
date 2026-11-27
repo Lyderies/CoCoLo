@@ -1,0 +1,66 @@
+# S13h assertion audit
+
+Authority: S13H-1..4, owner decision 414. The complete flag construction/use/pin grep is in [flag-inventory.txt](flag-inventory.txt). No VERSION or release digest catalogue changes.
+
+## Changed executable assertions
+
+- `test_host_commands.ProtectedCopyTests.test_the_copy_is_private_complete_and_bound`: old exact file set = source + install manifest + binding; new exact set additionally contains the manifest-listed install-local compiled artifacts (S13H-1). The source set stays exact; new assertions bind the artifact manifest and require every shipped Python source. Old every copy file mode 0600 -> source/bindings still 0600, bytecode artifacts exactly 0400 (S13H-1). Directory 0700 assertion stays exact.
+- `test_owner_backup_streamed`: old child argv prefix `PY -I -B -S SCRIPT --stream-child` -> `PY -I -B -S -X pycache_prefix=/dev/null SCRIPT --stream-child`; same command and isolation, additionally blocks ordinary pre-verification cache reads (S13H-2).
+- `test_project_host_start_cost`: old S13E-2 sole-runtime-input interpretation -> S13E-2 ordinary-cache negative controls plus S13H-2/S13H-3 bootstrap safety; the flag tuple, executable positive controls, no-canary and no-cache-growth assertions are unchanged.
+- New installer fixture initially supplied an empty shipped map; now it lists the sample source, so the test requires compilation of a file actually shipped (S13H-1). No production assertion was loosened.
+
+## Literal isolation pins (unchanged values, new requirement)
+
+For every flag pin below: old `-I -B -S -X pycache_prefix=/dev/null` meant source was the sole runtime input; new identical bootstrap pin prevents pre-verification cache reads/writes, followed by the checked in-memory loader (S13H-2). The literal value is retained, not relaxed. Source-only owner/setup tools, historical release fixtures, negative rule-match examples and test-only launch helpers retain isolation. `-B` in grep output also includes grep options, unrelated test-worker launches and historical fixtures; these are not product interpreter flag assertions.
+
+- `tests/test_attest.py` lines 1516, 2118: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_install.py` lines 368, 937: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_measure_test_behaviour.py` lines 30: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_setup_sh.py` lines 1098: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_setup_wizard_git.py` lines 171: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_setup_wizard_source.py` lines 321, 335, 336, 337, 338, 341: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `tests/test_test_framework_affected.py` lines 190: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_b4t_native_p68.py` lines 107: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_hook_config.py` lines 38, 47: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_host_commands.py` lines 245, 246, 249, 253, 259, 270, 287, 951, 1196: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_host_paths.py` lines 272, 296, 326, 327: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_owner_backup_streamed.py` lines 119: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_project_host_start_cost.py` lines 34: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_project_start.py` lines 507: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_verified_bytecode.py` lines 196: unchanged bootstrap pin, old/new meaning above (S13H-2).
+- `packages/codex-agents/tests/test_watchdog_lifetime.py` lines 105: unchanged bootstrap pin, old/new meaning above (S13H-2).
+
+Each applicable literal pin is now explicitly tagged S13H-2 in its test decorator; inherited setup checks are also registered. Existing IDs and rationale are retained. Non-product worker `-B` checks are excluded. The shared `assert_python_isolated` setup helper retains its exact assertion; its calling tests carry S13H-2. No flag assertion was relaxed.
+
+The final bootstrap location checker is independent of runtime policy. A new executable project-policy canary failed red before this correction and passed green afterward; existing flag assertions remain exact. No original assertion changed for this correction.
+
+## Round 2 — S13H-U1..U6 (2026-11-27)
+
+- `test_verified_bytecode.test_installer_binds_bytecode_manifest`, artifact mutation tests, and executable planted-cache controls: old artifact path `.cocolo-bytecode/<file>` → `.cocolo-bytecode/<own runtime digest>/<file>` (U1/U4). The exact hashes, complete inventory, modes, source fallback, executable canaries and no-write assertions remain. Parent-directory mode and uninstall assertions still cover the entire `.cocolo-bytecode` tree.
+- `test_verified_bytecode.test_product_install_verify_update_and_uninstall_cache`: old update silently rebuilt a tampered published folder → update must refuse plainly and preserve the tampered bytes; explicit cache removal then permits a new build at the same digest (U1/U2). The successful verification, deterministic manifest binding and uninstall assertions remain.
+- `test_host_commands.ProtectedCopyTests.test_the_copy_is_private_complete_and_bound`: old exact compiled file set under `.cocolo-bytecode/` → same manifest-enumerated exact set under `.cocolo-bytecode/<copy digest>/` (U1/U4). The exact source set, binding, permissions, inventory and manifest hash assertions remain.
+- `test_installer.WriteReportTests.test_a_real_failure_partway_reports_the_writes_made_before_it`: old fifth write fault meant four source files and only four reported writes → fault remains on the fifth source write, after the complete verified folder is published; the exact report must contain that folder’s complete persisted files plus exactly four source writes (U2). Every reported digest is still compared to disk; no partial cache is accepted. Separate U2 tests inject failure during compilation and persisted-folder verification and require unchanged prior files and no temporary output.
+- New lifetime tests distinguish a service-lifetime scope from the older startup-only `pin_runtime_copy` scope. No existing bootstrap flag, socket, sandbox, refusal, store-byte-equality, stop-proof or timing assertion was relaxed.
+- `test_host_commands.ProtectedCopyTests.test_status_is_stale_unless_rule_copy_and_project_all_match`: old parent inventory exactly `[current digest]` → exactly `[current digest, .pins]`, with `.pins` containing exactly the current digest’s `.lifetime` marker (U3). Empty stray directories still must be removed. This records the durable pin protocol, rather than hiding it from the inventory assertion.
+
+## Round 3 — S13H-S1..S5
+
+- Protected copy exact inventory: source-digest cache path → source-digest/interpreter-key cache path, still exactly every manifest-enumerated file, no extras (S4). `.pins` exact inventory additionally requires the external source/artifact install record (S1); file/dir mode assertions remain exact.
+- Restored “the copy's name is the digest of every file it runs” in S13H form: exact source/compiler digest AND byte-for-byte fresh compilation of every runtime/stdlib pyc, plus an independently located trusted source/artifact install record (S1). This strengthens the round-1 source-only assertion gap.
+- `test_versions_are_immutable_and_verify_selects_installed_source`: source digest equals `new.name` → equals `new.parent.name`, AND interpreter key equals `new.name` (S4). Immutable old bytes, version exclusion and complete deletion assertions remain.
+- New upgrade fixture mocks both interpreter identity and its magic together to model a real changed interpreter; production magic/source/hash assertions are unchanged.
+- The launch delegation assertion retains `check_bytecode=False`: it now means no fresh compile on start; external binding, every bytecode digest and exact inventory are always checked (S1/S5).
+
+- Updater stop-proof witness: `old.name` → `old.parent.name`, retaining proof of the entire source version's deletion (all interpreter folders). Newer-version refusal canary remains a sibling source version; the audit now checks both the source-digest component and the interpreter-key component, rather than only the former source component (S4).
+- The new interpreter-change fixture runs setup again when switching back, to rebind the standalone install manifest; immutable original bytes and successful fresh verification remain required. No existing assertion is weakened.
+
+- The unchanged installer exact write-report and directory-identity assertions exposed the nested-folder journal key collision; code now preserves the interpreter key while re-keying journal entries. No expectation changed.
+- LOW-4 extends to Git selection and session parsing with TMPDIR absent. Their new negative probe witnesses fail against the old gettempdir calls; no prior Git/session isolation assertion changes.
+
+## Round 4 — S13H-S6..S8
+
+Every pre-existing method in both changed test modules is AST-identical to round 3; no assertion, fixture or bootstrap flag pin was changed. Four methods are additions: collector launch authority (including the four-record rewrite, historical records, fresh-compile-free launch and refused poisoned re-recording), constant project-scoped metadata work with unrelated corrupt records, explicit-project clone pin lookup, and rejection of protected-container lookalikes. `round-4-evidence.json` records red and green outcomes and the blocked native checks.
+
+## Decision 427 — active-child takeover test redesign (test-only)
+
+No existing assertion changed or removed in `test_bytecode_takeover_native`. Added: in the active-child case the archived service is replaced, after setup, by one started exactly as the installer starts it (`World.real_service`: real trusted interpreter, `-I -B -S -X pycache_prefix=/dev/null`, the installed launch copy's `project_host.py`, `--state-root`, `--project-root`; no `boot.py`). The test asserts its argument line has the isolation flags and no `boot.py`, that it serves, and that it is the only service before the update. The old service is then stopped by the update (proof passes), and the existing assertions (old folder kept until the service is gone, ended as `run_lost`, folder removed, no changed source) judge it. Harness: `scripts/e2e_support.py` `World.real_service` + an interposer (account database answers with the World's home, machine `claude`/`codex` hidden from `access`), applied by environment to that one process, as the stand-in did. No product check changed. Unrelated lint: unused `os` import removed from `test_bytecode_update.py`.

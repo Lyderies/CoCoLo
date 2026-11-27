@@ -79,8 +79,7 @@ def check_inventory(connection: sqlite3.Connection) -> None:
             raise _error(f"project backup cannot represent {table} exactly")
     projects = named("projects")
     names = {name for name, _ in projects}
-    if store.LOCAL_PROJECT_COLUMNS <= names:
-        names -= store.LOCAL_PROJECT_COLUMNS
+    names -= store.LOCAL_PROJECT_COLUMNS
     if names != set(store._BACKUP_PROJECT_COLUMNS) or any(hidden for _, hidden in projects):
         raise _error("project backup cannot represent projects exactly")
     for table in sorted(found & backed):

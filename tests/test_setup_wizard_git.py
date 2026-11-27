@@ -165,6 +165,7 @@ class TemporaryFolderTests(unittest.TestCase):
 
 
 class GitToolTests(unittest.TestCase):
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_the_commit_runs_as_the_installers_git_tool_process(self) -> None:
         """Review 040-s5-wizard-2 (a): as setup.sh's owner_git, so the runner supervises and shows it."""
         argv = effects.owner_git_argv("/trusted/python3", "commit", "/p", "m1", "m2", ".codex/a")

@@ -28,7 +28,6 @@ import json
 import os
 import re
 import stat
-import tempfile
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -42,6 +41,7 @@ from .host_paths import (
     _component_problem,
     _open_verified_directory,
     account_home,
+    default_temp_root,
     default_state_root,
     host_scratch_base,
     legacy_state_root,
@@ -318,7 +318,7 @@ def _read_session(
             writable.append(Path(os.path.normpath(SLASH_TMP)))
         elif kind == "tmpdir":
             writable.append(Path(os.path.normpath(
-                os.environ.get("TMPDIR") or tempfile.gettempdir()
+                os.environ.get("TMPDIR") or default_temp_root()
             )))
         else:
             # The root, the home folder or anything else this code cannot place.

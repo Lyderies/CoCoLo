@@ -91,7 +91,7 @@ class RealP68LaunchCopyTests(StarterBase):
         from codex_agents.takeover_preflight import _peer
         return _peer(self.hint[1][1])
 
-    @requirements('RS-B-B4t-1', 'RS-B-B4t-3',
+    @requirements('S13H-2', 'RS-B-B4t-1', 'RS-B-B4t-3',
                   why_not_scenario='Real 0.8.68 collector and service from its launch copy; native peer, argv and flocks.')
     def test_B4t_0869_idle_real_P68_service_from_its_launch_copy_is_stopped_by_its_stop_op(self):
         from codex_agents.takeover_preflight import read_plan

@@ -97,6 +97,7 @@ class WatchdogOwnershipTests(unittest.TestCase):
                 helper.wait.return_value = code
                 self.assertEqual(code == 0, owner.reap())
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_failed_helper_launch_is_unavailable_without_a_process_to_reap(self):
         owner = bridge._WatchdogOwner()
         with mock.patch.object(bridge.subprocess, "Popen", side_effect=OSError("CANARY-LAUNCH")) as launch:

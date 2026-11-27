@@ -1505,6 +1505,7 @@ class SignOnlyWhatWasApprovedTests(AttestHarness):
         self.assertEqual(self.world.cli_commands, [])
         self.assertFalse(any("ssh-keygen" in c[0] for c in self.world.calls))
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_this_repositorys_cli_runs_isolated_never_the_projects(self) -> None:
         self.configure_key()
         self.set_providers(codex=True)
@@ -2107,6 +2108,7 @@ class IsolationTests(unittest.TestCase):
         with self.assertRaisesRegex(attest.AttestError, "too large"):
             attest.copy_input(big, base / "from-big.json")
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_a_symlinked_interpreter_is_launched_as_its_real_file(self) -> None:
         trust_this_interpreter(self)
         outside = private_base(self)

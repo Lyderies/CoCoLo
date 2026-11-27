@@ -1,0 +1,82 @@
+{
+ "findings": {
+  "LOW-R1": "S13H-S6",
+  "LOW-N1": "S13H-S7",
+  "nit": "S13H-S8"
+ },
+ "requirements_first": [
+  "docs/requirements/s13h.md",
+  "tests/requirements/s13h.json"
+ ],
+ "red": {
+  "LOW-R1": "The honest ledger claim launched the consistently rewritten pyc, bytecode manifest, install manifest and .pins record (spawn observed).",
+  "LOW-N1": "Unrelated malformed pin/binding records raised JSONDecodeError; the location checker enumerated account-wide metadata.",
+  "nit": "Both hidden-home and /usr/local lookalike containers were accepted."
+ },
+ "green": {
+  "runner": {
+   "modules": [
+    "codex:tests.test_bytecode_update",
+    "codex:tests.test_verified_bytecode"
+   ],
+   "tests": 46,
+   "exit_code": 0,
+   "metadata_errors": [],
+   "budget_failures": [],
+   "preflight_seconds": 8.877940083038993
+  },
+  "direct_unittest": {
+   "selectors": [
+    "tests.test_e2a_launch_record.BytecodeLaunchAuthorityTests",
+    "tests.test_e2a_launch_record.LedgerSchemaTests",
+    "tests.test_e2a_launch_record.SetupOfflineTests",
+    "tests.test_project_start.LedgerStartTests",
+    "tests.test_project_start.FairnessTests.test_E2c_2_a_retry_never_goes_ahead_of_a_project_not_yet_tried"
+   ],
+   "tests": 10,
+   "exit_code": 0
+  },
+  "regressions": [
+   "Four-file rewrite refuses spawn; ledger digest stays original and poisoned re-recording refuses.",
+   "Honest claim launches without fresh compilation; a historical claim without bytecode authority refuses.",
+   "Verified cache remains available with 0, 1 and 128 unrelated corrupt projects, with equal source-read counts and no location globs.",
+   "Clone lookup reads exactly its explicit project/interpreter pin, including both project-argument forms.",
+   "Lookalike protected shapes outside the account ~/.codex/agent-orchestration root refuse."
+  ]
+ },
+ "broader_attempt": {
+  "modules": [
+   "codex:tests.test_verified_bytecode",
+   "codex:tests.test_e2a_launch_record",
+   "codex:tests.test_host_commands"
+  ],
+  "tests": 111,
+  "metadata_errors": [],
+  "preflight_seconds": 8.815774125047028,
+  "requirements": {
+   "S13H-S6": "passed",
+   "S13H-S7": "passed",
+   "S13H-S8": "passed"
+  },
+  "blocked": "Collector socket bind denied with EPERM (7 E2a errors); the host own-root socket fixture reports EPERM (2 assertion failures in one test). Ten other host checks skipped for environment prerequisites. E2a and host module budget limits also exceeded.",
+  "additional_blocked": "The project-start fairness server fixture also cannot bind its collector socket."
+ },
+ "checks": {
+  "ruff": "passed for all six changed Python files",
+  "git_diff_check": "passed",
+  "assertions": "AST comparison confirms every pre-existing test method is unchanged; all four test methods are additions.",
+  "version_and_digest_catalogue_edits": false
+ },
+ "full_suite": {
+  "run": false,
+  "affected_selection_requires_full": true,
+  "reason_count": 496,
+  "first_reasons": [
+   "changed non-Python file: .github/workflows/ci.yml",
+   "changed non-Python file: docs/batch-0868-full-run-timings.json",
+   "changed non-Python file: docs/batch-0868-full-run-timings.json.run.json",
+   "changed non-Python file: docs/batch-0868-full-run.txt"
+  ],
+  "remaining": "Run the full suite and native collector/socket/Seatbelt checks outside this sandbox before merge/install."
+ }
+}

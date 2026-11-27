@@ -430,7 +430,8 @@ class ProjectStarter:
         copy, root = Path(claim.copy), Path(claim.root)
         try:
             with pin_runtime_copy(copy):  # E2c-5: pinned from its verification until the child serves or ends
-                if copy.name != claim.digest or launch_target_problem(copy, root, {}) is not None:
+                if (copy.name != claim.digest or claim.bytecode_digest is None
+                        or launch_target_problem(copy, root, {}, bytecode_digest=claim.bytecode_digest) is not None):
                     self._settle(claim, 'install_changed')
                     return
                 outcome = self._spawn(claim, copy / HOST_RELATIVE)
