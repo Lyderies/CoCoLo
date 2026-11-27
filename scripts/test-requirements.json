@@ -5116,6 +5116,50 @@
   "source": "tests/requirements/s14f.json#S9-WAIT",
   "statement": "Exclusive maintenance waits at most MAINTENANCE_READER_WAIT_S for health-copy readers; a stalled worker fails the attempt with a plain LedgerError, leaves the store unchanged and the reader registered, and a later attempt succeeds once the worker ends."
  },
+ "SUW-1": {
+  "checks": [
+   "root:test_setup_update.SetupUpdateTests.test_SUW_1_configure_update_menu_shows_no_unfinished_notice_for_its_own_hand_over",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_1_update_command_shows_no_unfinished_notice_for_its_own_hand_over",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_1_update_this_project_menu_shows_no_unfinished_notice_for_its_own_hand_over"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-1",
+  "statement": "A successful update with a service hand-over never prints its own in-progress hand-over as not finished, and the hand-over is completed (--update and both menu paths)."
+ },
+ "SUW-2": {
+  "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-2",
+  "statement": "The update hand-over not finished notice still shows when a hand-over is really left unfinished (the wizard's final step fails, or a journal remains at status)."
+ },
+ "SUW-3": {
+  "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_every_bare_update_command_in_a_printed_message_gets_the_project_path",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-3",
+  "statement": "Every printed update rerun command includes the project path, shell-quoted, so it works as printed."
+ },
+ "SUW-4": {
+  "checks": [
+   "root:test_setup_update.SetupUpdateTests.test_SUW_4_a_stopped_update_command_says_stopped_and_names_the_files",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_4_a_stopped_update_from_the_menu_says_stopped_and_names_the_files"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-4",
+  "statement": "When an update stops, the summary says it stopped (step and reason in one line), lists the steps after it as not run (update stopped), never shows skipped, finished or all checks passed, and never says no project was chosen when one was."
+ },
+ "SUW-5": {
+  "checks": [
+   "root:test_setup_update.SetupUpdateTests.test_SUW_4_a_stopped_update_command_says_stopped_and_names_the_files",
+   "root:test_setup_update.SetupUpdateTests.test_SUW_4_a_stopped_update_from_the_menu_says_stopped_and_names_the_files",
+   "root:test_setup_wizard_steps.FailureSummaryTests.test_SUW_5_the_unexpected_files_are_listed_and_no_installer_command_is_offered"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-5",
+  "statement": "A refusal for files the orchestrator does not install lists the first unexpected files (with a count when more), so the owner sees them without running an installer."
+ },
  "TERM-13": {
   "checks": [],
   "source": "PLAN-0.4.0-terminal.md section 4",

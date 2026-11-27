@@ -341,6 +341,18 @@ class FailureSummaryTests(unittest.TestCase):
                 self.assertNotIn("SECRET", message)
                 self.assertNotIn("user@example.invalid", message)
 
+    @requirements('SUW-5', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_5_the_unexpected_files_are_listed_and_no_installer_command_is_offered(self) -> None:
+        reply = {"error": "/p/.codex/orchestration holds files the orchestrator does not install: "
+                          "socket.py, Mixed.PYC and more; remove them and run ./setup.sh again"}
+        self.assertEqual("socket.py, Mixed.PYC and more", steps.unexpected_files(reply))
+        message, known = steps.installer_refusal(steps.raw(reply), "python3 install.py install --target /p",
+                                                 files=steps.unexpected_files(reply))
+        self.assertTrue(known)
+        self.assertIn("socket.py, Mixed.PYC and more", message)
+        self.assertNotIn("install.py", message)
+        self.assertEqual("", steps.unexpected_files({"error": "x holds files the orchestrator does not install"}))
+
     def test_an_unknown_refusal_points_to_the_manual_command_and_never_echoes(self) -> None:
         message, known = steps.installer_refusal("SECRET-TOKEN something new", "python3 install.py install --target /p")
         self.assertFalse(known)
