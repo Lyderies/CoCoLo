@@ -238,3 +238,11 @@ S17c PP-2 PP-3 PP-4 PP-5: migrate read-only execution and provider evidence to a
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ```
+
+## Round 5b (decision 464): account observation jobs
+
+`tests.test_account_observation_jobs` (4 tests, `entered.wait(5)`) failed since round 2: the codex adapter's `observe_snapshot`
+called `observe_codex(project_root=..., ...)` with the root as a keyword, while the fixture's wrapper of `providers.observe_codex`
+takes the root positionally (`held(root, **kwargs)`), as the worker did before adapters. The TypeError was swallowed inside the
+worker thread as `observation_unavailable`. Fix (product): the root is positional again (PP-8.13, test
+`ObservationEntryShapeTests`). The four tests and their assertions are unchanged and pass. Native-capable here too.

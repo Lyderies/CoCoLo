@@ -2572,6 +2572,13 @@
   "source": "tests/requirements/s17c.json#PP-8.12",
   "statement": "A write-mode route (`workspace-write`) is still accepted by native route selection (`route_task`, unchanged requirement tests) and refused only where an adapter would be dispatched; bridge dispatch maps the route's sandbox mode to the registry mode explicitly. Check: `route_task` accepts the mapped native write route; dispatch of `contained-write` to an adapter that does not declare it is denied before preparation."
  },
+ "PP-8.13": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.ObservationEntryShapeTests.test_the_codex_adapter_calls_the_public_observation_entry_with_the_root_positional"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.13",
+  "statement": "The account observation worker reaches the provider's public entry point with the same call shape it had before adapters: the project root is the first positional argument of `providers.observe_codex(root, run_id=..., phase=..., ...)`. Existing instrumentation that wraps that entry point (`tests/test_account_observation_jobs.py`) therefore sees every probe; a keyword `project_root=` raised inside the worker thread and was reported only as `observation_unavailable`. Check: the codex adapter's `observe_snapshot` calls a replaced `providers.observe_codex` with the root positional and `run_id`/`phase` as keywords."
+ },
  "PP-8.2": {
   "checks": [
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",

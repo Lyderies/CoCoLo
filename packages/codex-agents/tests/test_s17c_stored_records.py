@@ -871,5 +871,22 @@ class RegisteredModeScopeTests(unittest.TestCase):
         self.assertEqual("capability_unsupported", answer["reason_code"])
 
 
+class ObservationEntryShapeTests(unittest.TestCase):
+    @requirements("PP-8.13", why_not_scenario=WHY)
+    def test_the_codex_adapter_calls_the_public_observation_entry_with_the_root_positional(self):
+        from codex_agents import providers
+        from codex_agents.installed_catalogue import provider_adapter
+        seen = []
+
+        def entry(root, **keywords):  # the shape instrumentation wrapping providers.observe_codex relies on
+            seen.append((root, keywords))
+            return []
+        with mock.patch.object(providers, "observe_codex", new=entry):
+            self.assertEqual([], provider_adapter("codex").observe_snapshot(
+                project_root=Path("/project"), run_id="run-1", phase="before", digest_key=b"k", observed_at_ms=1))
+        self.assertEqual([(Path("/project"), {"run_id": "run-1", "phase": "before", "digest_key": b"k",
+                                               "observed_at_ms": 1})], seen)
+
+
 if __name__ == "__main__":
     unittest.main()
