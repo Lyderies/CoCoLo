@@ -192,7 +192,7 @@
  "codex:tests.test_ledger_lock_limits": "scenario",
  "codex:tests.test_ledger_owner_queue": "unit",
  "codex:tests.test_ledger_owner_queue_lifecycle": "component",
- "codex:tests.test_ledger_startup": "unit",
+ "codex:tests.test_ledger_startup": "component",
  "codex:tests.test_ledger_waits": "unit",
  "codex:tests.test_legacy_capacity_upgrade": "scenario",
  "codex:tests.test_legacy_history_compatibility": "unit",
@@ -349,6 +349,7 @@
  "codex:tests.test_status_write_frequency": "scenario",
  "codex:tests.test_supervision": "unit",
  "codex:tests.test_synchronized_races": "scenario",
+ "codex:tests.test_torn_read": "scenario",
  "codex:tests.test_trial_run_driver_bugs": "scenario",
  "codex:tests.test_type_lookups": "scenario",
  "codex:tests.test_u3_review_fixes": "scenario",
@@ -451,5 +452,14 @@
  "codex:tests.test_s15_owner_caps": "scenario",
  "codex:tests.test_s15_failure_matrix": "scenario",
  "codex:tests.test_s14f_owner_bounds": "scenario",
- "codex:tests.test_s14g_hold_queries": "scenario"
+ "codex:tests.test_s14g_hold_queries": "scenario",
+ "codex:tests.test_s13_batch_tx": "component",
+ "codex:tests.test_learning_cli_host": "scenario",
+ "codex:tests.test_learning_cli_records": "scenario",
+ "codex:tests.test_learning_cli_keys_upgrade": "scenario",
+ "codex:tests.test_b4t_takeover_store": "scenario",
+ "codex:tests.test_b4t_takeover_owner": "scenario",
+ "codex:tests.test_rsf_s3_resumable_project_kill": "scenario",
+ "codex:tests.test_rsf_s3_resumable_project_last": "scenario",
+ "codex:tests.test_rsf_s3_resumable_account": "scenario"
 }

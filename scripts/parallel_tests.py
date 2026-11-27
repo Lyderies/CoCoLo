@@ -73,6 +73,8 @@ WORKER_ENVIRONMENT = frozenset({
     'PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TZ',
     'LC_ALL', 'LC_CTYPE', 'LC_COLLATE', 'LC_MESSAGES', 'LC_MONETARY', 'LC_NUMERIC', 'LC_TIME',
     'PYTHONIOENCODING', 'PYTHONUTF8', 'PYTHONHASHSEED', 'PYTHONDONTWRITEBYTECODE',
+    # A login session sets this; the product refuses to work without it on Linux (private folder).
+    'XDG_RUNTIME_DIR',
     'COCOLO_WORKER_TIMEOUT', 'HYPOTHESIS_STORAGE_DIRECTORY', 'COCOLO_E2E_REGISTRY',
     # Keep coverage.py's subprocess patch active through nested test runners.
     'COVERAGE_PROCESS_CONFIG',
@@ -549,7 +551,8 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     detail = framework.measurements(results, layers, stages, jobs=jobs, elapsed=elapsed, selection=selection, part=part,
                                     profile=profile, catalogue=catalogue,
                                     budget_debt=budget_debt, discovery_seconds=DISCOVERY_SECONDS, preflight_seconds=preflight_seconds,
-                                    expected_fragments=expected_fragments)
+                                    expected_fragments=expected_fragments,
+                                    origin='ci' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'local')
     detail['profile'], detail['metadata_errors'] = profile, metadata_errors
     if recording_seconds is not None:
         detail['recording_seconds'] = recording_seconds
@@ -563,6 +566,8 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     for entry in detail['budget_warnings']:
         print(f'BUDGET DEBT: {entry["module"]} ceiling={entry["ceiling"]:.3f}s '
               f'{entry["status"]} seconds={entry["seconds"]}', flush=True)
+    for name in detail['debt_retirable_local']:
+        print(f'LOOKS RETIRABLE (local run, not evidence; retire only from a CI run): {name} is within its layer budget here', flush=True)
     for name in detail['debt_retirement_required']:
         print(f'RETIRE BUDGET DEBT: {name} is now within its layer budget', flush=True)
     for entry in detail['budget_failures']:
@@ -587,6 +592,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                       "job_seconds": round(detail['job_seconds'], 3), "over_budget": detail['over_budget'],
                       "budget_failures": detail['budget_failures'], "budget_warnings": detail['budget_warnings'],
                       "debt_retirement_required": detail['debt_retirement_required'],
+                      "debt_retirable_local": detail['debt_retirable_local'],
                       "discovery_seconds": DISCOVERY_SECONDS, "preflight_seconds": preflight_seconds,
                       "metadata_errors": metadata_errors, "partial": detail['partial'], "profile": profile,
                       "requirement_failures": requirement_failures,
@@ -620,6 +626,7 @@ def main(argv: list[str] | None = None) -> int:
     dependency_mode.add_argument('--record-coverage', action='store_true', help='record executed-file dependencies in a full run')
     dependency_mode.add_argument('--affected', metavar='BASE', help='run tests affected by changes since BASE, or all when uncertain')
     parser.add_argument('--requirement-gate', nargs='+', type=Path, help='combine all stages and enforce every requirement')
+    parser.add_argument('--release', action='store_true', help='with --requirement-gate: fail on any planned requirement (release/tag gate)')
     parser.add_argument('--budgets-only', action='store_true', help='only check complete shard budgets; final requirement gate remains mandatory')
     parser.add_argument('--combine-timings', nargs='+', type=Path, help='combine complete disjoint shard .run.json files')
     parser.add_argument("--shard", type=parse_shard, default=(1, 1), metavar="K/N",
@@ -639,12 +646,19 @@ def main(argv: list[str] | None = None) -> int:
             parser.error('--record-coverage/--affected require an unfiltered, unsharded ci-profile run')
     if args.requirement_gate:
         try:
-            report = framework.combine_run_records([framework.decode_json(path.read_text()) for path in args.requirement_gate])
+            report = framework.combine_run_records([framework.decode_json(path.read_text()) for path in args.requirement_gate], release=args.release)
         except ValueError as error:
             print(str(error), file=sys.stderr)
             return 1
         print(json.dumps(report, indent=1))
-        return int(not report.get('requirements') or any(value not in ('passed', 'unchecked') for value in report['requirements'].values()))
+        # Awaiting-soak and planned requirements are listed, never counted as passes; --release already failed on planned.
+        skipped = sorted(key for key, value in report.get('requirements', {}).items() if value == 'skipped')
+        if skipped:  # Decision 126.2: a skip is environmental, reported and never a failure (same rule as the combiner).
+            print(f'Requirements proved only by skipped checks ({len(skipped)}): ' + ', '.join(skipped), flush=True)
+        for key in ('awaiting_soak', 'planned'):
+            if report.get(key):
+                print(f'Requirements {key.replace("_", " ")} ({len(report[key])}): ' + ', '.join(report[key]), flush=True)
+        return int(not report.get('requirements') or any(value not in ('passed', 'unchecked', 'skipped', 'awaiting_soak', 'planned') for value in report['requirements'].values()))
     if args.combine_timings:
         report = framework.combine_measurements([framework.decode_json(path.read_text()) for path in args.combine_timings])
         print(json.dumps(report, indent=1))
