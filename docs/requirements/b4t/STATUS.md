@@ -418,3 +418,36 @@ here. No VERSION or digest-catalogue file appears in the changed-file list.
 ## 0.8.69 install refusal: Codex review corrections (decision 372)
 - MED: idle unproven text no longer advises `kill <pid>` (pid reuse bypasses the A1 pin/recheck). New: "Nothing was changed. Retry ./setup.sh --update. If it is refused again, collect `ps -o pid,lstart,command -p <pid>` and the setup output and ask for help (docs/troubleshooting.md, 'Update hand-over')." docs/troubleshooting.md matches. Assertion in test_B4t_0869_idle_service_that_cannot_be_proven_names_a_working_step: old `assertIn("kill {pid}")` -> new `assertNotIn('kill')` + exact new wording (test of wording added in df9fd5d1).
 - LOW: takeover_preflight captures one peer pid per planning pass, shared by every trusted tree. Test test_one_peer_identity_is_captured_per_planning_pass (registered RS-B-B4t-0, RS-B-B4t-3).
+
+## 0.8.75 RS-B-B4t-2.1: finished result recordable after a service hand-over (decision 481, branch fix/0875-owner-after-update)
+- Defect (e2e L12.3 `l12_3_finished_result_stays_recordable_after_the_update`): after an update with a child running, record and
+  recheck of a result finished before the update exited 2 "host run orchestration is unavailable".
+- Root cause: the record command's owner gate (`bridged_run_owner`, `run.describe`) asks the run driver, which knows only the runs in
+  its memory (held, `_retired`, `_lost`, `_fenced`). A successor service never held a run that finished before it started, answers
+  `history_orchestration_unavailable`, and the gate returns None. The CLI then fell back to the legacy account-ledger owner
+  (`LearningLedger.host_owner`), which reads the account ledger's `orchestrations` table. Since project-held history, orchestrations
+  live in the project store (`learning-*-orchestration` go to the project service); the account binding is `history_owner='project'`
+  with an `orchestration_id`, and the account `orchestrations` table has 0 rows (measured in the new test's fixture). So the
+  fallback can never succeed for a project-held run. A Codex child failed the same way with `history_invalid_input`.
+- Durable owner: the project store's `project_result_contexts` row (host class, stored open inputs), already used by the D1 record
+  path (`history.result_reference` authorizer + `stored_attempt_context`).
+- Fix: when the driver does not hold the run, the record command asks the project store (`stored_run_owner` in client_runtime, via
+  `_stored_run_owner` in cli.py): the service's authorizer compares the stored host class with the caller's enrolled one. Owned ->
+  the usual project record path (which rechecks context, inputs, orchestration owner and result body); `history_not_authorized` ->
+  host_client_mismatch; not found / unreachable -> the old path, unchanged. Nothing is written by the lookup.
+- Tests: tests/test_b4t_record_after_handover.py (Codex child and Claude child; record + recheck after a hand-over, another host class
+  refused, a never-held run refused). Red on 14d263f9 (4 failures), green after. No existing assertion changed.
+- E2E (single scene, 71 s): STILL RED after this fix, for two further reasons found by probing the scene:
+  1. Design question (route across a package update): the record with no route derives the route from the CURRENT install.
+     After the update the derived route differs from the route the run was opened with only in
+     `execution_configuration.package_digest` (probe: the route keys that differ = ['execution_configuration'], its keys that differ =
+     ['package_digest'], nothing else). The open inputs digest binds the route, so the store answers `history_conflict` and the record
+     says `recheck_inputs_mismatch`. A route derived after an update can never match. Choices for the primary/owner: (a) when the
+     command derives the route itself, bind the run's ORIGINAL route kept in the project store's stored context (needs a store lookup
+     by run handle, attempt, host class and assignment/task/grant without the route: a new history op or payload, so op-set and
+     reply-shape pins move); (b) the primary passes the original `--route` (the e2e scene passes none, so the scene would change).
+  2. Separate defect, not yet diagnosed: recording WITH the original `--route` on the successor fails `history_invalid_response`
+     (exit 2). The successor's client refuses a reply while reading or admitting the result the 0.8.66 predecessor wrote. Next step:
+     find which history/orchestration/result-read decode refuses it (record_codex_result_client calls result_reference,
+     orchestration.status, read_record, read_result, admit_host_result).
+- State: the owner-gate layer is fixed and committed (unit-proven). RS-B-B4t-2.1 is not met end-to-end until 1 and 2 are settled.

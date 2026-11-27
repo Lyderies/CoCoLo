@@ -1597,6 +1597,31 @@ def bridged_run_owner(state_root, project_root, run_handle, *, host_client):
     return 'owned'
 
 
+def stored_run_owner(state_root, project_root, run_handle, attempt, inputs_digest, *, host_client):
+    """RS-B-B4t-2.1: 'owned' or 'other' for a published attempt the project store keeps, else None.
+
+    A successor service (an update's hand-over, any restart) does not hold in memory a run that finished
+    before it started, so `bridged_run_owner` cannot name its owner; the project store can. The service's own
+    authorizer compares the host class the attempt's stored context names with this caller's enrolled one
+    (D1), so the owner is proven from durable records, never taken from the caller. Nothing is written; the
+    record that follows checks the stored context, its inputs, its orchestration's owner and its result again.
+    """
+    try:
+        state = CollectorPaths(state_root)
+        scope, _, result_endpoint = read_runtime_hint(state, project_root)
+        enroll_clients(state, project_root, scope, (result_endpoint,), host_client=host_client)
+        HistoryClient(result_endpoint, scope.project_id, scope.runtime_digest, timeout=10).result_reference(
+            run_handle, attempt, inputs_digest)
+    except HistoryError as refused:
+        if refused.reason_code == 'history_not_authorized':
+            return 'other'  # As the run driver answers: not this host class's to record.
+        # This host class's attempt, not yet published or asked with other inputs: the record names that itself.
+        return 'owned' if refused.reason_code in {'history_conflict', 'history_result_not_ready'} else None
+    except Exception:
+        return None
+    return 'owned'
+
+
 def abandon_bridged_run(state_root, project_root, run_handle, reason, *, host_client):
     """Drop a host-driven run that never took a lease, or one that already closed by itself.
 
