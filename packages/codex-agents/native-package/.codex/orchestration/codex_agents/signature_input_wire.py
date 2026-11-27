@@ -313,7 +313,8 @@ def decode_signature_inputs(raw: bytes, limits: SignatureWireLimits) -> Signatur
         if not 1 <= length <= _MAX_PROVIDER_BYTES:
             _invalid()
         provider = _decode_text(reader.take(length))
-        if _PROVIDER_ID.fullmatch(provider) is None:
+        # One canonical encoding: version 1 frames carry codex and claude, version 2 every other provider.
+        if _PROVIDER_ID.fullmatch(provider) is None or provider in _PROVIDERS:
             _invalid()
     else:
         provider_index = reader.byte()

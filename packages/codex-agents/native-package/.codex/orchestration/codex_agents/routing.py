@@ -1856,8 +1856,11 @@ def _route_task(
     # Keep historical route record bytes stable while applying the installed
     # catalogue's ownership/capability checks to every production selection.
     registry, catalogue = installed_context()
-    checked = route_registered({'provider': provider, 'model': model, 'effort': effort,
-                                'mode': _registered_mode(result['sandbox_mode'])},
+    # Ownership, effort and catalogue are checked for every selection. The adapter's write capability is checked
+    # where an adapter would be dispatched (bridge launch maps the sandbox mode itself, PP-8.12); a native
+    # write route is not an adapter dispatch, so its mode is not refused here.
+    _registered_mode(result['sandbox_mode'])  # a sandbox mode the closed vocabulary does not know is still refused
+    checked = route_registered({'provider': provider, 'model': model, 'effort': effort, 'mode': 'read-only'},
                                registry=registry, catalogue=catalogue)
     if checked.get('decision') == 'deny':
         raise ContractError(checked['message'])

@@ -77,10 +77,16 @@ class WriteAdapter(StubAdapter):
         self.gate_answer = {"decision": "allow"}
         self.gate_error = None
         self.effects = []
+        self.issued = []
+
+    def issue(self, decision):
+        """The fixture owner/host issues a decision: only issued decisions are authentic (as the real gate's authority)."""
+        self.issued.append(json.dumps(decision, sort_keys=True))
+        return decision
 
     def verify_gate_authority(self, route, effect, decision, *, now_ms):
-        """Fixture owner/host authority: only the fixture's own decisions are authentic."""
-        return isinstance(decision, dict)
+        """Fixture owner/host authority: a decision is authentic only if this adapter's owner issued exactly it."""
+        return isinstance(decision, dict) and json.dumps(decision, sort_keys=True) in self.issued
 
     def gate(self, effect, decision, *, now_ms):
         self.calls.append(("gate", deepcopy(effect), deepcopy(decision), now_ms))
@@ -520,7 +526,7 @@ class ProviderAdapterTests(unittest.TestCase):
         self.assertEqual(route["mode"], "contained-write")
         adapter = config[2]["installed.stubprov"]
         effect = {"run_id": "run-1", "effect_id": "effect-1", "request_digest": "a" * 64}
-        allow = {**effect, "outcome": "allow", "expires_at_ms": NOW + 100}
+        allow = adapter.issue({**effect, "outcome": "allow", "expires_at_ms": NOW + 100})
         gate = api["hook_config"].registered_gate
         invalid = [None, {}, {**allow, "outcome": "deny"}, {**allow, "outcome": "escalate"},
                    {**allow, "expires_at_ms": NOW}, {**allow, "expires_at_ms": "later"},

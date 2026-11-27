@@ -10,8 +10,9 @@ import re
 PROVIDER_ID_PATTERN = r"[a-z][a-z0-9_-]{0,31}"
 _PROVIDER_ID = re.compile(PROVIDER_ID_PATTERN)
 # The schema side of the same rule, for a column named `provider`.
+# `instr(provider,char(0))=0`: SQLite's length and GLOB stop at an embedded NUL, so 'a\0b' would otherwise pass.
 PROVIDER_SQL_CHECK = ("typeof(provider)='text' AND length(provider) BETWEEN 1 AND 32 "
-                      "AND provider GLOB '[a-z]*' AND provider NOT GLOB '*[^a-z0-9_-]*'")
+                      "AND provider GLOB '[a-z]*' AND provider NOT GLOB '*[^a-z0-9_-]*' AND instr(provider,char(0))=0")
 
 
 class StoredProviderError(ValueError):

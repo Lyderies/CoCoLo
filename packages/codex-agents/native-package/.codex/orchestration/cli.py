@@ -161,6 +161,7 @@ from codex_agents.learning_store import (  # noqa: E402
     default_state_root,
     ensure_collector,
     ledger_schema_behind,
+    ledger_schema_edited,
     legacy_ledger_schema_behind,
     migrate_legacy_state,
     registered_project_roots,
@@ -1102,8 +1103,10 @@ def _register_project(args, moved_aside, upgrade_required, progress):
         # Looked at again now that nothing else can write: only what is
         # still an earlier version's ledger is copied and upgraded.
         behind = progress["behind"] = ledger_schema_behind(state) if args.upgrade_ledger else None
-        if behind is not None:
-            progress["copy"] = copy_ledger_before_upgrade(state, behind)
+        # The whole-ledger copy also precedes steps that edit the store without changing project records (18 -> 19).
+        edited = ledger_schema_edited(state) if args.upgrade_ledger else None
+        if edited is not None:
+            progress["copy"] = copy_ledger_before_upgrade(state, edited)
         # --upgrade-ledger is the owner's consent for every records step, including the additive 17 -> 18 one
         # (its transaction creates the retention indexes, decision 352).
         ledger = LearningLedger(state, allow_schema_upgrade=bool(args.upgrade_ledger),

@@ -72,18 +72,20 @@
    }
   },
   "admission_metadata.py::evaluate_admission": {
-   "new": {
-    "checks": 1,
-    "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
-    "kind": "time",
-    "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
-   },
+   "new": null,
    "old": {
     "checks": 2,
     "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
     "kind": "time",
     "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
-   }
+   },
+   "moved_entry": {
+    "checks": 1,
+    "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
+    "kind": "time",
+    "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
+   },
+   "moved_to": "admission_metadata.py::_evaluate_admission"
   },
   "attestation_capture.py::sweep": {
    "new": {
@@ -114,18 +116,14 @@
    }
   },
   "claude_activity.py::_partial": {
-   "new": {
-    "checks": 2,
-    "ends": "Real stream fragments are coalesced inside PARTIAL_ACTIVITY_SECONDS; time then reaches the interval and advances through five further intervals. New fragments count while repeated frames never become new activity. Stream partial state ends when its message completes.",
-    "kind": "time",
-    "test": "test_partial_fragments_of_the_requested_model_count_at_most_once_per_interval"
-   },
    "old": {
     "checks": 3,
     "ends": "Real stream fragments are coalesced inside PARTIAL_ACTIVITY_SECONDS; time then reaches the interval and advances through five further intervals. New fragments count while repeated frames never become new activity. Stream partial state ends when its message completes.",
     "kind": "time",
     "test": "test_partial_fragments_of_the_requested_model_count_at_most_once_per_interval"
-   }
+   },
+   "new": null,
+   "moved_to": "adapters/claude_activity.py::_partial"
   },
   "codex_worker.py::_safe_raw_answer": {
    "new": {
@@ -1033,6 +1031,162 @@
     "kind": "bytes",
     "test": "test_shared_settings_typed_bounds_and_no_import_io"
    }
+  },
+  "bridge.py::_check_claude_init": {
+   "old": {
+    "checks": 1,
+    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+    "kind": "validation"
+   },
+   "new": null,
+   "moved_to": "adapters/claude.py::bridge__check_claude_init"
+  },
+  "bridge.py::_client_diagnostics": {
+   "old": {
+    "checks": 1,
+    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+    "kind": "validation"
+   },
+   "new": null,
+   "moved_to": "adapters/claude.py::bridge__client_diagnostics"
+  },
+  "bridge.py::dispatch": {
+   "old": {
+    "checks": 1,
+    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+    "kind": "validation"
+   },
+   "new": null,
+   "moved_to": "adapters/claude.py::validate_launch_client"
+  },
+  "bridge.py::on_frame": {
+   "old": {
+    "checks": 1,
+    "ends": "A controlled runner adapter offers actual valid init and three rate-limit frames at a reduced event ceiling two: the real parser aborts at its ceiling and requests no extra frame. Two actual completed refusal Futures reach a reduced fence retry ceiling two, ending that service retry metadata without calling lease settlement. No process-cleanup or account-release proof is inferred.",
+    "kind": "count",
+    "test": "test_probe_event_counter_and_earlier_fence_refusals_reach_their_limits"
+   },
+   "new": null,
+   "moved_to": "adapters/claude.py::on_frame"
+  },
+  "bridge.py::run_codex": {
+   "old": {
+    "checks": 1,
+    "ends": "An actual inert Codex answer over 600 bytes crosses reduced MAX_RESULT_BYTES=200. The bridge fences unparseable_result and keeps exactly 200 bytes with truncated=true; the answer buffer ends after the run.",
+    "kind": "bytes",
+    "test": "test_an_over_cap_answer_is_truncated_with_a_flag_not_skipped"
+   },
+   "new": null,
+   "moved_to": "adapters/codex.py::bridge_run_codex"
+  },
+  "providers.py::_response": {
+   "old": {
+    "checks": 1,
+    "ends": "An actual pipe carries a valid app-server response at an exact byte ceiling and one byte past refuses output-too-large. A real file supplies proc-reader bytes through a path seam and crosses two bytes. A genuine payload vector validates at its byte length and refuses at length-1. No process-identity or signature-authority claim is made.",
+    "kind": "bytes",
+    "test": "test_pipe_response_proc_reader_and_signature_payload_cross_byte_limits"
+   },
+   "new": null,
+   "moved_to": "adapters/app_server.py::_response"
+  },
+  "claude_activity.py::_count": {
+   "old": {
+    "checks": 1,
+    "ends": "Only tool calls in progress count; completion removes them. With limit 1 a second in-progress tool fails monitoring instead of silently forgetting the first.",
+    "test": "test_tools_in_progress_beyond_the_cap_are_a_monitoring_failure",
+    "kind": "count"
+   },
+   "new": null,
+   "moved_to": "adapters/claude_activity.py::_count"
+  },
+  "claude_host.py::_settings": {
+   "old": {
+    "checks": 1,
+    "ends": "Real regular files hold valid JSON at an exact reduced byte ceiling, one extra space refuses, then restoring exact bytes succeeds. Each opened file descriptor closes on every return/refusal.",
+    "kind": "bytes",
+    "test": "test_real_settings_and_exit_files_cross_exact_byte_limits"
+   },
+   "new": null,
+   "moved_to": "adapters/claude_host.py::_settings"
+  },
+  "codex_activity.py::observe": {
+   "old": {
+    "checks": 2,
+    "ends": "O0c M5: only items in progress count; a completed item moves to a recent window of the same size whose oldest entry is dropped quietly",
+    "test": "test_a_long_run_of_completed_items_never_reaches_the_cap",
+    "kind": "count"
+   },
+   "new": null,
+   "moved_to": "adapters/codex_activity.py::observe"
+  },
+  "session_guard.py::_day_folders": {
+   "old": {
+    "checks": 1,
+    "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+    "test": "test_day_scan_stops_at_two_of_three_real_days_and_can_scan_again",
+    "kind": "count"
+   },
+   "new": null,
+   "moved_to": "adapters/session_guard.py::_day_folders"
+  },
+  "session_guard.py::_first_record": {
+   "old": {
+    "checks": 1,
+    "ends": "Temporary first-record JSON bytes end on parser return/refusal. S15 stop witness: exact production 8-MiB JSON is accepted, but 8 MiB + 1 byte followed by newline is incorrectly accepted too; no product fix made.",
+    "kind": "bytes",
+    "test": "test_first_record_rejects_one_byte_past_its_real_byte_limit"
+   },
+   "new": null,
+   "moved_to": "adapters/session_guard.py::_first_record"
+  },
+  "session_guard.py::_last_turn_context": {
+   "old": {
+    "checks": 1,
+    "ends": "The turn context lies beyond three million filler bytes at a one-million-byte tail ceiling; backwards scan refuses unknown shape. Per-file scan buffers end on return.",
+    "kind": "bytes",
+    "test": "test_the_last_turn_context_is_read_from_the_end_of_a_large_record"
+   },
+   "new": null,
+   "moved_to": "adapters/session_guard.py::_last_turn_context"
+  },
+  "session_guard.py::_names": {
+   "old": {
+    "checks": 1,
+    "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+    "test": "test_folder_entry_scan_stops_with_more_real_entries_than_the_limit",
+    "kind": "count"
+   },
+   "new": null,
+   "moved_to": "adapters/session_guard.py::_names"
+  },
+  "session_guard.py::bound_projects": {
+   "old": {
+    "checks": 1,
+    "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+    "test": "test_setup_project_scan_stops_at_two_of_three_real_bindings",
+    "kind": "count"
+   },
+   "new": null,
+   "moved_to": "adapters/session_guard.py::bound_projects"
+  },
+  "session_guard.py::scan_recent_sessions": {
+   "old": {
+    "checks": 2,
+    "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+    "test": "test_recent_session_scan_reads_only_two_of_three_real_rollouts",
+    "kind": "count"
+   },
+   "new": null,
+   "moved_to": "adapters/session_guard.py::scan_recent_sessions"
+  },
+  "catalog.py::_claude_agent_candidate": {
+   "old": {
+    "checks": 1,
+    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+    "kind": "validation"
+   },
+   "new": null,
+   "moved_to": "adapters/claude.py::_claude_agent_candidate"
   }
  },
  "decision": 383

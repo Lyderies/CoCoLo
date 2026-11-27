@@ -2546,6 +2546,32 @@
   "source": "tests/requirements/s17c.json#PP-8.1",
   "statement": "A third provider (`stubprov`, model `stub-model-1`) works through shared setup, routing, admission, gate, usage, results and health using only configuration plus an adapter. Check: the in-process tests call real shared consumer entry points with injected installed adapters; they never replace consumer implementations."
  },
+ "PP-8.10": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.DisabledBootstrapProviderTests.test_a_disabled_third_providers_bootstrap_evidence_is_protected_too",
+   "codex:tests.test_s17c_stored_records.DisabledBootstrapProviderTests.test_disabling_or_removing_claude_does_not_unprotect_its_first_passing_decision"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.10",
+  "statement": "Retention and capture treat a provider's bootstrap evidence as protected whether or not the provider is enabled, and Claude's stays protected even if its adapter is absent. Check: with Claude disabled, retention still protects its first passing decision and latest older readings; re-enabled, capture still selects them."
+ },
+ "PP-8.11": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_sqlite_error_in_the_step_is_the_normal_refusal_and_leaves_18",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_step_that_changed_nothing_is_not_accepted_by_the_post_check",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_version_two_frame_naming_a_version_one_provider_is_refused",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_quick_check_must_be_ok_inside_the_transaction",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_the_provider_check_refuses_an_embedded_nul"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.11",
+  "statement": "The step is checked exactly and fails closed. The in-step post-check accepts only the schema-19 text, `PRAGMA quick_check` must be `ok` inside the transaction, and any SQLite error from the step is the normal `LedgerError` refusal with the ledger left at 18. The provider check also refuses an embedded NUL. A version-2 signature frame naming `codex` or `claude` is refused (one canonical encoding)."
+ },
+ "PP-8.12": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.RegisteredModeScopeTests.test_dispatch_maps_the_sandbox_mode_explicitly_and_an_adapter_without_write_refuses_it"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.12",
+  "statement": "A write-mode route (`workspace-write`) is still accepted by native route selection (`route_task`, unchanged requirement tests) and refused only where an adapter would be dispatched; bridge dispatch maps the route's sandbox mode to the registry mode explicitly. Check: `route_task` accepts the mapped native write route; dispatch of `contained-write` to an adapter that does not declare it is denied before preparation."
+ },
  "PP-8.2": {
   "checks": [
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
@@ -2611,6 +2637,23 @@
   ],
   "source": "tests/requirements/s17c.json#PP-8.7",
   "statement": "Ledger schema 19 holds the new layouts. The 18 -> 19 step needs the owner's consented upgrade, runs in one account transaction, loosens the three provider checks in place (rows untouched), rebuilds the derived evidence index and proves that every previous `claude_pass` row is a `bootstrap_pass` row of provider `claude`. Fresh ledgers are created at 19. Check: a ledger shaped exactly as released 0.8.74 wrote it (its four CREATE statements and rows) opens refused without consent, upgrades with it, keeps all rows and the admission result, and then stores a stub provider's rows; a 0.8.74 runtime refuses the schema-19 store as newer."
+ },
+ "PP-8.8": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.OlderProjectBackupTests.test_backups_written_by_the_0874_era_code_verify_at_schemas_12_17_and_18",
+   "codex:tests.test_s17c_stored_records.OlderProjectBackupTests.test_backups_written_now_verify_at_every_supported_schema_and_differ_only_in_the_provider_check"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.8",
+  "statement": "Project backups written before schema 19 keep verifying after the upgrade. The reference schema for a format-3 backup of ledger version below 19 carries the schema-18 provider check text for `launch_inputs`, `active_run_capacity` and `account_observation_requests`; version 19 carries the current text. Check: backup files written by the 0.8.74-era code at ledger schemas 12, 17 and 18 (committed fixtures) verify with the current code, and a file written now at each of 12, 17, 18, 19 verifies."
+ },
+ "PP-8.9": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step",
+   "codex:tests.test_s17c_stored_records.WholeLedgerCopyTests.test_adoption_copies_an_18_ledger_before_the_step_without_asking_for_project_backups",
+   "codex:tests.test_s17c_stored_records.WholeLedgerCopyTests.test_the_copy_predicate_reports_18_and_the_records_predicate_does_not"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.9",
+  "statement": "The whole-ledger copy is taken before any step that edits the store, including 18 -> 19, while per-project record consent stays off for 18. Check: `ledger_schema_edited` reports 18 (and not 16, 17 or 19) while `ledger_schema_behind` still reports none for 18; the registration upgrade (`--upgrade-ledger`) and the takeover adoption both leave a copy whose bytes and rows equal the ledger before the step, then upgrade."
  },
  "PREP-1": {
   "checks": [

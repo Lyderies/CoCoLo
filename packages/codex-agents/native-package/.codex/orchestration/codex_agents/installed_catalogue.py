@@ -104,10 +104,15 @@ def provider_adapter(provider):
 
 
 def bootstrap_providers():
-    """Enabled providers whose adapter declares `billing_bootstrap`: the ones admission keeps pass evidence for."""
+    """Installed providers whose adapter declares `billing_bootstrap`: the ones whose pass evidence admission keeps.
+
+    Enabled or not (S17c PP-8.10): disabling a provider stops new selection, it must not let retention prune the
+    first-pass and latest-reading evidence a later re-enable needs. Claude's stays protected even if its adapter
+    is absent (the frozen historical set)."""
+    from .adapters.admission_sql import HISTORICAL_BOOTSTRAP
     registry = installed_context()[0]
-    return tuple(sorted(provider for provider, adapter in registry.adapters.items()
-                        if registry.providers[provider]['enabled'] and getattr(adapter, 'billing_bootstrap', False) is True))
+    return tuple(sorted({provider for provider, adapter in registry.adapters.items()
+                         if getattr(adapter, 'billing_bootstrap', False) is True} | set(HISTORICAL_BOOTSTRAP)))
 
 
 def verifier_role(provider):
