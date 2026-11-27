@@ -1,4 +1,5 @@
 {
+ "codex:tests.test_s17c_installed_catalogue": "unit",
  "codex:tests.test_s17c_provider_adapters": "unit",
  "codex:tests.test_admission_capture_claim": "scenario",
  "codex:tests.test_admission_capture_bytes": "scenario",

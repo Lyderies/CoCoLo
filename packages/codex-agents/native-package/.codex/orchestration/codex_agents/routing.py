@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import installed_context, provider_adapter
+
+from .installed_catalogue import ProviderSequence, selected_model
+
 import hashlib
 import json
 import os
@@ -49,7 +53,7 @@ BOUND_FIELDS = {
 PROJECT_AGENT_MAPPING = Path(".codex/orchestration/project-agent-routing.json")
 PROVIDER_ROUTING = Path(".codex/orchestration/provider-routing.json")
 WRITABLE_PROJECT_FAMILIES = {"coding", "verification"}
-PROVIDERS = ("codex", "claude")
+PROVIDERS = ProviderSequence()
 ROUTE_KEYS = {"bounded", "exploratory", "judgment", "synthesis", "default"}
 TOP_LEVEL_ROUTE_KEYS = ("reconnaissance", "hard_end_to_end")
 CODEX_POLICY_CANDIDATE = {"provider": "codex", "route": "codex_policy"}
@@ -667,8 +671,8 @@ def load_policy(path: Path) -> dict[str, Any]:
     _validate_model_effort(
         policy, legacy_fallback.get("model"), legacy_fallback.get("effort")
     )
-    if legacy_fallback["model"] != "gpt-5.6-sol":
-        raise PolicyError("gpt-5.6-sol must be the sole legacy fallback")
+    if legacy_fallback["model"] != selected_model("legacy_fallback"):
+        raise PolicyError("catalogue model must be the sole legacy fallback")
     if not isinstance(policy["max_parallel"], int) or policy["max_parallel"] < 1:
         raise PolicyError("max_parallel must be at least 1")
     verification = policy["verification"]
@@ -776,15 +780,11 @@ def _validate_model_effort(policy: dict[str, Any], model: Any, effort: Any) -> N
 
 
 def _provider_models(policy: dict[str, Any], provider: str) -> dict[str, Any]:
-    if provider == "codex":
-        return policy["models"]
-    return policy.get("providers", {}).get(provider, {}).get("models", {})
+    return provider_adapter(provider).policy_models(policy)
 
 
 def _provider_roles(policy: dict[str, Any], provider: str) -> dict[str, Any]:
-    if provider == "codex":
-        return policy["roles"]
-    return policy.get("providers", {}).get(provider, {}).get("roles", {})
+    return provider_adapter(provider).policy_roles(policy)
 
 
 ADMISSION_POLICY_KEYS = {"client_versions", "max_admissions_per_window"}
@@ -840,10 +840,10 @@ def _validate_providers(policy: dict[str, Any]) -> None:
     if policy["version"] >= 5 and set(providers) != set(PROVIDERS):
         raise PolicyError("routing policy version 5 must describe every provider")
     try:
-        if any(provider_for_model(model) != "codex" for model in policy["models"]):
+        if any(provider_for_model(model) != provider_for_model(selected_model("legacy_fallback")) for model in policy["models"]):
             raise PolicyError("Codex policy models must be GPT models")
         for provider, entry in providers.items():
-            if provider == "codex":
+            if provider_adapter(provider).legacy_root_policy:
                 # Codex models and roles stay at the top level of the policy;
                 # its provider entry holds only admission settings.
                 if not isinstance(entry, dict) or set(entry) != ADMISSION_POLICY_KEYS:
@@ -954,14 +954,14 @@ def _validate_candidate_list(
     seen: set[tuple[str, ...]] = set()
     for candidate in candidates:
         if candidate == CODEX_POLICY_CANDIDATE:
-            provider = "codex"
-            key: tuple[str, ...] = ("codex", "codex_policy")
+            provider = candidate['provider']
+            key: tuple[str, ...] = (provider, candidate['route'])
         elif isinstance(candidate, dict) and set(candidate) == {
             "provider", "model", "effort"
         }:
             provider = candidate["provider"]
             if provider not in PROVIDERS or (
-                provider != "codex" and provider not in policy.get("providers", {})
+                not provider_adapter(provider).legacy_root_policy and provider not in policy.get("providers", {})
             ):
                 raise PolicyError(
                     f"{table}.{label} names an unknown provider"
@@ -1002,7 +1002,7 @@ def _identity(
     """Provider, model and effort of a candidate; `codex_policy` is the cell's own route."""
 
     if candidate == CODEX_POLICY_CANDIDATE:
-        return "codex", cell_route["model"], cell_route["effort"]
+        return candidate["provider"], cell_route["model"], cell_route["effort"]
     return candidate["provider"], candidate["model"], candidate["effort"]
 
 
@@ -1051,7 +1051,7 @@ def _validate_escalation(policy: dict[str, Any]) -> None:
                 raise PolicyError(f"{label} contains an invalid rung")
             provider = rung["provider"]
             if provider not in PROVIDERS or (
-                provider != "codex" and provider not in policy.get("providers", {})
+                not provider_adapter(provider).legacy_root_policy and provider not in policy.get("providers", {})
             ):
                 raise PolicyError(f"{label} names an unknown provider")
             models = _provider_models(policy, provider)
@@ -1265,7 +1265,12 @@ def _strong_acceptance(task: dict[str, Any]) -> bool:
 def _provider_settings(policy: dict[str, Any]) -> tuple[dict[str, Any], str]:
     config = policy.get("provider_routing")
     if config is None:
-        return DEFAULT_PROVIDER_ROUTING, DEFAULT_PROVIDER_CONFIG_DIGEST
+        registry, catalogue = installed_context()
+        primary = catalogue.provider_for_model(catalogue.routes['legacy_fallback'])
+        configured = {'version': 1, 'providers': {
+            provider: {'enabled': provider == primary and entry['enabled']}
+            for provider, entry in registry.providers.items()}, 'codex_primary_may_bridge_to_claude': False}
+        return configured, content_digest(configured)
     return config, policy["provider_config_digest"]
 
 
@@ -1287,11 +1292,7 @@ def _provider_admitted(
     config, _ = _provider_settings(policy)
     # Until the owner settles the Codex sandbox question, a Codex primary may
     # reach Claude only when the project explicitly allows the bridge.
-    return not (
-        provider == "claude"
-        and primary_provider == "codex"
-        and not config["codex_primary_may_bridge_to_claude"]
-    )
+    return provider_adapter(provider).bridge_allowed(primary_provider, config)
 
 
 def _dispatch(primary_provider: str, provider: str) -> str:
@@ -1315,23 +1316,8 @@ def _dispatch(primary_provider: str, provider: str) -> str:
 
 
 def _claude_agent(policy: dict[str, Any], family: str) -> dict[str, str] | None:
-    """Resolve the Claude role or mapped Claude agent; write tools are ineligible."""
-
-    role = _provider_roles(policy, "claude").get(family)
-    if role is None:
-        return None
-    agent_type = policy.get("project_claude_agent_roles", {}).get(family, role)
-    sandbox = policy.get("project_claude_agent_role_sandboxes", {}).get(
-        family, "read-only"
-    )
-    if sandbox != "read-only":
-        return None
-    return {
-        "role": role,
-        "agent_type": agent_type,
-        "agent_path": f".claude/agents/{agent_type}.md",
-        "sandbox_mode": "read-only",
-    }
+    """Compatibility entry point for the installed definition format."""
+    return provider_adapter('claude').agent_route(policy, family)
 
 
 def _codex_project_agent(
@@ -1386,11 +1372,7 @@ def verifier_setting(
     Absent a per-risk entry the provider's single verifier setting applies, as before.
     """
 
-    source = (
-        policy["verification"]
-        if provider == "codex"
-        else policy["providers"][provider]["verifier"]
-    )
+    source = provider_adapter(provider).verifier_policy(policy)
     banded = source.get("by_risk", {}).get(risk)
     chosen = banded if banded is not None else source
     return {"model": chosen["model"], "effort": chosen["effort"]}, banded is not None
@@ -1404,7 +1386,7 @@ def _codex_verifier(
     risk: str,
 ) -> dict[str, Any]:
     verification = policy["verification"]
-    setting, banded = verifier_setting(policy, "codex", risk)
+    setting, banded = verifier_setting(policy, provider_for_model(selected_model("legacy_fallback")), risk)
     source = policy["legacy_fallback"] if use_legacy_fallback else setting
     banded = banded and not use_legacy_fallback
     verifier: dict[str, Any] = {
@@ -1472,42 +1454,25 @@ def _select_verifier(
     Its model and effort follow the worker's risk where the policy gives per-risk entries.
     """
 
-    order = ("codex", "claude") if worker_provider == "claude" else ("claude", "codex")
+    order = tuple(provider for provider in PROVIDERS if provider != worker_provider) + (worker_provider,)
     skipped: str | None = None
     for provider in order:
         if availability is not None and availability["providers"][provider]["state"] == "exhausted":
             availability["candidates"].append({"phase": "verifier", "provider": provider, "skip": "usage"})
             continue
         dispatch = _dispatch(primary_provider, provider)
-        if provider == "codex":
-            verifier = _codex_verifier(
-                policy, routed_family, use_legacy_fallback=use_legacy_fallback, risk=risk
-            )
-            if dispatch == "bridge" and verifier["sandbox_mode"] != "read-only":
-                skipped = _bridged_writable(verifier)
-                if availability is not None:
-                    availability["candidates"].append({"phase": "verifier", "provider": provider,
-                                                       "skip": "containment", "detail": skipped})
-                continue
-        else:
-            claude = policy.get("providers", {}).get("claude")
-            agent = _claude_agent(policy, "verification")
-            if claude is None or agent is None:
-                if availability is not None:
-                    availability["candidates"].append({"phase": "verifier", "provider": provider,
-                                                       "skip": "configuration"})
-                continue
-            setting, banded = verifier_setting(policy, "claude", risk)
-            verifier = {
-                "role": agent["role"],
-                "model": setting["model"],
-                "effort": setting["effort"],
-                "sandbox_mode": "read-only",
-                "agent_type": agent["agent_type"],
-                "agent_path": agent["agent_path"],
-            }
-            if banded:
-                verifier["risk_band"] = risk
+        verifier = provider_adapter(provider).verifier_route(
+            policy, routed_family, use_legacy_fallback=use_legacy_fallback, risk=risk)
+        if verifier is None:
+            if availability is not None:
+                availability['candidates'].append({'phase': 'verifier', 'provider': provider, 'skip': 'configuration'})
+            continue
+        if dispatch == 'bridge' and verifier.get('sandbox_mode', 'read-only') != 'read-only':
+            skipped = _bridged_writable(verifier)
+            if availability is not None:
+                availability['candidates'].append({'phase': 'verifier', 'provider': provider,
+                                                   'skip': 'containment', 'detail': skipped})
+            continue
         if not _provider_admitted(
             policy, primary_provider, provider, verifier["model"]
         ):
@@ -1660,7 +1625,7 @@ def _route_task(
         )
         verifier_independent = rule.get("independent")
         rule_agent = None
-        if rule["provider"] == "claude":
+        if not provider_adapter(rule["provider"]).legacy_root_policy:
             rule_agent = {
                 field: rule[field]
                 for field in ("role", "agent_type", "agent_path", "sandbox_mode")
@@ -1705,20 +1670,15 @@ def _route_task(
             ):
                 considered["skip"] = "configuration"
                 continue
-            agent: dict[str, Any] | None = None
-            if provider == "codex":
-                if (
-                    _dispatch(primary_provider, provider) == "bridge"
-                    and codex_agent.get("sandbox_mode", "read-only") != "read-only"
-                ):
-                    skipped = _bridged_writable(codex_agent)
-                    considered["skip"] = "containment"
-                    continue
-            else:
-                agent = _claude_agent(policy, routed_family)
-                if agent is None:
-                    considered["skip"] = "agent_unavailable"
-                    continue
+            agent = provider_adapter(provider).agent_route(policy, routed_family, task=task)
+            if agent is None:
+                considered['skip'] = 'agent_unavailable'
+                continue
+            if (_dispatch(primary_provider, provider) == 'bridge'
+                    and agent.get('sandbox_mode', 'read-only') != 'read-only'):
+                skipped = _bridged_writable(agent)
+                considered['skip'] = 'containment'
+                continue
             considered["selected"] = True
             return (provider, model_effort, agent), skipped
         return None, skipped
@@ -1743,7 +1703,7 @@ def _route_task(
     reason = candidate["reason"]
     fallback: dict[str, Any] | None = None
     if use_legacy_fallback:
-        if provider != "codex":
+        if not provider_adapter(provider).legacy_root_policy:
             raise ContractError("legacy fallback applies only to Codex routes")
         if verification_for_provider is not None:
             # The verifier rule already applied the fallback model, exactly as the
@@ -1771,7 +1731,7 @@ def _route_task(
         }
     model = selected["model"]
     effort = selected["effort"]
-    if provider == "codex":
+    if provider_adapter(provider).legacy_root_policy:
         _validate_model_effort(policy, model, effort)
 
     can_parallelize = task["parallel_safe"] and task["independent_parts"] > 1
@@ -1810,7 +1770,7 @@ def _route_task(
         selection["policy_version"] = 5
     if primary != {"model": candidate["model"], "effort": candidate["effort"]}:
         selection["eligible"] = [deepcopy(primary)]
-        if provider == "codex":
+        if provider_adapter(provider).legacy_root_policy:
             selection["eligible"].extend(
                 item for item in deepcopy(candidate.get("alternatives", []))
                 if item != primary
@@ -1880,10 +1840,17 @@ def _route_task(
         result["project_agent_mapping_digest"] = mapping_digest
     if claude_agent is not None:
         result.update(claude_agent)
-        if mapping_digest is not None:
+        if mapping_digest is not None and not provider_adapter(provider).legacy_root_policy:
             result["skill_paths"] = []
     else:
         result.update(codex_agent)
+    # Keep historical route record bytes stable while applying the installed
+    # catalogue's ownership/capability checks to every production selection.
+    registry, catalogue = installed_context()
+    checked = route_registered({'provider': provider, 'model': model, 'effort': effort,
+                                'mode': 'read-only'}, registry=registry, catalogue=catalogue)
+    if checked.get('decision') == 'deny':
+        raise ContractError(checked['message'])
     return result
 
 
@@ -1990,3 +1957,68 @@ def open_routed_task(task, policy, *, project_id, snapshot, open_route, primary_
             route["availability"]["open_attempts"] = attempts
             return {"ready": False, "reason_code": error.reason_code, "route": route}
         return {"ready": True, "route": route, "open": opened}
+
+
+def route_registered(request, *, registry, catalogue):
+    """Select only explicit catalogue entries; fallbacks require a named selector."""
+    from .provider_registry import ConfigurationError, thaw
+
+    provider = request.get('provider', 'unknown') if isinstance(request, dict) else 'unknown'
+
+    def deny(code, detail):
+        return {'decision': 'deny', 'reason_code': code, 'message': f'{provider}: {detail}'}
+
+    if not isinstance(request, dict):
+        return deny('field_unknown', 'request must be an object')
+    allowed = {'provider', 'model', 'effort', 'mode', 'route_name', 'role', 'independent_of',
+               'adapter_version', 'client_version', 'egress_host'}
+    if request.keys() - allowed:
+        return deny('field_unknown', f'unknown request fields: {sorted(request.keys() - allowed)}')
+    selectors = [key for key in ('route_name', 'role') if key in request]
+    if len(selectors) > 1 or (selectors and ('provider' in request or 'model' in request)):
+        return deny('field_unknown', 'use exactly one selector')
+    named = bool(selectors)
+    if named:
+        field = selectors[0]
+        choices = catalogue.routes if field == 'route_name' else catalogue.roles
+        name = request[field]
+        if not isinstance(name, str) or name not in choices:
+            return deny('model_unknown', f'unknown {field}: {name!r}')
+        identifier = choices[name]
+        provider = catalogue.models[identifier]['provider']
+    else:
+        identifier = request.get('model')
+        try:
+            registry.resolve_provider(provider)
+        except ConfigurationError as exc:
+            return deny(exc.reason_code, str(exc))
+    if not isinstance(identifier, str) or identifier not in catalogue.models:
+        return deny('model_unknown', f'unknown model: {identifier!r}')
+    if catalogue.models[identifier]['provider'] != provider:
+        return deny('provider_mismatch', f'model {identifier!r} belongs to another provider')
+    candidates = [identifier, *catalogue.fallbacks.get(identifier, ())] if named else [identifier]
+    failure = None
+    for identifier in candidates:
+        entry = catalogue.models[identifier]
+        provider = entry['provider']
+        if request.get('independent_of') == provider:
+            failure = deny('reviewer_unavailable', 'independent reviewer is unavailable')
+            continue
+        try:
+            adapter = registry.resolve_provider(provider)
+        except ConfigurationError as exc:
+            failure = deny(exc.reason_code, str(exc))
+            continue
+        effort, mode = request.get('effort'), request.get('mode')
+        if (not isinstance(effort, str) or effort not in entry['efforts']
+                or effort not in adapter.efforts or not isinstance(mode, str)
+                or mode not in entry['modes'] or mode not in adapter.modes):
+            return deny('capability_unsupported', f'unsupported effort/mode: {effort!r}/{mode!r}')
+        if mode == 'contained-write' and not callable(getattr(adapter, 'gate', None)):
+            return deny('capability_unsupported', 'pre-effect write gate unavailable')
+        host, client_model = next(iter(entry['client_aliases'].items()))
+        return {'provider': provider, 'model': identifier, 'effort': effort, 'mode': mode,
+                'host_client': host, 'client_model': client_model, 'adapter_version': adapter.version,
+                'registry_revision': registry.revision, 'catalogue_revision': catalogue.revision,
+                'provider_policy': thaw(catalogue.provider_policy[provider])}
+    return failure

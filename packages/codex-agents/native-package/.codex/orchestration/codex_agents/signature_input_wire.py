@@ -7,6 +7,7 @@ project/account API accepts this frame and no worker is launched by this module.
 
 from __future__ import annotations
 
+
 import codecs
 import re
 import struct
@@ -32,6 +33,8 @@ _MAX_SIGNATURE_BYTES = 16_384
 _TEXT_CHUNK_CHARS = 16_384
 _PROJECT = re.compile(r"prj_[0-9a-f]{32}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+# Version-one numeric wire tags are historical protocol data, not a current
+# provider selection enum. Reordering them would reinterpret signed evidence.
 _PROVIDERS = ("codex", "claude")
 _OWNER_REASONS = ("enrolled", "replaced")
 _U32 = struct.Struct(">I")

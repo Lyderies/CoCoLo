@@ -26,10 +26,16 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping
 
+from .adapters import RUNTIME_FILES as ADAPTER_RUNTIME_FILES
+
 ORCHESTRATION_PREFIX = ".codex/orchestration/"
-RUNTIME_FILES = (
+RUNTIME_FILES = tuple(sorted((
     "cli.py",
     "codex_agents/__init__.py",
+    *ADAPTER_RUNTIME_FILES,
+    "codex_agents/provider_registry.py",
+    "codex_agents/model_catalogue.py",
+    "codex_agents/installed_catalogue.py",
     "codex_agents/account_api.py",
     "codex_agents/account_billing_admission.py",
     "codex_agents/account_billing_execution.py",
@@ -251,6 +257,8 @@ RUNTIME_FILES = (
     "config/learning-producers.json",
     "config/retention-policy.json",
     "config/routing-policy.json",
+    "config/provider-registry.json",
+    "config/model-catalogue.json",
     "project_host.py",
     "schemas/agent-state.schema.json",
     "schemas/assignment.schema.json",
@@ -276,7 +284,7 @@ RUNTIME_FILES = (
     "schemas/project-agent-routing.schema.json",
     "schemas/result.schema.json",
     "schemas/task.schema.json",
-)
+)))
 # Package files under `.codex/orchestration/` that are not runtime code.
 PACKAGE_DATA_FILES = ("config/learning-releases.json", "learning_hook.py")
 # Files the installer or setup writes there for the project itself.

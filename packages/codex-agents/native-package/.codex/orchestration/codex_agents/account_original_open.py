@@ -4,6 +4,8 @@ Only this owner touches SQL. Original clocks survive queued signature work and
 explicit retry; neither pending nor known metadata authorizes execution. Native
 caller/current project/input custody is an independent server-adapter obligation.
 """
+
+from .installed_catalogue import CatalogueSet
 from dataclasses import dataclass, replace
 import os
 import threading
@@ -29,7 +31,7 @@ _HOST_FIELDS = ('project_id', 'handle_digest', 'run_id', 'assignment_digest', 't
                 'route_digest', 'configuration_digest', 'client_version', 'created_at_ms', 'expires_at_ms',
                 'orchestration_id', 'observation_started_at_ms', 'observation_deadline_at_ms', 'agent_type', 'history_owner')
 
-BRIDGE_PROVIDERS = frozenset({'codex', 'claude'})
+BRIDGE_PROVIDERS = CatalogueSet('providers')
 
 # OP-1: a project's open requests in flight, pending and not past their own deadline (a pending request past it
 # can never commit: _fresh_admission refuses it). Finished, committed and expired requests never count, and the

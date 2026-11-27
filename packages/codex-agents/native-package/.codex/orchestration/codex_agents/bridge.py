@@ -8,6 +8,8 @@ counts and typed codes; prompts and file contents never reach the ledger.
 
 from __future__ import annotations
 
+from .installed_catalogue import installed_context, model_belongs_to
+
 import contextlib
 import copy
 import hashlib
@@ -1326,7 +1328,7 @@ def _claude_model_usage(model_usage: Any) -> list[dict[str, Any]]:
     for name, entry in model_usage.items():
         if not isinstance(entry, dict):
             continue
-        model = name if name in SUPPORTED_MODELS and name.startswith("claude-") else None
+        model = name if model_belongs_to(name, "claude") else None
         counts = {
             "input_tokens": _token_count(entry.get("inputTokens")),
             "cached_input_tokens": _token_count(entry.get("cacheReadInputTokens")),
@@ -2284,7 +2286,7 @@ def dispatch(
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
         raw_answer: dict[str, Any] = {}
         if provider == "claude":
-            result, report = run_claude(
+            result, report = installed_context()[0].resolve_provider(provider).run_read_only(
                 ledger=ledger, project_id=project_id, run_handle=run_handle,
                 route=route, assignment=assignment, role_prompt=role_prompt,
                 export=export, control=control, environ=environ,
@@ -2303,7 +2305,7 @@ def dispatch(
                     "no_rate_limit_event", report,
                 )
         else:
-            result, report = run_codex(
+            result, report = installed_context()[0].resolve_provider(provider).run_read_only(
                 ledger=ledger, project_id=project_id, route=route,
                 assignment=assignment, export=export, control=control,
                 schema=result_schema, environ=environ,

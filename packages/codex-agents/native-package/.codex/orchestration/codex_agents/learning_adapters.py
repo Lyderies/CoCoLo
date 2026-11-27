@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 import json
 import time
 from pathlib import Path
@@ -16,16 +18,7 @@ from .learning_contracts import (
 )
 
 
-SUPPORTED_MODELS = {
-    "gpt-5.6-luna",
-    "gpt-5.6-terra",
-    "gpt-5.6-sol",
-    "gpt-6-luna",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.1-terra",
-    "gpt-6-astra",
-}
+SUPPORTED_MODELS = CatalogueSet('models', 'codex')
 HOOK_EVENTS = {
     "SessionStart": ("session_started", "started"),
     "SessionEnd": ("session_ended", "completed"),

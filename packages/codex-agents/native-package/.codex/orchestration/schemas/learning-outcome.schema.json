@@ -74,7 +74,7 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "model": {
-      "enum": [
+      "x-catalogue-enum": "models", "enum": [
         "gpt-5.6-luna",
         "gpt-5.6-terra",
         "gpt-5.6-sol",
@@ -99,7 +99,7 @@
       ]
     },
     "role": {
-      "enum": [
+      "x-catalogue-enum": "roles", "enum": [
         "codex_agents_researcher",
         "codex_agents_planner",
         "codex_agents_implementation_worker",

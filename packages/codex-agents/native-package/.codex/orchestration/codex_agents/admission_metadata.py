@@ -734,3 +734,22 @@ def reuse_gate(
     if reuse_ms is not None and (reuse_at is None or not 0 <= now_ms - reuse_at < reuse_ms):
         return "billing_unverified"
     return None
+
+
+def admit_registered(route, raw_observation, *, registry, catalogue):
+    """Normalize adapter evidence, then enforce the shared admission predicates."""
+    provider = route['provider']
+    observation = registry.pinned_adapter(route).normalize_observation(raw_observation)
+    fields = {'identity', 'billing_eligible', 'spend_allowed', 'headroom_percent', 'capacity_available',
+              'available', 'limit', 'reset_at_ms'}
+    valid = isinstance(observation, dict) and observation.keys() == fields
+    if valid:
+        valid = (isinstance(observation['identity'], str) and bool(observation['identity'])
+                 and all(observation[key] is True for key in ('billing_eligible', 'spend_allowed', 'available'))
+                 and type(observation['headroom_percent']) in (int, float)
+                 and 0 < observation['headroom_percent'] <= 100
+                 and type(observation['capacity_available']) is int and observation['capacity_available'] > 0)
+    if not valid:
+        return {'decision': 'deny', 'reason_code': 'admission_unavailable',
+                'message': f'{provider}: required admission evidence is unavailable or blocked'}
+    return {'decision': 'pass'}

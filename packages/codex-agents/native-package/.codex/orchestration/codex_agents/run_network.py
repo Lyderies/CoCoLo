@@ -43,6 +43,8 @@ Standard library only.
 
 from __future__ import annotations
 
+from .installed_catalogue import ProviderPolicies
+
 import dataclasses
 from dataclasses import dataclass
 import hashlib
@@ -71,10 +73,7 @@ PROXY_ROLE = "egress-proxy"
 DEFAULT_NAME_PREFIX = "cocolo-"
 # Each provider's hosts (spike PC-3: unauthenticated Claude contacted only api.anthropic.com;
 # Codex used chatgpt.com and auth.openai.com, and api.openai.com was denied without harm).
-PROVIDER_HOSTS = {
-    "claude": ("api.anthropic.com",),
-    "codex": ("auth.openai.com", "chatgpt.com"),
-}
+PROVIDER_HOSTS = ProviderPolicies()
 NO_PROXY = "localhost,127.0.0.1,::1"
 PROXY_PIDS = 1024  # threads count: two per open tunnel, at most 256 tunnels
 PROXY_MEMORY_BYTES = 256 * 1024 * 1024

@@ -881,3 +881,39 @@ def admission_record(decision: dict[str, Any], run_id: str | None) -> dict[str, 
     return validate_admission_decision(
         _record("admission_decision", {**decision, "run_id": run_id})
     )
+
+
+def launch_registered(request, *, registry, catalogue):
+    """Validate selection and client policy before adapter preparation has effects."""
+    from .model_catalogue import version_reviewed
+    from .provider_registry import ConfigurationError
+    from .routing import route_registered
+
+    route = route_registered(request, registry=registry, catalogue=catalogue)
+    if route.get('decision') == 'deny':
+        return route
+    provider = route['provider']
+
+    def deny(code, message):
+        return {'decision': 'deny', 'reason_code': code, 'message': f'{provider}: {message}'}
+
+    if 'adapter_version' in request and request['adapter_version'] != route['adapter_version']:
+        return deny('version_unsupported', f"adapter_version {request['adapter_version']!r}")
+    policy = route['provider_policy']
+    if 'client_version' in request:
+        try:
+            reviewed = version_reviewed(request['client_version'], policy['reviewed_client_range'])
+        except ConfigurationError:
+            reviewed = False
+        if not reviewed:
+            return deny('version_unsupported', f"client_version {request['client_version']!r}")
+    if 'egress_host' in request and request['egress_host'] not in policy['egress']:
+        return deny('egress_denied', f"egress_host {request['egress_host']!r}")
+    adapter = registry.resolve_provider(provider)
+    prepared = adapter.prepare({**request, **route})
+    return adapter.launch(prepared)
+
+
+def stop_registered(route, run_id, *, deadline_ms, registry, catalogue):
+    """Stopping an active run always uses its retained installed adapter version."""
+    return registry.pinned_adapter(route).stop(run_id, deadline_ms=deadline_ms)
