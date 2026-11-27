@@ -494,7 +494,7 @@ class World:
         if not library.exists():
             (folder / "interpose.c").write_text(INTERPOSE)
             done = subprocess.run([cc, "-dynamiclib", "-o", str(library), str(folder / "interpose.c")],
-                                  capture_output=True, text=True, check=False)
+                                  capture_output=True, text=True, check=False, env=child_environment(self.env))
             if done.returncode != 0:
                 raise HarnessError("the interposer did not build: " + done.stderr[-300:])
         env = {**child_environment(self.env), "DYLD_INSERT_LIBRARIES": str(library), "E2E_ACCOUNT_HOME": str(self.home)}

@@ -1020,6 +1020,12 @@
    "kind": "count",
    "test": "test_manifest_and_directory_populations_cross_reduced_count_limits"
   },
+  "host_commands.py::_runtime_contents": {
+   "checks": 1,
+   "ends": "A protected copy's runtime file over the per-file byte limit (8 MiB) refuses the read as too large; the bytes read are a per-call local that ends on return or refusal, and nothing is kept between calls. With the limit reduced to 64 bytes the real runtime refuses and with the real limit restored the same read returns every runtime file. S13H-S2 read (pinned directory descriptors); no lifetime counter.",
+   "test": "test_protected_copy_read_refuses_a_runtime_file_over_the_byte_limit_and_accepts_it_restored",
+   "kind": "bytes"
+  },
   "host_commands.py::unexpected_entries": {
    "checks": 1,
    "ends": "Real manifest entries cross reduced count two and refuse without affecting a later valid manifest. Three real directory entries exceed a page limit two; explicit removals return the remaining entry then baseline empty. Per-scan lists end on return.",
