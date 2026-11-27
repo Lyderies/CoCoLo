@@ -2,7 +2,9 @@
 
 The check reads CoCoLo's own machine (`container_runtime.inspect_machine`) and fixes one thing only: a stopped
 machine is started, and only when no run is live (a container entry in any project's launch journal: a stopped machine
-holds no running container; a live set that cannot be told counts as live). Everything else is reported, plainly and
+holds no running container). A live set that cannot be told (an unreadable journal, an unlistable projects folder, any
+answer but True or False) never starts it: the stopped machine is reported as unknown (S19-7a). Everything else is
+reported, plainly and
 without the owner's paths: a missing machine (setup asks the owner; nothing here ever creates one), podman not
 answering, a machine that is not CoCoLo's own, one below the minimum size, memory not as set, shares that are not
 exactly the workspace root (runs are refused, see `container_runtime.machine_refusal`).
@@ -105,20 +107,43 @@ class VmCheck(Check):
         return harvested or list(self._reported)
 
     def _journals_hold_runs(self):
-        """Whether any project's launch journal holds a container entry (read only). An unreadable folder of the
-        projects counts as live."""
+        """True when any project's launch journal holds a container entry, False when none does, None when it cannot
+        be told (read only; S19-7a): the projects folder cannot be listed, or a journal folder is there but
+        `container_tokens` cannot read it (it answers None). A project with no launches folder holds no run."""
         try:
             names = os.listdir(self.projects)
         except FileNotFoundError:
             return False
-        return any(PROJECT_ID.fullmatch(name) and container_tokens(self.projects / name / 'launches')
-                   for name in names)
+        except OSError:
+            return None
+        unknown = False
+        for name in names:
+            if not PROJECT_ID.fullmatch(name):
+                continue
+            folder = self.projects / name / 'launches'
+            try:
+                os.lstat(folder)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                unknown = True
+                continue
+            tokens = container_tokens(folder)
+            if tokens is None:
+                unknown = True
+            elif tokens:
+                return True
+        return None if unknown else False
 
-    def _live(self):
+    def _liveness(self):
+        """'live', 'none' or 'unknown': only an answer of exactly False lets the machine be started (S19-7a)."""
         try:
-            return bool(self._runs_live())
+            answer = self._runs_live()
         except Exception:
-            return True  # not told: never start under a run that may be live
+            return 'unknown'
+        if answer is True:
+            return 'live'
+        return 'none' if answer is False else 'unknown'
 
     def _work(self, job, spec):
         try:
@@ -140,10 +165,15 @@ class VmCheck(Check):
         if isinstance(state, Refusal):
             return [_report(state)]
         if not state.running:
-            if self._live():
+            live = self._liveness()
+            if live == 'live':
                 return [_finding('reported', 'vm_stopped_runs_live',
                                  "CoCoLo's machine is stopped while a run is recorded as live; it is not started under "
                                  'it, and the run is left to its recovery.')]
+            if live != 'none':
+                return [_finding('reported', 'vm_stopped_live_unknown',
+                                 "CoCoLo's machine is stopped and whether a run is live could not be told (a launch "
+                                 'journal could not be read); it is not started until that can be told.')]
             failed = machine_start(runner, spec)
             if failed is not None:
                 return [_finding('reported', 'vm_start_failed', "CoCoLo's machine is stopped and could not be started "

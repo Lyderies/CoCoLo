@@ -20,6 +20,7 @@ from codex_agents import container_runtime as cr  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
 WORKSPACES = "/mnt/cocolo-workspaces"
+BASE = "/mnt"  # the workspace base (S19-1a); /mnt does not exist on a Mac, so nothing resolves
 
 
 class VmStepTests(unittest.TestCase):
@@ -59,7 +60,7 @@ class VmStepTests(unittest.TestCase):
         not_now = steps.vm_plan(question, len(question.items) - 1, WORKSPACES)
         self.assertIsNone(not_now.argv)
         self.assertIn("read-only", not_now.note)
-        chosen = steps.vm_plan(question, question.default, WORKSPACES)
+        chosen = steps.vm_plan(question, question.default, WORKSPACES, BASE)
         self.assertEqual("machine", chosen.argv[0])
         self.assertEqual("init", chosen.argv[1])
         self.assertNotIn("--now", chosen.argv)  # created stopped; starting is the health check's job
@@ -68,9 +69,9 @@ class VmStepTests(unittest.TestCase):
     def test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum(self):
         question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
         for index, size in enumerate(steps.VM_SIZES):
-            plan = steps.vm_plan(question, index, WORKSPACES)
+            plan = steps.vm_plan(question, index, WORKSPACES, BASE)
             spec = cr.MachineSpec(name="cocolo", workspace_root=WORKSPACES, memory_mib=size.memory_mib,
-                                  cpus=size.cpus, disk_gib=size.disk_gib)
+                                  cpus=size.cpus, disk_gib=size.disk_gib, workspace_base=BASE)
             self.assertEqual(list(cr.machine_init_args(spec)), list(plan.argv), size.key)
         smallest = steps.VM_SIZES[0]
         self.assertEqual((cr.MIN_MACHINE_MEMORY_MIB, cr.MIN_MACHINE_CPUS, cr.MIN_MACHINE_DISK_GIB),
@@ -81,7 +82,7 @@ class VmStepTests(unittest.TestCase):
         question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
         for bad in ("/", "/Users", "relative", ""):
             with self.assertRaises(steps.ChoiceError):
-                steps.vm_plan(question, 1, bad)
+                steps.vm_plan(question, 1, bad, BASE)
 
     @requirements("S19-5")
     def test_an_existing_cocolo_machine_is_kept(self):
@@ -110,6 +111,68 @@ class VmStepTests(unittest.TestCase):
             with self.assertRaises(steps.ChoiceError):
                 steps.vm_plan(question, bad, WORKSPACES)
 
+
+    @requirements("S19-5a")
+    def test_an_existing_suffixed_cocolo_machine_is_kept_and_named(self):
+        self.forbid_running()
+        for machines, kept in ((["podman-machine-default", "cocolo-two"], "cocolo-two"),
+                               (["cocolo-b", "cocolo-a"], "cocolo-a"), (["cocolo-two", "cocolo"], "cocolo")):
+            question = steps.vm_question("Darwin", "/opt/podman/bin/podman", machines)
+            self.assertEqual("keep", question.kind, machines)
+            self.assertEqual(kept, question.machine)
+            self.assertIn(kept, question.explanation)
+            self.assertEqual([], list(question.items))
+            self.assertIsNone(steps.vm_plan(question, 0, WORKSPACES).argv)
+        for machines in (["podman-machine-default"], ["cocolo_x", "Cocolo", "cocolo-", "xcocolo"]):
+            self.assertEqual("ask", steps.vm_question("Darwin", "/opt/podman/bin/podman", machines).kind, machines)
+
+
+class VmRootTests(unittest.TestCase):
+    """S19-1a in setup: vm_plan refuses the same roots as the runtime (the real home, ~, a symlink to it, outside
+    the base) and plans the resolved root."""
+
+    __why_not_scenario__ = "Real folders under a temporary directory; no podman, process or file write outside it."
+
+    def setUp(self):
+        import os
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = os.path.realpath(folder.name)
+        self.base = os.path.join(self.tmp, "base")
+        self.root = os.path.join(self.base, "ws")
+        os.makedirs(self.root)
+        self.home = str(Path.home())
+        os.symlink(self.home, os.path.join(self.base, "home-link"))
+        os.symlink(self.root, os.path.join(self.base, "alias"))
+        self.question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
+
+    @requirements("S19-1a")
+    def test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base(self):
+        import os
+        for root in (self.home, "~", "~/", os.path.join(self.base, "home-link"), os.path.dirname(self.home), "/",
+                     self.base, self.tmp, os.path.join(self.root, "..", "..", "..")):
+            with self.assertRaises(steps.ChoiceError, msg=root):
+                steps.vm_plan(self.question, 1, root, self.base)
+        with self.assertRaises(steps.ChoiceError):
+            steps.vm_plan(self.question, 1, self.root)  # no base set
+
+    @requirements("S19-1a")
+    def test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime(self):
+        import os
+        for given in (self.root, self.root + "/", os.path.join(self.base, "alias")):
+            plan = steps.vm_plan(self.question, 1, given, self.base)
+            self.assertIn(f"{self.root}:{self.root}", plan.argv)
+        for root in (self.root, self.root + "/", os.path.join(self.base, "alias"), self.home, "~", self.base, "/",
+                     os.path.join(self.base, "home-link"), os.path.dirname(self.home), "relative", ""):
+            spec = cr.MachineSpec(name="cocolo", workspace_root=root, memory_mib=4096, cpus=2, disk_gib=30,
+                                  workspace_base=self.base)
+            runtime = cr.machine_init_args(spec)
+            try:
+                setup = list(steps.vm_plan(self.question, 1, root, self.base).argv)
+            except steps.ChoiceError:
+                setup = None
+            self.assertEqual(None if isinstance(runtime, cr.Refusal) else list(runtime), setup, root)
 
 if __name__ == "__main__":
     unittest.main()
