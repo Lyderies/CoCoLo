@@ -460,5 +460,8 @@
  "codex:tests.test_b4t_takeover_owner": "integration",
  "codex:tests.test_rsf_s3_resumable_project_kill": "integration",
  "codex:tests.test_rsf_s3_resumable_project_last": "integration",
- "codex:tests.test_rsf_s3_resumable_account": "integration"
+ "codex:tests.test_rsf_s3_resumable_account": "integration",
+ "codex:tests.test_container_machine": "integration",
+ "codex:tests.test_health_vm": "integration",
+ "root:test_setup_vm_step": "unit"
 }

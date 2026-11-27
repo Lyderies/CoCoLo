@@ -707,3 +707,71 @@ def status_warnings(reply) -> list[str]:
     service = reply.get('project_service') if isinstance(reply, dict) else None
     warnings = service.get('warnings') if isinstance(service, dict) else None
     return [line for line in warnings if isinstance(line, str)] if isinstance(warnings, list) else []
+
+
+# S19 (SW-10, decision 85): the VM step. A pick-list that ASKS; nothing here runs podman or anything else. `vm_plan`
+# returns the command as data only after a size is chosen, for a later step that runs it with the owner's yes.
+# These sizes are the research's estimates (RESEARCH-0.4.0-vm-sizing.md) and are pinned to the runtime's own minimum
+# and init command by tests/test_setup_vm_step.py (the wizard cannot import the runtime).
+VM_NAME = "cocolo"
+
+
+class VmSize:
+    def __init__(self, key: str, label: str, memory_mib: int, cpus: int, disk_gib: int) -> None:
+        self.key, self.label = key, label
+        self.memory_mib, self.cpus, self.disk_gib = memory_mib, cpus, disk_gib
+
+    def line(self) -> str:
+        return f"{self.label}: {self.memory_mib // 1024} GB memory, {self.cpus} CPUs, {self.disk_gib} GB disk"
+
+
+VM_SIZES = (VmSize("smallest", "Smallest working", 3072, 2, 20), VmSize("recommended", "Recommended", 4096, 2, 30),
+            VmSize("larger", "Larger", 8192, 4, 40))
+_VM_DEFAULT = 1
+
+
+class VmQuestion:
+    """kind: "ask" (a pick-list), "keep" (CoCoLo's machine exists) or "skip" (no question; `explanation` says why)."""
+
+    def __init__(self, kind: str, explanation: str, items: list[str] | None = None, default: int = 0) -> None:
+        self.kind, self.explanation, self.items, self.default = kind, explanation, items or [], default
+
+
+class VmPlan:
+    def __init__(self, argv: tuple | None, note: str) -> None:
+        self.argv, self.note = argv, note
+
+
+def vm_question(system: str, podman_path: str | None, machines: list[str]) -> VmQuestion:
+    """The VM step's question for what the caller read (system name, where podman is, the machine names)."""
+    if system != "Darwin":
+        return VmQuestion("skip", "On this computer podman runs children directly, so no virtual machine is needed.")
+    if not podman_path:
+        return VmQuestion("skip", "Children run in containers, but podman is not installed, so setup finishes "
+                                  "read-only and says so. Install podman, then run setup again.")
+    if VM_NAME in machines:
+        return VmQuestion("keep", "CoCoLo's own virtual machine already exists; it is kept as it is.")
+    explanation = ("Children run in containers, which on a Mac need a small virtual machine of CoCoLo's own that "
+                   "shares only the workspace folder, not your home. Your own podman machine is never stopped or "
+                   "changed; but only one machine runs at a time on a Mac, so while yours runs, CoCoLo's waits and "
+                   "says so. Pick a size; nothing is created until you choose one.")
+    items = [size.line() for size in VM_SIZES] + ["Not now: finish setup read-only"]
+    return VmQuestion("ask", explanation, items, _VM_DEFAULT)
+
+
+def vm_plan(question: VmQuestion, index: int, workspace_root: str) -> VmPlan:
+    """What the chosen item means: no command for a skip, a keep or "Not now"; the init command (data) for a size."""
+    if question.kind != "ask":
+        return VmPlan(None, question.explanation)
+    if type(index) is not int or not 0 <= index < len(question.items):
+        raise ChoiceError("choose one of the listed sizes, or Not now")
+    if index == len(VM_SIZES):
+        return VmPlan(None, "No virtual machine was created, so setup finishes read-only: children cannot run in "
+                            "containers until one exists. Run setup again to choose a size.")
+    if (type(workspace_root) is not str or not re.fullmatch(r"/[A-Za-z0-9@._:/-]{1,1023}", workspace_root)
+            or "/../" in workspace_root + "/" or "//" in workspace_root or workspace_root.rstrip("/").count("/") < 2):
+        raise ChoiceError("the workspace folder must be one folder of its own, not your home or a top folder")
+    size = VM_SIZES[index]
+    return VmPlan(("machine", "init", "--cpus", str(size.cpus), "--memory", str(size.memory_mib), "--disk-size",
+                   str(size.disk_gib), "--volume", f"{workspace_root}:{workspace_root}", VM_NAME),
+                  f"Creating CoCoLo's virtual machine ({size.label}).")
