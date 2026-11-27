@@ -305,10 +305,22 @@ def _canonical_constant(value):
     return value  # None, bool and Ellipsis are immutable singletons.
 
 
+_COMPILED = {}
+
+
 def _compiled_bytes(filename, data):
-    code = _canonical_constant(compile(data, str(filename), 'exec', dont_inherit=True, optimize=sys.flags.optimize))
-    return (importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00'
-            + importlib.util.source_hash(data) + marshal.dumps(code))
+    """Fresh compile of these exact source bytes, done once per process: the key is the filename, the digest of the
+    bytes and the interpreter, so a persisted file is still compared with a compile of the verified source and a
+    changed source never reuses an old result. One install pass compiles each file once, not once per check."""
+    key = (str(filename), _digest(data), sys.flags.optimize, _digest(importlib.util.MAGIC_NUMBER))
+    result = _COMPILED.get(key)
+    if result is None:
+        code = _canonical_constant(compile(data, str(filename), 'exec', dont_inherit=True,
+                                           optimize=sys.flags.optimize))
+        result = (importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00'
+                  + importlib.util.source_hash(data) + marshal.dumps(code))
+        _COMPILED[key] = result
+    return result
 
 
 def verify_bytes(files, sources, digest, bound, *, recompile=True, identity=None):

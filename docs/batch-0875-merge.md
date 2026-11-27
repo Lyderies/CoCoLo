@@ -36,6 +36,18 @@ CHANGELOG entry; catalogue regenerated twice (byte-identical), stale 0.8.74-floo
   test_b4t_takeover.py only, so these split-off tests never got the attribute). Fixture now sets
   `wizard.install_exists = False` (bytecode preparation is for an existing install and is not what these tests pin).
 - root:test_install_claude_upgrade FreshInstallFailureTests.test_a_real_codex_failure_partway_is_undone_from_the_packages_own_report:
-  NOT fixed here. With S13H-U2 the Codex package publishes the verified `.codex/orchestration/.cocolo-bytecode` folder first, so with
-  `.codex` read-only it fails before any write (`writes` is empty, error "Permission denied: 'orchestration'"). S13h updated the sibling
-  test_installer test for this but not this one; it needs a primary decision on how to keep its intent (write something, then fail).
+  FIXED (primary decision). Old: `.codex` made read-only, which with S13H-U2 fails before any write (`writes` empty). New: the
+  read-only folder is the existing `.codex/agents` (0o555), so the bytecode folder and the `.agents` files are written first and
+  the agent files then fail for real. Same assertions (error, non-empty `writes`, one codex restore, inventory equal to before,
+  no `.agents`); mirrors the S13h change to test_installer's sibling test (failure moved to after the first writes).
+- Install cost (test_setup_*, test_install*, test_installer, test_bytecode_takeover_native over ceiling): one product install
+  compiled each of the 220 runtime files ~9 times (prepare compile + verify recompile, twice, plus fd verifies and `verify`).
+  Measured on this Mac: one install 0.60 s at 0cfa25cd, 4.5 s at 58d4159f. Fix (product, bytecode_runtime.py): `_compiled_bytes`
+  keeps its result per process, keyed by filename, source digest, optimize flag and magic number, so every check still compares
+  with a fresh compile of the verified source bytes, each source is just compiled once per process. No check, budget or
+  assertion changed. After: one install 1.2 s. 0.8.75 digest refreshed in place to ef28f62c... (never installed).
+  Modules (job-seconds, --jobs 4, alone) before -> after: test_install 180 -> 94 (ceiling 114), test_install_claude_upgrade
+  338 -> 119 (135), test_installer 96 -> 32 (60), test_bytecode_takeover_native 133 -> 105 (60, STILL OVER: each of its 3
+  fragments runs real installs and hosts in separate processes), test_verified_bytecode 6, test_bytecode_update 14.
+  Open: takeover_native over its ceiling; install/upgrade within ceiling but above the 60% margin. A further cut needs a
+  per-subprocess reuse, which would be a product trust path, so a test-only fixture needs the primary's decision.
