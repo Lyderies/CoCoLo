@@ -1,0 +1,4 @@
+Red first (2026-11-28): tests/test_linux_limits_check.py written before scripts/linux_limits_check.py existed.
+Run: COCOLO_SKIP_REAL_PODMAN=1 python -B -m unittest tests.test_linux_limits_check
+Result: the module could not be imported (FileNotFoundError: scripts/linux_limits_check.py), so every S29a test failed.
+After the script, only the two S29a-8 workflow tests stayed red (no linux-limits job in ci.yml); they went green with the job.

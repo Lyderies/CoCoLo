@@ -4640,6 +4640,96 @@
   "source": "tests/requirements/s15.json#S15-RS8-SETTLEMENT",
   "statement": "RS-8 / B0-6: lease, reservation, open-binding and result-custody settlement rows recover across pre-settlement stops, cuts before and after release, and lost post-commit replies, with stable replay and baseline live capacity."
  },
+ "S29a-1": {
+  "checks": [
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_killed_past_the_cap_is_enforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_start_refused_for_memory_is_refused_and_for_anything_else_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_done_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-1",
+  "statement": "A memory cap that is reported but not enforced (the command allocates past it) fails the Linux limits check unless the start was refused; an out-of-memory kill passes."
+ },
+ "S29a-2": {
+  "checks": [
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_eagain_below_the_cap_is_enforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_forks_past_the_cap_are_unenforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_refusal_and_unreadable_results",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_2_pids_probe_reports_its_count_and_no_error_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-2",
+  "statement": "A pids cap that is reported but not enforced (forks go past it without EAGAIN) fails the Linux limits check unless the start was refused; EAGAIN below the cap passes."
+ },
+ "S29a-3": {
+  "checks": [
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_enospc_within_the_cap_is_enforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_other_errors_and_refusals",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_writes_past_the_cap_are_unenforced",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_3_disk_probe_reports_bytes_written_and_no_error_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_3_disk_probe_reports_enospc_when_the_fill_runs_out_of_space",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-3",
+  "statement": "A disk (tmpfs) cap that is reported but not enforced (writes go past it) fails the Linux limits check unless the start was refused; ENOSPC within the cap passes."
+ },
+ "S29a-4": {
+  "checks": [
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_4_a_refused_start_is_reported_with_its_message_and_whether_the_container_is_gone",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_4_the_refusal_control_makes_the_host_report_no_limit_for_that_cap_only",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_4_a_refused_start_must_name_the_cap_and_remove_the_container",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_4_an_unenforceable_cap_that_does_not_refuse_the_start_fails"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-4",
+  "statement": "A host that reports no memory or pids limit must make the real runtime refuse the start and remove the container; a start that is not refused fails the check."
+ },
+ "S29a-5": {
+  "checks": [
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_below_the_floor_closes_the_gate",
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_equal_and_above_pass",
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_missing_or_unreadable_closes_the_gate",
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_the_floor_is_2_50_1",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_5_a_child_image_is_checked_only_when_named_and_fails_below_the_floor",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_5_git_below_the_floor_or_missing_fails_the_check"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-5",
+  "statement": "Git in the Linux CI image must be 2.50.1 or newer: missing, unreadable or below the floor closes the gate; equal and above pass."
+ },
+ "S29a-6": {
+  "checks": [
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_6_a_container_that_never_finishes_is_an_error_not_a_pass",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_5_git_below_the_floor_or_missing_fails_the_check",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_a_probe_that_raises_fails_the_check_never_passes_it",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_a_refused_start_is_safe_but_not_a_pass_under_require_enforced",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_an_unknown_result_fails_closed",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_everything_enforced_passes"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-6",
+  "statement": "The check passes only when every cap is enforced, the refusal control held and the git gate is open; unknown results fail closed; a refused start is safe but not a pass under --require-enforced."
+ },
+ "S29a-7": {
+  "checks": [
+   "root:test_linux_limits_check.VerdictTests.test_S29a_7_a_system_other_than_linux_is_skipped_with_a_reason_and_never_a_pass"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-7",
+  "statement": "On a system other than Linux the check does no podman work, says it was skipped and why, and exits 3, never as a pass."
+ },
+ "S29a-8": {
+  "checks": [
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet",
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_runs_the_check_on_ubuntu_24_04_with_rootless_podman"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-8",
+  "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
