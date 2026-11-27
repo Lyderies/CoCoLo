@@ -63,3 +63,13 @@ CHANGELOG entry; catalogue regenerated twice (byte-identical), stale 0.8.74-floo
   that call installed() each pay a full real setup install plus an update, 6-20 s apiece), test_setup_straight 277.1 vs 293,
   test_setup_wizard_direct 253.0 vs 282. A snapshot of installed() for reuse is not possible test-side: the project, HOME state and
   install records carry the per-test temporary path, so it would need a product-side path rewrite. Stopped here per decision 439.
+
+## 6. Split of test_setup_update and test_setup_straight (primary request after 439)
+
+- test_setup_update (33 tests) is now 8 modules and test_setup_straight (19 tests) 7, split by test (decision 423 precedent), tests and
+  assertions verbatim; shared helpers in tests/setup_update_support.py (SetupUpdateSupport) and tests/setup_straight_support.py. Module
+  job-seconds, alone, --jobs 4 (each fits the 60 s scenario budget, no debt entry; the two old debt entries are retired):
+  update 53.4, update_answers 41.9, update_failures 37.9, update_service 38.1, update_updfix 48.7, update_b4t 40.6, update_suw 46.1,
+  update_suw_stopped 35.6; straight 55.8, straight_billing 47.2, straight_billing_menu 30.1, straight_billing_answers 35.8,
+  straight_billing_signature 49.3, straight_billing_enter 21.7, straight_billing_without 29.7. Layers, stages, timings and catalogue
+  updated (stale ids removed; stable on a second regeneration); root:test_generate_test_metadata passes.

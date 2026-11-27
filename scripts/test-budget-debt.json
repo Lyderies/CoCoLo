@@ -13,8 +13,6 @@
     "root:test_install": 110.14,
     "root:test_install_claude_upgrade": 120.33,
     "root:test_setup_sh": 177.88,
-    "root:test_setup_straight": 264.44,
-    "root:test_setup_update": 167.88,
     "root:test_setup_wizard_direct": 265.86
   }
 }
