@@ -4,6 +4,7 @@ come from `steps`, file and Git work from `effects`, the screen and keys from `t
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -106,7 +107,7 @@ class Wizard:
             return self.t.menu(0, items)
         self.t.render()  # No menu draws the screen, so the owner still sees each step as it goes.
         if isinstance(update, str):
-            raise Stop(1, f"The update stopped: {update}. Nothing further was changed; run ./setup.sh to choose.")
+            raise Stop(1, f"The update stopped: {update.rstrip('.')}. Nothing further was changed; run ./setup.sh to choose.")
         return update
 
     def answer(self, key: str, default):
@@ -121,7 +122,7 @@ class Wizard:
             return self.ask(items, f"answers file: {key}: needed here and not given")
         if self.update:
             self.t.render()
-            raise Stop(1, f'The update stopped: {update_reason}. Nothing further was changed. To choose, run ./setup.sh, pick this project, then "Update the install and walk through every step".')
+            raise Stop(1, f'The update stopped: {update_reason.rstrip(chr(46))}. Nothing further was changed. To choose, run ./setup.sh, pick this project, then "Update the install and walk through every step".')
         return self.ask(items, update_reason)
 
     # Bookkeeping ----------------------------------------------------------------------------
@@ -302,7 +303,8 @@ class Wizard:
     def explain_installer(self, label: str, manual: str) -> str:
         """Shows the refusal and returns its fixed message (an update stops with it)."""
         message, known = steps.installer_refusal(steps.raw(self.last_reply), manual,
-                                                 steps.rollback_incomplete(self.last_reply))
+                                                 steps.rollback_incomplete(self.last_reply),
+                                                 steps.unexpected_files(self.last_reply))
         for note in steps.rollback_notes(self.last_reply):
             self.t.list_sub(note)
         if not known:
@@ -704,6 +706,7 @@ class Wizard:
                 if not answer:
                     continue
             folder = _resolve_dir(answer)
+            self.candidate = folder or answer  # SUW-4: the summary of a stop names it though not yet accepted
             t.screen_reset()
             self.begin_step(2)
             if not folder and self.update:
@@ -1318,6 +1321,8 @@ class Wizard:
             self.run_owner_cli(label, "learning-status", "--project-root", self.project, draw=draw)
             draw = None
             for warning in steps.status_warnings(self.last_reply):
+                if getattr(self, "takeover_active", False) and warning.startswith(steps.OWN_HAND_OVER_NOTICE):
+                    continue  # SUW-1: this wizard is finishing that hand-over right now (complete runs in step 5)
                 self.t.list_add("warn", warning)
             if steps.get(self.last_reply, "ready") == "true":
                 return True
@@ -1404,7 +1409,7 @@ class Wizard:
             t.list_add("ok", "This project's service: running")
             self.login_start_step()
             if not self.takeover_checkpoint('complete'):
-                t.list_add('fail', 'Update hand-over not finished. Run ./setup.sh --update to finish.')
+                t.list_add('fail', f'Update hand-over not finished. Run {steps.update_command(self.project)} to finish.')
                 self.mark_step(5, 'fail', 'update hand-over not finished')
                 t.pause()
                 return
@@ -1938,13 +1943,29 @@ class Wizard:
         for number in (5, 6, 7, 8):
             self.mark_step(number, "skip", reason)
 
-    def summary_screen(self) -> None:
+    def summary_screen(self, stopped: "Stop | None" = None) -> None:
         t = self.t
+        stop_step = t.step if stopped is not None else 0
         self.begin_step(9)
-        self.mark_step(9, "ok", "finished")
+        if stopped is None:
+            self.mark_step(9, "ok", "finished")
+        else:  # SUW-4: a stopped update is never summarised as finished
+            reason = " ".join(stopped.message.split()).removeprefix("The update stopped: ")
+            reason = re.sub(r"^The update stopped at step \d+ \([^)]*\): ", "", reason)
+            reason = re.split(r"(?<=[.:])\s|, which ", reason, maxsplit=1)[0].rstrip(".:")[:220]
+            if t.stat.get(stop_step) != "fail":  # a step that failed already keeps its own line
+                t.stat[stop_step], self.note[stop_step] = "fail", f"stopped: {reason}"
+            t.stat[9], self.note[9] = "fail", "update stopped"
+            t.list_add("fail", f"Update stopped at step {stop_step} ({t.names[stop_step - 1]}): {reason}.")
         for number, label in enumerate(t.names, start=1):
             state = t.stat.get(number, "")
-            if state in ("ok", "fail", "skip"):
+            if stopped is not None and number == 9:
+                t.list_add("fail", f"9. {label}: update stopped")
+            elif stopped is not None and number > stop_step:
+                t.list_add("skip", f"{number}. {label}: not run (update stopped)")
+            elif stopped is not None and number == 1 and state == "ok":
+                t.list_add("ok", f"1. {label}: passed")
+            elif state in ("ok", "fail", "skip"):
                 t.list_add(state, f"{number}. {label}: {self.note.get(number, '')}")
             else:
                 t.list_add("skip", f"{number}. {label}: skipped")
@@ -1977,7 +1998,9 @@ class Wizard:
             t.list_cmd(f"python3 -I -B -S -X pycache_prefix=/dev/null {steps.shell_quote(str(INSTALLER))} remove --target "
                        f"{steps.shell_quote(self.project)} --apply")
         else:
-            t.list_plain(" - No project was chosen, so there is nothing to remove.")
+            candidate = getattr(self, "candidate", "")
+            t.list_plain(f" - Nothing was installed in {candidate}, so there is nothing to remove." if candidate
+                         else " - No project was chosen, so there is nothing to remove.")
         if self.rule_exists and self.rule_file:
             t.list_plain(" - The Codex commands rule and its protected copy of the orchestrator are outside the project. "
                          "The remove command above deletes both; to undo only the rule, delete:")
@@ -2066,9 +2089,9 @@ class Wizard:
         self.t.term_size()
         try:
             self.run_steps(start)
-        except Stop:
+        except Stop as stop:
             if self.update and self.t.step > 1:  # S1: the summary of what was and was not done
-                self.summary_screen()
+                self.summary_screen(stop)
                 self.t.render()
             raise
 

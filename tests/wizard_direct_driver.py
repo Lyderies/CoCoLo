@@ -201,6 +201,8 @@ class DirectDriverMixin:
         if env.get('FAKE_TAKEOVER') and matches('*cli.py learning-update-takeover *'):
             self._append(self.base / 'register.log', joined)
             reply = env['FAKE_TAKEOVER']
+            if env.get('FAKE_TAKEOVER_COMPLETE') and '--action complete' in joined:  # SUW: the last checkpoint's own reply
+                reply = env['FAKE_TAKEOVER_COMPLETE']
             return (2 if '"ready": false' in reply else 0), (reply + '\n').encode(), b''
         if env.get("FAKE_CHILDREN") and matches("*cli.py learning-update-check *"):  # UPDFIX-2: the read-only check's reply
             log = self.base / "register.log"
