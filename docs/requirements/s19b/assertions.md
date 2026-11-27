@@ -32,3 +32,8 @@ was started on): test_container_machine_wiring LauncherTests.test_the_factory_bi
 _stored_machine builds its StartedContainer with `machine=runtime.machine`; its assertions (`argument['machine'] ==
 'cocolo'`, no `--connection` in `global`) are unchanged. Record shape: a container launch entry may carry `machine`
 (a CoCoLo machine name); entries without it (all earlier ones) read as before and keep their exact keys.
+
+## Round 3 (S19b-2d)
+
+No assertion or fixture changed. Test code only: TransitionTests' setUp/helpers moved into a base class
+`MachineLaunchCase` (unchanged), shared with the new RecoveryIsolationTests; the fake gains a per-machine `down` set.

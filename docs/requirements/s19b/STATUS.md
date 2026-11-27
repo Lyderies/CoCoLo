@@ -25,6 +25,12 @@ before any podman command); started containers keep their machine (StartedContai
 `runtime_on(machine)` for restarts; unbound on a Mac refuses); recovery lists each entry's recorded machine, orphans on
 the machine set now; the driver's close stop passes the entry's machine. TransitionTests (7).
 
+Round 3 (decision 478, Codex confirm r2 HIGH: one unlistable machine blocked all recovery): S19b-2d.
+ContainerRecovery lists each machine on its own (per-machine back-off and reason, `_machine_later` /
+`_machine_problem`); a machine-less record on a Mac is reported held, never sent to the default machine; every
+machine that listed is recovered in the same pass. RecoveryIsolationTests (2). Orphan sweep on the current machine only
+is documented as an S26 remainder in docs/requirements/s19b.md.
+
 Not done / for the primary or owner:
 - Containers stay off (SETTINGS None): setup asks nothing and the collector issues no machine command until S26.
 - RunNetworks has no production constructor yet (S26): it takes `machine_for(state).name`.

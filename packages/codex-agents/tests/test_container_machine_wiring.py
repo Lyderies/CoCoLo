@@ -394,9 +394,8 @@ class VmDiskTests(StateCase):
                                                                               'codex')['state'])
 
 
-class TransitionTests(StateCase):
-    """S19b-2c (round 2, review HIGH): the machine is resolved again before every new launch; a started container
-    keeps the machine it was started on for its stops, watchdog and recovery."""
+class MachineLaunchCase(StateCase):
+    """A project service's launcher over a real launch journal and a fake podman with two CoCoLo machines."""
 
     def setUp(self):
         super().setUp()
@@ -412,6 +411,14 @@ class TransitionTests(StateCase):
                                                              seccomp_profile=str(self.seccomp), grace_seconds=1)
         class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
             reported_timeout = None
+            down = set()  # machines whose podman service does not answer
+
+            def __call__(self, args, timeout):
+                args = tuple(args)
+                if args[:1] == ('--connection',) and args[1] in self.down:
+                    self.raw_calls.append(args)
+                    return cr.PodmanResult(125, '', 'Cannot connect to Podman. Error: unable to connect to Podman')
+                return super().__call__(args, timeout)
         self.fake = Fake(FakeHostFiles())
         for name in ('cocolo', 'cocolo-b'):
             self.fake.add_machine(name, shares=(str(self.root),))
@@ -448,6 +455,10 @@ class TransitionTests(StateCase):
             else:
                 used.add(None)  # a container command with no connection: the default machine
         return used
+
+class TransitionTests(MachineLaunchCase):
+    """S19b-2c (round 2, review HIGH): the machine is resolved again before every new launch; a started container
+    keeps the machine it was started on for its stops, watchdog and recovery."""
 
     @requirements('S19b-2c')
     def test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call(self):
@@ -550,6 +561,71 @@ class TransitionTests(StateCase):
         self.assertIsNotNone(launch_journal.checked_entry(without))  # an entry written before S19b
         for bad in ('podman-machine-default', None, 5, 'Cocolo'):
             self.assertIsNone(launch_journal.checked_entry({**entry, 'machine': bad}), bad)
+
+
+class RecoveryIsolationTests(MachineLaunchCase):
+    """S19b-2d (round 3, confirm review HIGH): recovery lists each machine on its own; one that cannot be listed
+    never holds up a machine that can."""
+
+    def recovery(self, launcher):
+        from codex_agents.container_recovery import ContainerRecovery
+        self.settled = []
+        return ContainerRecovery(launcher, self.launch_journal, fence=mock.Mock(side_effect=AssertionError),
+                                 settle=lambda entry: self.settled.append(entry['token']) or {'state': 'settled'},
+                                 remove_workspace=lambda path: True, clock=self.clock.monotonic)
+
+    def started_on_a(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        token = self.prepared(launcher)
+        self.start(launcher)
+        return launcher, token
+
+    def podman_report(self):
+        from codex_agents import launch_journal
+        return launch_journal.container_holds(self.journal_folder)['recovery']
+
+    @requirements('S19b-2d')
+    def test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable(self):
+        launcher, token = self.started_on_a()
+        self.write({'machine': self.machine(name='cocolo-b')})
+        self.fake.down = {'cocolo-b'}
+        recovery = self.recovery(launcher)
+        settled = recovery.recover(self.launch_journal.entries())
+        self.assertEqual({token: 'settled'}, settled)
+        self.assertEqual('settled', self.launch_journal.entry(token)['state'])
+        self.assertEqual([token], self.settled)
+        self.assertEqual('unavailable', self.podman_report()['podman'])  # B is reported, on its own
+        # B backs off on its own (no call while it waits); once it answers, its orphan sweep runs and all is ok.
+        calls = len(self.fake.raw_calls)
+        recovery.recover(self.launch_journal.entries())
+        self.assertEqual(calls, len(self.fake.raw_calls))
+        self.fake.down = set()
+        self.clock.now += container_launch.STOP_RETRY_MAX_SECONDS
+        recovery.recover([], orphans=True)
+        self.assertIn(('--connection', 'cocolo-b', 'ps'), [call[:3] for call in self.fake.raw_calls[calls:]])
+        self.assertEqual('ok', self.podman_report()['podman'])
+
+    @requirements('S19b-2d')
+    def test_a_legacy_record_with_no_machine_is_held_and_never_blocks_machine_a(self):
+        launcher, token = self.started_on_a()
+        legacy = self.prepared(launcher)
+        entry = self.launch_journal.entry(legacy)
+        unbound = {key: value for key, value in entry.items() if key != 'machine'}
+        self.launch_journal._write(legacy, {**unbound, 'state': 'started', 'container_id': 'f' * 64,
+                                            'cgroup_path': '/legacy'})
+        self.assertNotIn('machine', self.launch_journal.entry(legacy))
+        before = len(self.fake.raw_calls)
+        settled = self.recovery(launcher).recover(self.launch_journal.entries())
+        self.assertEqual({token: 'settled'}, settled)
+        self.assertEqual('started', self.launch_journal.entry(legacy)['state'])  # held, not settled
+        report = self.podman_report()
+        self.assertEqual('unavailable', report['podman'])
+        self.assertIn('recorded with no machine', report['detail'])
+        calls = self.fake.raw_calls[before:]
+        self.assertTrue(calls)
+        self.assertNotIn(None, self.machines_used(calls))  # nothing asked of the default machine
+        self.assertEqual({'cocolo'}, self.machines_used(calls))
 
 
 class InitPlanTests(StateCase):
