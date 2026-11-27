@@ -183,6 +183,10 @@ def memory_pressure(settings, probe=None) -> tuple | None:
     return (available, total) if available * 100 < total * settings.memory_available_percent else None
 
 
+def _unreadable():
+    raise OSError('the VM disk could not be read')
+
+
 class ResourceCheck(Check):
     """Reports low or unreadable disks and memory pressure to the status warning list; fixes nothing."""
 
@@ -197,10 +201,16 @@ class ResourceCheck(Check):
 
     def run(self, context: CheckContext) -> Sequence[Finding]:
         settings = self._settings()
+        vm = self._vm
+        if callable(vm):  # S19b-3a: the collector's VM row, decided at each pass (None: no VM row)
+            try:
+                vm = vm()
+            except Exception:
+                vm = ('machine', _unreadable)
         found = []
         if settings.warning is not None:  # The shared loader fell back to the defaults: say so (review r1 MED).
             found.append(Finding(CHECK_NAME, 'machine', 'settings', 'reported', 'settings_invalid', SETTINGS_TEXT))
-        for problem in problems(self.workspace_root, self.state_root, settings, self._usage, self._vm):
+        for problem in problems(self.workspace_root, self.state_root, settings, self._usage, vm):
             code = ('disk_unreadable_' if problem.unreadable else 'disk_low_') + problem.label
             found.append(Finding(CHECK_NAME, 'machine', problem.label, 'reported', code, finding_text(problem)))
         low = memory_pressure(settings, self._memory)

@@ -2994,10 +2994,28 @@
    "test": "test_project_enumeration_past_page",
    "kind": "read_only"
   },
-  "user_settings.py::load": {
+  "user_settings.py::_read": {
    "checks": 1,
-   "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S35 share this loader.",
+   "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S19b/S35 share this loader (S19b moved the read out of load into _read, unchanged).",
    "test": "test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
+   "kind": "bytes"
+  },
+  "user_settings.py::_folder": {
+   "checks": 1,
+   "ends": "S19b-1: a stored machine folder path is at most 1024 characters; a longer one makes the settings file invalid (defaults and the plain warning). Nothing is accumulated.",
+   "test": "test_any_other_machine_shape_makes_the_whole_file_invalid",
+   "kind": "validation"
+  },
+  "user_settings.py::machine_setting": {
+   "checks": 1,
+   "ends": "S19b-1: the machine sizes are plain integers from 1 to 2^63-1, the same bound as every other setting; anything else is refused. Nothing is accumulated.",
+   "test": "test_any_other_machine_shape_makes_the_whole_file_invalid",
+   "kind": "validation"
+  },
+  "user_settings.py::store_machine": {
+   "checks": 1,
+   "ends": "S19b-1a: the file setup writes stays within the loader's 4096-byte limit; a larger result is refused and nothing is written. One file, replaced in place; nothing grows.",
+   "test": "test_store_refuses_a_file_past_the_size_limit",
    "kind": "bytes"
   },
   "run_retention.py::page": {

@@ -882,13 +882,16 @@ def machine_spec_refusal(spec: MachineSpec) -> Refusal | None:
 
 def machine_init_args(spec: MachineSpec) -> list[str] | Refusal:
     """The command that would create CoCoLo's machine, only built (the setup step runs it after the owner agrees):
-    one volume, the resolved workspace root, and the chosen size. Created stopped; starting is the health check's job."""
+    one volume, the resolved workspace root, and the chosen size. Created stopped; starting is the health check's job.
+    S19b-5: an explicit `--volume` replaces podman 6.1's default list (/Users, /private, /var/folders and
+    ~/.config/containers:/etc/containers), so only the root is shared; `--update-connection=false` keeps the owner's
+    default podman connection where it is."""
     refusal = machine_spec_refusal(spec)
     if refusal is not None:
         return refusal
     root = machine_workspace_root(spec)
     return ["machine", "init", "--cpus", str(spec.cpus), "--memory", str(spec.memory_mib), "--disk-size",
-            str(spec.disk_gib), "--volume", f"{root}:{root}", spec.name]
+            str(spec.disk_gib), "--volume", f"{root}:{root}", "--update-connection=false", spec.name]
 
 
 def _unescape(field: str) -> str:
@@ -978,6 +981,13 @@ def bind_to_machine(runner: PodmanRunner, machine: str) -> PodmanRunner:
 
 def _refusing_runner(args: Sequence[str], timeout: float) -> PodmanResult:
     raise OSError("the machine setting is not CoCoLo's own machine, so podman is not used")
+
+
+class _RefusingHostFiles:
+    """S19b-2a: the host reader of a runtime with no usable machine: nothing is read, nothing is proven."""
+
+    def read(self, paths: Sequence[str]) -> dict[str, str | None]:
+        raise HostUnreadable("no machine is set for CoCoLo, so nothing is read")
 
 
 def inspect_machine(runner: PodmanRunner, spec: MachineSpec, host_files: HostFiles | None = None,
@@ -1097,7 +1107,8 @@ def machine_disk_usage(runner: PodmanRunner, name: str, timeout: float = MACHINE
 class ContainerRuntime:
     def __init__(self, project_id: str, *, name_prefix: str = DEFAULT_NAME_PREFIX,
                  runner: PodmanRunner | None = None, host_files: HostFiles | None = None,
-                 machine: str | None = None, machine_spec: MachineSpec | None = None, monotonic: Callable[[], float] = time.monotonic,
+                 machine: str | None = None, machine_spec: MachineSpec | None = None,
+                 unavailable: Refusal | None = None, monotonic: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep,
                  command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25):
         if not _ID.fullmatch(project_id or ""):
@@ -1107,6 +1118,14 @@ class ContainerRuntime:
         self.project_id = project_id
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
+        # S19b-2a: no usable machine (a Mac with none set, an unreadable setting): every launch refuses with this
+        # reason and no podman command is ever issued (never podman's default machine).
+        self.unavailable = unavailable
+        if unavailable is not None:
+            if not isinstance(unavailable, Refusal) or machine_spec is not None or machine is not None:
+                raise ValueError("an unavailable runtime takes a Refusal and no machine")
+            self.runner = _refusing_runner
+            host_files = _RefusingHostFiles()
         if machine_spec is not None or machine is not None:
             # S19-3a: everything this runtime does goes to the checked machine, never to the default one. A
             # `machine` alone (the watchdog's and the recovery's runtime, S19 round 3) binds the same way.
@@ -1245,6 +1264,8 @@ class ContainerRuntime:
         if problems:
             return Refusal("invalid_spec", "the container request is invalid: " + "; ".join(problems))
         identity = self.identity(spec.run_id)
+        if self.unavailable is not None:
+            return self.unavailable
         if self.machine_spec is not None:
             refusal = self._machine_refusal()
             if refusal is not None:

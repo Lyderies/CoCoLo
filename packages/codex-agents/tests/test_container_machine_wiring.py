@@ -1,0 +1,412 @@
+"""S19b: the production wiring of the S19 machine checks (docs/requirements/s19b.md).
+
+The stored machine setting (user-settings.json), the one resolver every container path uses, the launch factory,
+the collector's HM-1 sweep, HM-5 and VM-disk rows, and the driver's new-run refusal. Every podman answer comes from
+`MachineFake`; the guarded process runner is replaced wherever a test proves that no podman command is issued. No
+podman machine is created, started, changed or read.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import stat
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+import tests.support  # noqa: F401
+from tests.support import SHORT_TMP
+from tests.test_container_machine import GIB, MachineFake
+from tests.test_container_runtime import FakeHostFiles
+from tests import test_learning_store as store_tests
+from codex_agents import container_launch, health_containers, health_resources, health_vm, learning_store
+from codex_agents import container_runtime as cr
+from codex_agents import health_workspaces, project_driver, user_settings
+from codex_agents.history_contracts import HistoryError
+from test_framework import requirements
+
+PROJECT = 'prj_' + 'a' * 32
+CONFIG = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile='/x/seccomp.json')
+
+
+def no_podman(*args, **kwargs):
+    raise AssertionError('a podman command was issued')
+
+
+class StateCase(unittest.TestCase):
+    __why_not_scenario__ = 'A temporary state folder and a fake podman client; no real machine.'
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(os.path.realpath(folder.name))
+        self.state = self.tmp / 'state'
+        self.state.mkdir(mode=0o700)
+        self.base = self.tmp / 'base'
+        self.root = self.base / 'ws'
+        self.root.mkdir(parents=True)
+
+    def machine(self, **changes):
+        value = {'name': 'cocolo', 'memory_mib': 4096, 'cpus': 2, 'disk_gib': 30,
+                 'workspace_root': str(self.root), 'workspace_base': str(self.base)}
+        value.update(changes)
+        return value
+
+    def write(self, data):
+        path = self.state / user_settings.FILENAME
+        path.write_text(data if isinstance(data, str) else json.dumps(data))
+        return path
+
+    def journal(self):
+        return SimpleNamespace(directory=self.state / 'projects' / PROJECT / 'launches')
+
+
+class StoredSettingTests(StateCase):
+    @requirements('S19b-1')
+    def test_a_stored_machine_setting_loads_and_gives_the_runtimes_spec(self):
+        self.write({'disk_free_percent': 7, 'machine': self.machine()})
+        loaded = user_settings.load(self.state)
+        self.assertIsNone(loaded.warning)
+        self.assertEqual(7, loaded.disk_free_percent)
+        self.assertEqual(user_settings.MachineSetting(**self.machine()), loaded.machine)
+        self.assertEqual(cr.MachineSpec(name='cocolo', workspace_root=str(self.root), memory_mib=4096, cpus=2,
+                                        disk_gib=30, workspace_base=str(self.base)), loaded.machine.spec())
+        self.assertIsNone(cr.machine_spec_refusal(loaded.machine.spec()))
+
+    @requirements('S19b-1')
+    def test_a_file_without_the_machine_key_loads_as_before(self):
+        self.assertIsNone(user_settings.load(self.state).machine)  # no file
+        self.write({'disk_free_bytes': 3 * GIB})
+        loaded = user_settings.load(self.state)
+        self.assertEqual((None, None, 3 * GIB), (loaded.warning, loaded.machine, loaded.disk_free_bytes))
+
+    @requirements('S19b-1')
+    def test_any_other_machine_shape_makes_the_whole_file_invalid(self):
+        good = self.machine()
+        missing = dict(good)
+        del missing['workspace_base']
+        bad = [missing, {**good, 'extra': 1}, [good], 'cocolo', None,
+               {**good, 'name': 'podman-machine-default'}, {**good, 'name': 'Cocolo'}, {**good, 'name': 'cocolo-'},
+               {**good, 'name': 5}, {**good, 'memory_mib': True}, {**good, 'cpus': 0}, {**good, 'disk_gib': -1},
+               {**good, 'memory_mib': 2 ** 63}, {**good, 'memory_mib': '4096'}, {**good, 'cpus': 2.0},
+               {**good, 'workspace_root': 'relative'}, {**good, 'workspace_root': ''},
+               {**good, 'workspace_root': '/x\0y'}, {**good, 'workspace_base': '/' + 'a' * 1024},
+               {**good, 'workspace_base': None}]
+        for value in bad:
+            self.write({'disk_free_bytes': 3 * GIB, 'machine': value})
+            loaded = user_settings.load(self.state)
+            self.assertEqual(user_settings.WARNING, loaded.warning, value)
+            self.assertIsNone(loaded.machine, value)
+            self.assertEqual(user_settings.UserSettings().disk_free_bytes, loaded.disk_free_bytes, value)
+
+    @requirements('S19b-1')
+    def test_the_name_rule_is_the_runtimes_own(self):
+        for name in ('cocolo', 'cocolo-a', 'cocolo-two2', 'cocolo-' + 'a' * 24, 'cocolo-' + 'a' * 25, 'cocolo_x',
+                     'Cocolo', 'cocolo-A', 'podman-machine-default', 'cocolo ', ''):
+            self.write({'machine': self.machine(name=name)})
+            accepted = user_settings.load(self.state).machine is not None
+            self.assertEqual(cr._MACHINE_NAME.fullmatch(name) is not None, accepted, name)
+
+    @requirements('S19b-1a')
+    def test_store_keeps_every_other_key_and_writes_an_owner_only_file(self):
+        self.write({'disk_free_percent': 9, 'no_merge_warning_ms': 120_000})
+        stored = user_settings.store_machine(self.state, self.machine(memory_mib=8192))
+        loaded = user_settings.load(self.state)
+        self.assertEqual(stored, loaded.machine)
+        self.assertEqual((9, 120_000, 8192), (loaded.disk_free_percent, loaded.no_merge_warning_ms,
+                                              loaded.machine.memory_mib))
+        path = self.state / user_settings.FILENAME
+        self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
+        self.assertEqual([user_settings.FILENAME], sorted(os.listdir(self.state)))  # no temporary file is left
+        user_settings.store_machine(self.state, user_settings.MachineSetting(**self.machine(name='cocolo-b')))
+        self.assertEqual('cocolo-b', user_settings.load(self.state).machine.name)
+        self.assertEqual(9, user_settings.load(self.state).disk_free_percent)
+
+    @requirements('S19b-1a')
+    def test_store_creates_a_missing_file(self):
+        user_settings.store_machine(self.state, self.machine())
+        self.assertEqual(self.machine(), json.loads((self.state / user_settings.FILENAME).read_text())['machine'])
+
+    @requirements('S19b-1a')
+    def test_store_refuses_and_leaves_the_file_as_it_was(self):
+        for content in ('not json', json.dumps({'disk_free_percent': 0}), json.dumps({'unknown': 1})):
+            path = self.write(content)
+            with self.assertRaises(user_settings.StoreRefused) as caught:
+                user_settings.store_machine(self.state, self.machine())
+            self.assertIn('user-settings.json', str(caught.exception))
+            self.assertEqual(content, path.read_text())
+        path = self.write({'disk_free_percent': 6})
+        before = path.read_bytes()
+        for value in (self.machine(name='podman-machine-default'), self.machine(cpus=0), {'name': 'cocolo'}):
+            with self.assertRaises(user_settings.StoreRefused):
+                user_settings.store_machine(self.state, value)
+            self.assertEqual(before, path.read_bytes())
+        path.unlink()
+        elsewhere = self.tmp / 'elsewhere.json'
+        elsewhere.write_text('{}')
+        path.symlink_to(elsewhere)
+        with self.assertRaises(user_settings.StoreRefused):
+            user_settings.store_machine(self.state, self.machine())
+        self.assertEqual('{}', elsewhere.read_text())
+        self.assertTrue(path.is_symlink())
+
+
+    @requirements('S19b-1a')
+    def test_store_refuses_a_file_past_the_size_limit(self):
+        size = len((json.dumps({'machine': self.machine()}, indent=2, sort_keys=True) + '\n').encode())
+        with mock.patch.object(user_settings, 'SETTINGS_BYTES', size - 1):
+            with self.assertRaises(user_settings.StoreRefused):
+                user_settings.store_machine(self.state, self.machine())
+            self.assertFalse((self.state / user_settings.FILENAME).exists())
+        with mock.patch.object(user_settings, 'SETTINGS_BYTES', size):  # exactly at the limit is stored
+            user_settings.store_machine(self.state, self.machine())
+        self.assertEqual(size, (self.state / user_settings.FILENAME).stat().st_size)
+
+
+class ResolverTests(StateCase):
+    @requirements('S19b-2')
+    def test_the_configured_machine_is_used_on_any_system(self):
+        self.write({'machine': self.machine(name='cocolo-two')})
+        for system in ('darwin', 'linux'):
+            found = container_launch.machine_for(self.state, system=system)
+            self.assertIsInstance(found, cr.MachineSpec, system)
+            self.assertEqual('cocolo-two', found.name)
+
+    @requirements('S19b-2')
+    def test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly(self):
+        refused = container_launch.machine_for(self.state, system='darwin')
+        self.assertIsInstance(refused, cr.Refusal)
+        self.assertEqual('machine_not_set', refused.reason)
+        for part in ('setup', 'own podman machine is never used'):
+            self.assertIn(part, refused.message)
+        self.assertIsNone(container_launch.machine_for(self.state, system='linux'))
+
+    @requirements('S19b-2')
+    def test_an_unreadable_setting_or_an_unknown_state_folder_refuses(self):
+        self.write('{"machine": ')
+        for system in ('darwin', 'linux'):
+            found = container_launch.machine_for(self.state, system=system)
+            self.assertEqual('machine_setting_unreadable', found.reason, system)
+            self.assertIn('user-settings.json', found.message)
+        self.assertEqual('machine_setting_unreadable', container_launch.machine_for(None).reason)
+
+
+class LauncherTests(StateCase):
+    def setUp(self):
+        super().setUp()
+        self.podman = self.tmp / 'podman'
+        self.podman.write_text('#!/bin/sh\nexit 99\n')  # never run
+        self.podman.chmod(0o755)
+        self.enterContext(mock.patch.object(cr, 'PODMAN_PATHS', (str(self.podman),)))
+        self.seccomp = self.tmp / 'seccomp.json'
+        self.seccomp.write_text('{}')
+
+    def container_spec(self):
+        return cr.ContainerSpec(run_id='lnc_' + '1' * 32, image='python:3.12-slim', command=('true',),
+                                workspace=str(self.root), seccomp_profile=str(self.seccomp))
+
+    @requirements('S19b-2a')
+    def test_the_factory_binds_the_runtime_and_the_watchdog_to_the_stored_machine(self):
+        self.write({'machine': self.machine()})
+        launcher = container_launch.launcher_for(PROJECT, self.journal(), CONFIG)
+        runtime = launcher.runtime
+        self.assertEqual('cocolo', runtime.machine)
+        self.assertEqual(container_launch.machine_for(self.state), runtime.machine_spec)
+        self.assertEqual(('--connection', 'cocolo'), runtime.runner.global_args[-2:])
+        self.assertEqual('cocolo', runtime.host_files.machine)
+        started = container_launch.StartedContainer('lnc_' + '1' * 32, 'cocolo-run-' + '2' * 32, '3' * 64, '/x')
+        argument = json.loads(launcher.watchdog_config(started)['argument'])
+        self.assertEqual('cocolo', argument['machine'])
+        self.assertNotIn('--connection', argument['global'])
+
+    @requirements('S19b-2a')
+    def test_a_launch_through_the_factory_checks_the_named_machine_first(self):
+        self.write({'machine': self.machine()})
+        fake = MachineFake(FakeHostFiles())
+        fake.add_machine(memory=2048 * 3)  # the machine does not have the memory the setting says
+        machine = container_launch.machine_for(self.state)
+        runtime = container_launch.runtime_for(PROJECT, machine, runner=fake)
+        recorded = []
+        spec = self.container_spec()
+        result = runtime.launch(spec, recorded.append)
+        self.assertEqual('machine_memory', result.reason)
+        self.assertEqual([], recorded)
+        self.assertEqual([('machine', 'inspect', 'cocolo')], [call[:3] for call in fake.raw_calls[:1]])
+        self.assertFalse([call for call in fake.raw_calls if call[0] not in ('machine', '--connection')])
+
+    @requirements('S19b-2a')
+    def test_with_no_usable_machine_a_launch_refuses_before_any_podman_command(self):
+        spec = self.container_spec()
+        cases = {'machine_not_set': (self.journal(), 'darwin'),
+                 'machine_setting_unreadable': (object(), 'linux')}
+        for reason, (journal, system) in cases.items():
+            with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform=system)), \
+                    mock.patch.object(cr, 'run_guarded', no_podman):
+                launcher = container_launch.launcher_for(PROJECT, journal, CONFIG)
+                recorded = []
+                result = launcher.runtime.launch(spec, recorded.append)
+                stopped = launcher.runtime.stop('cocolo-run-' + '2' * 32)
+            self.assertIsInstance(result, cr.Refusal, reason)
+            self.assertEqual(reason, result.reason)
+            self.assertEqual(getattr(container_launch, reason.upper()).message, result.message)
+            self.assertEqual([], recorded)
+            self.assertFalse(stopped.gone, reason)  # nothing is ever proven gone without a machine
+            self.assertIsNone(launcher.runtime.machine)
+            self.assertIsNone(launcher.watchdog_config(container_launch.StartedContainer('t', 'n', 'i', '')))
+
+    @requirements('S19b-2a')
+    def test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none(self):
+        with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='linux')):
+            launcher = container_launch.launcher_for(PROJECT, self.journal(), CONFIG)
+        self.assertIsNone(launcher.runtime.machine)
+        self.assertIsNone(launcher.runtime.unavailable)
+        self.write({'machine': self.machine()})
+        self.assertIsNone(container_launch.SETTINGS)
+        self.assertIsNone(container_launch.launcher_for(PROJECT, self.journal()))
+
+
+class CollectorWiringTests(StateCase):
+    def collector(self):
+        store = store_tests.LearningStoreTests(methodName='runTest')
+        store.setUp()
+        self.addCleanup(store.tearDown)
+        self.enterContext(mock.patch.object(health_workspaces.WorkspaceCheck, '_container_path', lambda check: None))
+        server = learning_store.CollectorServer(store.ledger)
+        checks = {check.name: check for check in server.health_monitor._checks}
+        return store, server, checks
+
+    @requirements('S19b-2b')
+    def test_the_sweep_resolves_the_machine_at_each_pass(self):
+        projects = self.state / 'projects' / PROJECT / 'launches'
+        projects.mkdir(parents=True, mode=0o700)
+        fake = MachineFake(FakeHostFiles())
+        check = health_containers.ContainerCheck(self.state, runner=fake, machine=lambda: container_launch.machine_for(
+            self.state, system='darwin'))
+        found = check._sweep(None)
+        self.assertEqual(['container_machine_unavailable'], [item.reason_code for item in found])
+        self.assertIn('No machine is set', found[0].text)
+        self.assertEqual([], fake.raw_calls)
+        self.write({'machine': self.machine()})  # stored while the collector runs: used from the next pass
+        self.assertEqual([], check._sweep(None))
+        self.assertEqual([('--connection', 'cocolo', 'ps')], [call[:3] for call in fake.raw_calls])
+
+    @requirements('S19b-2b', 'S19b-3', 'S19b-3a')
+    def test_the_collector_wires_its_checks_to_the_stored_machine(self):
+        store, server, checks = self.collector()
+        root = store.ledger.state.root
+        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm'],
+                         [check.name for check in server.health_monitor._checks])
+        self.assertIsInstance(checks['vm'], health_vm.VmCheck)
+        with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')):
+            self.assertEqual('machine_not_set', checks['containers']._machine().reason)
+        (root / user_settings.FILENAME).write_text(json.dumps({'machine': self.machine()}))
+        self.assertEqual('cocolo', checks['containers']._machine().name)
+        # The switch off (as shipped): HM-5 has no machine and the resources check no VM row.
+        self.assertIsNone(container_launch.SETTINGS)
+        self.assertIsNone(checks['vm']._spec())
+        self.assertIsNone(checks['resources']._vm())
+        with mock.patch.object(container_launch, 'SETTINGS', CONFIG):
+            self.assertEqual(container_launch.machine_for(root), checks['vm']._spec())
+            name, probe = checks['resources']._vm()
+        self.assertEqual('cocolo', name)
+
+    @requirements('S19b-3')
+    def test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman(self):
+        store, server, checks = self.collector()
+        (store.ledger.state.root / user_settings.FILENAME).write_text(json.dumps({'machine': self.machine()}))
+        with mock.patch.object(cr, 'run_guarded', no_podman):
+            server._run_health_pass()
+        view = server.health_monitor.view(store.project_a_id)
+        self.assertEqual('ok', {c['check']: c['state'] for c in view['checks']}['vm'])
+        self.assertEqual([], [f for f in view['findings'] if f['check'] in ('vm', 'containers')])
+
+    @requirements('S19b-3')
+    def test_with_the_switch_on_hm5_inspects_the_named_machine(self):
+        self.write({'machine': self.machine()})
+        fake = MachineFake(FakeHostFiles())
+        fake.add_machine(state='stopped')
+        check = health_vm.VmCheck(self.state, runner=fake, runs_live=lambda: False,
+                                  spec=lambda: container_launch.vm_spec(self.state, switch=lambda: CONFIG))
+        found = check._check(check._spec())
+        self.assertEqual(['vm_started'], [item.reason_code for item in found])
+        self.assertEqual([('machine', 'inspect', 'cocolo'), ('machine', 'start', 'cocolo')],
+                         [call[:3] for call in fake.machine_calls()])
+        self.assertIsNone(container_launch.vm_spec(self.state, switch=lambda: None))
+
+
+class VmDiskTests(StateCase):
+    def setUp(self):
+        super().setUp()
+        self.write({'machine': self.machine()})
+        self.fake = MachineFake(FakeHostFiles())
+        self.fake.add_machine()
+        self.usage = lambda path: (100 * GIB, 10 * GIB, 90 * GIB)  # the host's folders are fine
+
+    @requirements('S19b-3a')
+    def test_the_vm_row_reads_the_named_machines_disk(self):
+        name, probe = container_launch.vm_disk(self.state, switch=lambda: CONFIG, runner=self.fake)
+        self.assertEqual(('cocolo', (100 * GIB, 90 * GIB, 10 * GIB)), (name, probe()))
+        self.assertEqual(('machine', 'ssh', 'cocolo'), self.fake.machine_calls()[-1][:3])
+        self.assertIsNone(container_launch.vm_disk(self.state, switch=lambda: None, runner=self.fake))
+        self.fake.disk = (100 * GIB, GIB)
+        settings = user_settings.load(self.state)
+        refused = health_resources.refusal(self.root, self.state, settings, usage=self.usage, vm=(name, probe))
+        self.assertIn('podman VM', refused.text)
+
+    @requirements('S19b-3a')
+    def test_the_collectors_row_reports_a_low_or_unreadable_vm_disk(self):
+        check = health_resources.ResourceCheck(None, self.state, usage=self.usage, memory=lambda: None,
+                                               vm=lambda: container_launch.vm_disk(self.state, switch=lambda: CONFIG,
+                                                                                   runner=self.fake))
+        context = SimpleNamespace(deadline=float('inf'))
+        self.assertEqual([], check.run(context))
+        self.fake.disk = (100 * GIB, GIB)
+        self.assertEqual(['disk_low_vm'], [item.reason_code for item in check.run(context)])
+        self.fake.disk_unreadable = True
+        self.assertEqual(['disk_unreadable_vm'], [item.reason_code for item in check.run(context)])
+
+        def broken():
+            raise RuntimeError('the resolver failed')
+        failing = health_resources.ResourceCheck(None, self.state, usage=self.usage, memory=lambda: None, vm=broken)
+        self.assertEqual(['disk_unreadable_vm'], [item.reason_code for item in failing.run(context)])
+
+    @requirements('S19b-3a')
+    def test_the_driver_refuses_a_new_run_on_a_low_vm_disk(self):
+        driver = SimpleNamespace(_runs={}, _root=self.root, _state=SimpleNamespace(root=self.state))
+        self.fake.disk = (100 * GIB, GIB)
+        with mock.patch.object(health_resources, 'disk_usage', self.usage), \
+                mock.patch.object(container_launch, 'SETTINGS', CONFIG), \
+                mock.patch.object(container_launch, 'SubprocessPodman', lambda: self.fake):
+            checked = project_driver.RunDriver._check_new_run(driver, 'orc', 1, 'd' * 64, 'codex')
+            with self.assertRaises(HistoryError) as caught:
+                project_driver.RunDriver._resource_preflight(driver, ('run', 1))
+        self.assertEqual(('refused', 'resource_low'), (checked['state'], checked['reason_code']))
+        self.assertIn('podman VM', checked['message'])
+        self.assertEqual('resource_low', caught.exception.reason_code)
+        self.assertIn('podman VM', str(caught.exception))
+        # The switch off (as shipped): no VM row and no podman command.
+        with mock.patch.object(health_resources, 'disk_usage', self.usage), \
+                mock.patch.object(cr, 'run_guarded', no_podman):
+            self.assertEqual('ready', project_driver.RunDriver._check_new_run(driver, 'orc', 1, 'd' * 64,
+                                                                              'codex')['state'])
+
+
+class InitPlanTests(StateCase):
+    @requirements('S19b-5')
+    def test_the_plan_shares_only_the_root_and_never_moves_the_default_connection(self):
+        spec = cr.MachineSpec(name='cocolo', workspace_root=str(self.root), memory_mib=4096, cpus=2, disk_gib=30,
+                              workspace_base=str(self.base))
+        plan = cr.machine_init_args(spec)
+        self.assertEqual(1, plan.count('--volume'))
+        self.assertFalse([value for value in plan if value in ('-v',) or value.startswith('--volume=')])
+        self.assertEqual(f'{self.root}:{self.root}', plan[plan.index('--volume') + 1])
+        self.assertIn('--update-connection=false', plan)
+        self.assertNotIn('--now', plan)
+        self.assertEqual('cocolo', plan[-1])
+        self.assertFalse([value for value in plan if 'etc/containers' in value or '.config' in value])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -4838,6 +4838,95 @@
   "source": "tests/requirements/s19.json#S19-9",
   "statement": "Only inspect, start and read-only ssh reads are issued; never init, rm, stop, reset or set."
  },
+ "S19b-1": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_a_file_without_the_machine_key_loads_as_before",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_a_stored_machine_setting_loads_and_gives_the_runtimes_spec",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_any_other_machine_shape_makes_the_whole_file_invalid",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_the_name_rule_is_the_runtimes_own"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-1",
+  "statement": "The machine setting is the optional machine key of user-settings.json with a strict shape; anything else makes the whole file invalid."
+ },
+ "S19b-1a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_creates_a_missing_file",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_keeps_every_other_key_and_writes_an_owner_only_file",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_a_file_past_the_size_limit",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_and_leaves_the_file_as_it_was"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-1a",
+  "statement": "store_machine writes the machine key keeping every other key, owner-only and atomically, and refuses an invalid current file."
+ },
+ "S19b-2": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_an_unreadable_setting_or_an_unknown_state_folder_refuses",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_the_configured_machine_is_used_on_any_system"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2",
+  "statement": "One resolver gives every container path the configured machine, a plain refusal on a Mac without one, never the default machine."
+ },
+ "S19b-2a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_a_launch_through_the_factory_checks_the_named_machine_first",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_the_factory_binds_the_runtime_and_the_watchdog_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_with_no_usable_machine_a_launch_refuses_before_any_podman_command"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2a",
+  "statement": "The launch factory binds its runtime and watchdog to the configured machine, and refuses before podman without one."
+ },
+ "S19b-2b": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_sweep_resolves_the_machine_at_each_pass"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2b",
+  "statement": "The collector's HM-1 sweep goes to the configured machine at each pass and calls no podman without one."
+ },
+ "S19b-3": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_with_the_switch_on_hm5_inspects_the_named_machine"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-3",
+  "statement": "The collector registers HM-5 (vm), checking the configured machine only while the container switch is on."
+ },
+ "S19b-3a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_collectors_row_reports_a_low_or_unreadable_vm_disk",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_driver_refuses_a_new_run_on_a_low_vm_disk",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_vm_row_reads_the_named_machines_disk"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-3a",
+  "statement": "With the switch on and a machine stored, the VM disk is a status row and refuses new runs in the driver."
+ },
+ "S19b-4": {
+  "checks": [
+   "root:test_setup_vm_flow.VmFlowTests.test_a_failed_init_stores_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_kept_machine_is_never_created_again",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_listing_that_fails_or_no_podman_asks_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_size_and_an_explicit_yes_run_exactly_the_plan_and_store_the_setting",
+   "root:test_setup_vm_flow.VmFlowTests.test_no_after_a_size_runs_and_stores_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_not_now_runs_nothing_and_says_read_only",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_collector_step_offers_the_vm_step",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_machine_listing_is_read_only_and_names_are_plain",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_switch_follows_the_runtimes_own_setting",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_switch_off_or_an_update_shows_and_runs_nothing"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-4",
+  "statement": "Setup's numbered flow asks the VM pick-list, runs init only after an explicit yes, and stores the setting."
+ },
+ "S19b-5": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.InitPlanTests.test_the_plan_shares_only_the_root_and_never_moves_the_default_connection"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-5",
+  "statement": "The init plan passes exactly one volume (replacing podman's default shares) and never updates the default connection."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

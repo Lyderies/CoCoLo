@@ -676,7 +676,8 @@ class RunDriver:
                and run.prospective.orchestration_handle == orchestration_handle and run.key[1] == attempt
                for run in self._runs.values()):
             return {'state': 'ready', 'reason_code': None}
-        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root))
+        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root),
+                                        vm=container_launch.vm_disk(self._state.root))  # S19b-3a
         if stop is not None:
             return {'state': 'refused', 'reason_code': 'resource_low', 'message': stop.text}
         return {'state': 'ready', 'reason_code': None}
@@ -688,7 +689,8 @@ class RunDriver:
         reason (folder, free, needed, how to change it) is the message, and the health check shows it in status."""
         if key in self._runs:
             return
-        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root))
+        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root),
+                                        vm=container_launch.vm_disk(self._state.root))  # S19b-3a
         if stop is not None:
             raise HistoryError('resource_low', message=stop.text)
 

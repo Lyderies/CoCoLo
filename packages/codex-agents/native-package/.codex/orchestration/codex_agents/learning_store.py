@@ -159,7 +159,7 @@ from .result_contracts import MAX_RESULT_BODY_BYTES
 from .sql_read_budget import SQLReadConnection, SQLReadError
 from . import ledger_waits
 from .health_containers import ContainerCheck
-from . import health_resources, health_workspaces, memory_holds
+from . import container_launch, health_resources, health_vm, health_workspaces, memory_holds
 from .health_monitor import HealthMonitor
 from .ledger_waits import LEDGER_LOCK_WAIT_MS, LEDGER_REQUEST_WAIT_MS  # noqa: F401 -- E1a, named here too
 from .account_claim_contracts import (
@@ -13863,7 +13863,9 @@ class CollectorServer:
         # HM-0: the health monitor's checks, run once per full sweep interval after the cycle (no ledger lock).
         self.health_monitor = HealthMonitor.with_builtin_checks(sweep_interval_seconds=WORKER_RESULT_SWEEP_SECONDS)
         # HM-1: every COCOLO run container belongs to a live run, over the journals under this state root.
-        self.health_monitor.register(ContainerCheck(self.state.root))
+        # S19b-2b: its listing and stops go to the configured machine, resolved at each pass (never the default one).
+        self.health_monitor.register(ContainerCheck(self.state.root,
+                                                    machine=lambda: container_launch.machine_for(self.state.root)))
         # HM-3 (S8) holds and HM-2a (S11) leftover preparation folders. Registering reads and writes nothing; the
         # workspaces check is given its pending reader (project histories, read-only) and removes only on proof.
         # The holds check reads the account ledger only through the ledger owner (E1b-1), so a collector without
@@ -13873,7 +13875,11 @@ class CollectorServer:
         health_workspaces.register(self.health_monitor, self.state.root,
                                    pending=memory_holds.pending_workspaces_reader(self.state.root))
         # HM-6 (S10): low disk under the state folder and memory pressure, reported to status. Registering reads nothing.
-        health_resources.register(self.health_monitor, self.state)
+        # S19b-3a: with the container switch on and a machine stored, the VM disk is the third disk of that rule.
+        health_resources.register(self.health_monitor, self.state,
+                                  vm=lambda: container_launch.vm_disk(self.state.root))
+        # S19b-3 (HM-5): CoCoLo's machine, only while the container switch is on (off as shipped: no podman call).
+        health_vm.register(self.health_monitor, self.state, spec=lambda: container_launch.vm_spec(self.state.root))
         self._clients = client_capabilities or load_client_capabilities(
             Path(__file__).resolve().parent.parent / "config" / "learning-clients.json"
         )
