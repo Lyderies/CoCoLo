@@ -792,12 +792,13 @@ def _bytecode_problem(target, manifest):
 def verify_bytecode(path: Path) -> dict:
     """S13H-S9 final pass of a setup run: recompile every module fresh, with no run folder and an empty memo, and
     compare byte for byte with the release folder, the installed folder and the protected launch copy. A folder that
-    fails is removed, so no installed bytecode that was not proven is left to run (launch then uses source)."""
+    fails is removed, so no installed bytecode that was not proven is left to run (launch then uses source).
+    S13H-S9b: an unexpected error removes everything it could not prove and says plainly that the check failed.
+    S13H-S9a: a project with no install manifest (a failed first install) still has its release folder and any
+    protected copy proven."""
     target = _target_root(path)
     try:
         manifest = _load_manifest(target)
-        if manifest is None:
-            raise InstallError('bytecode cannot be proven: the install manifest is missing')
         copy_runtime = []
 
         def check():
@@ -806,8 +807,9 @@ def verify_bytecode(path: Path) -> dict:
                     and os.path.lexists(ORCHESTRATION_ROOT / bytecode_runtime.FOLDER)):
                 reason = bytecode_runtime.problem(ORCHESTRATION_ROOT)
                 found += [('release', reason)] if reason else []
-            reason = _bytecode_problem(target, manifest)
-            found += [('installed', reason)] if reason else []
+            if manifest is not None:
+                reason = _bytecode_problem(target, manifest)
+                found += [('installed', reason)] if reason else []
             from codex_agents.host_commands import runtime_copy_problem, runtime_copy_root
             try:
                 copy = runtime_copy_root(target.path)
@@ -819,18 +821,52 @@ def verify_bytecode(path: Path) -> dict:
                     copy_runtime.append(copy / '.codex/orchestration')
                     found.append(('protected copy', reason))
             return found
-        problems = bytecode_runtime.fresh_problem(check)
-        for kind, _reason in problems:
-            if kind == 'installed':
-                _remove_bytecode(target)
-            elif kind == 'release':
-                bytecode_runtime.remove(ORCHESTRATION_ROOT)
-            else:
-                bytecode_runtime.remove(copy_runtime[0])
+
+        def remove_copy():
+            from codex_agents.host_commands import runtime_copy_root
+            try:
+                copy = runtime_copy_root(target.path)
+            except HostCommandError:
+                return
+            if os.path.lexists(copy):
+                bytecode_runtime.remove(copy / '.codex/orchestration')
+
+        def remove_all(problems):
+            """Remove each failed folder; the names of any removal that itself failed."""
+            stuck = []
+            for kind, _reason in problems:
+                try:
+                    if kind == 'installed':
+                        _remove_bytecode(target)
+                    elif kind == 'release':
+                        bytecode_runtime.remove(ORCHESTRATION_ROOT)
+                    else:
+                        bytecode_runtime.remove(copy_runtime[0])
+                except Exception:
+                    stuck.append(kind)
+            return stuck
+        try:
+            problems = bytecode_runtime.fresh_problem(check)
+        except Exception as error:  # fail closed: whatever could not be proven goes
+            stuck = []
+            for kind, remover in (('installed', lambda: _remove_bytecode(target) if manifest is not None else None),
+                                  ('release', lambda: bytecode_runtime.remove(ORCHESTRATION_ROOT)
+                                   if os.path.lexists(ORCHESTRATION_ROOT / bytecode_runtime.FOLDER) else None),
+                                  ('protected copy', lambda: remove_copy())):
+                try:
+                    remover()
+                except Exception:
+                    stuck.append(kind)
+            raise InstallError('the bytecode check failed (' + type(error).__name__ + ': ' + str(error)[:200] + '); the '
+                               'bytecode that could not be proven was removed'
+                               + ('' if not stuck else ', except these, which could not be removed: ' + ', '.join(stuck))
+                               + '; run setup again') from None
+        stuck = remove_all(problems)
     finally:
         target.close()
     if problems:
-        raise InstallError('installed bytecode was not proven against a fresh compilation (unproven bytecode removed): '
+        raise InstallError('installed bytecode was not proven against a fresh compilation (unproven bytecode removed'
+                           + ('' if not stuck else '; NOT removed: ' + ', '.join(stuck)) + '): '
                            + '; '.join(f'{kind}: {reason}' for kind, reason in problems))
     return {'ready': True, 'verified': 'fresh compilation'}
 

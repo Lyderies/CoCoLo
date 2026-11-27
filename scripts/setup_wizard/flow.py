@@ -95,6 +95,9 @@ class Wizard:
         self.collector_ready_seconds = int(os.environ.get("COLLECTOR_READY_SECONDS") or 90)
         self.go_back = False
         self.straight = False  # S4: Set up, every step with no do-it-now menu (only the owner's choices)
+        # S13H-S9a: projects whose bytecode may have been persisted by this run and not yet proven. NOT part of
+        # reset_attempt: "Back to the main menu" never forgets it; only a passed proof clears a project.
+        self.bytecode_unproven: set[str] = set()
         self.reset_attempt()
 
     def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False) -> int:
@@ -231,10 +234,30 @@ class Wizard:
         """setup.sh's run_cmd; the reply (standard output as JSON) is kept for the step's checks. `draw`
         draws the screen once the command has started."""
         self.last_fixed = fixed
+        self.note_persisting(argv)
         status = self.t.run_cmd(label, argv, logdir=self.logdir, slow_seconds=self.slow_seconds, quiet=quiet,
                                 reason=lambda path: steps.reason(_load(path), fixed), draw=draw)
         self.last_reply = None if quiet else _load(self.t.last_out)
         return status
+
+    def note_persisting(self, argv: list[str]) -> None:
+        """S13H-S9a: record the project BEFORE the first command that can write persisted bytecode starts (installer
+        prepare-bytecode, installer install/update --apply which also prepares the release folder, and every command
+        of this clone's owner CLI, which builds the protected launch copy)."""
+        script = next((i for i, part in enumerate(argv) if part.endswith(".py")), None)
+        if script is None:
+            return
+        path, rest = argv[script], argv[script + 1:]
+        native = str(CLONE / "packages" / "codex-agents" / "scripts" / "install.py")
+        if path in (str(INSTALLER), native):
+            if not rest or not (rest[0] == "prepare-bytecode" or (rest[0] in ("install", "update") and "--apply" in rest)):
+                return
+        elif path != str(CLONE_CLI):
+            return
+        target = next((rest[i + 1] for i, part in enumerate(rest[:-1]) if part in ("--target", "--project-root")), "") \
+            or self.project
+        if target:
+            self.bytecode_unproven.add(str(target))
 
     def python_argv(self, *args: str) -> list[str]:
         """The trusted interpreter, isolated (W1.3): the one way the wizard starts Python."""
@@ -1954,27 +1977,59 @@ class Wizard:
         self.verify_rule()
         self.t.pause()
 
-    def step_bytecode_proof(self) -> None:
-        """S13H-S9: the run ends with one proof pass in a process that has no setup run folder and an empty memo: every
-        module is compiled fresh and compared byte for byte with the installed folder and the protected copy."""
-        if not self.install_applied:
-            return
+    def prove_bytecode(self, project: str) -> str | None:
+        """S13H-S9: one proof pass in a process that has no setup run folder and an empty memo: every module is compiled
+        fresh and compared byte for byte with the installed folder, the protected copy and the release folder. None
+        when proven, else the plain reason (S13H-S9b: the installer removes what it could not prove)."""
         saved = os.environ.pop("COCOLO_SETUP_COMPILED", None)
         try:
             native = CLONE / "packages" / "codex-agents" / "scripts" / "install.py"
             status = self.run("Proving the installed bytecode",
-                              self.python_argv(str(native), "verify-bytecode", "--target", self.project),
-                              draw=self.t.render)
+                              self.python_argv(str(native), "verify-bytecode", "--target", project), draw=self.t.render)
+        except Exception as exc:  # fail closed: the proof could not even run
+            return ("The installed bytecode could not be checked (" + type(exc).__name__ + "), so it may be unproven; "
+                    "run setup again")
         finally:
             if saved is not None:
                 os.environ["COCOLO_SETUP_COMPILED"] = saved
         if status == 0:
+            self.bytecode_unproven.discard(project)
+            return None
+        reply = self.last_reply
+        if isinstance(reply, dict) and isinstance(reply.get("error"), str):
+            self.bytecode_unproven.discard(project)  # the installer ran, said why and removed what failed
+            return steps.plain(reply["error"])
+        return "The installed bytecode could not be checked (the check process failed), so it may be unproven; run setup again"
+
+    def final_bytecode_proof(self) -> str | None:
+        """S13H-S9a: prove every project whose bytecode may have been persisted. Runs on EVERY exit, before the run
+        folder is removed, and ignores further signals while it runs. None when nothing is pending or all passed."""
+        if not self.bytecode_unproven:
+            return None
+        import signal
+        self.t.stop_active()
+        saved = {}
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            try:
+                saved[number] = signal.signal(number, signal.SIG_IGN)
+            except ValueError:  # not the main thread
+                break
+        try:
+            problems = [problem for project in sorted(self.bytecode_unproven)
+                        if (problem := self.prove_bytecode(project))]
+        finally:
+            for number, handler in saved.items():
+                signal.signal(number, handler)
+        return "; ".join(problems) or None
+
+    def step_bytecode_proof(self) -> None:
+        """A clean finish is proven before the Done screen; every other exit is proven by main()."""
+        failure = self.final_bytecode_proof()
+        if failure is None:
             return
-        reason = steps.get(self.last_reply, "error") or "the installed bytecode was not proven against a fresh compilation"
-        self.t.list_add("fail", "The installed bytecode could not be proven: " + steps.plain(reason))
+        self.t.list_add("fail", "The installed bytecode could not be proven: " + failure)
         self.failed_any = True
-        raise Stop(1, "Setup stopped: " + steps.plain(reason) + ". Nothing unproven is left to run; run setup again.",
-                   stderr=True)
+        raise Stop(1, "Setup stopped: " + failure + ". Run setup again.", stderr=True)
 
     def skip_rest(self, reason: str) -> None:
         for number in (5, 6, 7, 8):
@@ -2121,6 +2176,22 @@ class Wizard:
                           "session sets.", stderr=True) from exc
 
     def main(self) -> None:
+        """S13H-S9a: whatever way setup ends, bytecode it may have persisted is proven before the run folder goes."""
+        try:
+            self.run_main()
+        except BaseException as exc:
+            failure = self.final_bytecode_proof()
+            if failure is None:
+                raise
+            first = exc.message if isinstance(exc, Stop) and exc.message else ""
+            raise Stop(1, (first + "\n" if first else "") + "Setup stopped: " + failure + ". Run setup again.",
+                       stderr=True) from exc
+        else:
+            failure = self.final_bytecode_proof()  # nothing is pending after a clean pass; belt and braces
+            if failure is not None:
+                raise Stop(1, "Setup stopped: " + failure + ". Run setup again.", stderr=True)
+
+    def run_main(self) -> None:
         start = self.start_dir
         # Started from this repository itself (the usual way): there is no project to suggest yet.
         if _resolve_dir(start) == _resolve_dir(str(CLONE)):
