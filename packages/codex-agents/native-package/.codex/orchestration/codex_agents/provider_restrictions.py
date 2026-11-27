@@ -100,7 +100,8 @@ def _merged_restriction(
     so neither merging nor a clock rollback can shorten that restriction.
     """
 
-    status = max((item["status"] for item in records), key=provider_adapter(records[0]["provider"]).status_rank)
+    rank = provider_adapter(records[0]["provider"]).status_rank if records else None
+    status = max((item["status"] for item in records), key=rank)
     windows: dict[tuple[Any, Any], dict[str, Any]] = {}
     for item in records:
         for window in _restriction_windows(item):
