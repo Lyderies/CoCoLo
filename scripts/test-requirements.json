@@ -5349,6 +5349,91 @@
   "source": "tests/requirements/s19b.json#S19b-5",
   "statement": "The init plan passes exactly one volume (replacing podman's default shares) and never updates the default connection."
  },
+ "S20-1": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_launcher_provider_route_uses_adapter_and_owned_login",
+   "codex:tests.test_s20_image.ImageTests.test_unpinned_and_malformed_images_refuse_before_create",
+   "root:test_s20_test_safety.FakeOnlyTests.test_linux_probe_resolves_only_local_digest_without_pull"
+  ],
+  "source": "tests/requirements/s20.json#S20-1",
+  "statement": "A child image must be an exact sha256 reference; tags and malformed or unpinned images refuse before create. The reviewed local recipe description has no invented output digest; owner build and trust review remain required."
+ },
+ "S20-2": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_launcher_provider_route_uses_adapter_and_owned_login",
+   "codex:tests.test_s20_image.ImageTests.test_profile_changed_after_create_never_opens_gate",
+   "codex:tests.test_s20_image.ImageTests.test_profile_mismatch_and_symlink_refuse_before_create",
+   "codex:tests.test_s20_image.ImageTests.test_recipe_floor_and_profile_digest"
+  ],
+  "source": "tests/requirements/s20.json#S20-2",
+  "statement": "The seccomp profile is a bundled default-deny file with a trusted sha256; unreadable, symlinked or mismatching bytes refuse before create and are checked again before opening the gate."
+ },
+ "S20-3": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_init_adopts_and_reaps_orphaned_grandchild"
+  ],
+  "source": "tests/requirements/s20.json#S20-3",
+  "statement": "Every child uses --init; a fake process tree demonstrates orphan adoption and reaping by init."
+ },
+ "S20-4": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_launcher_provider_route_uses_adapter_and_owned_login",
+   "codex:tests.test_s20_image.ImageTests.test_owned_login_mount_requires_lease_and_is_released_only_when_gone",
+   "codex:tests.test_s20_logins.LoginTests.test_0700_layout_and_both_adapter_login_and_launch_routes",
+   "codex:tests.test_s20_logins.LoginTests.test_default_state_layout_allowed_but_case_aliases_of_owner_stores_refused",
+   "codex:tests.test_s20_logins.LoginTests.test_owner_store_aliases_symlinks_and_names_refused"
+  ],
+  "source": "tests/requirements/s20.json#S20-4",
+  "statement": "CoCoLo logins live under a dedicated owner-only logins/provider/login layout, never in or mounted from owner credential stores; unsafe paths and symlinks refuse. Login and child command construction use the installed provider adapter, Claude then Codex."
+ },
+ "S20-5": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_inherited_credential_environment_refused_and_switch_off",
+   "codex:tests.test_s20_image.ImageTests.test_owned_login_mount_requires_lease_and_is_released_only_when_gone",
+   "codex:tests.test_s20_logins.LoginTests.test_default_state_layout_allowed_but_case_aliases_of_owner_stores_refused",
+   "codex:tests.test_s20_logins.LoginTests.test_existing_run_proxy_environment_remains_usable_without_credential_overrides",
+   "codex:tests.test_s20_logins.LoginTests.test_git_overrides_and_mounts_reach_no_owner_store",
+   "codex:tests.test_s20_logins.LoginTests.test_owner_store_aliases_symlinks_and_names_refused"
+  ],
+  "source": "tests/requirements/s20.json#S20-5",
+  "statement": "Mount and environment builders accept only the workspace and the selected CoCoLo login. No owner credential/config path, inherited git config, credential helper, SSH agent, alternate HOME or provider credential override reaches the child; git uses an empty helper and file-only transport. Container settings stay off."
+ },
+ "S20-6": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_launcher_provider_route_uses_adapter_and_owned_login",
+   "codex:tests.test_s20_image.ImageTests.test_owned_login_mount_requires_lease_and_is_released_only_when_gone",
+   "codex:tests.test_s20_image.ImageTests.test_refused_start_with_unknown_cleanup_keeps_login_writer",
+   "codex:tests.test_s20_logins.LoginTests.test_failed_launch_releases_and_different_logins_are_independent",
+   "codex:tests.test_s20_logins.LoginTests.test_parent_crash_does_not_authorize_a_second_writer",
+   "codex:tests.test_s20_logins.LoginTests.test_second_writer_and_refresh_refused_across_processes_until_gone"
+  ],
+  "source": "tests/requirements/s20.json#S20-6",
+  "statement": "A Codex login has at most one writer, including login refresh and child execution, enforced by a nonblocking OS file lock held until the container is proven gone; read-only users cannot bypass the writer lease by refreshing credentials."
+ },
+ "S20-7": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_both_tmpfs_observed_before_gate",
+   "codex:tests.test_s20_image.ImageTests.test_refused_start_with_unknown_cleanup_keeps_login_writer",
+   "codex:tests.test_s20_image.ImageTests.test_wrong_size_type_missing_malformed_and_unreadable_refuse"
+  ],
+  "source": "tests/requirements/s20.json#S20-7",
+  "statement": "Before the start gate opens, /tmp and the home mount must each read back as tmpfs at exactly the configured capacity. Missing, malformed, unreadable, wrong type or wrong size refuses and removes the container without opening the gate."
+ },
+ "S20-8": {
+  "checks": [
+   "codex:tests.test_s20_image.ImageTests.test_recipe_floor_and_profile_digest",
+   "root:test_s20_test_safety.FakeOnlyTests.test_linux_probe_resolves_only_local_digest_without_pull"
+  ],
+  "source": "tests/requirements/s20.json#S20-8",
+  "statement": "The offline reviewed image recipe description requires git >= 2.50.1, Python, sh, unshare, init support and pinned provider artifacts; an owner must supply reviewed base/input/output sha256 digests before building or enabling it."
+ },
+ "S20-9": {
+  "checks": [
+   "root:test_s20_test_safety.FakeOnlyTests.test_runner_preserves_skip_without_provider_environment"
+  ],
+  "source": "tests/requirements/s20.json#S20-9",
+  "statement": "The test runner preserves COCOLO_SKIP_REAL_PODMAN=1 for discovery and workers while stripping provider credentials."
+ },
  "S21-1": {
   "checks": [
    "codex:tests.test_workspace.WorkspaceTests.test_S21_1_committed_bytes_modes_and_manifest",

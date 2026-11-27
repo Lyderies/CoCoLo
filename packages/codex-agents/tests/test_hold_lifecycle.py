@@ -168,7 +168,7 @@ class ContainerRunHoldTests(HoldLifecycleTests):
         folder = tempfile.TemporaryDirectory(dir=SHORT_TMP)
         self.addCleanup(folder.cleanup)
         self.seccomp = os.path.join(os.path.realpath(folder.name), 'seccomp.json')
-        Path(self.seccomp).write_text('{}')
+        Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
@@ -176,7 +176,7 @@ class ContainerRunHoldTests(HoldLifecycleTests):
         def launcher_for(project_id, journal, settings=None):
             runtime = cr.ContainerRuntime(project_id, runner=self.podman, host_files=self.podman_host,
                                           monotonic=clock.monotonic, sleep=clock.sleep)
-            config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=self.seccomp,
+            config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1)
             return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
 

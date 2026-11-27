@@ -981,12 +981,12 @@ class RealNetworkTests(unittest.TestCase):
     def setUpClass(cls):
         runner = cr.SubprocessPodman(REAL_PODMAN)
         cls.host = cr.default_host_files(runner)
-        profile = cr.read_default_seccomp_profile(cls.host)
-        if isinstance(profile, cr.Refusal):
-            raise unittest.SkipTest("the podman host's default seccomp profile is unreadable: " + profile.message)
+        from linux_limits_check import pinned_local_image
+        global REAL_IMAGE
+        REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
         cls.folder = tempfile.mkdtemp(prefix="cocolo-test-", dir=SHORT_TMP)
         cls.seccomp = os.path.join(os.path.realpath(cls.folder), "seccomp.json")
-        Path(cls.seccomp).write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     @classmethod
     def tearDownClass(cls):

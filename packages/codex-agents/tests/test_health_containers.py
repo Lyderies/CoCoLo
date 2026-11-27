@@ -72,11 +72,11 @@ class ContainerCheckCase(unittest.TestCase):
         self.root = Path(os.path.realpath(folder.name))
         os.chmod(self.root, 0o700)
         self.seccomp = self.root / 'seccomp.json'
-        self.seccomp.write_text('{}')
+        self.seccomp.write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
         self.host = FakeHostFiles()
         self.podman = FakePodman(self.host)
         self.clock = FakeClock()
-        self.config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=str(self.seccomp),
+        self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=str(self.seccomp),
                                                              grace_seconds=1)
         self.settings = self.config
         self.journals = {}
