@@ -141,6 +141,7 @@ class BytecodeTakeoverNativeTests(unittest.TestCase):
     def test_idle_predecessor_update_keeps_old_folder_until_stop(self):
         self.update(active=False)
 
+    @unittest.skipUnless(__import__('sys').platform == 'darwin', 'macOS only: the real-launch interposer is a macOS dylib')
     @requirements('S13H-U2', 'S13H-U3', 'S13H-U4', 'S13H-U6', 'RS-B-B4t-0')
     def test_B4t_0_active_child_update_keeps_old_folder_until_stop(self):
         self.update(active=True)

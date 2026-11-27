@@ -353,7 +353,6 @@ def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, by
     root = Path(root)
     contents = runtime_contents(root) if contents is None else contents
     digest = contents_digest(contents)
-    stdlib = Path(os.__file__).resolve().parent
     parent = root / FOLDER
     _read(parent, directory=True)
     if set(os.listdir(parent)) != {digest}:
