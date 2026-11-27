@@ -16,6 +16,8 @@ from .adapters.admission_sql import (
     _ADMISSION_INPUT_SCOPE as _ADMISSION_INPUT_SCOPE,
     _ADMISSION_CANDIDATES as _ADMISSION_CANDIDATES,
     _ADMISSION_INPUT_JOIN as _ADMISSION_INPUT_JOIN,
+    HISTORICAL_BOOTSTRAP as HISTORICAL_BOOTSTRAP,
+    admission_input_join as admission_input_join,
 )
 
 import os
@@ -91,6 +93,13 @@ WITHDRAW_LEDGER_REASONS = {
 # headroom record's latest reset and a passing Claude decision come from the
 # admission_evidence index, which a trigger fills as each record is written.
 
+
+
+def _installed_join():
+    """The capture join for the installed bootstrap providers (S17c PP-8.5); the frozen constant for the historical set."""
+    from .installed_catalogue import bootstrap_providers
+    providers = bootstrap_providers()
+    return _ADMISSION_INPUT_JOIN if providers == HISTORICAL_BOOTSTRAP else admission_input_join(providers)
 
 
 
@@ -486,7 +495,7 @@ class AccountOwnerViews:
             "CASE WHEN r.rowid=MIN(r.rowid) OVER (PARTITION BY r.record_type) "
             "THEN length(CAST(r.record_type AS BLOB)) ELSE 0 END,"
             "CASE WHEN r.rowid=MIN(r.rowid) OVER (PARTITION BY r.source) "
-            "THEN length(CAST(r.source AS BLOB)) ELSE 0 END" + provider_adapter(provider).admission_input_join(_ADMISSION_INPUT_JOIN),
+            "THEN length(CAST(r.source AS BLOB)) ELSE 0 END" + provider_adapter(provider).admission_input_join(_installed_join()),
             scope,
         ).fetchall()
         if len(headers) > limits.max_rows:
@@ -556,7 +565,7 @@ class AccountOwnerViews:
             raise AdmissionCaptureError("admission_capture_incompatible")
         raw = connection.execute(
             "SELECT r.rowid,r.project_id,r.record_id,r.source_sequence,r.record_type,NULL,"
-            "r.content_digest,r.source,r.observed_at_ms,r.ingested_at_ms,a.signature" + provider_adapter(provider).admission_input_join(_ADMISSION_INPUT_JOIN),
+            "r.content_digest,r.source,r.observed_at_ms,r.ingested_at_ms,a.signature" + provider_adapter(provider).admission_input_join(_installed_join()),
             scope,
         )
         rows, shared = [], {}

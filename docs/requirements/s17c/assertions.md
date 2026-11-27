@@ -87,3 +87,70 @@ release-equality assertion were not edited.
 - `tests/test_s17c_provider_adapters.py::WriteAdapter`: adds fixture `verify_gate_authority` (the trusted installed
   adapter's owner/host authority) because round 3 LOW-2 refuses a gate allow that the adapter cannot authenticate.
   No assertion in `test_gate_requires_bound_fresh_allow_and_denies_transport_failure` changed.
+
+## Round 4 (decision 441): ledger schema 18 -> 19 (PP-8.4..PP-8.7)
+
+The ledger schema version rises from 18 to 19, so every assertion that pins "the current ledger schema" moved with
+it. No assertion about behaviour, rows, layouts or refusals was weakened; each change below is the version literal
+only (old -> new), plus one fixture helper. The primary should read each against the original.
+
+| Test (`packages/codex-agents/tests/`) | Old | New | Reason |
+| --- | --- | --- | --- |
+| `test_launch_receipts_layout.py::test_receipts_ddl_changes_only_with_a_schema_bump` | `assertEqual(18, LEDGER_SCHEMA_VERSION, ...)` | `assertEqual(19, ...)`, plus `FROZEN_FOR_SCHEMA_19` (same hash, receipts DDL unchanged) asserted equal | the test itself demands the new pin when the schema changes |
+| `test_account_cleanup_schema.py` (line 49) | `assertEqual(18, <PRAGMA user_version>)` after the consented upgrade | `19` | the consented upgrade now ends at 19 |
+| `test_account_observation_backup.py` (line 31) | `assertEqual(18, body['ledger_schema_version'])` | `19` | backups are written at the current schema |
+| `test_account_open_schema.py` (lines 64, 92, 111, 123) | `assertEqual(18, ...)` user_version / `ledger_schema_version` | `19` | same |
+| `test_account_observation_schema.py` (lines 133, 140, 152, 159, 182, 213, 244) | `assertEqual(18, ...)` user_version / `ledger_schema_version` | `19` | same |
+| `test_s14b_upgrade_indexes.py` (lines 77, 84, 98, 132, 146, 190) | `(18, 5)`, `(18, False, 5)`, `18` after an upgrade open | `(19, 5)`, `(19, False, 5)`, `19` | an upgrading open now performs 17 -> 18 -> 19; the five retention indexes are still asserted exactly |
+| `test_backup_installed_project.py::test_exact_version_manifests_...` | unsupported versions `(0, 4, 19)` | `(0, 4, 20)` | 19 is now a supported ledger schema; 20 is the first unsupported one |
+| `test_learning_source_image.py::test_schema_version_columns_and_primary_key_are_exact` | image with `user_version=19` is refused as newer | `user_version=20` is refused as newer | same |
+
+Fixture helper (no assertion edited): `test_account_launch_claims.py` gains
+`legacy_provider_checks_for_legacy_fixture`, called first by `drop_admission_evidence_for_legacy_fixture`. A fresh
+ledger is schema 19 and its provider checks name no provider; the prior-source fixtures (schema 11-13 layouts pinned
+by `fixtures/learning/schema11-layout.json` hashes) stand for ledgers written when those checks named `codex` and
+`claude`, so the helper puts that text back before they roll the layout back. The pinned hashes are unchanged.
+
+Complete list of the version-literal edits (file:line, old -> new), generated from the edit log; each is the integer
+18 -> 19 in an assertion about the current ledger schema (`PRAGMA user_version`, `ledger_schema_version`,
+`schema_version`) unless noted. Also: `test_b4t_takeover_owner.py::test_additive_17_to_18_does_not_ask_for_records_upgrade_consent`
+is UNCHANGED (18 still asks for no project-record consent; `_schema_behind` now excludes 18, see STATUS).
+
+| File:line | Old | New |
+| --- | --- | --- |
+| `test_account_cleanup_schema.py:49` | `self.assertEqual(18,self.base.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19,self.base.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_observation_backup.py:31` | `self.assertEqual(18, self.body['ledger_schema_version'])  # B4t: local authority excluded; originals unchanged` | `self.assertEqual(19, self.body['ledger_schema_version'])  # B4t: local authority excluded; originals unchanged` |
+| `test_account_open_schema.py:64` | `self.assertEqual(18, db.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, db.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_open_schema.py:92` | `self.assertEqual(18, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_open_schema.py:111` | `self.assertEqual(18, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_open_schema.py:123` | `self.assertEqual(18, checked['ledger_schema_version'])  # O0b RS-A (requirement)` | `self.assertEqual(19, checked['ledger_schema_version'])  # O0b RS-A (requirement)` |
+| `test_account_observation_schema.py:133` | `self.assertEqual(18, upgraded._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, upgraded._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_observation_schema.py:140` | `self.assertEqual(18, verified['ledger_schema_version'])  # O0b RS-A (requirement)` | `self.assertEqual(19, verified['ledger_schema_version'])  # O0b RS-A (requirement)` |
+| `test_account_observation_schema.py:152` | `self.assertEqual(18, upgraded._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, upgraded._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_observation_schema.py:159` | `self.assertEqual(18, verified['ledger_schema_version'])` | `self.assertEqual(19, verified['ledger_schema_version'])` |
+| `test_account_observation_schema.py:182` | `self.assertEqual(18, recovered._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, recovered._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_observation_schema.py:213` | `self.assertEqual(18, upgraded._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, upgraded._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_observation_schema.py:244` | `self.assertEqual(18, recovered._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, recovered._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_s14b_upgrade_indexes.py:77` | `self.assertEqual((18, 5), (self.user_version(), index_count(self.database)))` | `self.assertEqual((19, 5), (self.user_version(), index_count(self.database)))` |
+| `test_s14b_upgrade_indexes.py:84` | `self.assertEqual((18, 5), (self.user_version(), index_count(self.database)))` | `self.assertEqual((19, 5), (self.user_version(), index_count(self.database)))` |
+| `test_s14b_upgrade_indexes.py:98` | `self.assertEqual((18, 5), (self.user_version(), index_count(self.database)))` | `self.assertEqual((19, 5), (self.user_version(), index_count(self.database)))` |
+| `test_s14b_upgrade_indexes.py:132` | `self.assertEqual((18, False, 5), self.state_of())` | `self.assertEqual((19, False, 5), self.state_of())` |
+| `test_s14b_upgrade_indexes.py:146` | `self.assertEqual((18, False, 5), self.state_of())` | `self.assertEqual((19, False, 5), self.state_of())` |
+| `test_s14b_upgrade_indexes.py:190` | `self.assertEqual(18, self.user_version(), done.stdout + done.stderr)  # the open performed the 17 -> 18 step` | `self.assertEqual(19, self.user_version(), done.stdout + done.stderr)  # the open performed the 17 -> 18 step` |
+| `test_b4t_takeover_store.py:1408` | `self.assertEqual(18, ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_learning_store.py:650` | `self.assertEqual(18, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_learning_store.py:698` | `self.assertEqual(18, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_learning_store.py:717` | `self.assertEqual(18, version)  # PC-4: current schema includes probe provenance` | `self.assertEqual(19, version)  # PC-4: current schema includes probe provenance` |
+| `test_learning_store.py:760` | `self.assertEqual(18, self.ledger._connection.execute(` | `self.assertEqual(19, self.ledger._connection.execute(` |
+| `test_learning_store.py:2683` | `self.assertEqual(18, report['ledger_schema_version'])  # PC-4: current schema includes probe provenance` | `self.assertEqual(19, report['ledger_schema_version'])  # PC-4: current schema includes probe provenance` |
+| `test_learning_store.py:3012` | `self.assertEqual(18, self.ledger._connection.execute("PRAGMA user_version").fetchone()[0]` | `self.assertEqual(19, self.ledger._connection.execute("PRAGMA user_version").fetchone()[0]` |
+| `test_learning_store.py:3079` | `self.assertEqual(18, self.ledger._connection.execute("PRAGMA user_version").fetchone()[0])` | `self.assertEqual(19, self.ledger._connection.execute("PRAGMA user_version").fetchone()[0])` |
+| `test_learning_store.py:3661` | `self.assertEqual(18, health["schema_version"])  # PC-4: current schema includes probe provenance` | `self.assertEqual(19, health["schema_version"])  # PC-4: current schema includes probe provenance` |
+| `test_account_billing_admission.py:783` | `self.assertEqual(18, body['ledger_schema_version'])  # O0b RS-A (requirement)` | `self.assertEqual(19, body['ledger_schema_version'])  # O0b RS-A (requirement)` |
+| `test_active_run_capacity.py:329` | `self.assertEqual(18, self.ledger._connection.execute("PRAGMA user_version").fetchone()[0])` | `self.assertEqual(19, self.ledger._connection.execute("PRAGMA user_version").fetchone()[0])` |
+| `test_rsf_s2_regressions.py:70` | `self.assertEqual(18, ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_rsf_s2_regressions.py:87` | `self.assertEqual(18, ledger._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, ledger._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_account_cleanup_release.py:294` | `self.assertEqual(18, body['ledger_schema_version'])  # O0b RS-A (requirement)` | `self.assertEqual(19, body['ledger_schema_version'])  # O0b RS-A (requirement)` |
+| `test_e2a_launch_record.py:61` | `self.assertEqual(18, connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_e2a_launch_record.py:73` | `self.assertEqual(18, reopened._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, reopened._connection.execute('PRAGMA user_version').fetchone()[0])` |
+| `test_b4t_takeover_owner.py:1208` | `self.assertEqual(18,owner._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19,owner._connection.execute('PRAGMA user_version').fetchone()[0])` |

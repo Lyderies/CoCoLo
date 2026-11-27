@@ -140,6 +140,9 @@ def load_registry(path, *, trusted_adapters):
     for entry in data['providers']:
         closed(entry, {'id', 'adapter', 'adapter_version', 'enabled', 'host_clients'}, 'provider')
         provider = string(entry['id'], 'provider.id')
+        from .stored_providers import valid_provider_id
+        if not valid_provider_id(provider):  # S17c PP-8.4: the one syntax stores and wires rely on
+            fail('field_unknown', 'provider.id', provider)
         if provider in providers:
             fail('duplicate_id', 'provider.id', provider)
         key = string(entry['adapter'], 'adapter')

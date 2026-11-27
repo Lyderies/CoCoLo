@@ -6,6 +6,7 @@ caller/current project/input custody is an independent server-adapter obligation
 """
 
 from .installed_catalogue import CatalogueSet
+from .stored_providers import insert_launch_inputs
 from dataclasses import dataclass, replace
 import os
 import threading
@@ -657,7 +658,7 @@ def finish_open_from_signature_job(ledger, request, pool, handle, *, before_comm
                      e.agent_type, request.opened_at_ms, request.observation_deadline_at_ms, request.opened_at_ms))
                 ledger._store_route_availability_locked(request.project_id, request.run_id,
                     {'availability': e.availability or {}}, now)
-                ledger._connection.execute('INSERT INTO launch_inputs VALUES(?,?,?,?,?,?,?,?)',
+                insert_launch_inputs(ledger._connection,
                     (request.project_id, request.handle_digest, request.run_id, request.runtime_digest, _provider(request), e.model, e.effort, e.hard_timeout_seconds))
                 ledger._connection.execute('INSERT OR IGNORE INTO sessions VALUES(?,?,?,?)',
                     (request.project_id, request.handle_digest, 'host', request.opened_at_ms))

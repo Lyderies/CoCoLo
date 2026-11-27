@@ -236,6 +236,55 @@
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
     "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes"
    ]
+  },
+  {
+   "id": "PP-8.4",
+   "statement": "A provider id is `[a-z][a-z0-9_-]{0,31}`; the registry refuses any other id (`field_unknown`). Provider columns of `launch_inputs`, `active_run_capacity` and `account_observation_requests` accept exactly that syntax in the schema and no longer name `codex` or `claude`; the writers check a new row's provider against the installed catalogue first (`stored_provider_unknown`, no row written). Check: with a stub third provider in a scoped installed context, each writer stores its row, and with the provider dropped each writer refuses and writes nothing, while the row already stored reads back unchanged. A fresh ledger's three CREATE statements carry no provider list.",
+   "source": "tests/requirements/s17c.json#PP-8.4",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_each_writer_stores_a_catalogue_provider_and_refuses_an_unknown_one_without_a_row",
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_fresh_ledger_provider_columns_name_no_provider",
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_provider_id_syntax_is_one_rule_shared_by_registry_and_stores",
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_the_schema_check_still_refuses_a_malformed_provider_value"
+   ]
+  },
+  {
+   "id": "PP-8.5",
+   "statement": "The admission evidence index keeps a provider-neutral `bootstrap_pass` (passing decision with an account, for any provider; the row already carries its provider). Admission capture and run retention select first-pass and latest-older-reading evidence for exactly the providers whose installed adapter declares `billing_bootstrap`, by one generated query per provider set. Check: a stub bootstrap provider's first passing decision and latest older readings are kept at any age and its older history is not, exactly as for Claude; a stub without the flag keeps neither; codex and claude results are unchanged (the existing admission tests are not edited).",
+   "source": "tests/requirements/s17c.json#PP-8.5",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_bootstrap_providers_first_passing_decision_is_kept_at_any_age_and_a_later_one_is_not",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_bootstrap_providers_latest_older_billing_and_headroom_per_account_are_kept",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_provider_without_the_bootstrap_flag_keeps_neither",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_retention_protects_exactly_what_admission_selects_for_each_installed_bootstrap_set",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_the_index_marks_a_passing_decision_with_an_account_of_any_provider"
+   ]
+  },
+  {
+   "id": "PP-8.6",
+   "statement": "`signature_input_wire` version 2 (magic `SIGJOB\\0\\2`) carries the provider as length-prefixed text matching the PP-8.4 syntax instead of a two-entry index. The encoder emits the unchanged version-1 frame for `codex` and `claude` and version 2 for any other provider id; the decoder reads both. Check: a stub provider round-trips at the byte and field limits, a malformed, truncated, oversized or non-canonical provider is `signature_wire_invalid_input`, and the version-1 golden frame is byte-identical.",
+   "source": "tests/requirements/s17c.json#PP-8.6",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_malformed_truncated_or_non_canonical_provider_is_refused",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_third_provider_round_trips_in_a_version_two_frame",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_version_two_frame_attains_the_derived_allowance_and_not_one_byte_more",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_the_helper_codec_syntax_equals_the_stored_provider_syntax",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_the_real_helper_codec_path_reads_a_third_provider_frame",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_version_one_stays_byte_identical_for_the_two_historical_providers_and_is_still_read"
+   ]
+  },
+  {
+   "id": "PP-8.7",
+   "statement": "Ledger schema 19 holds the new layouts. The 18 -> 19 step needs the owner's consented upgrade, runs in one account transaction, loosens the three provider checks in place (rows untouched), rebuilds the derived evidence index and proves that every previous `claude_pass` row is a `bootstrap_pass` row of provider `claude`. Fresh ledgers are created at 19. Check: a ledger shaped exactly as released 0.8.74 wrote it (its four CREATE statements and rows) opens refused without consent, upgrades with it, keeps all rows and the admission result, and then stores a stub provider's rows; a 0.8.74 runtime refuses the schema-19 store as newer.",
+   "source": "tests/requirements/s17c.json#PP-8.7",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_register_refuses_a_schema_18_ledger_until_the_owner_upgrades_it",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_half_converted_ledger_is_refused_and_left_unchanged",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_ledger_shaped_as_0874_wrote_it_upgrades_with_consent_and_only_with_consent",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_runtime_that_knows_schema_18_refuses_the_new_store_as_newer",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_after_the_upgrade_a_third_provider_is_stored_and_the_old_rows_still_read",
+    "codex:tests.test_s17c_stored_records.ReleasedLayoutTests.test_the_legacy_layouts_regenerate_exactly_the_text_released_0874_created"
+   ]
   }
  ]
 }

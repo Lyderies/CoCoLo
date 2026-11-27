@@ -1,3 +1,51 @@
+# S17c round 4 (decision 441): third provider in stored records - status
+
+Builder: Claude (Opus 5.5 brief). Requirements: `s17c.md` PP-8.4..PP-8.7 (new). Tests: new module
+`packages/codex-agents/tests/test_s17c_stored_records.py` (21 tests, registered in `scripts/test-layers.json`,
+`test-stages.json`, `test-timings.json`, `tests/requirements/s17c.json`; `scripts/test-requirements.json`
+regenerated twice, byte-identical; runner shows `metadata_errors: []`). Helper data
+`tests/ledger_0874_shape.py` = the four released-0.8.74 CREATE texts (from a fresh ledger built with commit 1173a919;
+the fresh ledger at 0730ff2a was byte-identical).
+
+**LEDGER SCHEMA VERSION 18 -> 19** (`collector_contracts.LEDGER_SCHEMA_VERSION`; also `learning_source_image.SCHEMA_VERSION`,
+backup/restore/source version sets). No VERSION bump, no recorded runtime digest refreshed (primary, at batch time). Two new
+runtime files are listed in `runtime_files.py`: `stored_providers.py`, `provider_schema_step.py`.
+
+What changed
+- PP-8.4: provider id syntax `[a-z][a-z0-9_-]{0,31}` (registry refuses others, `field_unknown`). `launch_inputs`,
+  `active_run_capacity`, `account_observation_requests` check only that syntax; writers (`stored_providers.insert_launch_inputs`,
+  `account_observation_schema.insert_observation_request`, `_reserve_active_capacity_locked`) check a NEW row's provider against
+  the installed catalogue (`StoredProviderError` / `ClaimError claim_unavailable`), old rows are never rechecked.
+- PP-8.5: admission evidence keeps `bootstrap_pass` (any provider's passing decision with an account; index
+  `admission_evidence_bootstrap_pass(provider,account_fingerprint,...)`). `adapters/admission_sql.py` builds the capture scope,
+  candidates and join for `installed_catalogue.bootstrap_providers()` (adapters declaring `billing_bootstrap`); the frozen
+  constants stay the Claude-only set (existing tests patch/read them). `run_retention._protected_ids` uses the same set.
+- PP-8.6: `signature_input_wire` v2 (`SIGJOB\0\2`, length-prefixed provider text, frame = retained_bytes + 34); v1 frames stay
+  byte-identical for codex/claude and readable; helper imports nothing new (syntax regex duplicated, a test pins equality).
+- PP-8.7: `provider_schema_step.upgrade_18_to_19` runs in the consented account transaction after the 17 -> 18 step: loosens
+  the three CHECKs in place with `PRAGMA writable_schema` (documented SQLite procedure for dropping constraints; rows untouched),
+  rebuilds the derived evidence index and proves every old `claude_pass` row is a `bootstrap_pass`/`claude` row. Validators
+  below schema 19 accept the schema-18 text/layout (generated, and a test proves it equals the released 0.8.74 text), so
+  every older ledger (5..18) still walks its existing steps and ends at 19. An older runtime refuses 19 as newer.
+
+Decision for the primary: `_schema_behind` (the "needs project-record upgrade consent" report) now excludes 18, like
+16/17 (the existing B4t test pins that 18 asks for none; step 18 -> 19 changes no project record). The open itself still
+requires `allow_schema_upgrade` for an 18 ledger (`ledger schema upgrade requires explicit drained-owner authorization`),
+and a 0.8.74 runtime refuses a 19 store as newer. If the owner wants project backups before 18 -> 19, that is one
+`_require_project_migration_backups(18, 19)` call plus changing that B4t assertion.
+
+Evidence (all from packages/codex-agents, `~/Code/temp/cocolo-tfvenv/bin/python`, TMPDIR short)
+- New module red first (ImportErrors / schema text / missing column), then green: 21 tests, ~3 s; runner 7.6 s.
+- Existing modules: upgrade/backup/source group (20 modules, 41.8 s) green; ledger/owner/capacity group (24 modules, 121 s)
+  green after the version-literal updates in `assertions.md`; admission/account group (30 modules, 129 s) green except `test_account_observation_jobs` (4 native/sandbox failures that also fail at the base commit) after one literal-18 fix; version-pin group (rsf_s2/e2a/b4t owner/active capacity/cleanup release/rsf_s7, 14 modules, 57 s) green; provider/routing/rsf_s3/s15/run_holds group (16 modules, 76 s) green except `test_contracts...mapped_coding_write` (also fails at base).
+- Four failures exist at the base commit 0730ff2a too (checked in a clean `git archive` of HEAD) and are NOT from this round:
+  `test_s17c_installed_catalogue...test_low2_forged_allow_never_reaches_transport` (reply has no `reason_code`),
+  `test_health_holds...test_unrelated_lifetime_caps_bytes_are_preserved` (`bridge.py::_check_claude_init`),
+  `test_s15_contract_caps...test_pipe_response_proc_reader...` (`AppServerSession._runtime`),
+  `test_lifetime_cap_guard...test_every_count_based_limit...` (admission_metadata evaluate_admission x2).
+
+---
+
 # S17c round 2 handoff — 2026-11-27
 
 Round 1 is committed as `dd49e946`. Round 2 changes are in this named worktree.
