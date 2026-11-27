@@ -1,3 +1,4 @@
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Fixed blocking execution for a prestarted trusted signature worker.
 
 No service operation or scheduler invokes this primitive directly. Actual owned
@@ -23,6 +24,7 @@ import threading
 import time
 import struct
 
+from .host_paths import PYTHON_ISOLATION_FLAGS
 from .process_tree import ProcessTree, create_child, group_empty, process_record
 from .signature_input_wire import (
     SignatureWireLimits, decode_signature_inputs, encode_signature_inputs,
@@ -33,6 +35,12 @@ from .signature_process import SIGNATURE_PROCESS_READY, SIGNATURE_PROCESS_READY_
 
 _HELPER_ROOT = Path(__file__).resolve().parent.parent
 _BOOTSTRAP = '''import sys
+from pathlib import Path
+_bc_root=Path(sys.argv[1])
+_bc_file=_bc_root/'bytecode_runtime.py'
+_bc_namespace={'__name__':'_cocolo_bytecode','__file__':str(_bc_file)}
+exec(compile(_bc_file.read_bytes(),str(_bc_file),'exec'),_bc_namespace)
+_bc_namespace['activate'](_bc_root)
 sys.path.insert(0,sys.argv[1])
 allowed={"codex_agents.contracts","codex_agents.learning_contracts","codex_agents.owner_record_payload",
          "codex_agents.owner_key_contracts","codex_agents.signature_inputs","codex_agents.signature_input_wire",
@@ -238,7 +246,7 @@ def children_ended(context):
 def _exchange(context, mode, data=None):
     context.sample()
     arguments = ['prepare', str(context.limits.max_rows), str(context.limits.max_field_bytes)] if mode == b'P' else ['verify']
-    command = [str(Path(sys.executable).resolve()), '-I', '-B', '-S', '-c', _BOOTSTRAP, str(_HELPER_ROOT), *arguments]
+    command = [str(Path(sys.executable).resolve()), *PYTHON_ISOLATION_FLAGS, '-c', _BOOTSTRAP, str(_HELPER_ROOT), *arguments]
     if sys.platform == 'darwin':
         command = ['/usr/bin/sandbox-exec', '-p', _profile(context.scratch), *command]
     context.no_fork_from_exec = sys.platform == 'darwin'

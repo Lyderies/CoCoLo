@@ -204,7 +204,7 @@ ACCOUNT_HOLD_RELEASE_BATCH = 64
 # RS-E E2a: the projects' wake rows (E2a-1, E2a-6, E2a-9). The launch columns are machine-local, never in a backup.
 WAKE_STATES = ("pending", "exact", "clean_stop")
 WAKE_RECONCILE_BATCH = 64
-LOCAL_PROJECT_COLUMNS = frozenset({"launch_copy", "launch_digest"})
+LOCAL_PROJECT_COLUMNS = frozenset({"launch_copy", "launch_digest", "bytecode_digest"})
 # 0.8.60 full-run fixes (E2a-1): the machine-local tables, by their exact columns. A backup, a restore and the learning
 # move never carry them (they hold this machine's wake, epoch and starter state, and a path-bearing launch record);
 # a check that refuses unknown tables accepts exactly these, and only with exactly these columns.
@@ -304,7 +304,7 @@ _START_SCHEMA = (
 # time, project): one pass walks every due row once before any is read again, so a retry never goes ahead of a
 # project not yet tried. Parameters: now, cursor due, cursor due, cursor project, now, limit.
 _START_CLAIM_SELECT = (
-    "SELECT w.project_id,w.due_at_ms,p.canonical_root,p.launch_copy,p.launch_digest,s.parked_reason "
+    "SELECT w.project_id,w.due_at_ms,p.canonical_root,p.launch_copy,p.launch_digest,p.bytecode_digest,s.parked_reason "
     "FROM project_wake w JOIN projects p ON p.project_id=w.project_id "
     "LEFT JOIN project_starts s ON s.project_id=w.project_id WHERE w.due_at_ms IS NOT NULL AND w.due_at_ms<=? ")
 _START_CLAIM_ELIGIBLE = (
@@ -325,6 +325,7 @@ class StartClaim:
     digest: str | None
     attempt: str
     due_at_ms: int | None = None  # the claimed wake row's due time: the starter's cursor (HIGH 1)
+    bytecode_digest: str | None = None  # S13H-S6: authority from the collector ledger, never the copy
 
 
 START_OUTCOMES = frozenset({"failed", "started", "no_record", "install_changed", "handover", "migration", "serving",
@@ -4424,7 +4425,7 @@ class LearningLedger:
     def _initialize_launch_and_wake(self) -> None:
         """RS-E E2a-1: the launch columns and the wake table, additive and idempotent (no version change)."""
         columns = {row[1] for row in self._connection.execute("PRAGMA table_info(projects)")}
-        for name in ("launch_copy", "launch_digest"):
+        for name in ("launch_copy", "launch_digest", "bytecode_digest"):
             if name not in columns:
                 self._connection.execute(f"ALTER TABLE projects ADD COLUMN {name} TEXT")
         # Decision 179: the review-round-1 form kept one instance per project (never released): replaced.
@@ -4442,13 +4443,24 @@ class LearningLedger:
             return [(str(row["project_id"]), str(row["canonical_root"])) for row in self._connection.execute(
                 "SELECT project_id,canonical_root FROM projects WHERE status='active' ORDER BY project_id")]
 
-    def record_launch(self, project_id: str, launch_copy: str, launch_digest: str) -> None:
+    def record_launch(self, project_id: str, launch_copy: str, launch_digest: str, *,
+                      bytecode_digest: str | None = None) -> None:
         """E2a-3: setup's launch record for one active project. The copy must be named by its digest inside this
         project's digest folder of a runtime container; anything else is refused and nothing changes."""
         if (type(launch_digest) is not str or len(launch_digest) != 64 or not set(launch_digest) <= set("0123456789abcdef")
                 or type(launch_copy) is not str or "\0" in launch_copy or len(launch_copy.encode()) > 4096):
             raise LedgerError("launch record is invalid")
         copy = Path(launch_copy)
+        # Setup may compile; this is off the ledger lock. Claims only read the
+        # resulting authority, and starts never derive it from writable pins. The collector verifies
+        # BEFORE it queues this call (fresh compilation takes seconds and would hold the ledger
+        # owner and miss the request deadline) and hands the verified digest in.
+        if bytecode_digest is None:
+            from .host_commands import HostCommandError, verified_launch_bytecode_digest
+            try:
+                bytecode_digest = verified_launch_bytecode_digest(copy)
+            except HostCommandError as error:
+                raise LedgerError(str(error)) from None
         with self._held():
             row = self._connection.execute(
                 "SELECT canonical_root FROM projects WHERE project_id=? AND status='active'", (project_id,)).fetchone()
@@ -4459,8 +4471,8 @@ class LearningLedger:
                     or copy.name != launch_digest or copy.parent.name != folder
                     or copy.parent.parent.name != "agent-orchestration"):
                 raise LedgerError("launch record is invalid")
-            self._connection.execute("UPDATE projects SET launch_copy=?,launch_digest=? WHERE project_id=?",
-                                     (launch_copy, launch_digest, project_id))
+            self._connection.execute("UPDATE projects SET launch_copy=?,launch_digest=?,bytecode_digest=? WHERE project_id=?",
+                                     (launch_copy, launch_digest, bytecode_digest, project_id))
 
     def launch_record(self, project_id: str) -> tuple[str, str] | None:
         with self._held():
@@ -4622,7 +4634,8 @@ class LearningLedger:
                 claims.append(StartClaim(str(row["project_id"]), str(row["canonical_root"]),
                                          None if row["launch_copy"] is None else str(row["launch_copy"]),
                                          None if row["launch_digest"] is None else str(row["launch_digest"]), attempt,
-                                         int(row["due_at_ms"])))
+                                         int(row["due_at_ms"]),
+                                         None if row["bytecode_digest"] is None else str(row["bytecode_digest"])))
         return claims
 
     def set_start_child(self, project_id: str, attempt: str, pid: int) -> None:
@@ -14502,8 +14515,17 @@ class CollectorServer:
                         or launch_target_problem(Path(request["launch_copy"]), Path(request["project_root"]))
                         is not None):
                     return {"ok": False, "code": "operation_rejected"}
-                project_id = self.ledger.project_for_root(Path(request["project_root"]))
-                self.ledger.record_launch(project_id, request["launch_copy"], request["launch_digest"])
+                from .host_commands import HostCommandError, verified_launch_bytecode_digest
+                try:  # S13H-S6: fresh compilation here, off the ledger owner's queue.
+                    bytecode_digest = verified_launch_bytecode_digest(Path(request["launch_copy"]))
+                except HostCommandError:
+                    return {"ok": False, "code": "operation_rejected"}
+                # The seconds-long verification above is not ledger waiting: the ledger steps get a
+                # fresh request deadline instead of what the shared 0.8 s one has left.
+                with ledger_waits.request():
+                    project_id = self.ledger.project_for_root(Path(request["project_root"]))
+                    self.ledger.record_launch(project_id, request["launch_copy"], request["launch_digest"],
+                                              bytecode_digest=bytecode_digest)
                 return {"ok": True}
             if request.get("op") in {
                 "owner_record_payload", "commit_owner_record", "verify_owner_record", "confirm_legacy_slot",

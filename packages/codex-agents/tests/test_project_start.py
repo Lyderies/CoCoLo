@@ -499,7 +499,7 @@ class StartTests(StarterBase):
         self.assertLessEqual(project_start.STARTER_CHECK_SECONDS, learning_store.WORKER_RESULT_SWEEP_SECONDS)
         self.assertTrue(self.status('stopped').startswith('recovery: started '), self.status('stopped'))
 
-    @requirements('E2c-5', why_not_scenario=SCENARIO)
+    @requirements('S13H-2', 'E2c-5', why_not_scenario=SCENARIO)
     def test_E2c_5_the_child_is_the_copy_s_entry_with_isolation_flags_and_a_bare_environment(self):
         root, _project_id, copy = self.add('alpha')
         self.launch(env={'PLANTED_E2C': 'must-not-leak', 'HOME': str(self.home)})

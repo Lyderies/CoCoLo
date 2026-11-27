@@ -1648,6 +1648,7 @@ class WizardTerminalTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin",
                          "operational checks use the macOS sandbox, so verify is not ready elsewhere")
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_full_run_leaves_no_bytecode_quotes_commands_and_cleans_up(self) -> None:
         # The Codex rule's replies come from the fake CLI (the runtime's account-home check
         # refuses a test HOME); test_install drives the real rule lifecycle in process.
@@ -1724,6 +1725,7 @@ class WizardTerminalTests(unittest.TestCase):
                                 capture_output=True, text=True, env=self.env).stdout
         self.assertEqual(status, "")
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_failure_summary_is_an_allowlist_and_never_echoes_output(self) -> None:
         project, checks = self.make_project()
         self.start(project, {"FAKE_FAIL": "1"})
@@ -2552,6 +2554,7 @@ class WizardTerminalTests(unittest.TestCase):
         self.assertNotIn("not committed", final)
         self.assertIn("Left uncommitted in the project:", final)
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_a_modified_orchestrator_is_never_run(self) -> None:
         project, checks = self.make_project()
         self.drive_to_commit_menu(project, checks, {"FAKE_ATTEST": str(self.base / "attest.count")})

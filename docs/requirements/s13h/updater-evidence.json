@@ -1,0 +1,73 @@
+{
+  "requirements": [
+    "S13H-U1",
+    "S13H-U2",
+    "S13H-U3",
+    "S13H-U4",
+    "S13H-U5",
+    "S13H-U6"
+  ],
+  "initial_red": {
+    "elapsed_seconds": 3.0,
+    "metadata_errors": [],
+    "requirement_failures": [
+      "S13H-U1",
+      "S13H-U2",
+      "S13H-U3",
+      "S13H-U4",
+      "S13H-U5",
+      "S13H-U6"
+    ],
+    "tests": {
+      "codex": 7
+    },
+    "failed_units": [
+      "codex:tests.test_bytecode_update"
+    ]
+  },
+  "final_named_run": {
+    "elapsed_seconds": 9.2,
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "tests": {
+      "codex": 33,
+      "root": 50
+    },
+    "failed_units": []
+  },
+  "final_named_modules": [
+    "codex:tests.test_bytecode_update",
+    "codex:tests.test_bytecode_takeover_native",
+    "codex:tests.test_verified_bytecode",
+    "root:test_setup_wizard_source",
+    "root:test_e2e_update_safety"
+  ],
+  "final_named_passed": 81,
+  "final_named_skipped": 2,
+  "lifecycle_run": {
+    "tests": 29,
+    "passed": 28,
+    "errors": 1,
+    "seconds": 33.735,
+    "blocked_test": "tests.test_e2a_launch_record.FinalFixTests.test_E2a_4_a_lost_record_reply_keeps_the_new_copy_pinned",
+    "reason": "Unix socket bind: Operation not permitted"
+  },
+  "additional_red_witnesses": [
+    "test_install_old_folder_removal_requires_explicit_stop_proof: missing prune API",
+    "test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following: uninstall refused the symlink instead of unlinking it",
+    "test_release_preparation_verification_failure_removes_its_new_parent: empty bytecode parent remained after failed verification",
+    "test_protected_successor_is_prepared_before_installed_source_switch: candidate preparation unsupported",
+    "test_preparation_command_requires_explicit_apply_before_opening_target: target opened without --apply",
+    "test_declined_records_upgrade_creates_no_prepared_folders: preparation ran before records-upgrade consent"
+  ],
+  "native_pending": [
+    "test_idle_predecessor_update_keeps_old_folder_until_stop",
+    "test_B4t_0_active_child_update_keeps_old_folder_until_stop"
+  ],
+  "unchanged": [
+    "VERSION",
+    "release digest catalogues",
+    "bootstrap isolation flags",
+    "socket and sandbox assertions"
+  ]
+}

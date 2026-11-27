@@ -125,6 +125,34 @@ def shared_bytecode_cache() -> str:
     return _BYTECODE_CACHE[0]
 
 
+INTERPOSE = r'''
+#include <errno.h>
+#include <pwd.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+static int world_getpwuid_r(uid_t uid, struct passwd *pwd, char *buf, size_t size, struct passwd **result) {
+  int status = getpwuid_r(uid, pwd, buf, size, result);
+  const char *home = getenv("E2E_ACCOUNT_HOME");
+  if (status == 0 && *result && home) (*result)->pw_dir = (char *)home;
+  return status;
+}
+/* Like the stand-in's `which`: only this World's fake codex and claude clients exist, never one the machine has. */
+static int world_access(const char *path, int mode) {
+  const char *home = getenv("E2E_ACCOUNT_HOME");
+  const char *name = path ? strrchr(path, '/') : NULL;
+  name = name ? name + 1 : path;
+  if (home && name && (!strcmp(name, "claude") || !strcmp(name, "codex")) && strncmp(path, home, strlen(home)) != 0) {
+    errno = ENOENT;
+    return -1;
+  }
+  return access(path, mode);
+}
+__attribute__((used)) static struct { const void *replacement, *original; } interposers[]
+    __attribute__((section("__DATA,__interpose"))) = {
+      {(const void *)world_getpwuid_r, (const void *)getpwuid_r}, {(const void *)world_access, (const void *)access}};
+'''
+
 SHIM = '''\
 #!/bin/sh
 while [ $# -gt 0 ]; do
@@ -423,6 +451,31 @@ class World:
         shim.write_text(SHIM.replace("%PYTHON%", self.python).replace("%BOOT%", str(folder / "boot.py")))
         shim.chmod(0o755)
         self.shim = shim
+
+    def real_service(self, entry: Path, *args: str) -> subprocess.Popen:
+        """Start `entry` exactly as the installer's starter does: the real trusted interpreter and the product's own
+        isolation flags, no stand-in, so the argument line is the one the product's launch proof (A1 I3) accepts.
+        The stand-in's other jobs (this World's account home, tracking) are done outside the argument line: a tiny
+        interposer makes the account database answer with this World's home and hides the machine's own provider
+        clients (only this process, by environment, as the stand-in does), and the process is registered with the World's guardian. No product check is touched."""
+        cc = shutil.which("cc")
+        if cc is None or sys.platform != "darwin":
+            raise HarnessError("the real-launch interposer needs macOS and a C compiler")
+        folder = self.base / ".e2e-real"
+        folder.mkdir(exist_ok=True)
+        library = folder / "interpose.dylib"
+        if not library.exists():
+            (folder / "interpose.c").write_text(INTERPOSE)
+            done = subprocess.run([cc, "-dynamiclib", "-o", str(library), str(folder / "interpose.c")],
+                                  capture_output=True, text=True, check=False)
+            if done.returncode != 0:
+                raise HarnessError("the interposer did not build: " + done.stderr[-300:])
+        env = {**child_environment(self.env), "DYLD_INSERT_LIBRARIES": str(library), "E2E_ACCOUNT_HOME": str(self.home)}
+        process = subprocess.Popen([self.python, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(entry), *args],
+                                   env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+        e2e_processes.register(self.base, process.pid)
+        return process
 
     def _fake_clients(self) -> None:
         tools = self.home / ".local" / "bin"

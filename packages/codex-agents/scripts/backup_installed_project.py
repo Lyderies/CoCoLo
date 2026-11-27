@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Create and verify a project-partition backup with the installed runtime.
 
 The backup is the streamed format-3 file (one private SQLite copy of the
@@ -10,6 +11,20 @@ throughout and registers the finished file in its own ledger.
 """
 
 from __future__ import annotations
+
+# S13H-2: entry-only activation; importing an owner tool performs no cache I/O.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.realpath(_bc_os.path.join(_bc_os.path.dirname(_bc_os.path.dirname(__file__)), 'native-package/.codex/orchestration'))
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import contextlib
@@ -177,7 +192,7 @@ def _write_authorization(path: Path, content: bytes) -> None:
 
 
 # E2a-1: the machine-local launch record columns (an installed 0.8.60+ ledger has both; older ones neither).
-LOCAL_PROJECT_COLUMNS = frozenset({"launch_copy", "launch_digest"})
+LOCAL_PROJECT_COLUMNS = frozenset({"launch_copy", "launch_digest", "bytecode_digest"})
 # 0.8.60 fix round (decision 247): the machine-local tables, by exact columns (the product's own
 # learning_store.LOCAL_TABLE_COLUMNS), and the other tables a ledger legitimately holds outside the backup.
 LOCAL_TABLE_COLUMNS = {
@@ -421,8 +436,7 @@ def check_inventory(connection, schema_version: int, *, exact_columns: bool = Tr
             raise RuntimeError(f"project backup cannot represent {table} exactly")
     projects = named("projects")
     names = {name for name, _ in projects}
-    if LOCAL_PROJECT_COLUMNS <= names:
-        names -= LOCAL_PROJECT_COLUMNS
+    names -= LOCAL_PROJECT_COLUMNS
     if names != set(_PROJECT_COLUMNS) or any(hidden for _, hidden in projects):
         raise RuntimeError("project backup cannot represent projects exactly")
     for table in sorted(found & backed):
@@ -490,7 +504,7 @@ def backup_partition(ledger, project_id: str, file_id: str, *, schema_version: i
             created = _identity(os.fstat(descriptor))
         finally:
             os.close(descriptor)
-        argv = [sys.executable, "-I", "-B", "-S", str(SCRIPT), "--stream-child", str(ledger.state.database),
+        argv = [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(SCRIPT), "--stream-child", str(ledger.state.database),
                 str(partition / partial_name), project_id, str(schema_version), str(BACKUP_LIMIT_BYTES),
                 f"{created[0]}:{created[1]}"]
         child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

@@ -375,7 +375,8 @@ def git_ignored(project, candidates: list[str]) -> list[str] | None:
         return None
     if result.returncode != 0:
         return None
-    wanted = set(candidates)
+    local = attest().clone_module('host_commands').installed_bytecode_files(Path(project))
+    wanted = set(candidates) - {'.codex/orchestration/' + name for name in local}
     names = [item.decode("utf-8", "surrogateescape") for item in result.stdout.split(b"\0") if item]
     return [name for name in names if name in wanted]
 
@@ -387,7 +388,8 @@ def commit_candidates(project, reply, planned: list[str]) -> list[str]:
     project = Path(project)
     reply = reply if isinstance(reply, dict) else {}
     codex, claude = reply.get("codex") or {}, reply.get("claude") or {}
-    found = set(planned)
+    local = attest().clone_module('host_commands').installed_bytecode_files(project)
+    found = set(planned) - {'.codex/orchestration/' + name for name in local}
     found.update(rel for rel, action in (codex.get("project_configuration") or {}).items() if action != "preserve")
     found.update(claude.get("changed_paths") or [])
     found.update((reply.get("claude_settings") or {}).get("changed_paths") or [])

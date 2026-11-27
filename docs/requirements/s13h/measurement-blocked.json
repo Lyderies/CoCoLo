@@ -1,0 +1,10 @@
+{
+  "status": "blocked_by_workspace_sandbox",
+  "before_seconds": null,
+  "after_seconds": null,
+  "error": "measurement error: could not read the process table with ps ([Errno 1] Operation not permitted: ps)",
+  "command": "$PY -B scripts/run_measurement.py scripts/measure_verified_bytecode.py",
+  "scope": "fresh isolated project_host.py, collector_host.py and cli.py --help starts; five samples each; temporary fixture only, no live service changes",
+  "proof_available": "test_actual_host_collector_cli_startups_never_recompile_runtime_imports rejects compilation with audit hooks, including a failing source-only positive control for every entry",
+  "limits": "Runner was not bypassed; no timing estimates substituted."
+}

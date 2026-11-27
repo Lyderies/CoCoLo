@@ -1,4 +1,4 @@
-"""S13e executable-bytecode negative controls (no product change)."""
+"""S13e/S13h: bootstrap ignores all ordinary, unverified bytecode caches."""
 from __future__ import annotations
 
 import importlib.util
@@ -29,7 +29,7 @@ class ProjectHostStartCostTests(unittest.TestCase):
             env={'PATH': os.defpath}, stdin=subprocess.DEVNULL,
             capture_output=True, text=True, timeout=20)
 
-    @requirements('S13E-2', why_not_scenario=SCENARIO)
+    @requirements('S13E-2', 'S13H-2', 'S13H-3', why_not_scenario=SCENARIO)
     def test_host_and_deferred_imports_ignore_planted_and_stale_bytecode(self):
         self.assertEqual(('-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null'), PYTHON_ISOLATION_FLAGS)
         modules = ('history_service', 'project_qa_checks', 'project_qa_commit', 'bridge', 'learning_engine')
@@ -118,3 +118,39 @@ runpy.run_path(sys.argv[0], run_name='__main__')
                 self.assertIn('protected runtime copy holds files it should not', checked.stdout)
                 self.assertFalse(marker.exists(), 'source-less bytecode executed before inventory refusal')
 
+
+    @requirements('S13H-2', 'S13H-3', why_not_scenario=SCENARIO)
+    def test_cli_start_uses_verified_cache_through_a_path_alias(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            root = base / '.codex/orchestration'
+            shutil.copytree(ORCHESTRATION_ROOT, root, ignore=shutil.ignore_patterns('__pycache__', '.cocolo-bytecode'))
+            spec = importlib.util.spec_from_file_location('start_bc', root / 'bytecode_runtime.py')
+            bc = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(bc)
+            bound = bc.build(root)
+            (root / 'install-manifest.json').write_text(json.dumps({
+                'version': (BUNDLE_ROOT / 'VERSION').read_text().strip(), 'bytecode_digest': bound}))
+            alias = base / 'alias'
+            alias.symlink_to(root, target_is_directory=True)
+            done = self.run_python(alias, r'''
+import pathlib, runpy, sys
+root = pathlib.Path(sys.argv[1]); source = root / 'bytecode_runtime.py'
+ns = {'__name__': 'start_bc', '__file__': str(source)}
+exec(compile(source.read_bytes(), str(source), 'exec'), ns)
+ns['_location_problem'] = lambda root: None
+assert ns['activate'](root) is None
+sys.path.append(str(root))
+def guard(event, args):
+    if event == 'compile' and isinstance(args[1], str):
+        path = pathlib.Path(args[1])
+        if path.is_absolute() and root.resolve() in path.resolve().parents and path.name != 'cli.py':
+            raise AssertionError('CLI runtime import compiled: ' + str(path))
+sys.addaudithook(guard)
+sys.argv = [str(root / 'cli.py'), 'learning-status', '--help']
+entry = runpy.run_path(sys.argv[0], run_name='start_cost_entry')
+try: entry['main']()
+except SystemExit as error: assert error.code == 0
+''')
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertFalse(list(root.rglob('__pycache__')))
