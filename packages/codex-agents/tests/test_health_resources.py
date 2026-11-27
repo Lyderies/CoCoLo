@@ -355,5 +355,74 @@ class CollectorWiringTests(unittest.TestCase):
         self.assertEqual([], [f for f in view['findings'] if f['check'] == 'resources'])
 
 
+class VmDiskTests(unittest.TestCase):
+    """S19-10: the VM's disk is a third disk in the Q1 rule (the same limits and settings)."""
+    __why_not_scenario__ = 'Injected disk probes; no real disk, no podman machine.'
+
+    VM_NAME = 'cocolo'
+
+    def refusal(self, vm, settings=None, workspace=(100 * GIB, 50 * GIB), state=(100 * GIB, 50 * GIB)):
+        probe = vm if callable(vm) else usage_for({Path(self.VM_NAME): vm})
+        return hr.refusal(WORKSPACE, STATE, settings or user_settings.UserSettings(), usage=both(workspace, state),
+                          vm=(self.VM_NAME, probe if callable(vm) else (lambda: probe(Path(self.VM_NAME)))))
+
+    @requirements('S19-10')
+    def test_vm_disk_just_below_equal_and_above_the_floor(self):
+        total = 100 * GIB  # 5% = 5 GiB is the larger
+        need = 5 * GIB
+        self.assertIsNotNone(self.refusal((total, need - 1)))
+        self.assertIsNone(self.refusal((total, need)))
+        self.assertIsNone(self.refusal((total, need + 1)))
+        text = self.refusal((total, need - 1)).text
+        self.assertIn('VM', text)
+        self.assertIn(self.VM_NAME, text)
+        self.assertNotIn(str(WORKSPACE), text)
+        self.assertIn('user-settings.json', text)
+
+    @requirements('S19-10')
+    def test_vm_floor_is_the_larger_of_bytes_and_percent_on_the_vm_disk(self):
+        small = 20 * GIB  # 5% is 1 GiB, so 2 GiB is the floor
+        self.assertIsNotNone(self.refusal((small, 2 * GIB - 1)))
+        self.assertIsNone(self.refusal((small, 2 * GIB)))
+
+    @requirements('S19-10')
+    def test_vm_floor_follows_the_user_settings(self):
+        settings = user_settings.UserSettings(disk_free_bytes=10 * GIB, disk_free_percent=1)
+        self.assertIsNotNone(self.refusal((100 * GIB, 10 * GIB - 1), settings))
+        self.assertIsNone(self.refusal((100 * GIB, 10 * GIB), settings))
+
+    @requirements('S19-10')
+    def test_an_unreadable_vm_disk_refuses_and_says_so_without_the_system_words(self):
+        def broken():
+            raise OSError('ssh: connect to host 192.0.2.1 failed')
+        text = self.refusal(broken).text
+        self.assertIn('could not read', text)
+        self.assertNotIn('192.0.2.1', text)
+
+    @requirements('S19-10')
+    def test_no_vm_means_no_vm_row(self):
+        self.assertIsNone(hr.refusal(WORKSPACE, STATE, user_settings.UserSettings(),
+                                     usage=both((100 * GIB, 50 * GIB), (100 * GIB, 50 * GIB))))
+
+    @requirements('S19-10')
+    def test_the_health_check_reports_a_low_vm_disk(self):
+        check = hr.ResourceCheck(WORKSPACE, STATE, usage=both((100 * GIB, 50 * GIB), (100 * GIB, 50 * GIB)),
+                                 memory=lambda: None, settings=lambda: user_settings.UserSettings(),
+                                 vm=(self.VM_NAME, lambda: (100 * GIB, 99 * GIB, GIB)))
+        context = CheckContext(deadline=1e12, now_ms=0, since_last_pass_ms=None)
+        found = check.run(context)
+        self.assertEqual(['disk_low_vm'], [f.reason_code for f in found])
+        self.assertEqual('reported', found[0].outcome)
+        self.assertIn('user-settings.json', found[0].text)
+        healthy = hr.ResourceCheck(WORKSPACE, STATE, usage=both((100 * GIB, 50 * GIB), (100 * GIB, 50 * GIB)),
+                                   memory=lambda: None, settings=lambda: user_settings.UserSettings(),
+                                   vm=(self.VM_NAME, lambda: (100 * GIB, 50 * GIB, 50 * GIB)))
+        self.assertEqual([], healthy.run(context))
+        unreadable = hr.ResourceCheck(WORKSPACE, STATE, usage=both((100 * GIB, 50 * GIB), (100 * GIB, 50 * GIB)),
+                                      memory=lambda: None, settings=lambda: user_settings.UserSettings(),
+                                      vm=(self.VM_NAME, lambda: (_ for _ in ()).throw(OSError('x'))))
+        self.assertEqual(['disk_unreadable_vm'], [f.reason_code for f in unreadable.run(context)])
+
+
 if __name__ == '__main__':
     unittest.main()

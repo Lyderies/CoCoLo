@@ -463,5 +463,10 @@
  "codex:tests.test_rsf_s3_resumable_project_kill": "scenario",
  "codex:tests.test_rsf_s3_resumable_project_last": "scenario",
  "codex:tests.test_rsf_s3_resumable_account": "scenario",
- "codex:tests.test_s17c_stored_records": "scenario"
+ "codex:tests.test_s17c_stored_records": "scenario",
+ "codex:tests.test_container_machine": "scenario",
+ "codex:tests.test_health_vm": "scenario",
+ "root:test_setup_vm_step": "unit",
+ "codex:tests.test_container_machine_wiring": "scenario",
+ "root:test_setup_vm_flow": "unit"
 }
