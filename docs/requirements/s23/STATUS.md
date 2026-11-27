@@ -44,12 +44,12 @@ The requirement catalogue was regenerated twice byte-identically. Ruff 0.16.3
 `check .` and `git diff --check` passed. All existing class methods in the five
 modules compare AST-identical to 4de7c129; assertions changed: none.
 
-Memory verification is blocked by sandbox permissions: the mandated capped runner
-returns exit 4 because `ps` is denied. No peak RSS was measured, so MED-1 remains
-pending that evidence. `measure_peak.py` is ready for primary, with 16 MiB base,
-1.7 MB and near-ceiling forward patches and an over-limit refusal. Run:
-
-`COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/run_measurement.py docs/requirements/s23/measure_peak.py`
+Memory verification (MED-1, decision 463) measured via scripts/run_measurement.py
+(budgets 180 s wall, 192 MiB data, 384 MiB RSS; exit 0, 4.0 s, runner peak 130 MiB).
+Extraction of a 4,188,956-byte patch (3.25 MB modified over a 16 MiB base): 1.29 s,
+process peak RSS 113.89 MiB; 1.7 MB patch 91.33 MiB; over-limit 3.26 MB refused
+patch_too_large, peak 129.84 MiB. All within budget. `measure_peak.py` builds its
+roots with os.path.realpath (S21 root checks refused the macOS /var symlink path).
 
 Primary must record the measured peak, run Linux equivalents/real FIFO and socket
 checks, and run shared gate-policy/import/integrity affected/full coverage. After
