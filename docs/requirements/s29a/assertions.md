@@ -88,3 +88,9 @@ Old -> new:
   0.1 s per 4 MiB step so the host can sample memory.current).
 - `tests/test_check_identifiers.py`: no assertion changed; new `test_cgroup_local_event_files_are_allowed`
   (`events.local` in `ALLOWED_HOSTNAMES`; a machine name ending in .local stays a hostname).
+
+## Round 5 (decision 475): sampling in lockstep
+No existing assertion changed. Probe test helpers changed with the probe's new per-step wait: `released()` also writes
+`sampled-1..400` up front, and `wait_for()` acknowledges the memory probe's `progress` as a host would. New:
+`RealEnvLogicTests.test_S29a_1_every_allocation_plateau_is_sampled_even_with_slow_inspects`,
+`ProbeCommandTests.test_S29a_1_memory_probe_steps_only_after_the_host_sampled_the_last_one`.

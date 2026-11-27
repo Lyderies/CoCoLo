@@ -741,6 +741,74 @@ class RealEnvLogicTests(unittest.TestCase):
         self.assertEqual("enforced", llc.interpret("memory", result).status)
         self.assertEqual(("python3", "-c", llc.MEMORY_PROBE, "/workspace"), tuple(cr.specs[0].command[:4]))
 
+    def plateau_run(self, waits_for_sample=True, inspect_seconds=0.15):
+        """The confirm-r4 timing: the allocating child holds each 4 MiB plateau 100 ms (interpreter 1.5 MiB + steps),
+        the last one 61.5 MiB, then its next step is killed by the cap. podman inspect takes `inspect_seconds` on a
+        fake clock. With `waits_for_sample` the child (as the probe does) also waits for the host's sampled-<n>."""
+        scope, leaf = self.memory_tree()
+        cr = FakeRuntimeModule()
+        cr.cgroup_path = CONTAINER
+        env = self.env(cr, {"Status": "running", "Pid": self.HOST_PID})
+        plateaus = [int((1.5 + 4 * k) * MIB) for k in range(1, 16)]  # 5.5 ... 57.5, 61.5 MiB
+        clock, probe = [0.0], {"phase": "start", "step": 0, "since": 0.0}
+
+        def current(value):
+            (scope / "memory.current").write_text(f"{value}\n")
+
+        def tick():
+            workspace = Path(cr.workspace)
+            if probe["phase"] == "start":
+                (workspace / "ready").write_text("pid=1 cgroup=/\n")
+                probe["phase"] = "ready"
+            elif probe["phase"] == "ready" and (workspace / "go").exists():
+                probe.update(phase="load", step=1, since=clock[0])
+                current(plateaus[0])
+                (workspace / "progress").write_text("4\n")
+            elif probe["phase"] == "load":
+                step = probe["step"]
+                sampled = (workspace / f"sampled-{4 * step}").exists() or not waits_for_sample
+                if clock[0] - probe["since"] >= 0.1 and sampled:
+                    if step == len(plateaus):  # the next step goes past the cap: killed
+                        self.cap_kill(scope, leaf)
+                        current(int(1.5 * MIB))
+                        (workspace / "result.txt").write_text(f"killed signal=9 mib={4 * step}\n")
+                        (workspace / "finished").write_text("1\n")
+                        probe["phase"] = "held"
+                    else:
+                        probe.update(step=step + 1, since=clock[0])
+                        current(plateaus[step])
+                        (workspace / "progress").write_text(f"{4 * (step + 1)}\n")
+            elif probe["phase"] == "held" and (workspace / "release").exists():
+                env.runner.state = {"Status": "exited", "ExitCode": 0, "OOMKilled": False, "Pid": 0}
+                probe["phase"] = "done"
+
+        def inspect():
+            clock[0] += inspect_seconds
+            tick()
+
+        def sleep(seconds):
+            clock[0] += seconds
+            tick()
+
+        env.runner.on_inspect = inspect
+        with mock.patch.object(llc, "CGROUP_ROOT", str(self.folder / "sys")), \
+                mock.patch.object(llc, "PROC_ROOT", str(self.folder / "proc")), \
+                mock.patch("time.sleep", sleep), mock.patch("time.monotonic", lambda: clock[0]):
+            return env.run_cap("memory"), plateaus
+
+    @requirements("S29a-1")
+    def test_S29a_1_every_allocation_plateau_is_sampled_even_with_slow_inspects(self):
+        # Confirm r4 (a): bursts with 200 ms gaps missed the 100 ms final plateau (61.5 MiB read as 57.5 -> unknown).
+        for inspect_seconds in (0.0, 0.15, 0.5):
+            with self.subTest(inspect_seconds=inspect_seconds):
+                result, plateaus = self.plateau_run(inspect_seconds=inspect_seconds)
+                self.assertEqual((plateaus[-1], "sampled memory.current"), (result.cgroup.usage_peak,
+                                                                           result.cgroup.usage_source))
+                self.assertEqual("enforced", llc.interpret("memory", result).status)
+                import shutil  # noqa: PLC0415
+
+                shutil.rmtree(self.folder / "sys", ignore_errors=True)
+
     @requirements("S29a-1")
     def test_S29a_1_the_cap_may_sit_on_the_probes_own_cgroup(self):
         result, _, _ = self.memory_run(self.cap_kill, probe=CONTAINER)

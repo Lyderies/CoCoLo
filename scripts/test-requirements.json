@@ -4648,6 +4648,7 @@
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_start_refused_for_memory_is_refused_and_for_anything_else_unknown",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_a_probe_that_never_says_ready_leaves_no_cgroup_evidence",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_every_allocation_plateau_is_sampled_even_with_slow_inspects",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_real_env_counter_unreadable_at_the_baseline_is_unknown",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_real_env_decoy_subtree_is_unknown",
    "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_real_env_descendant_oom_with_a_stale_ancestor_peak_is_unknown",
@@ -4666,6 +4667,7 @@
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_allocates_only_after_go_and_holds_until_released",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_done_when_nothing_stops_it",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_the_childs_kill_signal_and_progress",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_steps_only_after_the_host_sampled_the_last_one",
    "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
   ],
   "source": "tests/requirements/s29a.json#S29a-1",

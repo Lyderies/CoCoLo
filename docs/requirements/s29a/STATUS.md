@@ -93,8 +93,8 @@ give an overall PASS. All now FAIL (`ReviewRound4FalsePassTests`, RealEnv decoy 
 - Snapshots: a fixed list of each cgroup's OWN files, read at the baseline and again at the hold; any None at either
   point, or different file lists, is unknown. No subtree sums, no search (`read_counter`/`find_capped` removed).
 - Memory: C's `memory.events.local` oom rose and P's `memory.events.local` oom_kill rose; usage = C's `memory.peak` reset
-  at the baseline through a kept fd (kernel 6.12+) else C's `memory.current` sampled every 20 ms during the load (the
-  child sleeps 0.1 s per 4 MiB step). `mib 4 -> enforced` kept: the reviewer's payload for it now fails (assertions.md).
+  at the baseline through a kept fd (kernel 6.12+) else C's `memory.current` sampled during the load
+  (round 5: at every 4 MiB step, in lockstep; see below). `mib 4 -> enforced` kept: the reviewer's payload for it now fails (assertions.md).
 - Pids: tasks by identity: P's `cgroup.threads` mapped through `/proc/<tid>/status` NSpid must equal {probe} plus the
   children pids the probe reported (`children` file), count == cap, C's `pids.current` == cap, max event rose.
 - Identifier scanner: `scripts/check_identifiers.py` read the kernel's `*.events.local` cgroup file names as `.local`
@@ -112,3 +112,29 @@ give an overall PASS. All now FAIL (`ReviewRound4FalsePassTests`, RealEnv decoy 
    `C pids.events.local` (newer). If neither rises, pids FAILS as unknown.
 4. `memory.peak` reset support (6.12+); otherwise the sampled memory.current must come within 4 MiB of the cap, or
    memory FAILS as unknown. `memory.oom.group=1` (whole container killed, no result) also FAILS closed.
+
+## Round 5 (decision 475; confirm r4 READY-WITH-CORRECTIONS): sampling cadence
+(a) The load loop sampled in 200 ms bursts with 200 ms gaps (plus each podman inspect), so the probe's last 100 ms
+plateau could be missed (reviewer: 61.5 MiB read as 57.5 -> unknown, a false failure; still fail closed). Red first:
+`red-round5.txt` (the reviewer's timing on c814a87b: 57.5 MiB -> unknown with a 0.15 s inspect).
+Fix: lockstep instead of a faster poll. After each 4 MiB step the probe's child writes `progress <n>` and waits for the
+host's `sampled-<n>`; the host samples C's `memory.current` at that plateau and only then acknowledges. During the
+load the host does not idle-sleep: it samples and acknowledges every 20 ms between inspects, and the time an inspect
+takes cannot lose a step. Test: `test_S29a_1_every_allocation_plateau_is_sampled_even_with_slow_inspects` (fake
+clock, inspects of 0 / 0.15 / 0.5 s: usage = the 61.5 MiB last plateau, enforced) and the probe test
+`test_S29a_1_memory_probe_steps_only_after_the_host_sampled_the_last_one`.
+
+### Owner PR checklist: (b) facts only a real ubuntu-24.04 run gives (each fails closed if wrong)
+Open the PR for `feat/s29a-linux-limits` (the workflow runs on pull requests), then in job `linux-limits` and its
+`linux-limits-report` artifact check:
+1. Rootless readability: memory and pids are not "unknown ... unreadable at the baseline/hold" (the host can read the
+   container's `memory.events.local`, `pids.*`, `cgroup.procs`, `cgroup.threads`, and `/proc/<pid>/status|cgroup`).
+2. C/P layout: no "neither the container's cgroup nor its child", "has child cgroups", "has its own memory.max" or
+   "holds processes of its own" reason (crun puts the probe in C or in C's one leaf, the limit on C).
+3. Pids event variant: no "... did not rise: the cap refused no fork" (P's `pids.events` on 6.8-style kernels, C's
+   `pids.events.local` where present).
+4. Memory usage: the enforced detail shows "reset memory.peak" (kernel 6.12+) or "sampled memory.current" within
+   4 MiB of the 64 MiB cap; not "reached ... not the cap".
+5. `memory.oom.group`: memory is not "did not report a killed allocation" with an empty result (whole container
+   killed). If so, the probe needs the owner's decision (for example a child cgroup per allocation).
+6. Then the ruleset step above (add `linux-limits` to the main ruleset's required checks) once green.

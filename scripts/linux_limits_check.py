@@ -82,7 +82,9 @@ if pid == 0:
             chunk[offset] = 1
         held.append(chunk)
         put("progress", "%d\n" % number)
-        time.sleep(0.1)  # the usage stays at each step long enough for the host to sample memory.current
+        # Lockstep: the next step waits until the host has sampled memory.current at this one (sampled-<n>), so the
+        # last plateau before the kill is always measured, however slow the host's loop is.
+        wait("sampled-%d" % number)
     put("progress", "done\n")
     os._exit(0)
 _, status = os.waitpid(pid, 0)
@@ -523,7 +525,7 @@ class CgroupWatch:
         self.files: dict | None = None
         self.identity: dict = {}
         self.before = self.after = None
-        self.peak_fd, self.sampled, self.released = None, None, False
+        self.peak_fd, self.sampled, self.released, self.acknowledged = None, None, False, ""
 
     @property
     def loading(self) -> bool:
@@ -561,10 +563,17 @@ class CgroupWatch:
             self.released = True
 
     def sample(self) -> None:
-        if self.cap == "memory" and self.loading:
-            current = read_value(self._c + "/memory.current")
-            if isinstance(current, int):
-                self.sampled = max(self.sampled or 0, current)
+        """Memory: sample the scope's memory.current; when the probe's child has reached a new step (progress <n>),
+        the sample is taken at that step's plateau and acknowledged (sampled-<n>) so the child may go on."""
+        if self.cap != "memory" or not self.loading:
+            return
+        progress = (_text(str(self.workspace / "progress")) or "").strip()
+        current = read_value(self._c + "/memory.current")
+        if isinstance(current, int):
+            self.sampled = max(self.sampled or 0, current)
+        if progress.isdigit() and progress != self.acknowledged and isinstance(current, int):
+            (self.workspace / f"sampled-{progress}").write_text(f"{current}\n")
+            self.acknowledged = progress
 
     @property
     def _c(self) -> str:
@@ -741,12 +750,15 @@ class RealEnv:
                 state = (rows[0].get("State") if rows else None) or {}
                 if watch is not None:
                     watch.step(state.get("Pid"))
-                    for _ in range(10 if watch.loading else 0):  # sample the scope's usage often during the load
+                    # During the load: no idle sleep, sample (and acknowledge each step) every 20 ms between inspects.
+                    # The probe's child waits for each acknowledgement, so the time an inspect takes loses no step.
+                    for _ in range(25 if watch.loading else 0):
                         time.sleep(0.02)
-                        watch.sample()
+                        watch.step(state.get("Pid"))
                 if state.get("Status") in ("exited", "stopped"):
                     break
-                time.sleep(0.2)
+                if watch is None or not watch.loading:
+                    time.sleep(0.2)
             else:
                 return Outcome("error", "the probe container did not finish within 120 s", cgroup_path=container)
             return Outcome("launched", result=result.read_text() if result.exists() else "",
