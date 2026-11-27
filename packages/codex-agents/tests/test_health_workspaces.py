@@ -256,6 +256,49 @@ class WriteWorkspaceTests(Case):
         self.assertTrue(path.exists())
 
 
+class MountBoundaryTests(Case):
+    @requirements('S21-10a')
+    def test_S21_10a_mount_device_refused_and_reported(self):
+        hw = workspaces()
+        real_stat, real_fstat = os.stat, os.fstat
+        for write, top in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(write=write, top=top):
+                path = self.folder()
+                if write:
+                    value = json.loads((path / MARKER).read_bytes())
+                    value['kind'] = 'cocolo_write_workspace'
+                    (path / MARKER).write_text(json.dumps(value))
+                    old = time.time() - 2 * DAY_SECONDS
+                    os.utime(path / MARKER, (old, old))
+                mount = path if top else path / 'export'
+                ino = mount.stat().st_ino
+
+                def changed(info):
+                    if info.st_ino != ino:
+                        return info
+                    fields = list(info)
+                    fields[2] += 1  # stat_result st_dev
+                    return os.stat_result(fields)
+
+                def fake_stat(*args, **kwargs):
+                    return changed(real_stat(*args, **kwargs))
+
+                def fake_fstat(*args, **kwargs):
+                    return changed(real_fstat(*args, **kwargs))
+
+                check = (hw.WriteWorkspaceCheck(container=self.container, state_root=self.state,
+                                                live=lambda: set(), pending=lambda: set())
+                         if write else self.check())
+                with mock.patch.object(os, 'stat', side_effect=fake_stat), \
+                        mock.patch.object(os, 'fstat', side_effect=fake_fstat):
+                    found = self.run_check(check)
+                self.assertIn('orphan_removal_failed', self.reasons(found))
+                self.assertEqual('data', (path / 'export/file.txt').read_text())
+                self.assertTrue((path / MARKER).exists())
+                self.run_check(check)  # once unmounted, cleanup can finish
+                self.assertFalse(path.exists())
+
+
 class OrphanTests(Case):
     @requirements('HM2A-1')
     def test_HM2A_1_an_orphan_folder_is_removed_and_reported_fixed(self):

@@ -50,6 +50,7 @@ launch folders and `MAX_JOURNAL_ENTRIES` entries, all counted while it lists. St
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import os
@@ -323,6 +324,8 @@ def _remove_tree(parent, name, ident, uid, budget, depth=0):
     True once it is removed; False when the budget or deadline stopped it, or it could not be (a level that is not
     the folder looked at, too deep, an error). At the top level the owner marker is removed last, so a folder that is
     only partly removed keeps its owner proof for the next pass."""
+    if ident[0] != os.fstat(parent).st_dev:
+        return False  # a mounted top folder or nested level: never open or chmod it
     if depth > MAX_REMOVAL_DEPTH:
         return False
     descriptor = _open_folder(parent, name, ident, uid)
@@ -346,6 +349,8 @@ def _remove_tree(parent, name, ident, uid, budget, depth=0):
                     info = os.stat(child, dir_fd=descriptor, follow_symlinks=False)
                 except FileNotFoundError:
                     continue
+                if info.st_dev != ident[0]:
+                    return False  # includes mounted files; keep the owner marker for reporting/retry
                 if stat.S_ISDIR(info.st_mode):
                     if not _remove_tree(descriptor, child, (info.st_dev, info.st_ino), uid, budget, depth + 1):
                         return False
@@ -536,7 +541,10 @@ class WorkspaceCheck(Check):
                     'It is tried again at the next pass.')
         return _finding(error if step else 'records', 'reported', 'records_unreadable', text)
 
-    def _owner(self, container, name, ident):
+    def _root_matches(self, marker_root, root):
+        return marker_root == root
+
+    def _owner(self, container, name, ident, *, owner_journal=None, expected_marker=None):
         """('stopped', marker time) when the folder's owner is proven gone, ('running', None) when its owner holds its
         lock, (None, None) when nothing is proven (no or unreadable marker, another state root, no lock file)."""
         if self._state_root is None:
@@ -559,17 +567,22 @@ class WorkspaceCheck(Check):
             return None, None
         finally:
             os.close(descriptor)
+        if expected_marker is not None and data != expected_marker:
+            return None, None
         try:
             value = json.loads(data)
         except (ValueError, RecursionError):
             return None, None
         root = os.path.realpath(self._state_root)
         if (type(value) is not dict or set(value) != _MARKER_FIELDS or value['version'] != 1
-                or value['kind'] != self.owner_kind or value['state_root'] != root
+                or value['kind'] != self.owner_kind or not self._root_matches(value['state_root'], root)
                 or type(value['project_id']) is not str or not PROJECT_ID.fullmatch(value['project_id'])
                 or type(value['instance']) is not str or not _INSTANCE.fullmatch(value['instance'])):
             return None, None
         directory = Path(root) / 'projects' / value['project_id'] / 'launches'
+        if (type(owner_journal) is launch_journal.LaunchJournal
+                and owner_journal.owns_instance_lock(directory, value['instance'])):
+            return 'stopped', info.st_mtime  # caller has separately proved this run stopped
         if launch_journal.instance_stopped(directory, value['instance']):
             return 'stopped', info.st_mtime
         if launch_journal._lock_held(directory / (value['instance'] + '.lock')):
@@ -729,6 +742,11 @@ class WriteWorkspaceCheck(WorkspaceCheck):
     The caller must register this with complete live/pending readers before enabling write runs.
     Inherits HM-2a's owner lock proof, descriptor safety, scan/removal budgets and retry state.
     """
+
+    def _root_matches(self, marker_root, root):
+        # Read existing absolute-root markers too; all new write markers use a digest.
+        digest = 'sha256:' + hashlib.sha256(os.fsencode(root)).hexdigest()
+        return marker_root == digest or marker_root == root
 
     name = 'write_workspaces'
     owner_kind = 'cocolo_write_workspace'

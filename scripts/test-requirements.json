@@ -4657,6 +4657,13 @@
   "source": "tests/requirements/s21.json#S21-10",
   "statement": "HM-2b/SW-8: foreign-owned, symlinked, unproven or mismatched-kind staging folders are reported and never removed or followed; container symlinks and swaps cannot redirect deletion."
  },
+ "S21-10a": {
+  "checks": [
+   "codex:tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported"
+  ],
+  "source": "tests/requirements/s21.json#S21-10a",
+  "statement": "LOW-5: HM-2a and HM-2b removers refuse and report filesystem device changes at every descent, including the top wrapper relative to its container, before entering or changing a mount point. Preserve owner proof and mounted contents. Same-device bind mounts require future S28 unmount discipline."
+ },
  "S21-2": {
   "checks": [
    "codex:tests.test_workspace.WorkspaceTests.test_S21_2_owner_unchanged_and_hardened_reads"
@@ -4687,6 +4694,23 @@
   "source": "tests/requirements/s21.json#S21-5",
   "statement": "GA-1/14, d57/d82: stage under `.cocolo/staging/<child id>/` with private control/owner proof outside `repo/`. Bound snapshot bytes, entries, listing bytes and total preparation time; exact byte edge accepted, excess refused with a plain reason before materialization. Refuse unsafe/existing staging paths. Provide an explicit size-capped `/workspace` memory-folder specification for later container initialization; host staging is input, never advertised as the runtime disk quota."
  },
+ "S21-5a": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit"
+  ],
+  "source": "tests/requirements/s21.json#S21-5a",
+  "statement": "MED-1: serialize project staging admission and cap retained wrappers (8) and aggregate logical bytes (256 MiB), reserving a conservative build allowance before creation; count incomplete/unproven folders too, refuse unsafe/unbounded scans, and recover capacity on checked removal. This is admission control, not a runtime disk quota."
+ },
+ "S21-5b": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5b_git_add_never_stages_staging",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5b_owner_add_ignores_staging_and_marker_hides_root"
+  ],
+  "source": "tests/requirements/s21.json#S21-5b",
+  "statement": "LOW-2: atomically publish the staging-local .gitignore containing * using the existing staging convention; owner git add -A stages no staging content. New write-workspace markers store a digest of the canonical state-root path, never its absolute text; HM-2b still recognizes existing markers."
+ },
  "S21-6": {
   "checks": [
    "codex:tests.test_workspace.WorkspaceTests.test_S21_6_checked_removal_and_retry",
@@ -4694,6 +4718,31 @@
   ],
   "source": "tests/requirements/s21.json#S21-6",
   "statement": "GA-14: record ownership before export, keep incomplete/crashed work discoverable, and remove only a verified recorded folder after the caller proves the run stopped. Live workspaces remain. Removal must observe absence; failure stays recorded and is retryable, including marker preservation on failed final rmdir."
+ },
+ "S21-6a": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6a_held_driver_lock_removal",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers"
+  ],
+  "source": "tests/requirements/s21.json#S21-6a",
+  "statement": "MED-1: a PreparedWorkspace issued in this process may be removed after stopped=True while its owning LaunchJournal still holds the instance lock; prove the live journal, process, marker identity and original locked descriptor without a second flock. Unissued, mismatched, forked or released proofs cannot bypass owner checks."
+ },
+ "S21-6b": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6b_parent_identity_swap_refused"
+  ],
+  "source": "tests/requirements/s21.json#S21-6b",
+  "statement": "LOW-1: removal pins the opened staging parent to its lstat device/inode, owner, directory type and checked real path, matching HM-2a. A swapped parent causes refusal before deletion."
+ },
+ "S21-6c": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_deadline_retry_alone",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_marker_failure_and_deadline_retry",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_retry_finishes_deferred_failed_build_cleanup"
+  ],
+  "source": "tests/requirements/s21.json#S21-6c",
+  "statement": "LOW-3: an error before owner-marker publication leaves no unprovable wrapper. Handled build failures and mid-build deadlines clean up or retain verifiable proof; the same child id retries cleanup of a marked unfinished build under the staging lock, then builds afresh; completed workspaces are never reclaimed by preparation. Unexpected crashes retain owner proof."
  },
  "S21-7": {
   "checks": [
@@ -4708,6 +4757,14 @@
   ],
   "source": "tests/requirements/s21.json#S21-8",
   "statement": "GA-10: optional context accepts named subject/body text only, drops author/email/date/OID/ref/remote/signature/other metadata, rejects control characters and metadata-looking lines, and bounds both input and UTF-8 output bytes at the exact edge. Context is outside the repository/manifest."
+ },
+ "S21-8a": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_8a_bounded_history_serialization_and_full_commit_ids",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_8a_serialization_stops_at_first_over_limit_chunk"
+  ],
+  "source": "tests/requirements/s21.json#S21-8a",
+  "statement": "LOW-4: enforce input UTF-8 JSON byte bounds during serialization without constructing the full encoding first, including a single oversized string; accept only full 40- or 64-hex base commit ids. History sanitization removes full OIDs only; approved selected prose may retain abbreviated OIDs and personal names under d48(2)."
  },
  "S21-9": {
   "checks": [
