@@ -4898,6 +4898,14 @@
   "source": "tests/requirements/s19b.json#S19b-2c",
   "statement": "The machine is resolved again before every new launch; a started container keeps its recorded machine for stops, watchdog and recovery."
  },
+ "S19b-2d": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable",
+   "codex:tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_legacy_record_with_no_machine_is_held_and_never_blocks_machine_a"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2d",
+  "statement": "Recovery lists, backs off and reports each machine on its own; one that cannot be listed never holds up another."
+ },
  "S19b-3": {
   "checks": [
    "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman",

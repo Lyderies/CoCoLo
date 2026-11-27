@@ -66,3 +66,12 @@ AssertionError: ContainerLaunchRefused not raised
 Ran 7 tests in 0.023s
 FAILED (failures=2, errors=3)
 Positive controls green on round 1 by design: the stop-after-change test (a fixed runtime stops where it started) and the record-shape test.
+
+## Round 3 (S19b-2d, confirm review HIGH): RecoveryIsolationTests on 337d1cb4's container_recovery.py (the rest current)
+FAIL: test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable (tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable)
+AssertionError: {'lnc_93ac6db3b1c8aa4dfc0405939bc75bba': 'settled'} != {}
+FAIL: test_a_legacy_record_with_no_machine_is_held_and_never_blocks_machine_a (tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_legacy_record_with_no_machine_is_held_and_never_blocks_machine_a)
+AssertionError: {'lnc_0b537441b7ac1cef974598e36d5dc07e': 'settled'} != {}
+Ran 2 tests in 0.013s
+FAILED (failures=2)
+(Round 2 returned {} for the pass: A stayed started while B, or a machine-less record, could not be listed.)
