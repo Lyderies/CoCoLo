@@ -41,15 +41,23 @@ class ProbeCommandTests(unittest.TestCase):
                               timeout=60, stdin=subprocess.DEVNULL)
 
     def released(self, folder):
-        """The host's side of the handshake done up front: go and release already there."""
-        for name in ("go", "release"):
+        """The host's side of the handshake done up front: go, release and every step's sampled-<n> already there."""
+        for name in ("go", "release", *(f"sampled-{number}" for number in range(1, 401))):
             Path(folder, name).write_text("1\n")
+
+    def acknowledge(self, folder):
+        """The host's per-step acknowledgement of the memory probe's progress (sampled-<n>)."""
+        progress = Path(folder, "progress")
+        text = progress.read_text().strip() if progress.exists() else ""
+        if text.isdigit():
+            Path(folder, f"sampled-{text}").write_text("1\n")
 
     def wait_for(self, path, process, seconds=20):
         deadline = time.monotonic() + seconds
         while not path.exists():
             self.assertIsNone(process.poll(), f"the probe ended before writing {path.name}")
             self.assertLess(time.monotonic(), deadline, f"no {path.name} within {seconds} s")
+            self.acknowledge(path.parent)
             time.sleep(0.02)
 
     def assert_handshake(self, source, target, signal):
@@ -102,6 +110,29 @@ class ProbeCommandTests(unittest.TestCase):
             done = self.run_probe(patch + llc.MEMORY_PROBE, folder, "64")
             self.assertEqual(0, done.returncode, done.stderr)
             self.assertEqual("killed signal=9 mib=8", Path(folder, "result.txt").read_text().strip())
+
+    @requirements("S29a-1")
+    def test_S29a_1_memory_probe_steps_only_after_the_host_sampled_the_last_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("go", "release"):
+                Path(folder, name).write_text("1\n")
+            process = subprocess.Popen([sys.executable, "-B", "-c", llc.MEMORY_PROBE, folder, "12"],
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                progress = Path(folder, "progress")
+                deadline = time.monotonic() + 20
+                while not (progress.exists() and progress.read_text().strip() == "4"):
+                    self.assertLess(time.monotonic(), deadline, "no first step")
+                    time.sleep(0.02)
+                time.sleep(0.5)
+                self.assertEqual("4", progress.read_text().strip(), "the child went on without the host's sample")
+                Path(folder, "sampled-4").write_text("1\n")
+                while progress.read_text().strip() != "8":
+                    self.assertLess(time.monotonic(), deadline, "no second step after sampled-4")
+                    time.sleep(0.02)
+            finally:
+                process.kill()
+                process.wait()
 
     @requirements("S29a-1")
     def test_S29a_1_memory_probe_allocates_only_after_go_and_holds_until_released(self):
