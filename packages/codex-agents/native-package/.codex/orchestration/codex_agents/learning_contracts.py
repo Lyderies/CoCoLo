@@ -402,6 +402,12 @@ def _enum(value: Any, choices: set[str], field: str, *, nullable: bool = False) 
 
 def provider_for_model(model: Any) -> str:
     """Resolve explicit catalogue ownership; spelling carries no authority."""
+    from .contracts import _FIXED_VIEW
+    view = _FIXED_VIEW.get()
+    if view is not None:
+        if isinstance(model, str) and model in view['models']:
+            return view['models'][model]
+        raise ContractError("model does not belong to a supported provider")
     from .installed_catalogue import installed_context
     try:
         return installed_context()[1].provider_for_model(model)
@@ -410,6 +416,12 @@ def provider_for_model(model: Any) -> str:
 
 
 def provider_for_role(role: Any) -> str:
+    from .contracts import _FIXED_VIEW
+    view = _FIXED_VIEW.get()
+    if view is not None:
+        if isinstance(role, str) and role in view['roles']:
+            return view['roles'][role]
+        raise ContractError("role does not belong to a supported provider")
     from .installed_catalogue import installed_context
     try:
         return installed_context()[1].provider_for_role(role)

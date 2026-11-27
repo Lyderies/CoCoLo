@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from collections.abc import Set
 
+from contextvars import ContextVar
+import json
 import math
 import re
 from typing import Any
@@ -136,12 +138,38 @@ BOUND_FIELDS = {
 }
 
 
+# The sandboxed signature helper cannot load adapters or persistence, so it binds a fixed
+# provider/model/role view read once from the installed configuration before any input.
+# The account owner re-validates every returned record against its full installed snapshot.
+_FIXED_VIEW = ContextVar('fixed_provider_view', default=None)
+
+
+def bind_fixed_provider_view(configuration_root):
+    from pathlib import Path
+    root = Path(configuration_root)
+    registry = json.loads((root / 'provider-registry.json').read_bytes())
+    catalogue = json.loads((root / 'model-catalogue.json').read_bytes())
+    models = {entry['id']: entry['provider'] for entry in catalogue['models']}
+    view = {'providers': frozenset(entry['id'] for entry in registry['providers']),
+            'hosts': frozenset(host for entry in registry['providers'] for host in entry['host_clients']),
+            'roles': {name: models[model] for name, model in catalogue['roles'].items()},
+            'models': models}
+    _FIXED_VIEW.set(view)
+
+
 class CatalogueSet(Set):
     """A closed enum evaluated at use time, without import-time I/O."""
     def __init__(self, kind, provider=None):
         self.kind, self.provider = kind, provider
 
     def _values(self):
+        view = _FIXED_VIEW.get()
+        if view is not None:
+            if self.kind in ('providers', 'hosts'):
+                return view[self.kind]
+            if self.kind == 'roles':
+                return view['roles'].keys()
+            return {name for name, owner in view['models'].items() if self.provider is None or owner == self.provider}
         from .installed_catalogue import installed_context
         registry, catalogue = installed_context()
         if self.kind == 'providers':
