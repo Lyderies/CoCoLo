@@ -308,23 +308,66 @@ def _canonical_constant(value):
 _COMPILED = {}
 
 
+RUN_VARIABLE = 'COCOLO_SETUP_COMPILED'
+_RUN = {}
+
+
+def _scratch_base():
+    """The wizard's private area (attest.scratch_base) or None. Only a clone carries attest.py; an installed
+    runtime has none, so it never trusts a run folder (S13H-S9, LOW-1)."""
+    path = Path(__file__).resolve().parents[5] / 'scripts' / 'attest.py'
+    try:
+        spec = importlib.util.spec_from_file_location('cocolo_attest_scratch', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return Path(module.scratch_base())
+    except Exception:  # any failure: no trusted base, so no run folder
+        return None
+
+
 def _run_folder():
-    """S13H-S9: the setup run's private compile folder, only when it is a real directory owned by this user, mode 0700."""
-    path = os.environ.get('COCOLO_SETUP_COMPILED')
+    """S13H-S9: the setup run's private compile folder as ONE directory descriptor, or None. The folder must lie inside
+    the wizard's private scratch base; it is reached from that base component by component with O_NOFOLLOW|O_DIRECTORY
+    (no later path lookup can be swapped for a symlink), and must be owned by this user with mode 0700."""
+    path = os.environ.get(RUN_VARIABLE)
     if not path or not os.path.isabs(path):
         return None
+    if path in _RUN:
+        return _RUN[path]
+    _RUN[path] = None
+    base = _scratch_base()
+    if base is None:
+        return None
+    parts = None
+    for candidate in {str(base), os.path.realpath(base)}:
+        prefix = os.path.normpath(candidate)
+        if os.path.normpath(path).startswith(prefix + os.sep):
+            parts = os.path.normpath(path)[len(prefix) + 1:].split(os.sep)
+            base = prefix
+            break
+    if not parts or '' in parts or '..' in parts:
+        return None
+    descriptor = None
     try:
-        info = os.lstat(path)
+        descriptor = os.open(os.path.realpath(base), os.O_RDONLY | os.O_DIRECTORY)
+        for part in parts:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        info = os.fstat(descriptor)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise OSError('untrusted run folder')
     except OSError:
+        if descriptor is not None:
+            os.close(descriptor)
         return None
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-        return None
-    return path
+    _RUN[path] = descriptor
+    return descriptor
 
 
 def _run_read(folder, name, header):
     try:
-        descriptor = os.open(os.path.join(folder, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
     except OSError:
         return None
     try:
@@ -341,24 +384,26 @@ def _run_read(folder, name, header):
 
 
 def _run_write(folder, name, result):
-    temporary = os.path.join(folder, '.tmp-' + str(os.getpid()) + '-' + name)
+    temporary = '.tmp-' + str(os.getpid()) + '-' + name
     try:
-        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400)
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o400, dir_fd=folder)
         with os.fdopen(descriptor, 'wb') as handle:
             handle.write(result)
-        os.replace(temporary, os.path.join(folder, name))
+        os.replace(temporary, name, src_dir_fd=folder, dst_dir_fd=folder)
     except OSError:
         try:
-            os.unlink(temporary)
+            os.unlink(temporary, dir_fd=folder)
         except OSError:
             pass
 
 
 def _compiled_bytes(filename, data):
     """Fresh compile of these exact source bytes, done once per process and, inside one setup run, once for all its
-    processes (S13H-S9): the key is the filename, the digest of the bytes and the interpreter, so a persisted file is
-    still compared with a compile of the verified source and a changed source never reuses an old result."""
-    key = (str(filename), _digest(data), sys.flags.optimize, _digest(importlib.util.MAGIC_NUMBER))
+    processes (S13H-S9): the key is the filename, the digest of the bytes and the interpreter identity, so a changed
+    source or interpreter never reuses an old result. The run folder is a speed-up only: the setup run ends with
+    fresh_problem(), which recompiles everything in a process that never reads it."""
+    key = (str(filename), _digest(data), sys.flags.optimize,
+           _digest(json.dumps(_identity(), sort_keys=True).encode()))
     result = _COMPILED.get(key)
     if result is None:
         header = importlib.util.MAGIC_NUMBER + b'\x03\x00\x00\x00' + importlib.util.source_hash(data)
@@ -374,6 +419,19 @@ def _compiled_bytes(filename, data):
                 _run_write(folder, name, result)
         _COMPILED[key] = result
     return result
+
+
+def fresh_problem(check):
+    """S13H-S9 final pass: run `check()` (verifications with recompile) with no run folder and an empty memo, so every
+    compare is against this process's own fresh compile. Returns the first plain problem or None."""
+    saved = os.environ.pop(RUN_VARIABLE, None)
+    _COMPILED.clear()
+    try:
+        return check()
+    finally:
+        _COMPILED.clear()
+        if saved is not None:
+            os.environ[RUN_VARIABLE] = saved
 
 
 def verify_bytes(files, sources, digest, bound, *, recompile=True, identity=None):

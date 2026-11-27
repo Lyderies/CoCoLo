@@ -10,12 +10,15 @@ if __name__ == '__main__':
     import sys as _bc_sys
     _bc_sys.dont_write_bytecode = True
     _bc_sys.pycache_prefix = '/dev/null'
+    if _bc_sys.argv[1:2] == ['verify-bytecode']:  # S13H-S9: the final proof never sees the setup run folder
+        _bc_os.environ.pop('COCOLO_SETUP_COMPILED', None)
     _bc_root = _bc_os.path.realpath(_bc_os.path.join(_bc_os.path.dirname(_bc_os.path.dirname(__file__)), 'native-package/.codex/orchestration'))
     _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
     _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
     with open(_bc_file, 'rb') as _bc_handle:
         exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
-    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+    if _bc_sys.argv[1:2] != ['verify-bytecode']:  # S13H-S9: the final proof runs from source, never from cached bytes
+        _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
 
 
 import argparse
@@ -786,6 +789,52 @@ def _bytecode_problem(target, manifest):
     return None
 
 
+def verify_bytecode(path: Path) -> dict:
+    """S13H-S9 final pass of a setup run: recompile every module fresh, with no run folder and an empty memo, and
+    compare byte for byte with the release folder, the installed folder and the protected launch copy. A folder that
+    fails is removed, so no installed bytecode that was not proven is left to run (launch then uses source)."""
+    target = _target_root(path)
+    try:
+        manifest = _load_manifest(target)
+        if manifest is None:
+            raise InstallError('bytecode cannot be proven: the install manifest is missing')
+        copy_runtime = []
+
+        def check():
+            found = []
+            if (not bytecode_runtime._location_problem(ORCHESTRATION_ROOT)
+                    and os.path.lexists(ORCHESTRATION_ROOT / bytecode_runtime.FOLDER)):
+                reason = bytecode_runtime.problem(ORCHESTRATION_ROOT)
+                found += [('release', reason)] if reason else []
+            reason = _bytecode_problem(target, manifest)
+            found += [('installed', reason)] if reason else []
+            from codex_agents.host_commands import runtime_copy_problem, runtime_copy_root
+            try:
+                copy = runtime_copy_root(target.path)
+            except HostCommandError:
+                return found  # no protected copy for this project (the commands step reports its own refusal)
+            if os.path.lexists(copy):
+                reason = runtime_copy_problem(copy, target.path)
+                if reason:
+                    copy_runtime.append(copy / '.codex/orchestration')
+                    found.append(('protected copy', reason))
+            return found
+        problems = bytecode_runtime.fresh_problem(check)
+        for kind, _reason in problems:
+            if kind == 'installed':
+                _remove_bytecode(target)
+            elif kind == 'release':
+                bytecode_runtime.remove(ORCHESTRATION_ROOT)
+            else:
+                bytecode_runtime.remove(copy_runtime[0])
+    finally:
+        target.close()
+    if problems:
+        raise InstallError('installed bytecode was not proven against a fresh compilation (unproven bytecode removed): '
+                           + '; '.join(f'{kind}: {reason}' for kind, reason in problems))
+    return {'ready': True, 'verified': 'fresh compilation'}
+
+
 def _write_manifest(target: Target, files: dict[str, Path], bytecode_digest=None) -> None:
     version = (BUNDLE_ROOT / "VERSION").read_text().strip()
     if bytecode_digest is None:
@@ -1104,6 +1153,8 @@ def main() -> int:
             child.add_argument("--replace-project-config", action="store_true")
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--target", required=True, type=Path)
+    proof_parser = subparsers.add_parser("verify-bytecode")
+    proof_parser.add_argument("--target", required=True, type=Path)
     args = parser.parse_args()
     _new_ledger()
     try:
@@ -1177,6 +1228,8 @@ def main() -> int:
             )
         elif args.command == "remove":
             report = remove(args.target, args.apply)
+        elif args.command == "verify-bytecode":
+            report = verify_bytecode(args.target)
         else:
             report = verify(args.target)
     except (InstallError, OSError) as exc:

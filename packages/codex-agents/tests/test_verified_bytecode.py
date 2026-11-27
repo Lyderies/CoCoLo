@@ -43,7 +43,78 @@ class VerifiedBytecodeTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('s13h_bytecode_p', ORCHESTRATION_ROOT / 'bytecode_runtime.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        module._scratch_base = lambda: self.root.parent  # S13H-S9 LOW-1: the run folder must lie in the private base
+        module._location_problem = lambda root: None
         return module
+
+    @requirements('S13H-S9', why_not_scenario=REASON)
+    def test_body_only_plant_in_run_folder_is_caught_by_the_final_fresh_pass(self):
+        import marshal
+        run = self.root.parent / (self.root.name + '-run3')
+        run.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        data = (self.root / 'sample.py').read_bytes()
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}):
+            good = self._process(run)._compiled_bytes(self.root / 'sample.py', data)
+            (entry,) = list(run.iterdir())
+            evil = good[:16] + marshal.dumps(compile('VALUE = 666\n', str(self.root / 'sample.py'), 'exec'))
+            entry.chmod(0o600)
+            entry.write_bytes(evil)  # correct 16-byte header, its own body
+            entry.chmod(0o400)
+            setup_process = self._process(run)
+            digest = setup_process.build(self.root, include_stdlib=False)
+            (self.root / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': digest}))
+            # Inside the setup run the plant is accepted: it is checked against itself (the reviewed hole).
+            self.assertIsNone(setup_process.problem(self.root))
+            self.assertIn(evil, [p.read_bytes() for p in self.root.rglob('*.pyc')])
+            # The final pass compiles fresh, never reads the run folder, and refuses the plant.
+            reason = setup_process.fresh_problem(lambda: setup_process.problem(self.root))
+            self.assertIn('differs from fresh compilation', reason or '')
+            self.assertEqual(str(run), os.environ['COCOLO_SETUP_COMPILED'])  # the variable is restored afterwards
+        # Control: with no plant the same final pass is clean.
+        shutil.rmtree(self.root / '.cocolo-bytecode')
+        clean = self._process(run)
+        digest = clean.build(self.root, include_stdlib=False)
+        (self.root / 'install-manifest.json').write_text(json.dumps({'bytecode_digest': digest}))
+        self.assertIsNone(clean.fresh_problem(lambda: clean.problem(self.root)))
+
+    @requirements('S13H-S9', why_not_scenario=REASON)
+    def test_run_folder_symlink_swap_or_outside_private_base_is_refused(self):
+        outside = Path(tempfile.mkdtemp(dir=self.root.parent))
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        outside.chmod(0o700)
+        inside = self.root.parent / (self.root.name + '-run4')
+        inside.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, inside, ignore_errors=True)
+        (inside / 'compiled-real').mkdir(mode=0o700)
+        (inside / 'compiled').symlink_to(inside / 'compiled-real')  # swapped for a symlink
+        module = self._process(inside)
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(inside / 'compiled')}):
+            self.assertIsNone(module._run_folder())
+        module = self._process(inside)
+        module._scratch_base = lambda: inside  # a 0700 folder that is not under the private base
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(outside)}):
+            self.assertIsNone(module._run_folder())
+        module._scratch_base = lambda: None  # no private base at all (an installed runtime)
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(inside / 'compiled-real')}):
+            self.assertIsNone(module._run_folder())
+        module = self._process(inside)
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(inside / 'compiled-real')}):
+            self.assertIsNotNone(module._run_folder())
+
+    @requirements('S13H-S9', why_not_scenario=REASON)
+    def test_run_folder_key_binds_the_interpreter_identity(self):
+        run = self.root.parent / (self.root.name + '-run5')
+        run.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        data = (self.root / 'sample.py').read_bytes()
+        with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}):
+            module = self._process(run)
+            module._compiled_bytes(self.root / 'sample.py', data)
+            changed = dict(module._identity(), version='3.99.0 other patch level')
+            with mock.patch.object(module, '_identity', return_value=changed):
+                module._compiled_bytes(self.root / 'sample.py', data)
+            self.assertEqual(2, len(list(run.iterdir())))
 
     @requirements('S13H-S9', why_not_scenario=REASON)
     def test_one_setup_run_compiles_each_source_once_across_processes(self):
@@ -601,6 +672,38 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
         self.assertEqual(record['bytecode_digest'], json.loads((runtime / 'install-manifest.json').read_bytes())['bytecode_digest'])
         installer.remove(target, apply=True)
         self.assertFalse(cache.exists())
+
+    @requirements('S13H-S9', why_not_scenario=REASON)
+    def test_setup_final_proof_fails_on_a_body_only_plant_and_removes_the_unproven_folder(self):
+        import marshal
+        from tests.test_installer import InstallerTests, installer, trust_hook_python
+        trust_hook_python(self)
+        fixture = InstallerTests()
+        target = fixture.target(self.tmp.name)
+        inputs = fixture.project_inputs(self.tmp.name)
+        run = self.root.parent / (self.root.name + '-run6')
+        run.mkdir(mode=0o700)
+        self.addCleanup(shutil.rmtree, run, ignore_errors=True)
+        runtime = target / '.codex/orchestration'
+        runtime_bc = installer.bytecode_runtime
+        with (mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}),
+              mock.patch.object(runtime_bc, '_scratch_base', return_value=self.root.parent)):
+            installer.install(target, apply=True, **inputs)
+            self.assertTrue(list(run.iterdir()), 'the setup run stored its fresh compiles')
+            self.bc.remove(runtime)
+            for entry in run.iterdir():  # a same-user process plants every body, headers kept correct
+                data = entry.read_bytes()
+                entry.chmod(0o600)
+                entry.write_bytes(data[:16] + marshal.dumps(compile('PLANTED = 1\n', 'x', 'exec')))
+                entry.chmod(0o400)
+            runtime_bc._COMPILED.clear()
+            installer.install(target, apply=True, update=True, **inputs)
+            # Today's checks all pass inside the run: the planted bodies are checked against themselves.
+            self.assertTrue(installer.verify(target)['package_ready'])
+            with self.assertRaisesRegex(installer.InstallError, 'not proven'):
+                installer.verify_bytecode(target)
+            self.assertFalse(self.bc.folder(runtime).exists())
+        self.assertFalse(runtime_bc._COMPILED, 'the proof leaves no memo behind')
 
     @requirements('S13H-2', 'S13H-3', why_not_scenario=REASON)
     def test_executable_install_cache_tamper_is_ignored_before_import(self):
