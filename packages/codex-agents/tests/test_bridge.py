@@ -605,12 +605,12 @@ class ClaudeBridgeTests(BridgeTestCase):
                 self.assertFalse([i for i in self.invocations("claude") if "-p" in i["argv"]])
         # A narrower reviewed range installed after admission refuses too.
         route, assigned, handle = self.claude_run()
-        policy = deepcopy(self.policy)
-        policy["providers"]["claude"]["client_versions"]["maximum_exclusive"] = "2.1.100"
-        self.ledger._admission_policy = policy
-        with self.assertRaisesRegex(BridgeRefused, "not reviewed"):
+        # S17c: the reviewed range is read from the installed catalogue (policy ranges are mirrors).
+        from codex_agents import routing as routing_module
+        narrower = {**routing_module.reviewed_client_versions("claude"), "maximum_exclusive": "2.1.100"}
+        with mock.patch.object(routing_module, "reviewed_client_versions", return_value=narrower), \
+                self.assertRaisesRegex(BridgeRefused, "not reviewed"):
             self.dispatch(route, assigned, handle)
-        self.ledger._admission_policy = None
         # The launched client must be the one the re-check read.
         route, assigned, handle = self.claude_run()
         with mock.patch.object(
