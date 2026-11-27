@@ -123,7 +123,13 @@
     "test": "test_partial_fragments_of_the_requested_model_count_at_most_once_per_interval"
    },
    "new": null,
-   "moved_to": "adapters/claude_activity.py::_partial"
+   "moved_to": "adapters/claude_activity.py::_partial",
+   "moved_entry": {
+    "checks": 2,
+    "ends": "Real stream fragments are coalesced inside PARTIAL_ACTIVITY_SECONDS; time then reaches the interval and advances through five further intervals. New fragments count while repeated frames never become new activity. Stream partial state ends when its message completes.",
+    "kind": "time",
+    "test": "test_partial_fragments_of_the_requested_model_count_at_most_once_per_interval"
+   }
   },
   "codex_worker.py::_safe_raw_answer": {
    "new": {

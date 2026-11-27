@@ -70,6 +70,9 @@ class _Reservation:
     capture: _CapturedProbe
 
 
+_PROGRAMMING_ERRORS = (TypeError, AttributeError, NameError, LookupError, AssertionError)
+
+
 def run_observation_probe(capture, popen=None):
     """Fixed worker entry. Normalized metadata only; no database or model work. O0c review M4: every
     provider CLI it starts goes through `popen` (the worker's recording factory), so the worker can
@@ -95,6 +98,11 @@ def run_observation_probe(capture, popen=None):
         if len(raw) > MAX_OBSERVATION_REPLY_BYTES:
             raise ObservationError('observation_invalid_response')
         return ProbeCompletion(capture, raw, None)
+    except _PROGRAMMING_ERRORS:
+        # S17c PP-8.14: a defect in our own code is not "the provider was unavailable". It leaves the worker, which
+        # publishes it through the lane's worker-fault path (cause observation_worker_failed, with the error type), so
+        # it is recorded and visible instead of being read as an ordinary unavailable observation.
+        raise
     except Exception:
         return ProbeCompletion(capture, None, 'observation_unavailable')
     finally:

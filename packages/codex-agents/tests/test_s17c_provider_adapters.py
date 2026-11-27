@@ -532,6 +532,9 @@ class ProviderAdapterTests(unittest.TestCase):
                    {**allow, "expires_at_ms": NOW}, {**allow, "expires_at_ms": "later"},
                    {**allow, "run_id": "other-run"}, {**allow, "effect_id": "other-effect"},
                    {**allow, "request_digest": "b" * 64}]
+        # The fixture authority accepts what its owner issued: issue every dict variant so only the product's own
+        # field checks (registered_gate) can refuse them, as before the authority existed.
+        invalid = [adapter.issue(decision) if isinstance(decision, dict) and decision else decision for decision in invalid]
         for index, decision in enumerate(invalid):
             with self.subTest(decision=index):
                 answer = gate(route, effect, decision, now_ms=NOW, **context)
