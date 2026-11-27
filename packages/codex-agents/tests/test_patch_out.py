@@ -452,5 +452,168 @@ class PatchOutTests(unittest.TestCase):
         self.assertTrue((oracle / 'note.txt').stat().st_mode & 0o111)
 
 
+    @requirements('S23-4a')
+    def test_builder_patch_ceiling_and_forward_only_literals(self):
+        m = patch_out()
+        self.assertEqual(m.hg.MAX_PATCH_BYTES, m.MAX_PATCH_BYTES)
+        self.assertEqual(4 * ((m.MAX_PATCH_BYTES + 2) // 3) + m.MAX_MANIFEST_BYTES, m.MAX_ENVELOPE_BYTES)
+        (self.repo / 'note.txt').write_bytes(b'changed')
+        result = self.good(self.extract())
+        self.assertEqual(1, result.patch.count(b'literal '))
+        built = m.hg.build_candidate_tree(project_root=self.project, store=self.root / 'store',
+                                         base_commit=self.base, patch=result.patch, executable=REAL_GIT)
+        self.assertTrue(built.ok, repr(built))
+        self.refused(self.extract(max_patch_bytes=m.hg.MAX_PATCH_BYTES + 1), 'patch_too_large')
+
+    @requirements('S23-7a')
+    def test_review_code_running_paths_share_policy_table(self):
+        m = patch_out()
+        paths = ('.yarn/releases/yarn-4.cjs', '.yarn/plugins/plugin.cjs', '.pnp.cjs', '.pnp.loader.mjs',
+                 '.forgejo/workflows/check.yml', '.gitea/workflows/check.yml', '.woodpecker.yml',
+                 '.woodpecker/check.yaml', 'appveyor.yml', '.appveyor.yml', '.cirrus.yml',
+                 'mise.toml', '.mise.toml', 'flake.nix', 'shell.nix', 'custom.nix', 'devbox.json',
+                 'docker-compose.yml', 'docker-compose.yaml', 'compose.yaml', 'compose.yml',
+                 'compose.override.yaml', 'docker-compose.prod.yml', 'Vagrantfile', 'Procfile',
+                 '.lefthook/pre-commit/run', 'hatch_build.py', 'build/options.cmake',
+                 '.zed/tasks.json', '.nvim.lua', 'node_modules/.bin/tool')
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertTrue(m.gate_policy._conditional(tuple(path.split('/'))))
+                target = self.repo / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'plain')
+                try:
+                    self.refused(self.extract(), 'patch_owner_list')
+                    with mock.patch.object(m, 'OWNER_EXECUTABLE_ALLOWLIST', frozenset({path})):
+                        self.good(self.extract())
+                finally:
+                    target.unlink()
+
+    @requirements('S23-6a')
+    def test_agents_and_other_client_paths_cannot_be_allowlisted(self):
+        m = patch_out()
+        for path in ('.agents/skills/custom/SKILL.md', 'nested/.AGENTS/skills/x', 'GEMINI.md',
+                     '.gemini/settings.json', '.cursor/mcp.json'):
+            with self.subTest(path=path):
+                target = self.repo / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'plain')
+                try:
+                    with mock.patch.object(m, 'OWNER_EXECUTABLE_ALLOWLIST', frozenset({path})):
+                        self.refused(self.extract(), 'patch_agent_config')
+                finally:
+                    target.unlink()
+
+    @requirements('S23-5a')
+    def test_only_new_secret_match_counts_refuse(self):
+        m = patch_out()
+        secret = b'sk-' + b'A' * 32
+        for old, new in ((secret, b''), (secret + b'\nold', secret + b'\nnew'),
+                         (secret + b'\n' + secret, secret)):
+            m._scan_secret('note.txt', old, new)
+        with self.assertRaises(m._Stop) as caught:
+            m._scan_secret('note.txt', secret, secret + b'\n' + secret)
+        self.assertEqual('patch_secret', caught.exception.refusal.reason)
+        from codex_agents import workspace
+        (self.project / 'note.txt').write_bytes(secret)
+        fixture_git(self.project, 'commit', '-qam', 'fixture secret')
+        self.base = fixture_git(self.project, 'rev-parse', 'HEAD').stdout.decode().strip()
+        self.ws = self.good(workspace.prepare_workspace(project_root=self.project, base_commit=self.base,
+                           child_id='secret-removal', state_root=self.state, project_id='prj_' + 'a' * 32,
+                           instance='b' * 32, executable=REAL_GIT))
+        self.repo = self.ws.repo
+        (self.repo / 'note.txt').unlink()
+        self.good(self.extract())
+
+    @requirements('S23-5b')
+    def test_ordinary_code_and_prose_are_not_credentials(self):
+        for text in (b'token = tokenize(text)', b'password=os.environ[name]',
+                     b'The secret: bananas are yellow', b'token = "ordinary words in a sentence"'):
+            with self.subTest(text=text):
+                (self.repo / 'note.txt').write_bytes(text)
+                self.good(self.extract())
+        for text in (b'password="syntheticvalue"', b'password=syntheticvalue'):
+            (self.repo / 'note.txt').write_bytes(text)
+            self.refused(self.extract(), 'patch_secret')
+
+    @requirements('S23-5c')
+    def test_long_base64_and_hex_literal_secrets_refuse(self):
+        m = patch_out()
+        secret = b'sk-' + b'Z' * 32
+        for literal in (base64.b64encode(secret), secret.hex().encode()):
+            with self.subTest(encoding=literal):
+                text = b'data = "' + literal + b'"'
+                (self.repo / 'note.txt').write_bytes(text)
+                self.refused(self.extract(), 'patch_secret')
+                m._scan_secret('note.txt', text, text + b'\n# changed')
+        (self.repo / 'note.txt').write_bytes(b'data = "' + base64.b64encode(b'ordinary text' * 4) + b'"')
+        self.good(self.extract())
+
+    @requirements('S23-8a')
+    def test_envelope_binds_child_workspace_verifier_and_policy(self):
+        m = patch_out()
+        (self.repo / 'note.txt').write_bytes(b'changed')
+        raw = json.loads(self.good(self.extract(verifier_inputs=('Checks', 'checks', 'other'))).envelope)
+        self.assertEqual('patch-child', raw['child_id'])
+        self.assertEqual(list(self.ws.identity), raw['workspace_identity'])
+        self.assertEqual(hashlib.sha256(m._json(['checks', 'other'])).hexdigest(), raw['verifier_inputs_digest'])
+        self.assertEqual(hashlib.sha256(m._json([])).hexdigest(), raw['allowlist_digest'])
+        with mock.patch.object(m, 'OWNER_EXECUTABLE_ALLOWLIST', frozenset({'z', 'a'})):
+            changed = json.loads(self.good(self.extract(verifier_inputs=('other', 'CHECKS'))).envelope)
+        self.assertEqual(raw['verifier_inputs_digest'], changed['verifier_inputs_digest'])
+        self.assertEqual(hashlib.sha256(m._json(['a', 'z'])).hexdigest(), changed['allowlist_digest'])
+        self.assertNotEqual(raw['allowlist_digest'], changed['allowlist_digest'])
+        self.assertNotEqual(raw['verifier_inputs_digest'],
+                            json.loads(self.good(self.extract()).envelope)['verifier_inputs_digest'])
+
+    @requirements('S23-3a')
+    def test_swapped_fifo_opens_nonblocking_and_fstats_before_read(self):
+        m = patch_out()
+        original_open, original_read = os.open, os.read
+        swapped = []
+        def swap(name, flags, *args, **kwargs):
+            if name == 'note.txt' and not swapped:
+                self.assertTrue(flags & os.O_NONBLOCK)
+                self.assertTrue(flags & os.O_NOFOLLOW)
+                (self.repo / name).unlink()
+                os.mkfifo(self.repo / name)
+                fd = original_open(name, flags, *args, **kwargs)
+                swapped.append(fd)
+                return fd
+            return original_open(name, flags, *args, **kwargs)
+        def read(fd, size):
+            self.assertNotIn(fd, swapped, 'read must follow type/identity validation')
+            return original_read(fd, size)
+        with mock.patch.object(m.os, 'open', side_effect=swap), \
+                mock.patch.object(m.os, 'read', side_effect=read):
+            self.refused(self.extract(), 'patch_unsafe')
+        self.assertEqual(1, len(swapped))
+
+    @requirements('S23-4c')
+    def test_excluded_names_have_separate_bounded_count(self):
+        m = patch_out()
+        (self.repo / 'skip-a').write_bytes(b'ignored')
+        (self.repo / 'skip-b').write_bytes(b'ignored')
+        with mock.patch.object(m, 'MAX_ENTRIES', 3):
+            self.good(self.extract(verifier_inputs=('skip-a', 'skip-b')))
+        with mock.patch.object(m, 'MAX_ENTRIES', 2):
+            self.refused(self.extract(verifier_inputs=('skip-a', 'skip-b')), 'patch_too_large')
+        self.good(self.extract(verifier_inputs=('skip-a', 'skip-b')))
+
+    @requirements('S23-6b')
+    def test_env_gitmodules_and_merge_temp_specific_refusals(self):
+        for path, message in (('.env.production', '.env'), ('.gitmodules', '.gitmodules'),
+                              ('nested/.cocolo-merge-temp', '.cocolo-merge-')):
+            with self.subTest(path=path):
+                target = self.repo / path
+                target.parent.mkdir(exist_ok=True)
+                target.write_bytes(b'plain')
+                try:
+                    result = self.extract()
+                    self.refused(result, 'patch_unsafe')
+                    self.assertIn(message, result.message)
+                finally:
+                    target.unlink()
+
 if __name__ == '__main__':
     unittest.main()

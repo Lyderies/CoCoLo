@@ -4804,6 +4804,13 @@
   "source": "tests/requirements/s23.json#S23-3",
   "statement": "GA-7: refuse links, special files, mounts, unsafe paths, collisions and races with pinned no-follow descriptors and before/after stat comparisons."
  },
+ "S23-3a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_swapped_fifo_opens_nonblocking_and_fstats_before_read"
+  ],
+  "source": "tests/requirements/s23.json#S23-3a",
+  "statement": "LOW-3/d463: open files O_NONBLOCK|O_NOFOLLOW and fstat before reading; swapped FIFO refuses without reading or blocking."
+ },
  "S23-4": {
   "checks": [
    "codex:tests.test_patch_out.PatchOutTests.test_patch_and_envelope_edges",
@@ -4814,12 +4821,54 @@
   "source": "tests/requirements/s23.json#S23-4",
   "statement": "GA-8: file/count/total, traversal, deadline, listing, patch and envelope bounds accept exact edges, refuse excess and recover capacity on the next extraction."
  },
+ "S23-4a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_builder_patch_ceiling_and_forward_only_literals"
+  ],
+  "source": "tests/requirements/s23.json#S23-4a",
+  "statement": "MED-1/d463: use hardened_git.MAX_PATCH_BYTES (4 MiB) for patch admission and derive the envelope ceiling from base64 plus bounded manifest/context; omit reverse literals unless exact undo needs them, bounded peak memory measured."
+ },
+ "S23-4b": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_shared_extraction_file_cap_refuses_before_blob_read"
+  ],
+  "source": "tests/requirements/s23.json#S23-4b",
+  "statement": "LOW-2/d463: S21 and S23 share the same 4 MiB per-file ceiling and S21 refuses excess before reading/materializing blobs."
+ },
+ "S23-4c": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_excluded_names_have_separate_bounded_count"
+  ],
+  "source": "tests/requirements/s23.json#S23-4c",
+  "statement": "LOW-4/d463: excluded names count under a separate per-extraction MAX_ENTRIES cap, before any stat/open; included and excluded counts are each bounded."
+ },
  "S23-5": {
   "checks": [
    "codex:tests.test_patch_out.PatchOutTests.test_planted_secrets_refused_without_echo"
   ],
   "source": "tests/requirements/s23.json#S23-5",
-  "statement": "Reuse the existing runtime credential scanner; planted secrets in changed paths and old/new bytes are refused without echo or partial output."
+  "statement": "Reuse runtime credential patterns and host-value rules; only new match counts in changed bytes and new paths refuse without echo, with d463 literal-assignment filtering."
+ },
+ "S23-5a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_only_new_secret_match_counts_refuse"
+  ],
+  "source": "tests/requirements/s23.json#S23-5a",
+  "statement": "MED-4/d463: refuse only newly introduced credential matches by multiset difference; existing matches may remain or be removed, duplicated matches refuse."
+ },
+ "S23-5b": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_ordinary_code_and_prose_are_not_credentials"
+  ],
+  "source": "tests/requirements/s23.json#S23-5b",
+  "statement": "MED-4/d463: ordinary calls, environment lookups and prose are not secret assignments; retain credential literal and runtime token/private-key/host-secret detection."
+ },
+ "S23-5c": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_long_base64_and_hex_literal_secrets_refuse"
+  ],
+  "source": "tests/requirements/s23.json#S23-5c",
+  "statement": "MED-4/d463: cheaply decode long added base64/hex literals once and scan decoded bytes; document encoded and split secrets as residual tripwire gaps."
  },
  "S23-6": {
   "checks": [
@@ -4828,6 +4877,20 @@
   ],
   "source": "tests/requirements/s23.json#S23-6",
   "statement": "Choice 13: protected client settings are always denied; .cocolo project settings remain separately editable."
+ },
+ "S23-6a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_agents_and_other_client_paths_cannot_be_allowlisted"
+  ],
+  "source": "tests/requirements/s23.json#S23-6a",
+  "statement": "MED-3/d463: .agents and other protected client settings are always denied even on the owner allow-list."
+ },
+ "S23-6b": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_env_gitmodules_and_merge_temp_specific_refusals"
+  ],
+  "source": "tests/requirements/s23.json#S23-6b",
+  "statement": "LOW-5/d463: specific value-free refusals identify .env* and .gitmodules; normalized .cocolo-merge-* names cannot be edited."
  },
  "S23-7": {
   "checks": [
@@ -4839,6 +4902,13 @@
   "source": "tests/requirements/s23.json#S23-7",
   "statement": "Choice 13/d456: runs-code-later files require the single initially empty owner executable allow-list; refusal names that list."
  },
+ "S23-7a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_review_code_running_paths_share_policy_table"
+  ],
+  "source": "tests/requirements/s23.json#S23-7a",
+  "statement": "MED-2/d463: one shared data table gates every code-running path listed in the security review, with owner review of residual non-shebang build references before S28 landing."
+ },
  "S23-8": {
   "checks": [
    "codex:tests.test_patch_out.PatchOutTests.test_base_exclusions_and_protected_deletions",
@@ -4849,6 +4919,13 @@
   ],
   "source": "tests/requirements/s23.json#S23-8",
   "statement": "GA-9 inputs: deterministic immutable envelope binds the pinned committed base, original and candidate manifests and exact binary patch; require original S21 workspace and stopped assertion."
+ },
+ "S23-8a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_envelope_binds_child_workspace_verifier_and_policy"
+  ],
+  "source": "tests/requirements/s23.json#S23-8a",
+  "statement": "LOW-1/d463: canonical envelope binds child id, workspace device/inode, normalized verifier-input set digest and owner executable allow-list digest."
  },
  "S44A-1": {
   "checks": [

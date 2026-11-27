@@ -3283,10 +3283,10 @@
    "test": "test_size_edges_and_capacity_recovery"
   },
   "patch_out.py::walk": {
-   "checks": 2,
+   "checks": 3,
    "kind": "count",
-   "ends": "S23: the per-extraction visited-entry counter is bounded at MAX_ENTRIES and freed on return/refusal; exact 4, over 3, then a fresh extraction are exercised by the named test. File-count edge/recovery is additionally exercised by test_size_edges_and_capacity_recovery. No retained admission counter.",
-   "test": "test_walk_and_deadline_bounds"
+   "ends": "S23-4c: included and excluded name counters each cap at MAX_ENTRIES (at most 20,000 total visited names); excluded names are counted before any stat/open. Counters disappear on extraction return/refusal. Exact/over/fresh extraction is tested.",
+   "test": "test_excluded_names_have_separate_bounded_count"
   },
   "patch_out.py::_base": {
    "checks": 2,
@@ -3311,6 +3311,17 @@
    "kind": "time",
    "ends": "S23: the monotonic extraction deadline is capped at 30 seconds; it expires this extraction only and does not consume future capacity. A past deadline refuses and the next extraction succeeds. Git calls receive the same deadline.",
    "test": "test_walk_and_deadline_bounds"
+  },
+  "patch_out.py::_literal": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "S23-4a: each binary literal is bounded by the remaining builder patch budget before each row is appended; buffers end on return/refusal. Exact/one-below patch limits and next extraction recover capacity.",
+   "test": "test_patch_and_envelope_edges"
+  },
+  "patch_out.py::_secret_matches": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S23-5a/5b: the eight-character host-secret threshold selects credential-shaped environment values; it is not admission capacity. Matching uses extraction-local per-file views and counters bounded by the 4 MiB input ceiling, discarded on return."
   }
  }
 }
