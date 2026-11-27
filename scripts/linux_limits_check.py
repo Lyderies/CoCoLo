@@ -35,31 +35,66 @@ DISK_TARGET_BYTES = 64 * MIB
 
 EXIT_PASS, EXIT_FAIL, EXIT_SKIPPED = 0, 1, 3
 
-# The probe programs. Each takes the result file first and writes one line the interpreters below read.
-MEMORY_PROBE = r"""
-import os, sys
-result, target = sys.argv[1], int(sys.argv[2])
-step = min(4, target)
-held = []
-for number in range(step, target + 1, step):
-    chunk = bytearray(step * 1024 * 1024)
-    for offset in range(0, len(chunk), 4096):
-        chunk[offset] = 1
-    held.append(chunk)
-    with open(result + ".tmp", "w") as handle:
-        handle.write("mib %d\n" % number)
-    os.replace(result + ".tmp", result)
-with open(result + ".tmp", "w") as handle:
-    handle.write("done %d\n" % target)
-os.replace(result + ".tmp", result)
+# The probe programs. The memory and pids probes take the shared folder (the workspace) first and run a live handshake
+# with the host through files in it, so the host reads the capped cgroup at the two moments that matter:
+#   probe: ready -> host: reads the baseline (limit, events, tasks), writes go -> probe: the load, then result.txt and
+#   finished / saturated -> host: reads the counters again (the probe and its children still exist), writes release ->
+#   probe: ends. There is no timed wait in a probe: the host's own deadline (120 s) stops a probe that is never released.
+_HANDSHAKE = r"""
+import os, sys, time
+folder, target = sys.argv[1], int(sys.argv[2])
+def put(name, text):
+    path = os.path.join(folder, name)
+    with open(path + ".tmp", "w") as handle:
+        handle.write(text)
+    os.replace(path + ".tmp", path)
+def wait(name):
+    while not os.path.exists(os.path.join(folder, name)):
+        time.sleep(0.02)
 """
 
-# Optional 4th argument "hold": after writing its line the program waits (at most 30 s) for the file named by the 5th
-# argument, so the host can read the cgroup's pids.current and pids.events while the children still exist.
-PIDS_PROBE = r"""
-import errno, os, sys, time
-result, target = sys.argv[1], int(sys.argv[2])
-hold, release = len(sys.argv) > 4 and sys.argv[3] == "hold", sys.argv[-1]
+# The allocation runs in a child that offers itself to the OOM killer first (oom_score_adj 1000), so the first process
+# survives to report how the child ended and to hold while the host reads memory.events after the kill.
+MEMORY_PROBE = _HANDSHAKE + r"""
+put("ready", "1\n")
+wait("go")
+pid = os.fork()
+if pid == 0:
+    try:
+        with open("/proc/self/oom_score_adj", "w") as handle:
+            handle.write("1000")
+    except OSError:
+        pass
+    step, held = min(4, target), []
+    for number in range(step, target + 1, step):
+        chunk = bytearray(step * 1024 * 1024)
+        for offset in range(0, len(chunk), 4096):
+            chunk[offset] = 1
+        held.append(chunk)
+        put("progress", "%d\n" % number)
+    put("progress", "done\n")
+    os._exit(0)
+_, status = os.waitpid(pid, 0)
+try:
+    progress = open(os.path.join(folder, "progress")).read().strip()
+except OSError:
+    progress = "0"
+if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0 and progress == "done":
+    line = "done %d" % target
+elif os.WIFSIGNALED(status):
+    line = "killed signal=%d mib=%s" % (os.WTERMSIG(status), progress)
+else:
+    line = "exited status=%d mib=%s" % (status, progress)
+put("result.txt", line + "\n")
+put("finished", "1\n")
+wait("release")
+"""
+
+# The children wait on a pipe the first process holds, so they exist until it ends (after the release).
+PIDS_PROBE = _HANDSHAKE + r"""
+import errno
+put("ready", "1\n")
+wait("go")
 read_end, write_end = os.pipe()
 count, error = 0, ""
 while count < target:
@@ -70,17 +105,12 @@ while count < target:
         break
     if pid == 0:
         os.close(write_end)
-        os.read(read_end, 1)  # waits until the parent exits (the pipe closes), then ends
+        os.read(read_end, 1)  # waits until the first process ends (the pipe closes), then ends
         os._exit(0)
     count += 1
-with open(result + ".tmp", "w") as handle:
-    handle.write("count=%d error=%s\n" % (count, error))
-os.replace(result + ".tmp", result)
-if hold:
-    for _ in range(300):
-        if os.path.exists(release):
-            break
-        time.sleep(0.1)
+put("result.txt", "count=%d error=%s\n" % (count, error))
+put("saturated", "1\n")
+wait("release")
 os._exit(0)
 """
 
@@ -125,6 +155,22 @@ with open(result, "w") as handle:
 # ------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
+class CgroupEvidence:
+    """What the host read from the capped cgroup: the level at or below the container's own cgroup whose limit file
+    (memory.max / pids.max) holds the configured cap. None in any field: not read (unreadable or gone)."""
+
+    path: str  # the capped cgroup, relative to /sys/fs/cgroup
+    limit: int | None = None  # memory.max / pids.max read there ("max" reads as None)
+    # memory.events / pids.events summed over that cgroup and its descendants, before the probe's load (after "ready")
+    # and after it (while the probe holds); the verdict needs a rise between the two.
+    before: dict | None = None
+    after: dict | None = None
+    usage_peak: int | None = None  # memory: memory.peak, else the highest memory.current sampled during the load
+    tasks_before: int | None = None  # pids: pids.current before the forks
+    tasks_saturated: int | None = None  # pids: pids.current while the forked children are held
+
+
+@dataclass(frozen=True)
 class Outcome:
     """What one probe container did. start: "launched", "refused" (the runtime refused the start) or "error"."""
 
@@ -132,13 +178,10 @@ class Outcome:
     detail: str = ""
     result: str = ""
     exit_code: int | None = None
-    oom_killed: bool | None = None
+    oom_killed: bool | None = None  # podman's flag: reported, never evidence on its own
     removed: bool | None = None
-    # Read from the capped cgroup on the host (None: not read). oom_kill: memory.events, the highest count seen while
-    # the container ran; pids_current / pids_max_events: pids.current and pids.events "max" after the forks stopped.
-    oom_kill_events: int | None = None
-    pids_current: int | None = None
-    pids_max_events: int | None = None
+    cgroup_path: str = ""  # the container's own cgroup (podman's State.CgroupPath)
+    cgroup: CgroupEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -173,55 +216,106 @@ def interpret(cap: str, outcome: Outcome) -> CapResult:
     return _disk(text)
 
 
+PAGE = 4096
+# memory.peak at a cap-caused OOM kill is the cap less at most one charge; one probe step (4 MiB) of slack also covers
+# a sampled memory.current when memory.peak is not there.
+MEMORY_PEAK_SLACK = 4 * MIB
+
+
+def _inside(path: str, container: str) -> bool:
+    return bool(container) and (path == container or path.startswith(container.rstrip("/") + "/"))
+
+
+def _attributed(outcome: Outcome, limit_file: str, cap: int, keys: tuple[str, ...]):
+    """The capped cgroup's evidence and the rise of each event key, or why it is not attributable to the cap."""
+    found, container = outcome.cgroup, outcome.cgroup_path
+    if not container:
+        return None, "podman did not report the container's cgroup"
+    if found is None:
+        return None, f"the container's cgroup {container} was not read (no handshake with the probe)"
+    if not _inside(found.path, container):
+        return None, f"the counters were read from {found.path}, which is not the container's cgroup {container}"
+    if found.limit != cap:
+        return None, f"{limit_file} in {found.path} is {found.limit}, not the configured cap {cap}"
+    for label, events in (("before the load", found.before), ("after the load", found.after)):
+        if events is None or any(type(events.get(key)) is not int for key in keys):
+            return None, f"the cgroup's events ({', '.join(keys)}) were not readable {label} ({events})"
+    return found, {key: found.after[key] - found.before[key] for key in keys}
+
+
 def _memory(outcome: Outcome, text: str) -> CapResult:
-    """S29a-1: a kill proves the cap only with OOM evidence from the capped cgroup (podman's OOMKilled, or the cgroup's
-    memory.events oom_kill count) and allocation progress near the cap: a SIGKILL alone proves no memory limit."""
-    cap_mib = MEMORY_CAP_BYTES // MIB
+    """S29a-1: the probe's allocating child was SIGKILLed, and the capped cgroup (memory.max == the cap, inside the
+    container's cgroup) counted the kill AND its own limit event (memory.events oom_kill and oom both rose between the
+    baseline and the hold; a global OOM kill counts oom_kill only), with its measured usage at the cap. podman's
+    OOMKilled flag, an exit status or unreadable files prove nothing: unknown."""
+    cap, cap_mib = MEMORY_CAP_BYTES, MEMORY_CAP_BYTES // MIB
     if text.startswith("done "):
         return CapResult("memory", "unenforced", f"the command allocated {MEMORY_TARGET_MIB} MiB past the "
                          f"{cap_mib} MiB cap and finished")
-    evidence = outcome.oom_killed is True or (outcome.oom_kill_events or 0) > 0
-    if not evidence:
-        return CapResult("memory", "unknown", f"no out-of-memory evidence from the cgroup (OOMKilled "
-                         f"{outcome.oom_killed}, memory.events oom_kill {outcome.oom_kill_events}, exit "
-                         f"{outcome.exit_code}); a kill alone proves no memory limit")
-    found = re.fullmatch(r"mib (\d+)", text)
+    found = re.fullmatch(r"killed signal=(\d+) mib=(\d+)", text)
     if not found:
-        return CapResult("memory", "unknown", f"out-of-memory evidence, but no allocation progress was recorded ({text!r})")
-    progress = int(found.group(1))
+        return CapResult("memory", "unknown", f"the probe did not report a killed allocation ({text!r}; OOMKilled "
+                         f"{outcome.oom_killed}, exit {outcome.exit_code})")
+    signal, progress = int(found.group(1)), int(found.group(2))
     if progress > cap_mib:
         return CapResult("memory", "unenforced", f"{progress} MiB were allocated past the {cap_mib} MiB cap before the kill")
-    if progress < cap_mib // 2:
-        return CapResult("memory", "unknown", f"killed after only {progress} MiB, far below the {cap_mib} MiB cap")
-    return CapResult("memory", "enforced", f"out-of-memory kill (OOMKilled {outcome.oom_killed}, oom_kill events "
-                     f"{outcome.oom_kill_events}) after {progress} MiB of a {cap_mib} MiB cap")
+    if signal != 9:
+        return CapResult("memory", "unknown", f"the allocation ended by signal {signal}, not an out-of-memory SIGKILL")
+    evidence, rises = _attributed(outcome, "memory.max", cap, ("oom", "oom_kill"))
+    if evidence is None:
+        return CapResult("memory", "unknown", rises + "; the kill cannot be attributed to the cap")
+    if rises["oom_kill"] <= 0:
+        return CapResult("memory", "unknown", f"memory.events oom_kill did not rise in {evidence.path}: this cgroup "
+                         "killed nothing")
+    if rises["oom"] <= 0:
+        return CapResult("memory", "unknown", f"oom_kill rose in {evidence.path} but its limit event (oom) did not: "
+                         "not this cap's kill (a global out-of-memory kill)")
+    peak = evidence.usage_peak
+    if peak is None:
+        return CapResult("memory", "unknown", f"the usage of {evidence.path} was not readable (memory.peak)")
+    if peak > cap + PAGE:
+        return CapResult("memory", "unenforced", f"{evidence.path} used {peak} bytes past the cap of {cap}")
+    if peak < cap - MEMORY_PEAK_SLACK:
+        return CapResult("memory", "unknown", f"{evidence.path} peaked at {peak} bytes, not at the cap of {cap}")
+    return CapResult("memory", "enforced", f"SIGKILL after {progress} MiB; {evidence.path} (memory.max {cap}) rose "
+                     f"oom +{rises['oom']}, oom_kill +{rises['oom_kill']}, peak {peak} bytes")
 
 
 def _pids(outcome: Outcome, text: str) -> CapResult:
-    """S29a-2: EAGAIN counts only when the cgroup was saturated at the cap (existing tasks plus the children forked
-    equal the cap) and its pids.events max count rose."""
+    """S29a-2: EAGAIN counts only when the capped cgroup (pids.max == the cap, inside the container's cgroup) was
+    saturated at the cap while the children were held, its task count is exactly the tasks before the forks plus the
+    children forked, and its pids.events max rose between the baseline and the hold."""
     found = re.fullmatch(r"count=(\d+) error=(\w*)", text)
     if not found:
         return CapResult("pids", "unknown", f"the probe's result was not readable: {text!r}")
     count, error = int(found.group(1)), found.group(2)
     if error not in ("", "EAGAIN"):
         return CapResult("pids", "unknown", f"fork failed with {error} after {count} children")
-    if error == "":
-        return CapResult("pids", "unenforced", f"{count} children were forked without error (cap {PIDS_CAP})")
-    current, events = outcome.pids_current, outcome.pids_max_events
-    if current is None or events is None:
-        return CapResult("pids", "unknown", "the cgroup's pids.current and pids.events were not read, so the EAGAIN "
-                         "cannot be attributed to the cap")
-    existing = current - count
-    if count < 1 or existing < 1:
-        return CapResult("pids", "unknown", f"EAGAIN after {count} children with {current} tasks in the cgroup")
-    if current > PIDS_CAP:
-        return CapResult("pids", "unenforced", f"{current} tasks ran in the cgroup past the cap of {PIDS_CAP}")
-    if current < PIDS_CAP or events < 1:
-        return CapResult("pids", "unknown", f"EAGAIN at {current} tasks (cap {PIDS_CAP}), pids.events max {events}: "
-                         "not stopped by the cap")
-    return CapResult("pids", "enforced", f"saturated at {current} tasks ({existing} existing + {count} forked), "
-                     f"pids.events max {events} (cap {PIDS_CAP})")
+    if error == "" or count >= PIDS_CAP:
+        return CapResult("pids", "unenforced", f"{count} children were forked{' without error' if not error else ''} "
+                         f"(cap {PIDS_CAP})")
+    evidence, rises = _attributed(outcome, "pids.max", PIDS_CAP, ("max",))
+    if evidence is None:
+        return CapResult("pids", "unknown", rises + "; the EAGAIN cannot be attributed to the cap")
+    before, saturated = evidence.tasks_before, evidence.tasks_saturated
+    if before is None or saturated is None:
+        return CapResult("pids", "unknown", f"pids.current of {evidence.path} was not read before the forks "
+                         f"({before}) and at saturation ({saturated})")
+    if saturated > PIDS_CAP:
+        return CapResult("pids", "unenforced", f"{saturated} tasks ran in {evidence.path} past the cap of {PIDS_CAP}")
+    if count < 1 or before < 1:
+        return CapResult("pids", "unknown", f"EAGAIN after {count} children with {before} tasks before the forks")
+    if rises["max"] <= 0:
+        return CapResult("pids", "unknown", f"pids.events max did not rise in {evidence.path} "
+                         f"({evidence.before} -> {evidence.after}): the cap refused no fork")
+    if saturated != PIDS_CAP:
+        return CapResult("pids", "unknown", f"EAGAIN at {saturated} tasks in {evidence.path} (cap {PIDS_CAP}): not "
+                         "stopped by the cap")
+    if saturated != before + count:
+        return CapResult("pids", "unknown", f"{evidence.path} holds {saturated} tasks, not the {before} before the "
+                         f"forks plus the {count} children: the count is not the probe's")
+    return CapResult("pids", "enforced", f"saturated at {saturated} tasks ({before} before + {count} forked) in "
+                     f"{evidence.path} (pids.max {PIDS_CAP}), pids.events max +{rises['max']}")
 
 
 def _disk(text: str) -> CapResult:
@@ -239,7 +333,10 @@ def _disk(text: str) -> CapResult:
         return CapResult("disk", "unenforced", f"{written} bytes were written without ENOSPC on a {total} byte tmpfs")
     if error != "ENOSPC":
         return CapResult("disk", "unknown", f"the write failed with {error} after {written} bytes")
-    if avail <= 0 or written < avail - 4096:
+    if written <= 0:
+        return CapResult("disk", "unknown", f"ENOSPC with no bytes written ({avail} available): zero progress "
+                         "proves no cap")
+    if avail <= 0 or written < avail - PAGE:
         return CapResult("disk", "unknown", f"ENOSPC after {written} bytes with {avail} available: the writes did not "
                          "reach the available space")
     return CapResult("disk", "enforced", f"tmpfs of {total} bytes: {written} bytes written of {avail} available, "
@@ -330,6 +427,81 @@ def read_counter(base: str, name: str, key: str | None, *, tree: bool = True) ->
     return total if found else None
 
 
+def read_events(base: str, name: str, keys: tuple[str, ...]) -> dict | None:
+    """The `keys` of a cgroup events file summed over `base` and its descendants (kernels differ on which level
+    counts a pids event; a rise anywhere in the capped cgroup's subtree is inside the container). None if any key is
+    unreadable."""
+    values = {key: read_counter(base, name, key) for key in keys}
+    return None if any(value is None for value in values.values()) else values
+
+
+def find_capped(container: str, limit_file: str, cap: int) -> CgroupEvidence:
+    """The shallowest cgroup at or below the container's own whose `limit_file` holds `cap`; when none does, the
+    container's cgroup with the limit found there (the verdict then fails: the cap is not on the container)."""
+    import os  # noqa: PLC0415
+
+    root = CGROUP_ROOT.rstrip("/")
+    levels = sorted((folder for folder, _, _ in os.walk(root + container)), key=lambda f: (f.count("/"), f))
+    for folder in levels:
+        if read_counter(folder, limit_file, None, tree=False) == cap:
+            return CgroupEvidence(path=folder[len(root):], limit=cap)
+    return CgroupEvidence(path=container, limit=read_counter(root + container, limit_file, None, tree=False))
+
+
+class CgroupWatch:
+    """The host's side of a probe's handshake (see _HANDSHAKE): the baseline on "ready", then "go"; the counters
+    again on the probe's signal file, then "release". Memory samples memory.current in between."""
+
+    SIGNALS = {"memory": "finished", "pids": "saturated"}
+
+    def __init__(self, cap: str, container: str, workspace: Path):
+        self.cap, self.container, self.workspace = cap, container, workspace
+        self.evidence: CgroupEvidence | None = None
+        self.base, self.sampled, self.released = "", None, False
+
+    def step(self) -> None:
+        if self.released or not self.container:
+            return
+        if self.evidence is None:
+            if (self.workspace / "ready").exists():
+                self._baseline()
+                (self.workspace / "go").write_text("1\n")
+            return
+        if self.cap == "memory":
+            current = read_counter(self.base, "memory.current", None, tree=False)
+            if current is not None:
+                self.sampled = max(self.sampled or 0, current)
+        if (self.workspace / self.SIGNALS[self.cap]).exists():
+            self._after()
+            (self.workspace / "release").write_text("1\n")
+            self.released = True
+
+    def _baseline(self) -> None:
+        from dataclasses import replace  # noqa: PLC0415
+
+        if self.cap == "memory":
+            found = find_capped(self.container, "memory.max", MEMORY_CAP_BYTES)
+            self.base = CGROUP_ROOT.rstrip("/") + found.path
+            self.evidence = replace(found, before=read_events(self.base, "memory.events", ("oom", "oom_kill")))
+        else:
+            found = find_capped(self.container, "pids.max", PIDS_CAP)
+            self.base = CGROUP_ROOT.rstrip("/") + found.path
+            self.evidence = replace(found, before=read_events(self.base, "pids.events", ("max",)),
+                                    tasks_before=read_counter(self.base, "pids.current", None, tree=False))
+
+    def _after(self) -> None:
+        from dataclasses import replace  # noqa: PLC0415
+
+        if self.cap == "memory":
+            peak = read_counter(self.base, "memory.peak", None, tree=False)
+            self.evidence = replace(self.evidence, after=read_events(self.base, "memory.events",
+                                                                     ("oom", "oom_kill")),
+                                    usage_peak=peak if peak is not None else self.sampled)
+        else:
+            self.evidence = replace(self.evidence, after=read_events(self.base, "pids.events", ("max",)),
+                                    tasks_saturated=read_counter(self.base, "pids.current", None, tree=False))
+
+
 REPOSITORY = Path(__file__).resolve().parents[1]
 ORCHESTRATION = REPOSITORY / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
 
@@ -376,11 +548,11 @@ class RealEnv:
     def run_cap(self, cap: str) -> Outcome:
         cr = self.cr
         if cap == "memory":
-            return self._run("memory", ("python3", "-c", MEMORY_PROBE, "/workspace/result.txt", str(MEMORY_TARGET_MIB)),
+            return self._run("memory", ("python3", "-c", MEMORY_PROBE, "/workspace", str(MEMORY_TARGET_MIB)),
                              cr.ContainerLimits(memory_bytes=MEMORY_CAP_BYTES))
         if cap == "pids":
-            return self._run("pids", ("python3", "-c", PIDS_PROBE, "/workspace/result.txt", str(PIDS_TARGET), "hold",
-                                      "/workspace/release"), cr.ContainerLimits(pids=PIDS_CAP))
+            return self._run("pids", ("python3", "-c", PIDS_PROBE, "/workspace", str(PIDS_TARGET)),
+                             cr.ContainerLimits(pids=PIDS_CAP))
         if cap == "disk":
             return self._run("disk", ("python3", "-c", DISK_PROBE, "/workspace/result.txt", "/tmp",
                                       str(DISK_TARGET_BYTES)), cr.ContainerLimits(tmpfs_bytes=DISK_CAP_BYTES))
@@ -416,20 +588,13 @@ class RealEnv:
             if isinstance(launched, cr.Refusal):
                 removed = self.runner(["container", "exists", name], 30).returncode == 1
                 return Outcome("refused", launched.message, removed=removed)
-            base = getattr(launched, "cgroup_path", "") or ""
-            base = CGROUP_ROOT + base if base else ""
+            container = getattr(launched, "cgroup_path", "") or ""
             result = workspace / "result.txt"
-            deadline, state, oom_events, pids_read = time.monotonic() + 120, {}, None, None
+            watch = CgroupWatch(cap, container, workspace) if cap in CgroupWatch.SIGNALS else None
+            deadline, state = time.monotonic() + 120, {}
             while time.monotonic() < deadline:
-                if base and cap == "memory":  # the count is read while the cgroup exists: it goes with the container
-                    seen = read_counter(base, "memory.events", "oom_kill")
-                    if seen is not None:
-                        oom_events = max(oom_events or 0, seen)
-                if base and cap == "pids" and pids_read is None and result.exists():
-                    # Read the saturated cgroup, then release the probe (it waits so the children still exist).
-                    pids_read = (read_counter(base, "pids.current", None, tree=False),
-                                 read_counter(base, "pids.events", "max"))
-                    (workspace / "release").write_text("1")
+                if watch is not None:
+                    watch.step()
                 info = self.runner(["container", "inspect", name], 30)
                 rows = json.loads(info.stdout or "[]") if info.returncode == 0 else []
                 state = (rows[0].get("State") if rows else None) or {}
@@ -437,11 +602,10 @@ class RealEnv:
                     break
                 time.sleep(0.2)
             else:
-                return Outcome("error", "the probe container did not finish within 120 s")
+                return Outcome("error", "the probe container did not finish within 120 s", cgroup_path=container)
             return Outcome("launched", result=result.read_text() if result.exists() else "",
-                           exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"),
-                           oom_kill_events=oom_events, pids_current=pids_read[0] if pids_read else None,
-                           pids_max_events=pids_read[1] if pids_read else None)
+                           exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"), cgroup_path=container,
+                           cgroup=watch.evidence if watch is not None and watch.released else None)
         finally:
             runtime.stop(name, grace_seconds=0)
             self.runner(["rm", "--force", "--time=0", name], 60)
