@@ -1025,17 +1025,19 @@
    }
   },
   "user_settings.py::load": {
-   "new": {
-    "checks": 1,
-    "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S35 share this loader.",
-    "kind": "bytes",
-    "test": "test_shared_settings_byte_cap_rejects_valid_json_one_byte_over"
-   },
+   "new": null,
    "old": {
     "checks": 1,
     "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S35 share this loader.",
-    "kind": "bytes",
-    "test": "test_shared_settings_typed_bounds_and_no_import_io"
+    "test": "test_shared_settings_typed_bounds_and_no_import_io",
+    "kind": "bytes"
+   },
+   "moved_to": "user_settings.py::_read",
+   "moved_entry": {
+    "checks": 1,
+    "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S19b/S35 share this loader (S19b moved the read out of load into _read, unchanged).",
+    "test": "test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
+    "kind": "bytes"
    }
   },
   "bridge.py::_check_claude_init": {
