@@ -3,7 +3,9 @@
 New runs are refused when free space on the workspace root or on the state folder is below the larger of
 `disk_free_bytes` and `disk_free_percent` of that disk (defaults 2 GiB and 5%, owner decision 340). Memory pressure is
 only reported. All limits come from the one shared user-settings file (`user_settings`). A disk probe that fails
-refuses (fail safe: a run that might fill the disk is worse than a short pause). The VM disk is added in S19.
+refuses (fail safe: a run that might fill the disk is worse than a short pause). S19: the disk of CoCoLo's podman VM
+is a third disk under the same rule and the same settings (`vm=(machine name, probe)`; the probe returns
+(total, used, free) or raises; no VM, no row).
 
 Probes are injectable; nothing here touches the disk at import.
 """
@@ -28,7 +30,7 @@ disk_usage = shutil.disk_usage
 
 @dataclass(frozen=True)
 class DiskProblem:
-    label: str  # 'workspace' or 'state'
+    label: str  # 'workspace', 'state' or 'vm'
     path: str
     free: int | None
     total: int | None
@@ -69,17 +71,20 @@ def _check_folder(label, path, settings, usage):
     return None
 
 
-def problems(workspace_root, state_root, settings, usage=None) -> tuple:
+def problems(workspace_root, state_root, settings, usage=None, vm=None) -> tuple:
     usage = usage or disk_usage
     # The collector serves every project and knows no workspace root; each run's own root is checked at registration.
-    found = (None if workspace_root is None else _check_folder('workspace', Path(workspace_root), settings, usage),
-             _check_folder('state', Path(state_root), settings, usage))
+    found = [None if workspace_root is None else _check_folder('workspace', Path(workspace_root), settings, usage),
+             _check_folder('state', Path(state_root), settings, usage)]
+    if vm is not None:  # S19: (the machine's name, a probe returning (total, used, free))
+        name, probe = vm
+        found.append(_check_folder('vm', Path(name), settings, lambda _path: probe()))
     return tuple(p for p in found if p is not None)
 
 
 _LIMITS = 'Free some space, or change disk_free_bytes / disk_free_percent in user-settings.json (see docs/configuration.md).'
 _SHORT_LIMITS = 'Free space, or change disk_free_bytes or disk_free_percent in user-settings.json.'
-_NAMES = {'workspace': 'workspace folder', 'state': 'state folder'}
+_NAMES = {'workspace': 'workspace folder', 'state': 'state folder', 'vm': 'podman VM'}
 SETTINGS_TEXT = ('The file user-settings.json could not be read or has a value out of range; the default limits are in '
                  'force. Fix it (see docs/configuration.md).')
 
@@ -126,9 +131,9 @@ def _fits(text: str, characters: int, escaped: int) -> bool:
     return len(text) <= characters and _escaped(text) <= escaped
 
 
-def refusal(workspace_root, state_root, settings, usage=None) -> Refusal | None:
+def refusal(workspace_root, state_root, settings, usage=None, vm=None) -> Refusal | None:
     """None when new runs may start; else a plain reason naming each low folder, bounded for the client."""
-    found = problems(workspace_root, state_root, settings, usage)
+    found = problems(workspace_root, state_root, settings, usage, vm)
     if not found:
         return None
     limit = REFUSAL_PATH
@@ -183,18 +188,19 @@ class ResourceCheck(Check):
 
     name = CHECK_NAME
 
-    def __init__(self, workspace_root, state_root, *, settings: Callable | None = None, usage=None, memory=None):
+    def __init__(self, workspace_root, state_root, *, settings: Callable | None = None, usage=None, memory=None,
+                 vm=None):
         self.workspace_root = None if workspace_root is None else Path(workspace_root)
         self.state_root = Path(state_root)
         self._settings = settings or (lambda: user_settings.load(self.state_root))
-        self._usage, self._memory = usage, memory
+        self._usage, self._memory, self._vm = usage, memory, vm
 
     def run(self, context: CheckContext) -> Sequence[Finding]:
         settings = self._settings()
         found = []
         if settings.warning is not None:  # The shared loader fell back to the defaults: say so (review r1 MED).
             found.append(Finding(CHECK_NAME, 'machine', 'settings', 'reported', 'settings_invalid', SETTINGS_TEXT))
-        for problem in problems(self.workspace_root, self.state_root, settings, self._usage):
+        for problem in problems(self.workspace_root, self.state_root, settings, self._usage, self._vm):
             code = ('disk_unreadable_' if problem.unreadable else 'disk_low_') + problem.label
             found.append(Finding(CHECK_NAME, 'machine', problem.label, 'reported', code, finding_text(problem)))
         low = memory_pressure(settings, self._memory)

@@ -72,6 +72,15 @@ Requirements:
   fires with the service gone; it is set only when `podman version` shows a client and server of at least
   MIN_TIMEOUT_PODMAN_VERSION, and a launch that skips it says why in its checks ("timeout backstop").
 
+- C-VM / HM-5 / M3-32 (S19, docs/requirements/s19.md): on a Mac CoCoLo has a podman machine of its own (`cocolo`, or
+  `cocolo-` and a suffix; the owner's default machine is never used or touched). `machine_init_args` only BUILDS the init
+  command (the setup step asks the owner first; nothing here creates, stops, resets or removes a machine): exactly one
+  volume, the workspace root, and the chosen memory, CPUs and disk, none below the minimum. `inspect_machine` reads
+  the machine (`podman machine inspect`; its shares from `/proc/mounts` inside it) and `machine_refusal` turns what it
+  found into a plain refusal: not CoCoLo's, stopped, below the minimum, memory not as set, shares not exactly the root.
+  A runtime given a `machine_spec` makes that check before it creates anything. `machine_start` and `machine_disk_usage`
+  are the only other machine commands (start; a read-only `df`).
+
 The caller's duties (not done here): include every run whose identity it recorded in the live set
 it gives the sweep (a launch between its snapshot and the listing would otherwise be swept), keep
 the slot of any run whose stop is not "gone", and keep the seccomp profile file owner-only.
@@ -661,10 +670,182 @@ def _first_line(text: str) -> str:
     return "no message"
 
 
+# ------------------------------------------------------------------------------------------------
+# S19: CoCoLo's own podman machine (macOS)
+# ------------------------------------------------------------------------------------------------
+
+# The "smallest working" tier of RESEARCH-0.4.0-vm-sizing.md. ESTIMATES until measured on a second VM (needs the
+# owner's OK); this is the one place to correct them.
+MIN_MACHINE_MEMORY_MIB = 3072
+MIN_MACHINE_CPUS = 2
+MIN_MACHINE_DISK_GIB = 20
+MACHINE_TIMEOUT_SECONDS = 30.0
+MACHINE_START_TIMEOUT_SECONDS = 180.0
+_MACHINE_NAME = re.compile(r"cocolo(-[a-z0-9]{1,24})?")
+_SHARE_TYPES = ("virtiofs", "9p", "virtio_fs", "fuse.virtiofs", "vboxsf")
+_DF_FIELDS = 6
+
+
+@dataclass(frozen=True)
+class MachineSpec:
+    name: str
+    workspace_root: str
+    memory_mib: int
+    cpus: int
+    disk_gib: int
+
+
+@dataclass(frozen=True)
+class MachineState:
+    """What `podman machine inspect` said; `shares` is None while the machine is stopped (they cannot be read)."""
+
+    name: str
+    running: bool
+    memory_mib: int
+    cpus: int
+    disk_gib: int
+    shares: tuple[str, ...] | None
+
+
+def _root_problem(root: object) -> bool:
+    return (type(root) is not str or not _HOST_PATH.fullmatch(root) or "/../" in root + "/" or "//" in root
+            or root.rstrip("/").count("/") < 2)
+
+
+def machine_spec_refusal(spec: MachineSpec) -> Refusal | None:
+    """Why this machine setting cannot be used, in plain words, or None. Nothing is read or run."""
+    if type(spec.name) is not str or _MACHINE_NAME.fullmatch(spec.name) is None:
+        return Refusal("machine_not_cocolo", "CoCoLo only uses its own machine (named cocolo); your own machine is "
+                       "never used, started or changed by it")
+    if _root_problem(spec.workspace_root):
+        return Refusal("machine_spec", "the workspace root for the machine must be one folder of its own, not your "
+                       "home or a top folder, as an absolute path with no .. in it")
+    floors = (("memory", spec.memory_mib, MIN_MACHINE_MEMORY_MIB, "MiB"), ("CPUs", spec.cpus, MIN_MACHINE_CPUS, ""),
+              ("disk", spec.disk_gib, MIN_MACHINE_DISK_GIB, "GiB"))
+    low = [f"{word} {value} is below the minimum {floor} {unit}".replace("  ", " ").strip()
+           for word, value, floor, unit in floors if type(value) is not int or value < floor]
+    if low:
+        return Refusal("machine_below_minimum", "the machine is too small to run children: " + "; ".join(low))
+    return None
+
+
+def machine_init_args(spec: MachineSpec) -> list[str] | Refusal:
+    """The command that would create CoCoLo's machine, only built (the setup step runs it after the owner agrees):
+    one volume, the workspace root, and the chosen size. Created stopped; starting is the health check's job."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    return ["machine", "init", "--cpus", str(spec.cpus), "--memory", str(spec.memory_mib), "--disk-size",
+            str(spec.disk_gib), "--volume", f"{spec.workspace_root}:{spec.workspace_root}", spec.name]
+
+
+def _shares(text: str) -> tuple[str, ...]:
+    found = []
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 3:  # a mount line is "source target type options ..."; anything shorter is not one
+            continue
+        if fields[2] in _SHARE_TYPES:
+            found.append(fields[1])
+    return tuple(sorted(found))
+
+
+def inspect_machine(runner: PodmanRunner, spec: MachineSpec, host_files: HostFiles | None = None,
+                    timeout: float = MACHINE_TIMEOUT_SECONDS) -> MachineState | Refusal:
+    """Read CoCoLo's machine (a listing only). A Refusal when the setting is unusable, podman does not answer, or the
+    machine is missing or unreadable; podman's own words are never repeated."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    try:
+        result = _call_podman(runner, ["machine", "inspect", spec.name], timeout)
+    except _Refused as refused:
+        return refused.refusal
+    if result.returncode != 0 and "does not exist" in result.stderr.lower():
+        return Refusal("machine_missing", "CoCoLo's machine does not exist yet; run setup to create it (it asks first)")
+    try:
+        rows = json.loads(result.stdout or "[]") if result.returncode == 0 else None
+        row = rows[0]
+        resources = row["Resources"]
+        name, state = row["Name"], row["State"]
+        memory, cpus, disk = resources["Memory"], resources["CPUs"], resources["DiskSize"]
+        if (type(name) is not str or type(state) is not str
+                or any(type(value) is not int for value in (memory, cpus, disk))):
+            raise ValueError("shape")
+    except (ValueError, TypeError, KeyError, IndexError, RecursionError):
+        return Refusal("machine_unreadable", "podman's answer about CoCoLo's machine could not be read")
+    if name != spec.name:
+        return Refusal("machine_not_cocolo", "podman answered for a machine that is not CoCoLo's own; nothing was used")
+    running = state == "running"
+    shares = None
+    if running:
+        reader = host_files if host_files is not None else MachineHostFiles(runner, spec.name, timeout)
+        try:
+            shares = _shares(reader.read(["/proc/mounts"])["/proc/mounts"] or "")
+        except HostUnreadable:
+            return Refusal("machine_unreadable", "the shares of CoCoLo's machine could not be read")
+    return MachineState(name, running, memory, cpus, disk, shares)
+
+
+def machine_refusal(spec: MachineSpec, state: MachineState) -> Refusal | None:
+    """The plain reason new runs are refused on this machine, or None when it is as set and safe to use."""
+    if not state.running:
+        return Refusal("machine_stopped", "CoCoLo's machine is not running; it is started when no run is live")
+    low = [word for word, value, floor in (("memory", state.memory_mib, MIN_MACHINE_MEMORY_MIB),
+                                           ("CPUs", state.cpus, MIN_MACHINE_CPUS),
+                                           ("disk", state.disk_gib, MIN_MACHINE_DISK_GIB)) if value < floor]
+    if low:
+        return Refusal("machine_below_minimum", "CoCoLo's machine is too small to run children: its "
+                       + " and ".join(low) + " are below the minimum")
+    if state.memory_mib != spec.memory_mib:
+        return Refusal("machine_memory", f"CoCoLo's machine has {state.memory_mib} MiB of memory, not the "
+                       f"{spec.memory_mib} MiB it was set to")
+    if state.shares != (spec.workspace_root,):
+        return Refusal("machine_mounts", "CoCoLo's machine mounts something other than only the workspace root, so no "
+                       "run is started on it")
+    return None
+
+
+def machine_start(runner: PodmanRunner, spec: MachineSpec, timeout: float = MACHINE_START_TIMEOUT_SECONDS
+                  ) -> Refusal | None:
+    """Start CoCoLo's own machine (never any other); None when podman reports it started."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    try:
+        result = _call_podman(runner, ["machine", "start", spec.name], timeout)
+    except _Refused as refused:
+        return refused.refusal
+    if result.returncode != 0:
+        return Refusal("machine_start_failed", "podman could not start CoCoLo's machine (another machine may be "
+                       "running: only one runs at a time on a Mac)")
+    return None
+
+
+def machine_disk_usage(runner: PodmanRunner, name: str, timeout: float = MACHINE_TIMEOUT_SECONDS
+                       ) -> tuple[int, int, int]:
+    """(total, used, free) bytes of the machine's disk, read inside it (`df`, read only); OSError when unreadable."""
+    if type(name) is not str or _MACHINE_NAME.fullmatch(name) is None:
+        raise OSError("not CoCoLo's machine")
+    try:
+        result = _call_podman(runner, ["machine", "ssh", name, "df -P -B1 /var"], timeout)
+        if result.returncode != 0:
+            raise OSError("the machine did not answer")
+        fields = result.stdout.splitlines()[1].split()
+        total, used, free = (int(fields[1]), int(fields[2]), int(fields[3]))
+        if len(fields) != _DF_FIELDS:
+            raise ValueError("shape")
+    except _Refused:
+        raise OSError("podman did not answer") from None
+    except (ValueError, IndexError):
+        raise OSError("the disk reading was not readable") from None
+    return total, used, free
+
+
 class ContainerRuntime:
     def __init__(self, project_id: str, *, name_prefix: str = DEFAULT_NAME_PREFIX,
                  runner: PodmanRunner | None = None, host_files: HostFiles | None = None,
-                 machine: str | None = None, monotonic: Callable[[], float] = time.monotonic,
+                 machine: str | None = None, machine_spec: MachineSpec | None = None, monotonic: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep,
                  command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25):
         if not _ID.fullmatch(project_id or ""):
@@ -679,6 +860,11 @@ class ContainerRuntime:
         self.sleep = sleep
         self.command_timeout = command_timeout
         self.poll_seconds = poll_seconds
+        self.machine_spec = machine_spec  # S19: when set, a launch first checks CoCoLo's machine
+
+    def _machine_refusal(self) -> Refusal | None:
+        state = inspect_machine(self.runner, self.machine_spec, self.host_files, self.command_timeout)
+        return state if isinstance(state, Refusal) else machine_refusal(self.machine_spec, state)
 
     # -- identity (CS-1)
     def identity(self, run_id: str) -> ContainerIdentity:
@@ -789,6 +975,10 @@ class ContainerRuntime:
         if problems:
             return Refusal("invalid_spec", "the container request is invalid: " + "; ".join(problems))
         identity = self.identity(spec.run_id)
+        if self.machine_spec is not None:
+            refusal = self._machine_refusal()
+            if refusal is not None:
+                return refusal
         try:
             if spec.network is not None:
                 refusal = self._network_refusal(spec.network, identity)

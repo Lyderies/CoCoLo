@@ -123,7 +123,8 @@ read the run is also refused. The check happens before anything is recorded for 
 run; the open command then exits with an error that gives the reason. Low disks are also
 shown in the status warning list, and so is an invalid settings file (the open command's
 reply also carries `settings_warning` while the defaults are in force).
-The VM disk joins in S19. `memory_available_percent` (default 10, range 1-99)
+The same two limits apply to the disk of CoCoLo's podman virtual machine on a Mac (S19): below
+the larger of the two, new runs are refused and the status list says so (no new setting). `memory_available_percent` (default 10, range 1-99)
 only reports memory pressure in status; it never refuses a run. S35 will use
 `no_merge_warning_ms` (default 5,400,000 ms = 1.5 h, minimum 60,000 ms) for the
 no-merge warning. Integer limits have a maximum of 2^63-1

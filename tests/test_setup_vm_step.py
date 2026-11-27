@@ -1,0 +1,115 @@
+"""S19-5: setup's VM step is a pick-list that asks and never acts (SW-10, decision 85).
+
+Pure decisions: no process, no podman, no file. The plan the step returns is data that a later, separately
+consented step would run; nothing here runs it.
+"""
+
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+ORCHESTRATION = ROOT / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(1, str(ORCHESTRATION))
+
+from setup_wizard import steps  # noqa: E402
+from codex_agents import container_runtime as cr  # noqa: E402
+from test_framework import requirements  # noqa: E402
+
+WORKSPACES = "/mnt/cocolo-workspaces"
+
+
+class VmStepTests(unittest.TestCase):
+    __why_not_scenario__ = "Pure decisions over given values; no podman, process or file."
+
+    def forbid_running(self):
+        def boom(*args, **kwargs):
+            raise AssertionError("the VM step ran something")
+        stack = mock.patch.multiple(subprocess, run=boom, Popen=boom, call=boom, check_call=boom, check_output=boom)
+        stack.start()
+        self.addCleanup(stack.stop)
+        patch = mock.patch("os.system", boom)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @requirements("S19-5")
+    def test_on_a_mac_with_podman_and_no_cocolo_machine_it_asks_with_three_sizes_and_not_now(self):
+        self.forbid_running()
+        question = steps.vm_question("Darwin", "/opt/podman/bin/podman", ["podman-machine-default"])
+        self.assertEqual("ask", question.kind)
+        self.assertEqual(4, len(question.items))
+        self.assertTrue(question.items[-1].startswith("Not now"))
+        self.assertIn("Recommended", question.items[question.default])
+        text = " ".join(question.items) + question.explanation
+        for word in ("memory", "disk"):
+            self.assertIn(word, text)
+        self.assertIn("your own", question.explanation.lower())  # the owner's machine is named as left alone
+        self.assertNotIn("Traceback", text)
+
+    @requirements("S19-5")
+    def test_asking_gives_no_plan_and_a_choice_gives_exactly_the_init_command(self):
+        self.forbid_running()
+        question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
+        # Choosing nothing yet: the question holds no command anywhere.
+        self.assertFalse([value for value in vars(question).values() if isinstance(value, (tuple, list))
+                          and value and isinstance(value[0], tuple)])
+        not_now = steps.vm_plan(question, len(question.items) - 1, WORKSPACES)
+        self.assertIsNone(not_now.argv)
+        self.assertIn("read-only", not_now.note)
+        chosen = steps.vm_plan(question, question.default, WORKSPACES)
+        self.assertEqual("machine", chosen.argv[0])
+        self.assertEqual("init", chosen.argv[1])
+        self.assertNotIn("--now", chosen.argv)  # created stopped; starting is the health check's job
+
+    @requirements("S19-5")
+    def test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum(self):
+        question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
+        for index, size in enumerate(steps.VM_SIZES):
+            plan = steps.vm_plan(question, index, WORKSPACES)
+            spec = cr.MachineSpec(name="cocolo", workspace_root=WORKSPACES, memory_mib=size.memory_mib,
+                                  cpus=size.cpus, disk_gib=size.disk_gib)
+            self.assertEqual(list(cr.machine_init_args(spec)), list(plan.argv), size.key)
+        smallest = steps.VM_SIZES[0]
+        self.assertEqual((cr.MIN_MACHINE_MEMORY_MIB, cr.MIN_MACHINE_CPUS, cr.MIN_MACHINE_DISK_GIB),
+                         (smallest.memory_mib, smallest.cpus, smallest.disk_gib))
+
+    @requirements("S19-5")
+    def test_an_unsafe_workspace_folder_gives_no_plan(self):
+        question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
+        for bad in ("/", "/Users", "relative", ""):
+            with self.assertRaises(steps.ChoiceError):
+                steps.vm_plan(question, 1, bad)
+
+    @requirements("S19-5")
+    def test_an_existing_cocolo_machine_is_kept(self):
+        question = steps.vm_question("Darwin", "/opt/podman/bin/podman", ["podman-machine-default", "cocolo"])
+        self.assertEqual("keep", question.kind)
+        self.assertEqual([], list(question.items))
+        self.assertIsNone(steps.vm_plan(question, 0, WORKSPACES).argv)
+
+    @requirements("S19-5")
+    def test_no_question_without_podman_or_off_a_mac_and_the_reason_is_plain(self):
+        missing = steps.vm_question("Darwin", None, [])
+        self.assertEqual("skip", missing.kind)
+        self.assertIn("podman is not installed", missing.explanation)
+        self.assertIn("read-only", missing.explanation)
+        linux = steps.vm_question("Linux", "/usr/bin/podman", [])
+        self.assertEqual("skip", linux.kind)
+        self.assertIn("no virtual machine", linux.explanation)
+        for question in (missing, linux):
+            self.assertEqual([], list(question.items))
+            self.assertIsNone(steps.vm_plan(question, 0, WORKSPACES).argv)
+
+    @requirements("S19-5")
+    def test_a_choice_outside_the_list_is_refused(self):
+        question = steps.vm_question("Darwin", "/opt/podman/bin/podman", [])
+        for bad in (-1, len(question.items), 99):
+            with self.assertRaises(steps.ChoiceError):
+                steps.vm_plan(question, bad, WORKSPACES)
+
+
+if __name__ == "__main__":
+    unittest.main()

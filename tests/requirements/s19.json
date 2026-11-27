@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/s19.md",
+ "requirements": [
+  {"id": "S19-1", "source": "tests/requirements/s19.json#S19-1", "statement": "CoCoLo's machine mounts exactly the workspace root; a machine whose shares differ refuses new runs."},
+  {"id": "S19-2", "source": "tests/requirements/s19.json#S19-2", "statement": "The machine's memory is as set; a machine with another memory size refuses new runs."},
+  {"id": "S19-3", "source": "tests/requirements/s19.json#S19-3", "statement": "A machine that is not CoCoLo's own (the default machine) is refused and never touched."},
+  {"id": "S19-4", "source": "tests/requirements/s19.json#S19-4", "statement": "A machine size below the minimum is refused with a plain reason, for a plan and for an existing machine."},
+  {"id": "S19-5", "source": "tests/requirements/s19.json#S19-5", "statement": "Setup's VM step is a pick-list that asks and never acts; only a chosen size gives the plan."},
+  {"id": "S19-6", "source": "tests/requirements/s19.json#S19-6", "statement": "A stopped CoCoLo machine with no run live is started by the health check and reported fixed."},
+  {"id": "S19-7", "source": "tests/requirements/s19.json#S19-7", "statement": "A stopped machine with a run live is reported and not started."},
+  {"id": "S19-8", "source": "tests/requirements/s19.json#S19-8", "statement": "The health check reports a missing machine, an unreachable podman and an extra mount and creates nothing; containers off make no podman call."},
+  {"id": "S19-9", "source": "tests/requirements/s19.json#S19-9", "statement": "Only inspect, start and read-only ssh reads are issued; never init, rm, stop, reset or set."},
+  {"id": "S19-10", "source": "tests/requirements/s19.json#S19-10", "statement": "Free space on the VM disk below the Q1 floor refuses new runs and is reported; equal and above allow; unreadable refuses."}
+ ]
+}

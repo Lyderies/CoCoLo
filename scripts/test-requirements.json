@@ -4640,6 +4640,112 @@
   "source": "tests/requirements/s15.json#S15-RS8-SETTLEMENT",
   "statement": "RS-8 / B0-6: lease, reservation, open-binding and result-custody settlement rows recover across pre-settlement stops, cuts before and after release, and lost post-commit replies, with stable replay and baseline live capacity."
  },
+ "S19-1": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_exactly_the_root_mounted_is_accepted",
+   "codex:tests.test_container_machine.MachineCheckTests.test_an_extra_or_missing_share_refuses_runs_and_creates_no_container",
+   "codex:tests.test_container_machine.MachineInitTests.test_a_root_that_is_the_home_or_unsafe_is_refused",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_plan_mounts_exactly_the_workspace_root",
+   "codex:tests.test_health_vm.ReportTests.test_an_extra_mount_is_reported_and_says_runs_are_refused"
+  ],
+  "source": "tests/requirements/s19.json#S19-1",
+  "statement": "CoCoLo's machine mounts exactly the workspace root; a machine whose shares differ refuses new runs."
+ },
+ "S19-10": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_the_vm_disk_probe_reads_total_used_and_free",
+   "codex:tests.test_health_resources.VmDiskTests.test_an_unreadable_vm_disk_refuses_and_says_so_without_the_system_words",
+   "codex:tests.test_health_resources.VmDiskTests.test_no_vm_means_no_vm_row",
+   "codex:tests.test_health_resources.VmDiskTests.test_the_health_check_reports_a_low_vm_disk",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_disk_just_below_equal_and_above_the_floor",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_floor_follows_the_user_settings",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_floor_is_the_larger_of_bytes_and_percent_on_the_vm_disk"
+  ],
+  "source": "tests/requirements/s19.json#S19-10",
+  "statement": "Free space on the VM disk below the Q1 floor refuses new runs and is reported; equal and above allow; unreadable refuses."
+ },
+ "S19-2": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_that_is_as_set_lets_the_launch_go_on",
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_another_memory_size_refuses_runs",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_plan_carries_the_memory_as_set",
+   "codex:tests.test_health_vm.ReportTests.test_a_memory_size_other_than_set_is_reported"
+  ],
+  "source": "tests/requirements/s19.json#S19-2",
+  "statement": "The machine's memory is as set; a machine with another memory size refuses new runs."
+ },
+ "S19-3": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_launch_against_the_default_machine_is_refused_before_anything_is_read",
+   "codex:tests.test_container_machine.MachineCheckTests.test_inspect_never_trusts_a_machine_answer_for_another_name",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_default_machine_and_other_names_are_refused",
+   "codex:tests.test_health_vm.ReportTests.test_a_machine_that_is_not_cocolos_is_never_touched"
+  ],
+  "source": "tests/requirements/s19.json#S19-3",
+  "statement": "A machine that is not CoCoLo's own (the default machine) is refused and never touched."
+ },
+ "S19-4": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_an_existing_machine_below_the_minimum_refuses_runs",
+   "codex:tests.test_container_machine.MachineInitTests.test_a_size_below_the_minimum_is_refused_with_a_plain_reason",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_minimum_is_the_smallest_working_tier"
+  ],
+  "source": "tests/requirements/s19.json#S19-4",
+  "statement": "A machine size below the minimum is refused with a plain reason, for a plan and for an existing machine."
+ },
+ "S19-5": {
+  "checks": [
+   "root:test_setup_vm_step.VmStepTests.test_a_choice_outside_the_list_is_refused",
+   "root:test_setup_vm_step.VmStepTests.test_an_existing_cocolo_machine_is_kept",
+   "root:test_setup_vm_step.VmStepTests.test_an_unsafe_workspace_folder_gives_no_plan",
+   "root:test_setup_vm_step.VmStepTests.test_asking_gives_no_plan_and_a_choice_gives_exactly_the_init_command",
+   "root:test_setup_vm_step.VmStepTests.test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum",
+   "root:test_setup_vm_step.VmStepTests.test_no_question_without_podman_or_off_a_mac_and_the_reason_is_plain",
+   "root:test_setup_vm_step.VmStepTests.test_on_a_mac_with_podman_and_no_cocolo_machine_it_asks_with_three_sizes_and_not_now"
+  ],
+  "source": "tests/requirements/s19.json#S19-5",
+  "statement": "Setup's VM step is a pick-list that asks and never acts; only a chosen size gives the plan."
+ },
+ "S19-6": {
+  "checks": [
+   "codex:tests.test_health_vm.JournalLiveTests.test_no_journal_entry_and_no_projects_folder_is_no_live_run",
+   "codex:tests.test_health_vm.StartTests.test_a_start_that_fails_is_reported_and_tried_again_next_pass",
+   "codex:tests.test_health_vm.StartTests.test_a_stopped_machine_with_no_run_live_is_started"
+  ],
+  "source": "tests/requirements/s19.json#S19-6",
+  "statement": "A stopped CoCoLo machine with no run live is started by the health check and reported fixed."
+ },
+ "S19-7": {
+  "checks": [
+   "codex:tests.test_health_vm.JournalLiveTests.test_a_container_entry_in_a_project_journal_is_a_live_run",
+   "codex:tests.test_health_vm.StartTests.test_a_live_run_that_cannot_be_told_counts_as_live",
+   "codex:tests.test_health_vm.StartTests.test_a_stopped_machine_with_a_run_live_is_reported_and_not_started"
+  ],
+  "source": "tests/requirements/s19.json#S19-7",
+  "statement": "A stopped machine with a run live is reported and not started."
+ },
+ "S19-8": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_missing_machine_and_a_stopped_machine_are_plain_refusals",
+   "codex:tests.test_container_machine.MachineCheckTests.test_podman_not_answering_is_a_refusal_not_an_exception",
+   "codex:tests.test_health_vm.RegisterTests.test_register_adds_the_check_to_a_monitor",
+   "codex:tests.test_health_vm.ReportTests.test_a_check_that_is_cut_short_leaves_its_worker_and_is_never_doubled",
+   "codex:tests.test_health_vm.ReportTests.test_a_healthy_running_machine_reports_nothing",
+   "codex:tests.test_health_vm.ReportTests.test_a_missing_machine_is_reported_and_never_created",
+   "codex:tests.test_health_vm.ReportTests.test_no_machine_setting_means_no_podman_call",
+   "codex:tests.test_health_vm.ReportTests.test_podman_not_answering_is_reported"
+  ],
+  "source": "tests/requirements/s19.json#S19-8",
+  "statement": "The health check reports a missing machine, an unreachable podman and an extra mount and creates nothing; containers off make no podman call."
+ },
+ "S19-9": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_no_destructive_machine_command_is_ever_issued",
+   "codex:tests.test_health_vm.ReportTests.test_only_inspect_start_and_reads_are_ever_issued"
+  ],
+  "source": "tests/requirements/s19.json#S19-9",
+  "statement": "Only inspect, start and read-only ssh reads are issued; never init, rm, stop, reset or set."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
