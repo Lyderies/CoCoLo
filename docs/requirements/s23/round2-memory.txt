@@ -1,0 +1,5 @@
+MED-1 measured (decision 463), scripts/run_measurement.py, exit 0, 4.0 s wall, runner peak 130 MiB:
+candidate 1,700,000 B: patch 2,191,227 B, 0.871 s, peak RSS 91.33 MiB
+candidate 3,250,000 B: patch 4,188,956 B, 1.29 s, peak RSS 113.89 MiB
+candidate 3,260,000 B: refused patch_too_large, 1.284 s, peak RSS 129.84 MiB
+Budgets: 180 s wall, 192 MiB data, 384 MiB RSS.
