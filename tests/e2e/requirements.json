@@ -19,7 +19,11 @@
   "L15": "Project deletion",
   "API": "Core API (terminal plan TM0)",
   "TERM": "Terminal requirements testable at the core",
-  "L16": "Sole ledger owner under load (M4b E2/E3)"
+  "L16": "Sole ledger owner under load (M4b E2/E3)",
+  "L17": "Write child and landing chain",
+  "L18": "Owner edit during landing",
+  "L19": "Candidate pipeline",
+  "L20": "Conformance"
  },
  "requirements": [
   {
@@ -149,6 +153,15 @@
     "l6_1_child_calling_a_tool_the_run_does_not_allow_is_stopped_and_result_says_so",
     "l6_1_tool_the_client_denied_is_reported_in_the_result"
    ]
+  },
+  {
+   "id": "L6.3",
+   "flow": "L6",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "A write child (Claude first, then Codex) that tries to write outside its own workspace, read outside its export or use the network is stopped, and its result says so (L6.1 restated for write children).",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S21 (workspace) and S28 (in container), which turns this requirement green (SW-15, decision 447)."
   },
   {
    "id": "L6.2",
@@ -805,6 +818,87 @@
    "checks": [],
    "deferred": true,
    "reason": "Needs terminal: no terminal client exists in 0.8.60 to drive, so it cannot be shown to read through the API only. Decision 259."
+  },
+  {
+   "id": "L17.1",
+   "flow": "L17",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "A write child on each provider, Claude first then Codex, writes only its own workspace; the owner's project files are unchanged until landing.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S21 and S28, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L17.2",
+   "flow": "L17",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "After the builder, the chain runs security, tests, land (GA-19), each check in a fresh container on the same sealed, digest-bound candidate, none inside the builder's container.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S24, S25 and S28, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L17.3",
+   "flow": "L17",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "A candidate changed after sealing is refused by every check, and any step that refuses stops the landing with the project untouched.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S25 and S28, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L17.4",
+   "flow": "L17",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "A landing can be undone exactly (content and metadata equal to before), including after cancel or crash at each step, and nothing is left behind (staging, containers, workspaces).",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S28, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L18.1",
+   "flow": "L18",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "An owner edit made to a file while a landing is in progress is kept, not overwritten or lost (GA-18).",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S28, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L19.1",
+   "flow": "L19",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S39a, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L19.2",
+   "flow": "L19",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S39b, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L19.3",
+   "flow": "L19",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "Candidate pipeline P3: the pipeline's end state is recorded and the learning refusal (LEARNING_MOVED_ERROR) no longer applies.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S39c, which turns this requirement green (SW-15, decision 447)."
+  },
+  {
+   "id": "L20.1",
+   "flow": "L20",
+   "source": "PLAN-0.4.0-v2.md SW-15",
+   "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records.",
+   "checks": [],
+   "deferred": true,
+   "reason": "Not built yet: the check is added by plan step S40, which turns this requirement green (SW-15, decision 447)."
   }
  ]
 }
