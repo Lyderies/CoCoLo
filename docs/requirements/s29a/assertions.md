@@ -48,3 +48,43 @@ handshake); the round-2 fields `oom_kill_events`, `pids_current`, `pids_max_even
 - `scripts/test-timings.json` `root:test_linux_limits_probes` 1.0 -> 3.0 (measured; the handshake tests wait 1.3 s each).
 New: `ReviewRound3FalsePassTests` (the confirm's four counterexamples and variants), the capped-level RealEnv test, the
 no-handshake RealEnv test, memory probe kill-report and handshake tests, the linux-limits SHA-pin workflow test.
+
+## Round 4 (decision 472, FINAL; confirm r3 NOT-READY on 2e46f536): identity, not search; complete snapshots
+Reason for all: round 3's `find_capped` search, subtree sums and ancestor peak let a decoy subtree, a descendant OOM
+and a counter unreadable at the baseline pass (`red-round4.txt`). `CgroupEvidence` now carries the probe's identity
+(reported pid and cgroup, the host's NSpid and `/proc/<pid>/cgroup` path P) and two snapshots of the same own-files.
+Old -> new:
+- Fixtures: `memory_evidence`/`pids_evidence(path, limit, before{oom,oom_kill|max}, after, tasks_before,
+  tasks_saturated)` -> `memory_outcome`/`pids_outcome` over `memory_snapshots()`/`pids_snapshots()` (C memory.max /
+  pids.max == cap, P limit "max", C memory.events.local oom 0->1, P memory.events.local oom_kill 0->1, P pids.events
+  max 0->3, C pids.current 1->32, C cgroups ("container",), C procs (), P procs/tasks (1,) -> (1, children 2..32)).
+  ENFORCED values are the same verdicts ("enforced").
+- `test_S29a_1_memory_needs_progress_near_the_cap`: `mib 4` -> "enforced" (round 3) is KEPT, because the reviewer's
+  counterexample for it (`killed signal=9 mib=4` + 16 MiB descendant OOM + hierarchical events + stale 64 MiB ancestor
+  peak) now FAILS on cap-local evidence (`ReviewRound4FalsePassTests.test_S29a_1_a_descendant_oom_with_a_stale_ancestor_peak_is_not_a_memory_pass`
+  and `RealEnvLogicTests.test_S29a_1_real_env_descendant_oom_with_a_stale_ancestor_peak_is_unknown`): the scope's
+  local oom does not rise and P carries its own limit. The other rows keep their statuses (no rise is now "local oom
+  and oom_kill 0").
+- `test_S29a_2_pids_must_saturate_...`: table (current, rise, tasks before) -> (children forked, scope current, rise,
+  extra tasks). Row "2 existing + 30 forked = enforced" -> "probe + 31 forked = enforced"; an extra task in the probe's
+  cgroup is now an outsider ("unknown", new row). Below-cap, no-rise, past-cap rows keep their statuses.
+- `test_S29a_2_pids_forks_past_the_cap_are_unenforced`: `tasks_saturated=73` -> `after C pids.current=73`; "unenforced".
+- `ReviewRound3FalsePassTests` (round 3, same assertions, new construction): `limit=None` -> C memory.max None;
+  `after {oom 0, oom_kill 1}` -> C local oom 0; `path=parent`/`-other.scope` -> `probe=` those; `limit=2x` -> C
+  memory.max 2x; pids `tasks_before=2` -> outsiders in P tasks; `limit=64` -> C pids.max 64; `tasks_saturated=None` ->
+  P tasks None.
+- RealEnv: `..._through_a_live_handshake` now also asserts identity (C, P, pid 1, NSpid 1, "/"), P procs (1,), C
+  cgroups ("container",), usage source "sampled memory.current"; the parent's stale peak/counts are never read.
+  `test_S29a_1_the_capped_cgroup_is_the_level_that_carries_the_cap` (cap on crun's leaf passes) -> REMOVED, replaced by
+  `test_S29a_1_the_cap_may_sit_on_the_probes_own_cgroup` (one rule: the cap is on C; P is C or C's only child; a cap
+  on the leaf below C is now "unknown"). Pids handshake test: tasks by pid (P tasks (1,) -> (1, 2..32)), children
+  file, `P pids.events max` 0 -> 4.
+- `test_S29a_2_read_counter_sums_the_tree_and_reports_nothing_when_unreadable` -> REMOVED with `read_counter` (subtree
+  sums are no longer used anywhere); replaced by the snapshot tests (`read_value`, `read_key`, `members` via RealEnv).
+- Probe tests: handshake tests also assert `ready` is `pid=<pid> cgroup=<path>` and the pids probe writes its children's
+  pids (3 distinct); existing assertions kept.
+- `scripts/test-requirements.json`: the two removed checks above pruned by hand (the generator only adds).
+- `scripts/test-timings.json` `root:test_linux_limits_probes` 3.0 -> 4.0 (measured 3.9 s: the memory child sleeps
+  0.1 s per 4 MiB step so the host can sample memory.current).
+- `tests/test_check_identifiers.py`: no assertion changed; new `test_cgroup_local_event_files_are_allowed`
+  (`events.local` in `ALLOWED_HOSTNAMES`; a machine name ending in .local stays a hostname).
