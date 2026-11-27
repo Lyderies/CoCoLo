@@ -15,7 +15,7 @@ real LaunchJournal and confirms its lock remains held before and after removal.
 
 | Finding | Sub-ID | New tests (all red on base -> green) |
 |---|---|---|
-| MED-1 | S21-6a, S21-5a | held_driver_lock_removal; lock_proof_rejects_wrong_released_forked_and_changed_markers; staging_count_and_bytes_recover_past_limit; retained_bytes_and_unproven_wrappers_consume_capacity; completed_build_cannot_exceed_project_bytes |
+| MED-1 | S21-6a, S21-5a | held_driver_lock_removal; lock_proof_rejects_wrong_released_forked_and_changed_markers; staging_count_and_bytes_recover_past_limit; retained_bytes_and_unproven_wrappers_consume_capacity; completed_build_cannot_exceed_project_bytes; pre_build_reservation_alone_refuses_before_writing |
 | LOW-1 | S21-6b | parent_identity_swap_refused |
 | LOW-2 | S21-5b | owner_add_ignores_staging_and_marker_hides_root; git_add_never_stages_staging |
 | LOW-3 | S21-6c | marker_failure_and_deadline_retry; mid_build_deadline_and_partial_marker_are_retryable; deadline_retry_alone; retry_finishes_deferred_failed_build_cleanup |
@@ -190,3 +190,10 @@ and tests.test_health_containers (short TMPDIR, clean environment). At integrati
 refresh VERSION/digests in the primary release step and rerun tests.test_runtime_release.
 Regenerate catalogue twice and run root:test_generate_test_metadata before the
 primary full run. No owner decision needed; enabling writes remains S28.
+
+## Known behaviour before S28
+
+One planted symlink or foreign-owned file in `.cocolo/staging` blocks all further
+workspace preparation for that project (it fails closed and shows as
+`workspace_unavailable`). HM-2b reports it; the owner removes it. Revisit in S28,
+where a child writes into the workspace.

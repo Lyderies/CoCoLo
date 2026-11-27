@@ -104,6 +104,26 @@ class WorkspaceTests(unittest.TestCase):
         self.good(self.prepare(child_id='bytes-recovered'))
 
     @requirements('S21-5a')
+    def test_S21_5a_pre_build_reservation_alone_refuses_before_writing(self):
+        """S21-5a: the declared-size reservation, not the post-build check, refuses; nothing is written."""
+        module = workspace()
+        # The same build fits under this cap (proved below), but its reservation (3x sizes + overhead) does not.
+        with mock.patch.object(module, 'MAX_STAGING_BYTES', 70_000, create=True):
+            with mock.patch.object(module, '_materialize',
+                                   side_effect=AssertionError('nothing may be built')) as build:
+                over = self.prepare(child_id='reserve-only')
+            self.assertFalse(over.ok)
+            self.assertEqual('workspace_staging_full', over.reason)
+            build.assert_not_called()
+            staging = self.project / '.cocolo' / 'staging'
+            self.assertFalse((staging / 'reserve-only').exists())
+            self.assertEqual([], [p.name for p in staging.iterdir() if p.name != '.gitignore'])
+            admit = module._staging_admission
+            with mock.patch.object(module, '_staging_admission',
+                                   lambda parent, reserve, deadline, additional=1: admit(parent, 0, deadline, additional)):
+                self.good(self.prepare(child_id='reserve-fits'))  # without the reservation the build fits
+
+    @requirements('S21-5a')
     def test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity(self):
         module = workspace()
         with mock.patch.object(module, 'MAX_STAGING_BYTES', 110_000, create=True):
