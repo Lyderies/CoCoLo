@@ -1,0 +1,52 @@
+# S19b red evidence: the new tests run on 83f844b3's product files (the 10 changed product files checked out from 83f844b3, the new tests kept), then restored.
+
+## codex:tests.test_container_machine_wiring
+ERROR: test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman (tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman)
+KeyError: 'vm'
+ERROR: test_the_sweep_resolves_the_machine_at_each_pass (tests.test_container_machine_wiring.CollectorWiringTests.test_the_sweep_resolves_the_machine_at_each_pass)
+ValueError: the machine is not CoCoLo's own machine
+ERROR: test_with_the_switch_on_hm5_inspects_the_named_machine (tests.test_container_machine_wiring.CollectorWiringTests.test_with_the_switch_on_hm5_inspects_the_named_machine)
+AttributeError: module 'codex_agents.container_launch' has no attribute 'vm_spec'
+ERROR: test_a_launch_through_the_factory_checks_the_named_machine_first (tests.test_container_machine_wiring.LauncherTests.test_a_launch_through_the_factory_checks_the_named_machine_first)
+AttributeError: module 'codex_agents.container_launch' has no attribute 'machine_for'
+ERROR: test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none (tests.test_container_machine_wiring.LauncherTests.test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none)
+AttributeError: <module 'codex_agents.container_launch' from '~/Code/temp/cocolo-s19b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_launch.py'> does not have the attribute 'sys'
+ERROR: test_with_no_usable_machine_a_launch_refuses_before_any_podman_command (tests.test_container_machine_wiring.LauncherTests.test_with_no_usable_machine_a_launch_refuses_before_any_podman_command)
+AttributeError: <module 'codex_agents.container_launch' from '~/Code/temp/cocolo-s19b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_launch.py'> does not have the attribute 'sys'
+ERROR: test_an_unreadable_setting_or_an_unknown_state_folder_refuses (tests.test_container_machine_wiring.ResolverTests.test_an_unreadable_setting_or_an_unknown_state_folder_refuses)
+AttributeError: module 'codex_agents.container_launch' has no attribute 'machine_for'
+ERROR: test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly (tests.test_container_machine_wiring.ResolverTests.test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly)
+AttributeError: module 'codex_agents.container_launch' has no attribute 'machine_for'
+ERROR: test_the_configured_machine_is_used_on_any_system (tests.test_container_machine_wiring.ResolverTests.test_the_configured_machine_is_used_on_any_system)
+AttributeError: module 'codex_agents.container_launch' has no attribute 'machine_for'
+ERROR: test_a_file_without_the_machine_key_loads_as_before (tests.test_container_machine_wiring.StoredSettingTests.test_a_file_without_the_machine_key_loads_as_before)
+AttributeError: 'UserSettings' object has no attribute 'machine'
+ERROR: test_any_other_machine_shape_makes_the_whole_file_invalid (tests.test_container_machine_wiring.StoredSettingTests.test_any_other_machine_shape_makes_the_whole_file_invalid)
+AttributeError: 'UserSettings' object has no attribute 'machine'
+ERROR: test_store_creates_a_missing_file (tests.test_container_machine_wiring.StoredSettingTests.test_store_creates_a_missing_file)
+AttributeError: module 'codex_agents.user_settings' has no attribute 'store_machine'
+ERROR: test_store_keeps_every_other_key_and_writes_an_owner_only_file (tests.test_container_machine_wiring.StoredSettingTests.test_store_keeps_every_other_key_and_writes_an_owner_only_file)
+AttributeError: module 'codex_agents.user_settings' has no attribute 'store_machine'
+ERROR: test_store_refuses_and_leaves_the_file_as_it_was (tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_and_leaves_the_file_as_it_was)
+AttributeError: module 'codex_agents.user_settings' has no attribute 'StoreRefused'
+ERROR: test_the_name_rule_is_the_runtimes_own (tests.test_container_machine_wiring.StoredSettingTests.test_the_name_rule_is_the_runtimes_own)
+AttributeError: 'UserSettings' object has no attribute 'machine'
+ERROR: test_the_collectors_row_reports_a_low_or_unreadable_vm_disk (tests.test_container_machine_wiring.VmDiskTests.test_the_collectors_row_reports_a_low_or_unreadable_vm_disk)
+TypeError: cannot unpack non-iterable function object
+ERROR: test_the_vm_row_reads_the_named_machines_disk (tests.test_container_machine_wiring.VmDiskTests.test_the_vm_row_reads_the_named_machines_disk)
+AttributeError: module 'codex_agents.container_launch' has no attribute 'vm_disk'
+FAIL: test_the_collector_wires_its_checks_to_the_stored_machine (tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine)
+AssertionError: Lists differ: ['self_check', 'containers', 'workspaces', 'resources', 'vm'] != ['self_check', 'containers', 'workspaces', 'resources']
+FAIL: test_the_plan_shares_only_the_root_and_never_moves_the_default_connection (tests.test_container_machine_wiring.InitPlanTests.test_the_plan_shares_only_the_root_and_never_moves_the_default_connection)
+AssertionError: '--update-connection=false' not found in ['machine', 'init', '--cpus', '2', '--memory', '4096', '--disk-size', '30', '--volume', '<tmp>/base/ws:<tmp>/base/ws', 'cocolo']
+FAIL: test_the_factory_binds_the_runtime_and_the_watchdog_to_the_stored_machine (tests.test_container_machine_wiring.LauncherTests.test_the_factory_binds_the_runtime_and_the_watchdog_to_the_stored_machine)
+AssertionError: 'cocolo' != None
+FAIL: test_a_stored_machine_setting_loads_and_gives_the_runtimes_spec (tests.test_container_machine_wiring.StoredSettingTests.test_a_stored_machine_setting_loads_and_gives_the_runtimes_spec)
+AssertionError: 'The user settings could not be read; the default limits are in force.' is not None
+FAIL: test_the_driver_refuses_a_new_run_on_a_low_vm_disk (tests.test_container_machine_wiring.VmDiskTests.test_the_driver_refuses_a_new_run_on_a_low_vm_disk)
+AssertionError: HistoryError not raised
+Ran 22 tests in 0.154s
+FAILED (failures=5, errors=17)
+
+## root:test_setup_vm_flow (the module cannot import: effects has no VM step functions)
+AttributeError: module 'setup_wizard.effects' has no attribute 'machine_names'

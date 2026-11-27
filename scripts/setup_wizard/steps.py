@@ -879,5 +879,5 @@ def vm_plan(question: VmQuestion, index: int, workspace_root: str, workspace_bas
     root = vm_workspace_root(workspace_root, workspace_base)
     size = VM_SIZES[index]
     return VmPlan(("machine", "init", "--cpus", str(size.cpus), "--memory", str(size.memory_mib), "--disk-size",
-                   str(size.disk_gib), "--volume", f"{root}:{root}", VM_NAME),
+                   str(size.disk_gib), "--volume", f"{root}:{root}", "--update-connection=false", VM_NAME),
                   f"Creating CoCoLo's virtual machine ({size.label}).")

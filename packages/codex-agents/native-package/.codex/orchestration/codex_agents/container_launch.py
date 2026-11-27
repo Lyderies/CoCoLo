@@ -52,12 +52,15 @@ from dataclasses import dataclass, field
 import json
 import math
 import os
+from pathlib import Path
+import sys
 import threading
 import time
 
+from . import user_settings
 from .container_runtime import (DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
-                                PROJECT_LABEL, RUN_LABEL, ContainerLimits, ContainerRuntime, ContainerSpec, Refusal,
-                                SubprocessPodman)
+                                PROJECT_LABEL, RUN_LABEL, ContainerLimits, ContainerRuntime, ContainerSpec, MachineSpec,
+                                Refusal, SubprocessPodman, bind_to_machine, machine_disk_usage)
 from .launch_journal import CONTAINER_STOP_REASONS, JournalError, new_token
 from .process_tree import RUN_TAG_VARIABLE
 
@@ -89,12 +92,76 @@ def stop_retry_delay(failures):
 SETTINGS: ContainerLaunchConfig | None = None
 
 
-def launcher_for(project_id, journal, settings=None):
-    """The project service's launcher, or None while the switch is off."""
+# S19b-2: why no machine can be used. A container path given one of these issues no podman command at all.
+MACHINE_NOT_SET = Refusal('machine_not_set', "No machine is set for CoCoLo in user-settings.json, so no container "
+                          "was started. Run setup to create CoCoLo's own machine; your own podman machine is never "
+                          'used.')
+MACHINE_SETTING_UNREADABLE = Refusal('machine_setting_unreadable', 'user-settings.json could not be read, so '
+                                     "CoCoLo's machine is not known and no container was started. Fix the file (see "
+                                     'docs/configuration.md).')
+
+
+def machine_for(state_root, *, settings=None, system=None):
+    """S19b-2: the machine every container path uses. The stored MachineSpec; on a Mac with none stored, or when the
+    settings cannot be read (or the state folder is unknown), a Refusal; off a Mac with none stored, None (podman
+    runs children directly). Never podman's default machine. Read at each use, so a setting setup stores while a
+    service runs is used from its next use."""
+    if settings is None:
+        if state_root is None:
+            return MACHINE_SETTING_UNREADABLE
+        settings = user_settings.load(state_root)
+    if settings.warning is not None:
+        return MACHINE_SETTING_UNREADABLE
+    if settings.machine is not None:
+        return settings.machine.spec()
+    return MACHINE_NOT_SET if (sys.platform if system is None else system) == 'darwin' else None
+
+
+def journal_state_root(journal):
+    """The state folder of a project's launch journal (`<state>/projects/<id>/launches`), or None."""
+    directory = getattr(journal, 'directory', None)
+    if not isinstance(directory, Path) or directory.name != 'launches' or directory.parent.parent.name != 'projects':
+        return None
+    return directory.parent.parent.parent
+
+
+def runtime_for(project_id, machine, **options):
+    """S19b-2a: a ContainerRuntime for the resolver's answer: bound to the machine, unbound (off a Mac, none set),
+    or refusing every launch before podman."""
+    if isinstance(machine, Refusal):
+        return ContainerRuntime(project_id, unavailable=machine, **options)
+    if isinstance(machine, MachineSpec):
+        return ContainerRuntime(project_id, machine_spec=machine, **options)
+    return ContainerRuntime(project_id, **options)
+
+
+def launcher_for(project_id, journal, settings=None, *, machine=None):
+    """The project service's launcher, or None while the switch is off. S19b-2a: its runtime goes to the machine
+    of the journal's state folder (`machine_for`), never to podman's default machine."""
     config = SETTINGS if settings is None else settings
     if config is None:
         return None
-    return ContainerLauncher(ContainerRuntime(project_id, name_prefix=config.name_prefix), journal, config)
+    if machine is None:
+        machine = machine_for(journal_state_root(journal))
+    return ContainerLauncher(runtime_for(project_id, machine, name_prefix=config.name_prefix), journal, config)
+
+
+def vm_spec(state_root, *, switch=None):
+    """S19b-3: the machine HM-5 checks: the stored one while the container switch is on, else None (no podman)."""
+    if (SETTINGS if switch is None else switch()) is None:
+        return None
+    machine = machine_for(state_root)
+    return machine if isinstance(machine, MachineSpec) else None
+
+
+def vm_disk(state_root, *, switch=None, runner=None):
+    """S19b-3a: the VM row of the Q1 disk rule, (machine name, probe), while the switch is on and a machine is stored;
+    else None. The probe reads the named machine's own `df` (bound by name); it raises when unreadable."""
+    spec = vm_spec(state_root, switch=switch)
+    if spec is None:
+        return None
+    bound = bind_to_machine(runner if runner is not None else SubprocessPodman(), spec.name)
+    return spec.name, lambda: machine_disk_usage(bound, spec.name)
 
 
 class ContainerLaunchRefused(RuntimeError):

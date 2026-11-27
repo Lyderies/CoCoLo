@@ -46,7 +46,7 @@ import time
 
 from . import container_launch
 from .container_runtime import (DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, PROJECT_LABEL, RUN_LABEL,
-                                ContainerRuntime, Refusal, SubprocessPodman, bind_to_machine, list_runs)
+                                ContainerRuntime, MachineSpec, Refusal, SubprocessPodman, bind_to_machine, list_runs)
 from .health_monitor import MAX_TEXT, PROJECT_ID, SUBJECT, Check, Finding
 from .launch_journal import container_tokens
 
@@ -86,7 +86,8 @@ class ContainerCheck(Check):
                  sleep=time.sleep, machine=None):
         self.projects = Path(state_root) / 'projects'
         # S19 round 3: CoCoLo's machine (None: podman's own default, as before); when set, the listing, every stop
-        # and every cgroup read of the sweep go to that machine only (its value is wired in S19b).
+        # and every cgroup read of the sweep go to that machine only. S19b-2b: it may be a callable giving the
+        # resolver's answer at each pass (`container_launch.machine_for`: a MachineSpec, None, or a Refusal).
         self._machine = machine
         self._settings = settings if settings is not None else (lambda: container_launch.SETTINGS)
         self._runner, self._host_files = runner, host_files
@@ -145,9 +146,15 @@ class ContainerCheck(Check):
         return stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
 
     def _sweep(self, settings):
+        machine = self._machine() if callable(self._machine) else self._machine
+        if isinstance(machine, Refusal):  # S19b-2b: no usable machine: no podman command, never the default machine
+            return [Finding(CHECK_NAME, 'machine', 'podman', 'reported', 'container_machine_unavailable',
+                            _sentence('The container check did not list or stop any container: ' + machine.message))]
+        if isinstance(machine, MachineSpec):
+            machine = machine.name
         runner = self._runner if self._runner is not None else SubprocessPodman()
-        if self._machine is not None:
-            runner = bind_to_machine(runner, self._machine)
+        if machine is not None:
+            runner = bind_to_machine(runner, machine)
         rows = list_runs(runner)
         if isinstance(rows, Refusal):
             return [Finding(CHECK_NAME, 'machine', 'podman', 'reported', 'podman_unavailable',
@@ -182,7 +189,7 @@ class ContainerCheck(Check):
             if not due:
                 continue
             runtime = ContainerRuntime(project_id, name_prefix=prefix, runner=runner, host_files=self._host_files,
-                                       monotonic=self._monotonic, sleep=self._sleep, machine=self._machine)
+                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine)
             report = runtime.stop_orphans(due, live, grace_seconds=grace)
             findings.extend(self._finding(project_id, entry) for entry in report.entries)
         if waiting:

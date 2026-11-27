@@ -463,5 +463,7 @@
  "codex:tests.test_rsf_s3_resumable_account": "integration",
  "codex:tests.test_container_machine": "integration",
  "codex:tests.test_health_vm": "integration",
- "root:test_setup_vm_step": "unit"
+ "root:test_setup_vm_step": "unit",
+ "codex:tests.test_container_machine_wiring": "integration",
+ "root:test_setup_vm_flow": "unit"
 }

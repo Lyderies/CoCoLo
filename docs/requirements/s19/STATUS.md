@@ -19,7 +19,8 @@ Done (requirements docs/requirements/s19.md, tests/requirements/s19.json):
   dropping the new keyword: the old code planned the real home and launched on foreign/nested shares); see the
   round-2 report reviews/040-s19/RESULT-r2.md in the primary repo.
 
-S19b (DEFERRED by primary decision 448; BLOCKS S26 container enablement). Not built here:
+S19b (DEFERRED by primary decision 448; BLOCKS S26 container enablement). BUILT in S19b (docs/requirements/s19b.md,
+docs/requirements/s19b/STATUS.md); the list as it was deferred:
 - the collector registering health_vm (learning_store CollectorServer.__init__; test_health_containers wiring names),
 - the collector's VM-disk probe and status rows (machine_disk_usage feeding health_resources ResourceCheck(vm=...)),
 - the run driver passing the VM probe to health_resources.refusal(vm=...) (VM-disk refusal of a new run),
