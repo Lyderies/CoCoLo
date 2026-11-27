@@ -341,7 +341,7 @@ class FailureSummaryTests(unittest.TestCase):
                 self.assertNotIn("SECRET", message)
                 self.assertNotIn("user@example.invalid", message)
 
-    @requirements('SUW-5')
+    @requirements('SUW-5', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
     def test_SUW_5_the_unexpected_files_are_listed_and_no_installer_command_is_offered(self) -> None:
         reply = {"error": "/p/.codex/orchestration holds files the orchestrator does not install: "
                           "socket.py, Mixed.PYC and more; remove them and run ./setup.sh again"}

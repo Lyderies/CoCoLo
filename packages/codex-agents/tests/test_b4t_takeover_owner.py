@@ -1279,7 +1279,7 @@ class AmendmentA1Tests(unittest.TestCase):
 
 
 class SetupRerunCommandTests(unittest.TestCase):
-    @requirements('SUW-2', 'SUW-3')
+    @requirements('SUW-2', 'SUW-3', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
     def test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed(self):
         import shlex
         from codex_agents.takeover_journal import TakeoverJournal
@@ -1300,7 +1300,7 @@ class SetupRerunCommandTests(unittest.TestCase):
             command = notice.split('Run: ', 1)[1].rstrip('.')
             self.assertEqual(['./setup.sh', '--update', str(project)], shlex.split(command))
 
-    @requirements('SUW-3')
+    @requirements('SUW-3', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
     def test_every_bare_update_command_in_a_printed_message_gets_the_project_path(self):
         import shlex
         from codex_agents.setup_command import qualify
