@@ -18,7 +18,7 @@ def main():
     from codex_agents import patch_out, workspace
 
     with tempfile.TemporaryDirectory(dir=os.environ['MEASUREMENT_OUTPUT_DIR']) as folder:
-        project = Path(folder) / 'owner'
+        project = Path(os.path.realpath(folder)) / 'owner'
         project.mkdir()
         fixture_git(project, 'init', '-q')
         for index in range(4):
@@ -27,7 +27,7 @@ def main():
         fixture_git(project, 'commit', '-qm', '16 MiB base')
         base = fixture_git(project, 'rev-parse', 'HEAD').stdout.decode().strip()
         prepared = workspace.prepare_workspace(project_root=project, base_commit=base, child_id='measure',
-                         state_root=Path(folder) / 'state', project_id='prj_' + 'a' * 32,
+                         state_root=Path(os.path.realpath(folder)) / 'state', project_id='prj_' + 'a' * 32,
                          instance='b' * 32, executable=REAL_GIT)
         assert prepared.ok, repr(prepared)
         for size in (1_700_000, 3_250_000, 3_260_000):
