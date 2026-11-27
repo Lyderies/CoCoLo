@@ -74,6 +74,8 @@ import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+from .hardened_git import MAX_PATCH_BYTES
+
 ALLOW = "allow"
 REFUSE = "refuse"
 ESCALATE = "escalate"
@@ -88,7 +90,6 @@ RECOMMENDED_RECORD_READS = False
 RECOMMENDED_OWNER_WAIT_SECONDS = 600
 
 MAX_COMMAND_BYTES = 16 * 1024
-MAX_PATCH_BYTES = 8 * 1024 * 1024
 MAX_NESTING = 2
 RECORD_SUBJECT_LIMIT = 512
 
@@ -398,9 +399,9 @@ def build_policy(
 # Paths
 # --------------------------------------------------------------------------------------------
 
-_AGENT_DIRS = frozenset({".claude", ".codex"})
+_AGENT_DIRS = frozenset({".claude", ".codex", ".agents", ".gemini", ".cursor"})
 _AGENT_FILES = frozenset({".mcp.json", "claude.md", "claude.local.md", "agents.md",
-                          "agents.override.md"})
+                          "agents.override.md", "gemini.md"})
 _CONDITIONAL_NAMES = frozenset({
     ".gitattributes", ".lfsconfig", ".pre-commit-config.yaml", ".npmrc", ".yarnrc", ".yarnrc.yml",
     "conftest.py", "sitecustomize.py", "usercustomize.py", "noxfile.py",
@@ -431,8 +432,23 @@ _CONDITIONAL_EXACT_CASE = frozenset({"BUILD", "WORKSPACE"})
 _CONDITIONAL_PREFIXES = ("jest.config.", "vitest.config.", ".mocharc", "karma.conf.")
 _CONDITIONAL_SEQUENCES = ((".github",), (".gitlab",), (".circleci",), (".buildkite",), (".mvn",),
                           ("gradle", "wrapper"),
-                          (".devcontainer",), (".githooks",), (".husky",), (".agents",), (".vscode",),
+                          (".devcontainer",), (".githooks",), (".husky",), (".vscode",),
                           (".idea",), (".cargo", "config.toml"), (".cargo", "config"))
+# Decision 463: one shared data table of additional runs-code-later paths.
+# Each row is a basename, suffix, basename glob, or component sequence.
+_RUNS_CODE_LATER = (
+    ('sequence', ('.yarn', 'releases')), ('sequence', ('.yarn', 'plugins')),
+    ('name', '.pnp.cjs'), ('name', '.pnp.loader.mjs'),
+    ('sequence', ('.forgejo', 'workflows')), ('sequence', ('.gitea', 'workflows')),
+    ('sequence', ('.woodpecker',)), ('name', '.woodpecker.yml'), ('name', '.woodpecker.yaml'),
+    ('name', 'appveyor.yml'), ('name', '.appveyor.yml'), ('name', '.cirrus.yml'),
+    ('name', 'mise.toml'), ('name', '.mise.toml'), ('suffix', '.nix'), ('name', 'devbox.json'),
+    ('glob', 'docker-compose*.yml'), ('glob', 'docker-compose*.yaml'),
+    ('glob', 'compose*.yml'), ('glob', 'compose*.yaml'),
+    ('name', 'vagrantfile'), ('name', 'procfile'), ('sequence', ('.lefthook',)),
+    ('name', 'hatch_build.py'), ('suffix', '.cmake'), ('sequence', ('.zed', 'tasks.json')),
+    ('name', '.nvim.lua'), ('sequence', ('node_modules', '.bin')),
+)
 _TEST_DIRS = frozenset({"test", "tests", "__tests__", "spec", "specs"})
 _TEST_NAME = re.compile(r"^(test_.*\.py|.*_test\.[a-z0-9]+|.*\.(test|spec)\.[cm]?[jt]sx?|.*_spec\.rb)$")
 _DEPENDENCY_NAMES = frozenset({"package.json", "pyproject.toml", "pipfile", "setup.cfg",
@@ -466,8 +482,14 @@ def _conditional(rel: tuple[str, ...]) -> bool:
             or base.startswith(_CONDITIONAL_PREFIXES) or _CONDITIONAL_PATTERN.match(base)
             or rel[-1] in _CONDITIONAL_EXACT_CASE):
         return True
-    return any(keys[i:i + len(seq)] == seq for seq in _CONDITIONAL_SEQUENCES
-               for i in range(len(keys)))
+    return (any(keys[i:i + len(seq)] == seq for seq in _CONDITIONAL_SEQUENCES
+                for i in range(len(keys)))
+            or any((kind == 'name' and base == value)
+                   or (kind == 'suffix' and base.endswith(value))
+                   or (kind == 'glob' and fnmatch.fnmatchcase(base, value))
+                   or (kind == 'sequence' and any(keys[i:i + len(value)] == value
+                                                 for i in range(len(keys))))
+                   for kind, value in _RUNS_CODE_LATER))
 
 
 def _is_test(rel: tuple[str, ...]) -> bool:
@@ -480,7 +502,9 @@ def _holds_conditional(rel: tuple[str, ...]) -> bool:
 
     keys = tuple(_key(p) for p in rel)
     return any(len(keys) - i < len(seq) and seq[:len(keys) - i] == keys[i:]
-               for seq in _CONDITIONAL_SEQUENCES for i in range(len(keys)))
+               for seq in (*_CONDITIONAL_SEQUENCES,
+                           *(value for kind, value in _RUNS_CODE_LATER if kind == 'sequence'))
+               for i in range(len(keys)))
 
 
 def _is_dependency(rel: tuple[str, ...]) -> bool:

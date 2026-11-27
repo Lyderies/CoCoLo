@@ -7,26 +7,32 @@ The caller must establish writer quiescence before asserting stopped=True (S28).
 from __future__ import annotations
 
 import base64
+import binascii
 import contextlib
 import dataclasses
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
 import time
 import unicodedata
 import zlib
+from collections import Counter
 from pathlib import Path
 
 from . import gate_policy, hardened_git as hg, workspace as ws
 
 MAX_FILES = 2000
-MAX_FILE_BYTES = 4 * 1_048_576
+MAX_FILE_BYTES = ws.MAX_FILE_BYTES
 MAX_TOTAL_BYTES = 16 * 1_048_576
-MAX_PATCH_BYTES = 48 * 1_048_576
-MAX_ENVELOPE_BYTES = 68 * 1_048_576
+MAX_PATCH_BYTES = hg.MAX_PATCH_BYTES
+# Worst-case JSON path escaping is six bytes per input byte. The remaining
+# 256 bytes per file plus 4 KiB cover manifest fields and fixed custody fields.
+MAX_MANIFEST_BYTES = MAX_FILES * (6 * 4096 + 256) + 4096
+MAX_ENVELOPE_BYTES = 4 * ((MAX_PATCH_BYTES + 2) // 3) + MAX_MANIFEST_BYTES
 MAX_ENTRIES = 10_000
 MAX_DEPTH = 48
 MAX_PATH_BYTES = 4096
@@ -144,11 +150,11 @@ def _read_file(parent, name, info, max_file_bytes, remaining, deadline):
 
 def _scan_tree(root, verifier_inputs, max_files, max_file_bytes, max_total_bytes, deadline):
     files, spellings = {}, {}
-    total = visited = 0
+    total = visited = excluded_count = 0
     device = os.fstat(root).st_dev
 
     def walk(fd, prefix):
-        nonlocal total, visited
+        nonlocal total, visited, excluded_count
         before = os.fstat(fd)
         if before.st_dev != device or not stat.S_ISDIR(before.st_mode) or before.st_uid != os.geteuid():
             _unsafe()
@@ -158,6 +164,9 @@ def _scan_tree(root, verifier_inputs, max_files, max_file_bytes, max_total_bytes
                 parts = prefix + (entry.name,)
                 # Recognize metadata before any open/stat: even poisoned gitfiles are ignored.
                 if _excluded(parts, verifier_inputs):
+                    excluded_count += 1
+                    if excluded_count > MAX_ENTRIES:
+                        _large()
                     continue
                 path = '/'.join(parts)
                 _parts(path)
@@ -291,38 +300,90 @@ def _blob_oid(data, algorithm):
     return hashlib.new(algorithm, b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
 
 
-def _scan_secret(path, *contents):
-    # Reuse the runtime scanner, including its host secret-value matching. Latin-1
-    # preserves ASCII credentials embedded in arbitrary binary bytes; UTF-8 covers text.
-    from .bridge import scrub_child_answer
-    for data in (path.encode('utf-8'), *contents):
-        for text in (data.decode('utf-8', 'replace'), data.decode('latin1')):
-            if scrub_child_answer(text, os.environ)[1]:
-                raise _Stop('patch_secret', 'The extracted change contains a credential; remove it before trying again.')
+# Decode one layer of bounded quoted literals, never recursive decompression.
+_ENCODED_LITERAL = re.compile(rb"([\"'])([A-Za-z0-9+/_=-]{32,65536})\1")
 
 
-def _policy(path, old, new):
+def _secret_matches(data):
+    # Reuse runtime credential patterns and host-value rules. Assignment matches
+    # are narrowed to complete literal values to avoid treating calls/prose as keys.
+    from . import bridge
+    views = Counter()
+    for text in {data.decode('utf-8', 'replace'), data.decode('latin1')}:
+        found = Counter()
+        for name, value in os.environ.items():
+            if len(value) >= 8 and bridge._SECRET_NAME.search(name):
+                for form in {value, json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]}:
+                    if form:
+                        found[('host', form)] += text.count(form)
+        for pattern in bridge._SECRET_PATTERNS:
+            found.update(('pattern', match.group()) for match in pattern.finditer(text))
+        for match in bridge._SECRET_ASSIGNMENT.finditer(text):
+            prefix = match.group(1)
+            value = match.group()[len(prefix):]
+            tail = text[match.end():]
+            if prefix.endswith(('"', "'")):
+                complete = tail.startswith(prefix[-1])
+            else:
+                complete = not tail or tail.startswith(('\n', '\r', ',', ';', '}', ' #'))
+            if complete and re.fullmatch(r'[A-Za-z0-9_+/=.-]{6,}', value):
+                found[('assignment', value)] += 1
+        views |= found  # Alternate text decodings must not double-count a match.
+    return views
+
+
+def _secret_inventory(data):
+    found = _secret_matches(data)
+    for match in _ENCODED_LITERAL.finditer(data):
+        literal = match.group(2)
+        decoded = set()
+        if len(literal) % 2 == 0 and re.fullmatch(rb'[0-9a-fA-F]+', literal):
+            decoded.add(bytes.fromhex(literal.decode('ascii')))
+        try:
+            decoded.add(base64.b64decode(literal, altchars=b'-_', validate=True))
+        except (ValueError, binascii.Error):
+            pass
+        for value in decoded:
+            found.update(_secret_matches(value))
+    return found
+
+
+def _scan_secret(path, old, new, *, added_path=False):
+    if (_secret_inventory(new) - _secret_inventory(old)
+            or (added_path and _secret_matches(path.encode('utf-8')))):
+        raise _Stop('patch_secret', 'The extracted change contains a credential; remove it before trying again.')
+
+
+def _policy(path, old, new, allowlist):
     parts = _parts(path)
     denied = gate_policy._deny_class(parts)
     # .cocolo is project configuration here; client configuration stays denied.
     if denied == 'write_agent_config':
         raise _Stop('patch_agent_config', 'Protected client settings cannot be imported from a child workspace.')
-    if denied in ('write_env', 'write_git'):
-        _unsafe()
+    if denied == 'write_env':
+        raise _Stop('patch_unsafe', 'Environment files (.env*) cannot be imported from a child workspace.')
+    if denied == 'write_git':
+        raise _Stop('patch_unsafe', 'Git settings (.gitmodules) cannot be imported from a child workspace.')
+    if any(_key(part).startswith('.cocolo-merge-') for part in parts):
+        raise _Stop('patch_unsafe', 'Reserved .cocolo-merge-* temporary names cannot be imported.')
     executable = (gate_policy._conditional(parts) or gate_policy._is_dependency(parts)
                   or any(value and (value[0].mode == '100755' or value[1].startswith(b'#!'))
                          for value in (old, new)))
-    if executable and path not in OWNER_EXECUTABLE_ALLOWLIST:
+    if executable and path not in allowlist:
         raise _Stop('patch_owner_list', 'This file can run code later and is absent from the owner executable allow-list.')
 
 
-def _literal(data):
+def _literal(data, max_bytes):
     """Git's literal binary patch encoding (zlib plus length-prefixed base85)."""
     compressed = zlib.compress(data)
     output = bytearray(b'literal ' + str(len(data)).encode() + b'\n')
+    if len(output) + 1 > max_bytes:
+        _large()
     for offset in range(0, len(compressed), 52):
         chunk = compressed[offset:offset + 52]
         size = len(chunk)
+        if len(output) + 5 * ((size + 3) // 4) + 3 > max_bytes:
+            _large()
         output.append(ord('A') + size - 1 if size <= 26 else ord('a') + size - 27)
         chunk += b'\0' * (-size % 4)
         for start in range(0, len(chunk), 4):
@@ -342,7 +403,7 @@ def _quote(path):
                            else ('\\%03o' % c).encode() for c in path.encode('utf-8')) + b'"'
 
 
-def _patch(base, candidate, algorithm, max_patch_bytes, deadline):
+def _patch(base, candidate, algorithm, max_patch_bytes, deadline, allowlist):
     output = bytearray()
     zeros = b'0' * (40 if algorithm == 'sha1' else 64)
     for path in sorted(base.keys() | candidate.keys(), key=lambda s: s.encode()):
@@ -350,9 +411,9 @@ def _patch(base, candidate, algorithm, max_patch_bytes, deadline):
         old, new = base.get(path), candidate.get(path)
         if old == new:
             continue
-        _policy(path, old, new)
+        _policy(path, old, new, allowlist)
         old_data, new_data = old[1] if old else b'', new[1] if new else b''
-        _scan_secret(path, old_data, new_data)
+        _scan_secret(path, old_data, new_data, added_path=old is None)
         output.extend(b'diff --git ' + _quote('a/' + path) + b' ' + _quote('b/' + path) + b'\n')
         if old is None:
             output.extend(b'new file mode ' + new[0].mode.encode() + b'\n')
@@ -367,7 +428,9 @@ def _patch(base, candidate, algorithm, max_patch_bytes, deadline):
             output.extend(b' ' + old[0].mode.encode())
         output.extend(b'\n')
         if old_data != new_data or old is None or new is None:
-            output.extend(b'GIT binary patch\n' + _literal(new_data) + _literal(old_data))
+            header = b'GIT binary patch\n'
+            output.extend(header)
+            output.extend(_literal(new_data, max_patch_bytes - len(output)))
         if len(output) > max_patch_bytes:
             _large()
     return bytes(output)
@@ -403,7 +466,8 @@ def extract_patch(workspace, *, project_root, base_commit, stopped=False, verifi
             return hg.Refusal('patch_workspace_unproven', 'The workspace does not belong to the trusted project.')
         if type(verifier_inputs) is not tuple or len(verifier_inputs) > MAX_FILES:
             _unsafe()
-        excluded = tuple(tuple(_key(p) for p in _parts(path)) for path in verifier_inputs)
+        excluded = tuple(sorted({tuple(_key(p) for p in _parts(path)) for path in verifier_inputs}))
+        allowlist = OWNER_EXECUTABLE_ALLOWLIST
         # Pin every ancestor, then retain descriptors through the whole extraction.
         with contextlib.ExitStack() as stack:
             def directory(parent, name):
@@ -438,11 +502,15 @@ def extract_patch(workspace, *, project_root, base_commit, stopped=False, verifi
                     or os.path.realpath(workspace.repo) != str(workspace.repo)):
                 _unsafe()
             _same(repo_before, os.lstat(workspace.repo))
-        patch = _patch(base, candidate, 'sha1' if len(base_commit) == 40 else 'sha256', max_patch_bytes, end)
+        patch = _patch(base, candidate, 'sha1' if len(base_commit) == 40 else 'sha256', max_patch_bytes, end, allowlist)
         manifest = tuple(candidate[path][0] for path in sorted(candidate, key=lambda s: s.encode()))
+        del base, candidate  # Raw file snapshots need not coexist with serialized copies.
         digest, patch_digest = _manifest_digest(manifest), hashlib.sha256(patch).hexdigest()
         base_digest = _manifest_digest(original)
-        envelope = _json({'format': 1, 'base_commit': base_commit, 'base_manifest_digest': base_digest,
+        envelope = _json({'format': 1, 'child_id': workspace.path.name,
+                          'workspace_identity': workspace.identity,
+                          'verifier_inputs_digest': hashlib.sha256(_json(['/'.join(p) for p in excluded])).hexdigest(),
+                          'allowlist_digest': hashlib.sha256(_json(sorted(allowlist))).hexdigest(), 'base_commit': base_commit, 'base_manifest_digest': base_digest,
                           'manifest': [dataclasses.asdict(entry) for entry in manifest], 'manifest_digest': digest,
                           'patch': base64.b64encode(patch).decode('ascii'), 'patch_digest': patch_digest})
         if len(envelope) > max_envelope_bytes:

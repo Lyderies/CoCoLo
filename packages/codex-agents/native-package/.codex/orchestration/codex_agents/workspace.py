@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import hardened_git as hg, health_workspaces as hw, host_paths
 
+MAX_FILE_BYTES = 4 * 1_048_576
 MAX_WORKSPACE_BYTES = 16 * 1_048_576
 MAX_WORKSPACE_FILES = 2000
 MAX_LISTING_BYTES = 4 * 1_048_576
@@ -241,7 +242,7 @@ def _snapshot(executable, project, listing, max_bytes, deadline):
         if size_call.returncode or size < 0:
             raise _Stop('workspace_tree_unsafe', 'A committed project file could not be read safely.')
         total += size
-        if total > max_bytes:
+        if size > MAX_FILE_BYTES or total > max_bytes:
             raise _Stop('workspace_too_large', 'The committed project files exceed the workspace byte limit.')
         blob = hg.run_hardened_git(executable, project, 'cat-file', 'blob', oid,
                                   max_output_bytes=max(1, size), deadline=deadline)

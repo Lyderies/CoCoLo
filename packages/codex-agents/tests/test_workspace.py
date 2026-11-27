@@ -67,6 +67,32 @@ class WorkspaceTests(unittest.TestCase):
         return {key: value for key, value in tree_map(self.project).items()
                 if key != '.cocolo/staging' and not key.startswith('.cocolo/staging/')}
 
+    @requirements('S23-4b')
+    def test_shared_extraction_file_cap_refuses_before_blob_read(self):
+        m = workspace()
+        from codex_agents import patch_out
+        self.assertEqual(patch_out.MAX_FILE_BYTES, m.MAX_FILE_BYTES)
+        target = self.project / 'large.bin'
+        target.write_bytes(b'x' * (m.MAX_FILE_BYTES + 1))
+        fixture_git(self.project, 'add', 'large.bin')
+        fixture_git(self.project, 'commit', '-qm', 'oversize fixture')
+        base = fixture_git(self.project, 'rev-parse', 'HEAD').stdout.decode().strip()
+        calls = []
+        original = m.hg.run_hardened_git
+        def observed(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+        with mock.patch.object(m.hg, 'run_hardened_git', side_effect=observed):
+            result = self.prepare(base_commit=base)
+        self.assertFalse(result.ok)
+        self.assertEqual('workspace_too_large', result.reason)
+        oid = fixture_git(self.project, 'rev-parse', 'HEAD:large.bin').stdout.decode().strip()
+        self.assertFalse(any('blob' in args and oid in args for args in calls))
+        target.write_bytes(b'x' * m.MAX_FILE_BYTES)
+        fixture_git(self.project, 'commit', '-qam', 'exact cap fixture')
+        base = fixture_git(self.project, 'rev-parse', 'HEAD').stdout.decode().strip()
+        self.good(self.prepare(base_commit=base))
+
     @requirements('S21-6a')
     def test_S21_6a_held_driver_lock_removal(self):
         from codex_agents.launch_journal import LaunchJournal, instance_stopped
