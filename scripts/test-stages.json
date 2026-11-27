@@ -463,5 +463,7 @@
  "codex:tests.test_rsf_s3_resumable_account": "integration",
  "codex:tests.test_verified_bytecode": "integration",
  "codex:tests.test_bytecode_update": "integration",
- "codex:tests.test_bytecode_takeover_native": "e2e"
+ "codex:tests.test_bytecode_takeover_native": "e2e",
+ "codex:tests.test_bytecode_takeover_native_active": "e2e",
+ "codex:tests.test_bytecode_takeover_native_security": "e2e"
 }

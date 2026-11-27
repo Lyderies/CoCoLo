@@ -51,3 +51,15 @@ CHANGELOG entry; catalogue regenerated twice (byte-identical), stale 0.8.74-floo
   fragments runs real installs and hosts in separate processes), test_verified_bytecode 6, test_bytecode_update 14.
   Open: takeover_native over its ceiling; install/upgrade within ceiling but above the 60% margin. A further cut needs a
   per-subprocess reuse, which would be a product trust path, so a test-only fixture needs the primary's decision.
+
+## 5. Decision 439 follow-up (no product hook to reuse a compiled folder across processes)
+
+- test_bytecode_takeover_native split by test (decision 423 precedent), tests and assertions moved verbatim: test_bytecode_takeover_native
+  (idle update, 46.9 s), test_bytecode_takeover_native_active (active provider child, 53.6 s), test_bytecode_takeover_native_security
+  (2 security tests, 3.3 s); shared helper class in tests/bytecode_takeover_native_support.py (no TestCase). Layers, stages, timings and
+  catalogue updated (old ids of the moved tests removed from scripts/test-requirements.json, regenerated twice, stable). Each part
+  fits 60 s but update/active leave little margin: one real wizard update is 46-54 s on its own.
+- Measured alone, --jobs 4 (job-seconds vs ceiling): test_setup_update 343.5 vs 275 (OVER; serial sum 325 s over 33 tests, the 25
+  that call installed() each pay a full real setup install plus an update, 6-20 s apiece), test_setup_straight 277.1 vs 293,
+  test_setup_wizard_direct 253.0 vs 282. A snapshot of installed() for reuse is not possible test-side: the project, HOME state and
+  install records carry the per-test temporary path, so it would need a product-side path rewrite. Stopped here per decision 439.

@@ -463,5 +463,7 @@
  "codex:tests.test_rsf_s3_resumable_account": "scenario",
  "codex:tests.test_verified_bytecode": "scenario",
  "codex:tests.test_bytecode_update": "scenario",
- "codex:tests.test_bytecode_takeover_native": "scenario"
+ "codex:tests.test_bytecode_takeover_native": "scenario",
+ "codex:tests.test_bytecode_takeover_native_active": "scenario",
+ "codex:tests.test_bytecode_takeover_native_security": "scenario"
 }
