@@ -45,6 +45,7 @@ class VerifiedBytecodeTests(unittest.TestCase):
         spec.loader.exec_module(module)
         module._scratch_base = lambda: self.root.parent  # S13H-S9 LOW-1: the run folder must lie in the private base
         module._location_problem = lambda root: None
+        module._run_layout = lambda parts: True  # S13H-S9d: these tests use their own folder names
         return module
 
     @requirements('S13H-S9', why_not_scenario=REASON)
@@ -687,7 +688,8 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
         runtime = target / '.codex/orchestration'
         runtime_bc = installer.bytecode_runtime
         with (mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(run)}),
-              mock.patch.object(runtime_bc, '_scratch_base', return_value=self.root.parent)):
+              mock.patch.object(runtime_bc, '_scratch_base', return_value=self.root.parent),
+              mock.patch.object(runtime_bc, '_run_layout', lambda parts: True)):  # S13H-S9d: own folder name
             installer.install(target, apply=True, **inputs)
             self.assertTrue(list(run.iterdir()), 'the setup run stored its fresh compiles')
             self.bc.remove(runtime)
@@ -704,6 +706,100 @@ sys.path.insert(0, str(root)); import sample; assert sample.VALUE == 77
                 installer.verify_bytecode(target)
             self.assertFalse(self.bc.folder(runtime).exists())
         self.assertFalse(runtime_bc._COMPILED, 'the proof leaves no memo behind')
+
+    @requirements('S13H-S9b', why_not_scenario=REASON)
+    def test_final_proof_fails_closed_on_an_unexpected_error(self):
+        from tests.test_installer import InstallerTests, installer, trust_hook_python
+        trust_hook_python(self)
+        fixture = InstallerTests()
+        target = fixture.target(self.tmp.name)
+        installer.install(target, apply=True, **fixture.project_inputs(self.tmp.name))
+        runtime = target / '.codex/orchestration'
+        self.assertTrue(self.bc.folder(runtime).exists())
+        with mock.patch.object(installer, '_bytecode_problem', side_effect=RuntimeError('disk exploded')):
+            with self.assertRaises(installer.InstallError) as caught:
+                installer.verify_bytecode(target)
+        message = str(caught.exception)
+        self.assertIn('check failed', message)
+        self.assertNotIn('Nothing unproven', message)
+        self.assertFalse(self.bc.folder(runtime).exists(), 'what could not be proven is removed')
+
+    @requirements('S13H-S9a', why_not_scenario=REASON)
+    def test_final_proof_still_proves_the_release_folder_when_nothing_was_installed(self):
+        import marshal
+        from tests.test_installer import InstallerTests, installer, trust_hook_python
+        trust_hook_python(self)
+        fixture = InstallerTests()
+        target = fixture.target(self.tmp.name)  # a failed first install left no manifest in the project
+        self.build()
+        entry = next(self.bc.folder(self.root).glob('*.pyc'))
+        good = entry.read_bytes()
+        entry.chmod(0o600)
+        entry.write_bytes(good[:16] + marshal.dumps(compile('VALUE = 666\n', str(self.root / 'sample.py'), 'exec')))
+        entry.chmod(0o400)
+        with (mock.patch.object(installer, 'ORCHESTRATION_ROOT', self.root),
+              mock.patch.object(installer.bytecode_runtime, '_location_problem', return_value=None)):
+            with self.assertRaisesRegex(installer.InstallError, 'release'):
+                installer.verify_bytecode(target)
+        self.assertFalse(self.bc.folder(self.root).exists(), 'the unproven release folder is removed')
+
+    @requirements('S13H-S9c', why_not_scenario=REASON)
+    def test_scratch_base_executes_attest_only_from_the_clone_layout(self):
+        marker = self.root / 'attest-ran'
+        stub = ('import pathlib\npathlib.Path(%r).write_text("ran")\ndef scratch_base():\n    return %r\n'
+                % (str(marker), str(self.root / 'base')))
+
+        def module_at(top, parts):
+            folder = top.joinpath(*parts)
+            folder.mkdir(parents=True)
+            (top / 'scripts').mkdir()
+            (top / 'scripts/attest.py').write_text(stub)
+            shutil.copy(ORCHESTRATION_ROOT / 'bytecode_runtime.py', folder / 'bytecode_runtime.py')
+            spec = importlib.util.spec_from_file_location('s13h_layout', folder / 'bytecode_runtime.py')
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        # An installed runtime or protected copy: five levels up is just some folder.
+        installed = module_at(self.root / 'a', ['b', 'c', 'p', '.codex', 'orchestration'])
+        self.assertIsNone(installed._scratch_base())
+        self.assertFalse(marker.exists(), 'attest.py outside a clone layout must never be executed')
+        clone = module_at(self.root / 'clone', ['packages', 'codex-agents', 'native-package', '.codex', 'orchestration'])
+        self.assertEqual(self.root / 'base', clone._scratch_base())
+        self.assertTrue(marker.exists())
+
+    @requirements('S13H-S9d', why_not_scenario=REASON)
+    def test_run_folder_must_have_exactly_the_setup_layout(self):
+        spec = importlib.util.spec_from_file_location('s13h_layout_run', ORCHESTRATION_ROOT / 'bytecode_runtime.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        base = self.root / 'private'
+        base.mkdir(mode=0o700)
+        module._scratch_base = lambda: base
+
+        def folder(*parts):
+            path = base.joinpath(*parts)
+            path.mkdir(parents=True, mode=0o700, exist_ok=True)
+            for ancestor in [path, *path.parents]:
+                if ancestor == base:
+                    break
+                ancestor.chmod(0o700)
+            return path
+
+        def opened(path):
+            module._RUN.clear()
+            with mock.patch.dict(os.environ, {'COCOLO_SETUP_COMPILED': str(path)}):
+                return module._run_folder()
+        self.assertIsNotNone(opened(folder('agent-orchestration-owner', 'setup-0123456789ab', 'compiled')))
+        for wrong in (('other', 'setup-0123456789ab', 'compiled'),
+                      ('agent-orchestration-owner', 'work-0123456789ab', 'compiled'),
+                      ('agent-orchestration-owner', 'setup-xyz', 'compiled'),
+                      ('agent-orchestration-owner', 'setup-0123456789ab', 'compiled-real'),
+                      ('agent-orchestration-owner', 'setup-0123456789ab', 'compiled', 'deeper'),
+                      ('compiled',)):
+            self.assertIsNone(opened(folder(*wrong)), wrong)
+        loose = folder('agent-orchestration-owner', 'setup-aaaaaaaaaaaa', 'compiled')
+        loose.parent.chmod(0o770)  # an intermediate folder others can write
+        self.assertIsNone(opened(loose))
 
     @requirements('S13H-2', 'S13H-3', why_not_scenario=REASON)
     def test_executable_install_cache_tamper_is_ignored_before_import(self):

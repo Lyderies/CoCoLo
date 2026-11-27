@@ -11,6 +11,7 @@ import json
 import marshal
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 
@@ -313,9 +314,13 @@ _RUN = {}
 
 
 def _scratch_base():
-    """The wizard's private area (attest.scratch_base) or None. Only a clone carries attest.py; an installed
-    runtime has none, so it never trusts a run folder (S13H-S9, LOW-1)."""
-    path = Path(__file__).resolve().parents[5] / 'scripts' / 'attest.py'
+    """The wizard's private area (attest.scratch_base) or None. Only a clone carries attest.py, and it is executed
+    only when this module lies in the clone layout (S13H-S9c); anywhere else (an installed runtime, a protected
+    copy) nothing is executed and no run folder is trusted."""
+    here = Path(__file__).resolve()
+    if here.parent.parts[-5:] != ('packages', 'codex-agents', 'native-package', '.codex', 'orchestration'):
+        return None
+    path = here.parents[5] / 'scripts' / 'attest.py'
     try:
         spec = importlib.util.spec_from_file_location('cocolo_attest_scratch', path)
         module = importlib.util.module_from_spec(spec)
@@ -323,6 +328,12 @@ def _scratch_base():
         return Path(module.scratch_base())
     except Exception:  # any failure: no trusted base, so no run folder
         return None
+
+
+def _run_layout(parts):
+    """S13H-S9d: the run folder is exactly <base>/agent-orchestration-owner/setup-<12 hex>/compiled."""
+    return (len(parts) == 3 and parts[0] == 'agent-orchestration-owner' and parts[2] == 'compiled'
+            and re.fullmatch(r'setup-[0-9a-f]{12}', parts[1]) is not None)
 
 
 def _run_folder():
@@ -345,7 +356,7 @@ def _run_folder():
             parts = os.path.normpath(path)[len(prefix) + 1:].split(os.sep)
             base = prefix
             break
-    if not parts or '' in parts or '..' in parts:
+    if not parts or '' in parts or '..' in parts or not _run_layout(parts):
         return None
     descriptor = None
     try:
@@ -354,9 +365,9 @@ def _run_folder():
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
             os.close(descriptor)
             descriptor = child
-        info = os.fstat(descriptor)
-        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-            raise OSError('untrusted run folder')
+            info = os.fstat(descriptor)  # every component below the base: this user's own, exactly 0700
+            if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                raise OSError('untrusted run folder')
     except OSError:
         if descriptor is not None:
             os.close(descriptor)
