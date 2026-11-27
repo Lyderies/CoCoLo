@@ -15,6 +15,8 @@ and nothing is recorded once the folder holds its limit of files or bytes.
 """
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 import hashlib
 import json
 import os
@@ -313,7 +315,7 @@ def recorder(provider, *, requested, effort, tools=()):
     ones made until the child has ended.
     """
     directory = _directory
-    if directory is None or provider not in {"claude", "codex"}:
+    if directory is None or provider not in CatalogueSet("providers"):
         return None
     try:
         if not _enabled(directory):

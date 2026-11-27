@@ -2,24 +2,6 @@
  "note": "Every count-based limit in the runtime: file::function -> checks, how what it counts ends, and its past-the-limit test. Maintained by hand; see test_lifetime_cap_guard.py.",
  "schema": 1,
  "sites": {
-  "admission_capture_content.py::pack_content": {
-   "checks": 1,
-   "ends": "Compression eligibility precondition: oversized values pass through untouched to the caller's header refusal. This is not an allocation/admission cap; original bytes remain caller-owned. S14a: per-record 64-KiB input/reconstruction ceilings; one bounded temporary record is released after capture or decode. No cumulative history or admission counter.",
-   "test": "test_packed_content_is_lossless_bounded_and_rejects_corruption",
-   "kind": "precondition"
-  },
-  "admission_capture_content.py::unpack_content": {
-   "checks": 4,
-   "ends": "S14a fix round: per-record 64-KiB ceiling and remaining 3x caller byte budget; stop streaming at the first excess byte before parsing that row. Temporary content ends with this snapshot decode; no cumulative admission counter.",
-   "test": "test_decoded_content_exact_limit_and_one_byte_over_streaming",
-   "kind": "bytes"
-  },
-  "recovery_report.py::recovery_pending": {
-   "checks": 1,
-   "ends": "B7b snapshot aggregation only, no admission/refusal cap: COUNT of open orchestrations blocked by execution holds; releasing the last execution hold clears the count, closing removes the orchestration. Pending identities are projected from live holds, sweep observations are replaced after each completed pass, and own-run observations are removed when recovery finishes.",
-   "test": "test_open_orchestrations_count_once_and_other_projects_never_leak",
-   "kind": "read_only"
-  },
   "account_api.py::__init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
@@ -88,6 +70,12 @@
    "checks": 1,
    "ends": "decision 47: a count per job of the new judgments of a ready yes whose inputs changed; it ends with the job (taken), and the job answers probe_replay_stale at the limit",
    "test": "test_H1_a_yes_whose_inputs_keep_changing_ends_in_a_named_refusal_not_a_loop",
+   "kind": "count"
+  },
+  "account_billing_jobs.py::_settle_ended": {
+   "checks": 2,
+   "ends": "S12 N3: three non-transient record failures per unknown job, then denial; busy SQL never consumes the budget. Failed denial retries without repeating exhausted record attempts. Settled jobs never retry. The counter ends with the job at account replacement.",
+   "test": "test_record_retry_limit_denies_once_and_later_passes_do_not_retry_records",
    "kind": "count"
   },
   "account_billing_jobs.py::submit": {
@@ -272,6 +260,122 @@
    "kind": "bytes",
    "test": "test_account_output_upgrade_gate_and_repair_receipt_quota_cross_limits"
   },
+  "account_takeover.py::takeover_report": {
+   "checks": 4,
+   "test": "test_past_the_reply_byte_budget_continues_on_the_next_page_and_old_senders_stay_refused",
+   "ends": "At most eight rows and 14 KiB per read-only diagnostic page, with a continuation offset. More projects/bytes continue on the next page, never refuse a run or release any custody. COUNT(*) supplies diagnostic totals only.",
+   "kind": "bytes"
+  },
+  "adapters/app_server.py::_response": {
+   "checks": 1,
+   "ends": "An actual pipe carries a valid app-server response at an exact byte ceiling and one byte past refuses output-too-large. A real file supplies proc-reader bytes through a path seam and crosses two bytes. A genuine payload vector validates at its byte length and refuses at length-1. No process-identity or signature-authority claim is made.",
+   "kind": "bytes",
+   "test": "test_pipe_response_proc_reader_and_signature_payload_cross_byte_limits"
+  },
+  "adapters/claude.py::_claude_agent_candidate": {
+   "checks": 1,
+   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+   "kind": "validation"
+  },
+  "adapters/claude.py::bridge__check_claude_init": {
+   "checks": 1,
+   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+   "kind": "validation"
+  },
+  "adapters/claude.py::bridge__client_diagnostics": {
+   "checks": 1,
+   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+   "kind": "validation"
+  },
+  "adapters/claude.py::on_frame": {
+   "checks": 1,
+   "ends": "A controlled runner adapter offers actual valid init and three rate-limit frames at a reduced event ceiling two: the real parser aborts at its ceiling and requests no extra frame. Two actual completed refusal Futures reach a reduced fence retry ceiling two, ending that service retry metadata without calling lease settlement. No process-cleanup or account-release proof is inferred.",
+   "kind": "count",
+   "test": "test_probe_event_counter_and_earlier_fence_refusals_reach_their_limits"
+  },
+  "adapters/claude.py::validate_launch_client": {
+   "checks": 1,
+   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+   "kind": "validation"
+  },
+  "adapters/claude_activity.py::_count": {
+   "checks": 1,
+   "ends": "Only tool calls in progress count; completion removes them. With limit 1 a second in-progress tool fails monitoring instead of silently forgetting the first.",
+   "test": "test_tools_in_progress_beyond_the_cap_are_a_monitoring_failure",
+   "kind": "count"
+  },
+  "adapters/claude_activity.py::_partial": {
+   "checks": 2,
+   "ends": "Real stream fragments are coalesced inside PARTIAL_ACTIVITY_SECONDS; time then reaches the interval and advances through five further intervals. New fragments count while repeated frames never become new activity. Stream partial state ends when its message completes.",
+   "kind": "time",
+   "test": "test_partial_fragments_of_the_requested_model_count_at_most_once_per_interval"
+  },
+  "adapters/claude_host.py::_settings": {
+   "checks": 1,
+   "ends": "Real regular files hold valid JSON at an exact reduced byte ceiling, one extra space refuses, then restoring exact bytes succeeds. Each opened file descriptor closes on every return/refusal.",
+   "kind": "bytes",
+   "test": "test_real_settings_and_exit_files_cross_exact_byte_limits"
+  },
+  "adapters/codex.py::bridge_run_codex": {
+   "checks": 1,
+   "ends": "An actual inert Codex answer over 600 bytes crosses reduced MAX_RESULT_BYTES=200. The bridge fences unparseable_result and keeps exactly 200 bytes with truncated=true; the answer buffer ends after the run.",
+   "kind": "bytes",
+   "test": "test_an_over_cap_answer_is_truncated_with_a_flag_not_skipped"
+  },
+  "adapters/codex_activity.py::observe": {
+   "checks": 2,
+   "ends": "O0c M5: only items in progress count; a completed item moves to a recent window of the same size whose oldest entry is dropped quietly",
+   "test": "test_a_long_run_of_completed_items_never_reaches_the_cap",
+   "kind": "count"
+  },
+  "adapters/session_guard.py::_day_folders": {
+   "checks": 1,
+   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+   "test": "test_day_scan_stops_at_two_of_three_real_days_and_can_scan_again",
+   "kind": "count"
+  },
+  "adapters/session_guard.py::_first_record": {
+   "checks": 1,
+   "ends": "Temporary first-record JSON bytes end on parser return/refusal. S15 stop witness: exact production 8-MiB JSON is accepted, but 8 MiB + 1 byte followed by newline is incorrectly accepted too; no product fix made.",
+   "kind": "bytes",
+   "test": "test_first_record_rejects_one_byte_past_its_real_byte_limit"
+  },
+  "adapters/session_guard.py::_last_turn_context": {
+   "checks": 1,
+   "ends": "The turn context lies beyond three million filler bytes at a one-million-byte tail ceiling; backwards scan refuses unknown shape. Per-file scan buffers end on return.",
+   "kind": "bytes",
+   "test": "test_the_last_turn_context_is_read_from_the_end_of_a_large_record"
+  },
+  "adapters/session_guard.py::_names": {
+   "checks": 1,
+   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+   "test": "test_folder_entry_scan_stops_with_more_real_entries_than_the_limit",
+   "kind": "count"
+  },
+  "adapters/session_guard.py::bound_projects": {
+   "checks": 1,
+   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+   "test": "test_setup_project_scan_stops_at_two_of_three_real_bindings",
+   "kind": "count"
+  },
+  "adapters/session_guard.py::scan_recent_sessions": {
+   "checks": 2,
+   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
+   "test": "test_recent_session_scan_reads_only_two_of_three_real_rollouts",
+   "kind": "count"
+  },
+  "admission_capture_content.py::pack_content": {
+   "checks": 1,
+   "ends": "Compression eligibility precondition: oversized values pass through untouched to the caller's header refusal. This is not an allocation/admission cap; original bytes remain caller-owned. S14a: per-record 64-KiB input/reconstruction ceilings; one bounded temporary record is released after capture or decode. No cumulative history or admission counter.",
+   "test": "test_packed_content_is_lossless_bounded_and_rejects_corruption",
+   "kind": "precondition"
+  },
+  "admission_capture_content.py::unpack_content": {
+   "checks": 4,
+   "ends": "S14a fix round: per-record 64-KiB ceiling and remaining 3x caller byte budget; stop streaming at the first excess byte before parsing that row. Temporary content ends with this snapshot decode; no cumulative admission counter.",
+   "test": "test_decoded_content_exact_limit_and_one_byte_over_streaming",
+   "kind": "bytes"
+  },
   "admission_input_decode.py::_preflight": {
    "checks": 3,
    "ends": "S14a fix round: retained input bytes and row counts apply to one detached snapshot only; expansion is measured once during decode under the remaining 3x caller byte budget. All quota state ends with that check, not a lifetime admission count.",
@@ -288,6 +392,12 @@
    "checks": 2,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "validation"
+  },
+  "admission_metadata.py::_evaluate_admission": {
+   "checks": 1,
+   "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
+   "kind": "time",
+   "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
   },
   "admission_metadata.py::_headroom_state": {
    "checks": 5,
@@ -306,12 +416,6 @@
    "ends": "usage-recheck (decision 134/225): not a count; compares the time left to a window's reset with USAGE_RECHECK_FAR_RESET_MS (1 h) to decide whether a re-check is due; nothing accumulates",
    "test": "test_a_far_reset_exhaustion_is_due_for_a_recheck_after_the_interval",
    "kind": "time"
-  },
-  "admission_metadata.py::evaluate_admission": {
-   "checks": 1,
-   "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
-   "kind": "time",
-   "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
   },
   "admission_metadata.py::evaluate_launch": {
    "checks": 1,
@@ -373,16 +477,6 @@
    "kind": "bytes",
    "test": "test_probe_record_and_result_values_cross_independent_byte_limits"
   },
-  "bridge.py::_check_claude_init": {
-   "checks": 1,
-   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
-   "kind": "validation"
-  },
-  "bridge.py::_client_diagnostics": {
-   "checks": 1,
-   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
-   "kind": "validation"
-  },
   "bridge.py::_keep_raw_answer": {
    "checks": 1,
    "ends": "VF-INV-a: a per-answer byte cap, nothing accumulates; a longer answer is scrubbed whole, then cut to the cap and flagged truncated, and the kept file is deleted with the worker-result retention (sweep_worker_results) or with the project",
@@ -412,17 +506,6 @@
    "kind": "bytes",
    "test": "test_invalid_exports_refuse_and_size_caps_precede_blob_reads"
   },
-  "bridge.py::dispatch": {
-   "checks": 1,
-   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
-   "kind": "validation"
-  },
-  "bridge.py::on_frame": {
-   "checks": 1,
-   "ends": "A controlled runner adapter offers actual valid init and three rate-limit frames at a reduced event ceiling two: the real parser aborts at its ceiling and requests no extra frame. Two actual completed refusal Futures reach a reduced fence retry ceiling two, ending that service retry metadata without calling lease settlement. No process-cleanup or account-release proof is inferred.",
-   "kind": "count",
-   "test": "test_probe_event_counter_and_earlier_fence_refusals_reach_their_limits"
-  },
   "bridge.py::place_worker_result": {
    "checks": 1,
    "ends": "Actual canonical result bytes write the original worker export at an exact reduced byte ceiling; one byte past refuses before creating any export input. The result client independently receives the actual oversized bytes and refuses history_invalid_input before looking up an endpoint.",
@@ -434,12 +517,6 @@
    "ends": "An actual complete child-output line is MAX_LINE_BYTES+1; line reader refuses it. Child stream bytes end on rejection and cleanup.",
    "kind": "bytes",
    "test": "test_line_cap_applies_to_complete_lines"
-  },
-  "bridge.py::run_codex": {
-   "checks": 1,
-   "ends": "An actual inert Codex answer over 600 bytes crosses reduced MAX_RESULT_BYTES=200. The bridge fences unparseable_result and keeps exactly 200 bytes with truncated=true; the answer buffer ends after the run.",
-   "kind": "bytes",
-   "test": "test_an_over_cap_answer_is_truncated_with_a_flag_not_skipped"
   },
   "bridge.py::scrub_child_answer": {
    "checks": 1,
@@ -453,11 +530,6 @@
    "test": "test_execution_and_bridge_slots_cross_limits_then_release_for_fresh_work"
   },
   "capacity_status_contracts.py::checked_capacity_status": {
-   "checks": 1,
-   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
-   "kind": "validation"
-  },
-  "catalog.py::_claude_agent_candidate": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "validation"
@@ -492,24 +564,6 @@
    "kind": "bytes",
    "test": "test_actual_storage_evidence_encoder_and_both_readers_cross_limits"
   },
-  "claude_activity.py::_count": {
-   "checks": 1,
-   "ends": "Only tool calls in progress count; completion removes them. With limit 1 a second in-progress tool fails monitoring instead of silently forgetting the first.",
-   "test": "test_tools_in_progress_beyond_the_cap_are_a_monitoring_failure",
-   "kind": "count"
-  },
-  "claude_activity.py::_partial": {
-   "checks": 2,
-   "ends": "Real stream fragments are coalesced inside PARTIAL_ACTIVITY_SECONDS; time then reaches the interval and advances through five further intervals. New fragments count while repeated frames never become new activity. Stream partial state ends when its message completes.",
-   "kind": "time",
-   "test": "test_partial_fragments_of_the_requested_model_count_at_most_once_per_interval"
-  },
-  "claude_host.py::_settings": {
-   "checks": 1,
-   "ends": "Real regular files hold valid JSON at an exact reduced byte ceiling, one extra space refuses, then restoring exact bytes succeeds. Each opened file descriptor closes on every return/refusal.",
-   "kind": "bytes",
-   "test": "test_real_settings_and_exit_files_cross_exact_byte_limits"
-  },
   "cleanup_contracts.py::encode_cleanup_evidence": {
    "checks": 1,
    "ends": "Genuine original writer-produced fixture values serialize/verify at their exact reduced byte ceiling, refuse when their own independent ceiling is one byte smaller, and succeed again afterward. Per-call buffers and captures end on return/refusal. This proves the byte boundary, not native caller authority.",
@@ -534,17 +588,17 @@
    "test": "test_limits_refuse_summary_without_touching_authoritative_payload",
    "kind": "count"
   },
+  "client_runtime.py::account_takeover_report_client": {
+   "checks": 0,
+   "test": "test_account_report_page_offsets_and_page_count_are_bounded",
+   "ends": "At most ceil(64/PAGE_SIZE)+1 pages; offsets must strictly increase; failure returns no diagnostic.",
+   "kind": "count"
+  },
   "client_runtime.py::record_codex_result_client": {
    "checks": 1,
    "ends": "Actual canonical result bytes write the original worker export at an exact reduced byte ceiling; one byte past refuses before creating any export input. The result client independently receives the actual oversized bytes and refuses history_invalid_input before looking up an endpoint.",
    "kind": "bytes",
    "test": "test_client_result_body_and_worker_export_cross_byte_limits_before_io"
-  },
-  "codex_activity.py::observe": {
-   "checks": 2,
-   "ends": "O0c M5: only items in progress count; a completed item moves to a recent window of the same size whose oldest entry is dropped quietly",
-   "test": "test_a_long_run_of_completed_items_never_reaches_the_cap",
-   "kind": "count"
   },
   "codex_preparation.py::_build": {
    "checks": 1,
@@ -937,11 +991,83 @@
    "test": "test_HM_1_8_more_orphans_than_one_pass_stops_wait_for_the_next_pass_and_are_all_removed",
    "kind": "count"
   },
-  "health_resources.py::finding_text": {
+  "health_holds.py::_legacy_deadline": {
+   "checks": 0,
+   "ends": "Consistency precondition: at most two indexed legacy intents decide ambiguity; no lifetime/admission population ceiling. Two matching retained intents prove ambiguity, so later matches cannot change the answer. The existing records_run index seeks the run, and the two-row evidence window is rebuilt for each check. Three matching rows still yield ambiguous, and removing two restores the single-intent answer.",
+   "test": "test_past_legacy_evidence_limit",
+   "kind": "precondition"
+  },
+  "health_holds.py::check_account": {
+   "checks": 2,
+   "ends": "HM-3 observation pages only, never admission limits. Each statement seeks its last key through an existing index, and exhaustion wraps. Deleted sources leave the set; later pages remain reachable. No retained-history count can refuse work.",
+   "test": "test_account_projects_past_page_limit",
+   "kind": "count"
+  },
+  "health_holds.py::execute": {
+   "checks": 2,
+   "ends": "HM-3 observation pages only, never admission limits. Each statement seeks its last key through an existing index, and exhaustion wraps. Deleted sources leave the set; later pages remain reachable. No retained-history count can refuse work.",
+   "test": "test_past_page_limit",
+   "kind": "count"
+  },
+  "health_holds.py::projects_page": {
    "checks": 1,
-   "ends": "S10 review r1 fix: a per-sentence text bound (the 240-character finding limit), not a count: each health pass builds the sentence anew and keeps nothing; a long path is shortened in the middle until the sentence fits with its guidance whole",
-   "test": "test_long_and_unprintable_paths_never_lose_the_reason",
+   "ends": "HM-3 observation pages only, never admission limits. Each statement seeks its last key through an existing index, and exhaustion wraps. Deleted sources leave the set; later pages remain reachable. No retained-history count can refuse work.",
+   "test": "test_account_projects_past_page_limit",
+   "kind": "count"
+  },
+  "health_ledger.py::_copy_slice": {
+   "checks": 0,
+   "ends": "Shared copy deadline, shortened under queue pressure to BUSY_COPY_SECONDS; inherited stub consumes time past that slice. A shared owner deadline bounds copying; a pending foreground queue reduces the copy quantum to 150 ms. Work resumes in later passes and uses spare time when idle.",
+   "test": "test_busy_queue_uses_shorter_slice_without_starving_copy",
+   "kind": "time"
+  },
+  "health_ledger.py::_load": {
+   "checks": 1,
+   "ends": "Per-store health metadata reads at most 1024 bytes plus the excess-byte probe; invalid metadata is reported and a new full check is scheduled. Observations and saved state for removed projects are pruned after a bounded registry scan.",
+   "test": "test_saved_state_past_byte_limit_is_reported_and_rechecked",
    "kind": "bytes"
+  },
+  "health_ledger.py::_progress": {
+   "checks": 0,
+   "ends": "Progress callbacks yield while their granted deadline is expired. Count increment is bookkeeping, not a count cap. Backup and quick/full copy VMs pause between grants. One copy worker and one scan worker per check; cleanup joins before deletion and gates the next job.",
+   "test": "test_full_scan_resumes_after_quantum",
+   "kind": "time"
+  },
+  "health_ledger.py::_retain": {
+   "checks": 1,
+   "ends": "The 32-store in-memory cache evicts old observations to bounded per-store metadata. Status loads the requested project independently, and registry traversal continues past the cache ceiling. Project metadata lives with that project and is deleted with it.",
+   "test": "test_past_observation_cache_limit_still_reports_old_project_status",
+   "kind": "count"
+  },
+  "health_ledger.py::_select": {
+   "checks": 0,
+   "ends": "Read-only indexed next-project lookup LIMIT 1 with a cursor; no project admission ceiling. One indexed project identity per pass, using a keyset cursor; registry exhaustion restarts the scan. Projects beyond the page are checked on later passes.",
+   "test": "test_project_enumeration_past_page",
+   "kind": "read_only"
+  },
+  "health_ledger.py::completion_findings": {
+   "checks": 1,
+   "ends": "The 24-hour completion clock raises a warning only. Completing the full copy check clears overdue; starting or pausing never does.",
+   "test": "test_daily_completion_boundaries",
+   "kind": "time"
+  },
+  "health_ledger.py::measure": {
+   "checks": 3,
+   "ends": "Report-only size/rate limits. Growth requires six hours; daily renewal keeps the older sample until its replacement matures, then discards it. Truncation or backward clock correction resets both samples; eviction/project pruning drops candidates. No admission or record is refused.",
+   "test": "test_sustained_growth_alarms_immediately_after_each_daily_renewal",
+   "kind": "time"
+  },
+  "health_ledger.py::step": {
+   "checks": 0,
+   "ends": "Deadline of one granted copy slice. COPY_PAGES is owned by the backup runner, not step; new expired-deadline row checks no grant. Each grant advances eight pages of the same Python backup VM, on one exclusive snapshot worker. Its read transaction pins the WAL snapshot across passes; WAL writers keep committing.",
+   "test": "test_reaudited_snapshot_step_with_an_expired_deadline_does_not_grant_work",
+   "kind": "time"
+  },
+  "health_ledger.py::visit": {
+   "checks": 1,
+   "ends": "A full copy is scheduled before the daily deadline; one active copy continues across slices until complete. No project is excluded by database size or age.",
+   "test": "test_incomplete_copy_does_not_complete_full_check",
+   "kind": "time"
   },
   "health_monitor.py::__post_init__": {
    "checks": 1,
@@ -967,9 +1093,69 @@
    "test": "test_HM_0_5_the_built_in_self_check_is_quiet_on_a_healthy_collector_and_reports_a_late_pass",
    "kind": "time"
   },
+  "health_resources.py::finding_text": {
+   "checks": 1,
+   "ends": "S10 review r1 fix: a per-sentence text bound (the 240-character finding limit), not a count: each health pass builds the sentence anew and keeps nothing; a long path is shortened in the middle until the sentence fits with its guidance whole",
+   "test": "test_long_and_unprintable_paths_never_lose_the_reason",
+   "kind": "bytes"
+  },
+  "health_workspaces.py::_finish": {
+   "checks": 1,
+   "ends": "HM-2a: MAX_MARKER_BYTES is a size check on the owner marker read once more just before it is removed (to put it back if the folder's rmdir fails); not a count, nothing is kept",
+   "test": "test_reaudited_workspace_finish_checks_marker_bytes_before_unlink",
+   "kind": "bytes"
+  },
+  "health_workspaces.py::_listing": {
+   "checks": 1,
+   "ends": "HM-2a: MAX_ENTRIES_SCANNED and MAX_FOLDERS_LISTED bound what one pass reads of the scratch container: every entry read counts, and the time share is checked every _LISTING_DEADLINE_EVERY entries; the listing a pass stopped in is kept (one open listing of the pinned container, closed when it ends, when the container at that path is another folder, on an error, or by close()) and the next pass goes on with it, so entries past the cap are reached at later passes and a pass never reads more than the cap",
+   "test": "test_HM2A_6_a_cursor_deep_in_a_huge_folder_stays_within_the_cap_and_progresses",
+   "kind": "count"
+  },
+  "health_workspaces.py::_owner": {
+   "checks": 1,
+   "ends": "HM-2a: MAX_MARKER_BYTES is a size check on one owner marker read (not a count); a larger file is not a marker, so its folder is only reported",
+   "test": "test_HM2A_1_an_oversized_marker_is_not_owner_proof",
+   "kind": "bytes"
+  },
+  "health_workspaces.py::_pass": {
+   "checks": 4,
+   "ends": "HM-2a: MAX_REMOVALS_PER_PASS counts removals in one pass only (it starts again at 0 every pass; the folders left over are reported as waiting and removed at the next pass, and a folder that is removed leaves the listing); PENDING_REPORT_PASSES is a number of passes a folder is pending, kept only for folders pending now and dropped when the driver removes the folder; MIN_ORPHAN_AGE_SECONDS (twice) is an age, not a count, and never alone allows a removal (the owner's free lock does)",
+   "test": "test_HM2A_6_more_orphans_than_one_pass_removes_wait_and_all_go",
+   "kind": "count"
+  },
+  "health_workspaces.py::_records": {
+   "checks": 2,
+   "ends": "HM-2a: MAX_RECORD_ITEMS (items, repeats included) and MAX_RECORD_PATHS (distinct paths, counted after deduplication) bound what a record reader may hand back in one pass; past either the set is incomplete, nothing is removed and the pass says so; nothing is stored between passes",
+   "test": "test_HM2A_7_a_reader_handing_back_more_items_than_the_check_reads_is_incomplete",
+   "kind": "count"
+  },
+  "health_workspaces.py::_remove_tree": {
+   "checks": 1,
+   "ends": "HM-2a: MAX_REMOVAL_DEPTH bounds how deep the descriptor remover goes (one descriptor per level); a folder deeper than that is reported as not removed at every pass and left for a person (it keeps its marker); nothing is counted across passes",
+   "test": "test_HM2A_6_a_folder_deeper_than_the_remover_goes_is_reported_and_kept",
+   "kind": "count"
+  },
+  "health_workspaces.py::read": {
+   "checks": 4,
+   "ends": "HM-2a: MAX_ENTRIES_SCANNED (entries of the projects folder), MAX_JOURNAL_PROJECTS, MAX_JOURNAL_NAMES (names in launch folders) and MAX_JOURNAL_ENTRIES bound one read of the launch journals, each counted while listing; past any of them the live set is reported as incomplete and nothing is removed that pass; journals are pruned by the driver (settled entries end after their tombstone time) and the count is taken afresh at every pass",
+   "test": "test_HM2A_7_a_projects_folder_longer_than_the_reader_scans_is_incomplete",
+   "kind": "count"
+  },
+  "health_workspaces.py::spent": {
+   "checks": 1,
+   "ends": "HM-2a: MAX_REMOVAL_ENTRIES_PER_PASS counts entries removed in one pass only (a new budget every pass); a folder not finished keeps its owner marker (removed last) and its removal goes on at the next pass",
+   "test": "test_HM2A_6_removal_inside_one_folder_stops_at_its_entry_limit_and_resumes",
+   "kind": "count"
+  },
   "history_api.py::__init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+   "kind": "validation"
+  },
+  "history_api.py::_validate_result": {
+   "checks": 0,
+   "ends": "Wire scalar diagnostics validation (0..64), not a stored/admission population; explicit 65 rejection remains evidence. PREPCLEAN-3: optional run_slots.cleanup_pending and run_slots.cleanup_unlocated share the existing 0..64 diagnostic wire range; no stored record or admission limit changes. The bound plus one (65), bool, negative and noninteger values are refused; observed retirement makes the diagnostics zero.",
+   "test": "test_PREPCLEAN_3_capacity_transport_warning_and_clear",
    "kind": "validation"
   },
   "history_api.py::decode_history_request": {
@@ -1001,6 +1187,18 @@
    "ends": "Forty actual terminal commits exceed a wire delivery-page byte ceiling. The actual history service trims its list until the full newline-inclusive envelope fits and keyset continuation returns every delivery exactly once.",
    "kind": "bytes",
    "test": "test_terminal_replay_receipt_binding_and_wire_paging_are_bounded"
+  },
+  "hold_migration.py::__init__": {
+   "checks": 2,
+   "ends": "Temporary migration batching only; a batch of at most 64 source rows advances the durable cursor and ends at commit; progress is removed on validated publication.",
+   "test": "test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "kind": "count"
+  },
+  "hold_migration.py::batches": {
+   "checks": 2,
+   "ends": "Temporary migration batching only; a batch of at most 64 source rows advances the durable cursor and ends at commit; progress is removed on validated publication.",
+   "test": "test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "kind": "count"
   },
   "holds_report_contracts.py::checked_holds_report": {
    "checks": 1,
@@ -1127,6 +1325,12 @@
    "kind": "count",
    "test": "test_provider_model_and_helper_arrays_cross_reduced_limits"
   },
+  "learning_contracts.py::validate_retention_summary": {
+   "checks": 1,
+   "ends": "Stored summaries have at most 32 represented records, the maintenance page bound. This is a record shape bound, never admission or accumulated history. Keep the stored-reader bound even if the live page shrinks.",
+   "test": "test_summary_contract_is_closed_and_old_vocabulary_remains_readable",
+   "kind": "validation"
+  },
   "learning_cycle_core.py::_snapshot": {
    "checks": 2,
    "ends": "O0c P7: the cycle and case review read the retention window (learning_cycle_core.LEARNING_RETENTION_MS, 90 days, one constant, owner-changeable); unpromoted cases and candidates past it are removed by the project service's cleanup pass (project_learning_owner.purge_old_learning, bounded batches); promoted policy and anything a live record names are kept",
@@ -1241,6 +1445,18 @@
    "kind": "bytes",
    "test": "test_rows_and_bytes_use_keyset_pages_without_losing_unconsumed_rows"
   },
+  "learning_store.py::<module>": {
+   "checks": 1,
+   "ends": "RS-E E2c-2: START_CLAIM_SQL / START_CLAIM_AFTER_SQL read at most one claim batch (64) of due rows per locked step; a full batch is followed by the next one at once (review round 1, HIGH 1), from the starter's cursor, and a claimed row leaves the set until its attempt ends",
+   "test": "test_E2c_3_a_collector_drains_1000_due_projects_within_60_seconds_and_starts_no_later",
+   "kind": "count"
+  },
+  "learning_store.py::__init__": {
+   "checks": 1,
+   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16\u219217 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
+   "test": "test_schema16_registration_gate_waits_for_writer_then_upgrades_without_record_consent",
+   "kind": "validation"
+  },
   "learning_store.py::_accept_project_terminal": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
@@ -1319,6 +1535,12 @@
    "kind": "bytes",
    "test": "test_collector_binding_population_and_request_bytes_cross_real_limits"
   },
+  "learning_store.py::_health_refresh_for": {
+   "checks": 1,
+   "ends": "Outstanding health refreshes: one per project root, at most MAX_PUBLISHED_PROJECT_HEALTH; each entry is pruned once its refresh is handled, which the owner always acknowledges (refused or run). Past the bound a cold read answers the existing ledger_busy.",
+   "test": "test_review_outstanding_health_refreshes_are_bounded_and_end_when_handled",
+   "kind": "count"
+  },
   "learning_store.py::_holds_account_restrictions_locked": {
    "checks": 5,
    "ends": "A genuine paid-usage run record blocks deletion at current owner time even when the caller offers a later time. At owner time beyond the one-day horizon plus one millisecond deletion succeeds; restriction evidence no longer blocks the account.",
@@ -1348,6 +1570,12 @@
    "kind": "bytes",
    "test": "test_backup_plan_worker_artifact_and_account_check_receipts_cross_limits"
   },
+  "learning_store.py::_published_project": {
+   "checks": 1,
+   "ends": "an age comparison (a publication older than PUBLISHED_HEALTH_MAX_AGE_MS is refreshed first); counts nothing; BOUNDED",
+   "test": "test_review_published_health_counts_a_run_slot_that_passed_its_deadline_since_publication",
+   "kind": "time"
+  },
   "learning_store.py::_read_worker_result_locked": {
    "checks": 1,
    "ends": "The actual owner file writer refuses canonical result bytes beyond a reduced ceiling and writes them after restoration. A metadata adapter supplies that original writer path/digest to the actual file reader, which reads exact bytes and refuses one byte past. This is genuine file/byte evidence, not a registered outcome or native-authority claim.",
@@ -1364,6 +1592,12 @@
    "ends": "More than one genuine pending account binding expires; repeated actual hold-release calls limited to one release exactly one each and drain to zero. Three genuine unconsumed QA receipts and companion requests exceed a purge batch one; real retention purges all groups without leaving companions.",
    "kind": "count",
    "test": "test_account_binding_sweep_and_project_qa_purge_drain_past_batch_one"
+  },
+  "learning_store.py::_retention_detail": {
+   "checks": 0,
+   "ends": "Read-only indexed membership lookup; bounded query is nested read, no outer historical population ceiling remains. Historical lookup seeks one proven, typed summary member under the existing 2048-callback/25-ms read budget. Missing IDs stay not found; a budget refusal propagates without inventing membership. The connection-local index rebuilds from permanent summaries.",
+   "test": "test_typed_history_and_years_of_summaries_use_indexed_membership",
+   "kind": "read_only"
   },
   "learning_store.py::_schema_behind": {
    "checks": 1,
@@ -1447,6 +1681,12 @@
    "test": "test_one_expire_call_drains_a_backlog_of_1501_events",
    "kind": "count"
   },
+  "learning_store.py::ingestion_freshness": {
+   "checks": 1,
+   "ends": "moved from ingestion_snapshot (review 040-e1bw-r1): the hook freshness age comparison; counts nothing; BOUNDED",
+   "test": "test_review_published_health_ages_an_idle_project_at_read_time",
+   "kind": "time"
+  },
   "learning_store.py::ingestion_snapshot": {
    "checks": 3,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
@@ -1482,10 +1722,28 @@
    "kind": "count",
    "test": "test_RS_A_G4_the_legacy_open_cap_admits_by_the_count_the_status_reports"
   },
+  "learning_store.py::outstanding_starts": {
+   "checks": 1,
+   "ends": "RS-E E2c-10: one page of at most 64 outstanding claims per read; the stranded pass reads page after page from its cursor, and a claim leaves the set once released or ended",
+   "test": "test_E2c_10_the_stranded_pass_reaches_every_claim_past_one_page",
+   "kind": "count"
+  },
   "learning_store.py::prepare_upgrade_reconciliation": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "read_only"
+  },
+  "learning_store.py::probation_starts": {
+   "checks": 1,
+   "ends": "RS-E E2c-4 (review round 1, HIGH 4): one page of at most 64 kept probations per read; the starter's pass reads page after page from its cursor, and a probation leaves the set once its host served it out or ended",
+   "test": "test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page",
+   "kind": "count"
+  },
+  "learning_store.py::publish_health": {
+   "checks": 1,
+   "ends": "Published health is a working set of eight snapshots. The oldest publication is evicted when a new project enters; durable registrations and admission are never capped.",
+   "test": "test_published_health_evicts_past_project_limit",
+   "kind": "count"
   },
   "learning_store.py::record_claude_rate_limit_event": {
    "checks": 2,
@@ -1508,6 +1766,36 @@
    "checks": 1,
    "ends": "O0c P8: the legacy ledger cycle reads outcomes of the retention window and the cases and candidates of it plus the kept ones; the collector sweep (learning_store.sweep_learning_retention, bounded batches, only projects whose learning has not moved to the project store) removes unpromoted, unreferenced cases and candidates past it; outcomes still go by the owner's learning-expire",
    "test": "test_P8_the_collector_sweep_removes_unpromoted_cases_and_candidates_past_the_retention",
+   "kind": "count"
+  },
+  "learning_store.py::wake_reconcile_candidates": {
+   "checks": 1,
+   "ends": "RS-E E2a-9: a page of at most 64 unknown, not yet due projects per read; the next read resumes after the last one returned, and a project leaves the set once marked due or published clean_stop",
+   "test": "test_E2a_9_a_newer_publication_is_not_overwritten_and_serving_projects_are_skipped",
+   "kind": "count"
+  },
+  "learning_store.py::wake_reconcile_page": {
+   "checks": 1,
+   "ends": "RS-E E2a-9 (review round 1): at most 64 project rows examined per locked read; the pass continues from its cursor page by page, so every project is reached however many there are",
+   "test": "test_E2a_9_reconcile_reaches_every_project_past_one_page",
+   "kind": "count"
+  },
+  "ledger_owner_queue.py::__post_init__": {
+   "checks": 5,
+   "ends": "construction-time validation of the queue's own limits (requests, projects, per-project, their product, the wait bound); nothing is counted, an out-of-range limit is refused at construction",
+   "test": "test_limits_and_handle_owner_validation",
+   "kind": "validation"
+  },
+  "ledger_owner_queue.py::_count": {
+   "checks": 1,
+   "ends": "refusal counts keep at most MAX_REFUSAL_CALLERS caller buckets; further callers fold into 'other' with totals kept, so the map never grows",
+   "test": "test_refusal_caller_buckets_are_bounded_and_preserve_totals",
+   "kind": "count"
+  },
+  "ledger_owner_queue.py::offer": {
+   "checks": 2,
+   "ends": "queued and running requests count until whole completion and acknowledgement, then leave; a full queue or project refuses the new offer as named, counted overflow (busy)",
+   "test": "test_overflow_is_named_counted_and_snapshot_is_detached",
    "kind": "count"
   },
   "legacy_slots.py::deadline_sql": {
@@ -1537,6 +1825,30 @@
    "ends": "BOUNDED: a size check on one message (the account's lost-run closure, at most MAX_LOST_RUN_CLOSURE_BYTES); it counts bytes of a single reply, nothing accumulates (B4s, RS-B-B4-1)",
    "test": "test_B4_1_the_closure_past_the_size_limit_is_refused",
    "kind": "bytes"
+  },
+  "memory_holds.py::_read_pending": {
+   "checks": 1,
+   "ends": "HM2A-11: the same pending read as pending_workspaces, per project: it stops reading rows past MAX_PENDING_REMOVALS (64) and the caller answers unknown (None); nothing is stored between passes, each pass reads afresh under one deadline.",
+   "test": "test_HM2A_11_the_pending_reader_goes_past_its_bounds_and_says_unknown",
+   "kind": "count"
+  },
+  "memory_holds.py::drop": {
+   "checks": 1,
+   "ends": "Reuses MAX_RETIRED_RUNS: the oldest memory tombstone is removed on insertion past the bound; durable project hold tombstones retain replay protection independently.",
+   "test": "test_retired_tombstones_rotate_past_bound",
+   "kind": "count"
+  },
+  "memory_holds.py::pending_removals": {
+   "checks": 1,
+   "ends": "PREPCLEAN-4 (decision 309): a successor reads at most MAX_PENDING_REMOVALS (64, the run-slot diagnostic bound) recorded folder removals of other instances per read. A record ends when the folder is observed absent (removal_proven rewrites it as removed with no folder), after which it is no longer read; a full read is repeated once every record of it is done. The record lives in the preparation row's evidence, which stays as that row's tombstone, so no new table or hold kind exists.",
+   "test": "test_PREPCLEAN_4_a_successor_reads_at_most_the_pending_removal_bound_at_a_time",
+   "kind": "count"
+  },
+  "memory_holds.py::pending_workspaces_detail": {
+   "checks": 2,
+   "ends": "HM-2a wiring (S11): one health pass reads at most MAX_PENDING_READ_PROJECTS (256) project folders and at most MAX_PENDING_REMOVALS (64) pending removal records per project, through the primary-key range of that project's preparation rows (no full-table scan, no temporary sort), under one monotonic deadline (PENDING_DEADLINE_SECONDS, 2 s, checked by a SQLite progress handler cleared in finally and in each Python loop); nothing is kept between passes, and a read that meets a bound or the deadline answers unknown (None), never a partial set, so the workspaces check removes nothing that pass and says so. No state, count or record is stored; each pass reads afresh.",
+   "test": "test_HM2A_11_the_pending_reader_goes_past_its_bounds_and_says_unknown",
+   "kind": "count"
   },
   "merge_library.py::_validate": {
    "checks": 3,
@@ -1579,6 +1891,12 @@
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "validation"
   },
+  "orchestration_api.py::checked_resume_state": {
+   "checks": 1,
+   "ends": "U1: per-checkpoint canonical JSON size (2048 bytes), replaced by the next recorded state and removed with closed orchestration retention; no cumulative count.",
+   "test": "test_resume_state_exact_byte_limit_and_one_past_preserves_packet",
+   "kind": "bytes"
+  },
   "orchestration_api.py::decode_orchestration_request": {
    "checks": 1,
    "ends": "Valid encoded request is accepted at its exact frame size including newline, then one byte beyond a reduced cap is refused by encoder and decoder. Per-request buffers end on return/refusal.",
@@ -1597,6 +1915,12 @@
    "kind": "bytes",
    "test": "test_request_codecs_accept_exact_frame_and_refuse_one_byte_past"
   },
+  "orchestration_lifetime.py::_capacity_due": {
+   "checks": 4,
+   "ends": "U1: registration attempt rows, open report rows, mixed distinct report runs and journal events belong to one orchestration. At each safe-point continuation the product atomically closes it and opens a successor before admitting more work; the old report and replay remain available during existing retention.",
+   "test": "test_events_replay_and_reserved_close_roll_repeatedly_past_limit",
+   "kind": "count"
+  },
   "orchestration_service.py::__post_init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
@@ -1611,12 +1935,6 @@
   "orchestration_store.py::<module>": {
    "checks": 4,
    "ends": "B6 (RS-B-B6-4): _UNATTENDED_SELECT's LIMIT is a per-pass batch (UNATTENDED_CLOSE_BATCH = 4), not a count of kept things; a row not selected (or refused and backed off) is selected by a later pass. B6 final fix (decision 210, item 1): _HELD_LEASES and _HELD_LEASE_ROWS read at most MAX_LEASE_ROWS + 1 LIVE leases and held lease rows only; a lease leaves both when it is released (withdrawn, bound, denied, fenced, lost), and released ones are never read. Decision 212: _HELD_RESERVATION_ROWS reads at most MAX_LEASE_ROWS + 1 held or releasing reservation register rows; each leaves when its reservation is released (completed, settled), and released ones are never read",
-   "test": "test_reaudited_live_lease_and_reservation_verifiers_cross_their_row_limits",
-   "kind": "count"
-  },
-  "orchestration_store.py::_verify_held_reservations": {
-   "checks": 1,
-   "ends": "Decision 212: the bound counts held or releasing reservation register rows only (each ends at its reservation's release: account release acknowledgement or settlement); finished rows, however many are kept, never count",
    "test": "test_reaudited_live_lease_and_reservation_verifiers_cross_their_row_limits",
    "kind": "count"
   },
@@ -1637,6 +1955,12 @@
    "ends": "Three genuine registered runs/leases cross independent reduced count ceilings two; report and verification reads refuse rather than truncate. Recovery batches of one settle all three original registrations, then return zero; restoring verification budget reads all three original lease positions.",
    "kind": "count",
    "test": "test_orchestration_positions_reports_and_recovery_cross_reduced_counts"
+  },
+  "orchestration_store.py::_verify_held_reservations": {
+   "checks": 1,
+   "ends": "Decision 212: the bound counts held or releasing reservation register rows only (each ends at its reservation's release: account release acknowledgement or settlement); finished rows, however many are kept, never count",
+   "test": "test_reaudited_live_lease_and_reservation_verifiers_cross_their_row_limits",
+   "kind": "count"
   },
   "orchestration_store.py::apply": {
    "checks": 2,
@@ -1779,6 +2103,12 @@
    "test": "test_W5_a_failed_run_is_kept_for_a_late_prepare_for_a_bounded_time_and_then_released",
    "kind": "time"
   },
+  "project_driver.py::_request": {
+   "checks": 1,
+   "ends": "the held run.register intake (RS-B-4 final fix) is bounded by MAX_INTAKE, the same bound as the driver's connection intake: held registers leave when the start-up memory recovery is done or failed, or at WAIT_SECONDS, and a register past the bound gets the plain bounded refusal (history_service_unavailable) at once",
+   "test": "test_RS_B_4_registers_past_the_intake_bound_during_start_up_get_the_plain_refusal_and_the_held_ones_register",
+   "kind": "count"
+  },
   "project_driver.py::_retry_cleanup": {
    "checks": 0,
    "ends": "PREPCLEAN-2 (decision 309): retries have no attempt limit. The saved pause doubles from one second to the existing sixty-second cap; only the capped pause and next deadline are retained. Observed folder removal and retirement delete retry state. The past-the-limit test makes twenty due requests and checks exact capped monotone pauses and no early request.",
@@ -1789,6 +2119,12 @@
    "checks": 1,
    "ends": "BOUNDED: MAX_SETTLED_CHECKED caps the remembered `settled` journal keys already checked against the project store; each pruned key is dropped at once, and past the cap only the current pass's (at most one MAX_ENTRIES listing) stay; a forgotten key is only checked once more (B4s confirming check)",
    "test": "test_c_settled_checked_drops_pruned_keys_and_is_capped",
+   "kind": "count"
+  },
+  "project_driver.py::_step_removals": {
+   "checks": 1,
+   "ends": "PREPCLEAN-4 (decision 309): at most MAX_PENDING_REMOVALS inherited removals are in memory (the read bound); each keeps only its folder, capped pause and deadline (the sixty-second cap of cleanup retries, no attempt count) and ends when the folder is observed absent and its proof recorded. The read is asked again only after a full one is all done.",
+   "test": "test_PREPCLEAN_4_a_full_read_is_asked_again_once_every_record_is_done",
    "kind": "count"
   },
   "project_driver.py::exhausted": {
@@ -1845,17 +2181,6 @@
    "kind": "bytes",
    "test": "test_history_record_binding_and_result_file_cross_byte_limits"
   },
-  "project_history.py::release_earlier_unarmed_leases": {
-   "checks": 1,
-   "ends": "S13a/S13b (decisions 354, 356): ONE selection per call of at most min(limit,64) due unarmed lease rows (one index range, oldest next_check_ms first); a row leaves the due set when it is released or backed off (1 s doubling to 5 min), and the next owner step reaches the rows behind it; nothing is refused by the bound; BOUNDED",
-   "test": "test_full_blocked_pass_reaches_eligible_rows_then_waits_for_backoff",
-   "kind": "count"
-  },
-  "project_history.py::runtime_close_status": {
-   "checks": 1,
-   "ends": "RS-D S2 (2026-11-24): a read-only COUNT of update-closed orchestration tombstones (project_holds kind orchestration, release closed), not a limit; nothing is refused by it. The counted tombstones are bounded like every hold tombstone, one per orchestration ever closed. Hold tombstones are kept for good (an identity is taken once, RS-B R2/S4) and no pass purges them; decision 131's partial indexes purge nothing, they keep the retirement and unattended-close selections from visiting expired reservations and released rows (B6 review r1 correction)",
-   "kind": "read_only"
-  },
   "project_history.py::_result_counts": {
    "checks": 3,
    "ends": "Live charges end at unsent lease release, authenticated settlement, or result retirement; the ordinary purge removes finished lease source rows after the closed orchestration and deadline plus crash grace. S15-O0C-P3 (fixed): the verification scan reads only live leases (live state and held lease register rows, each bounded by MAX_LEASE_ROWS), never retained finished rows (three checks: the two bounded reads and their MAX_LEASE_ROWS bound), so finished leases kept until their purge neither refuse admission nor make live-capacity reads fail; live leases stay bounded far below it by the 64 live entries.",
@@ -1898,12 +2223,6 @@
    "kind": "bytes",
    "test": "test_delivery_pages_bound_encoded_bytes_and_allow_continuation"
   },
-  "project_history.py::record_registered_run": {
-   "checks": 2,
-   "ends": "Registrations are bounded per orchestration; a new registration beyond the limit is refused while exact replay survives. A successor orchestration has its own quota.",
-   "test": "test_R6_12_registrations_are_bounded_per_orchestration_and_a_replay_at_the_limit_is_kept",
-   "kind": "count"
-  },
   "project_history.py::record_account_settlement": {
    "checks": 1,
    "max_closure_bytes": 8192,
@@ -1913,11 +2232,28 @@
    "purge_test": "test_evidence_expiry_pass_is_bounded_and_eventually_clears_all_rows",
    "kind": "bytes"
   },
+  "project_history.py::record_registered_run": {
+   "checks": 2,
+   "ends": "Registrations are bounded per orchestration; a new registration beyond the limit is refused while exact replay survives. A successor orchestration has its own quota.",
+   "test": "test_R6_12_registrations_are_bounded_per_orchestration_and_a_replay_at_the_limit_is_kept",
+   "kind": "count"
+  },
+  "project_history.py::release_earlier_unarmed_leases": {
+   "checks": 1,
+   "ends": "S13a/S13b (decisions 354, 356): ONE selection per call of at most min(limit,64) due unarmed lease rows (one index range, oldest next_check_ms first); a row leaves the due set when it is released or backed off (1 s doubling to 5 min), and the next owner step reaches the rows behind it; nothing is refused by the bound; BOUNDED",
+   "test": "test_full_blocked_pass_reaches_eligible_rows_then_waits_for_backoff",
+   "kind": "count"
+  },
   "project_history.py::replay_candidates": {
    "checks": 1,
    "ends": "D4 (RS-D draft 3 \u00a76): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
    "test": "test_the_replay_pass_completes_at_most_four_publications_and_the_next_pass_the_rest",
    "kind": "count"
+  },
+  "project_history.py::runtime_close_status": {
+   "checks": 1,
+   "ends": "RS-D S2 (2026-11-24): a read-only COUNT of update-closed orchestration tombstones (project_holds kind orchestration, release closed), not a limit; nothing is refused by it. The counted tombstones are bounded like every hold tombstone, one per orchestration ever closed. Hold tombstones are kept for good (an identity is taken once, RS-B R2/S4) and no pass purges them; decision 131's partial indexes purge nothing, they keep the retirement and unattended-close selections from visiting expired reservations and released rows (B6 review r1 correction)",
+   "kind": "read_only"
   },
   "project_history.py::settle_earlier_registrations": {
    "checks": 1,
@@ -1999,6 +2335,12 @@
    "ends": "Real derived learning records/feedback and actual chunk-membership writes cross independent reduced record/signature/membership byte ceilings. Refusal creates no membership row; restoring budgets writes real records and allows exact replay. Signatures are fixture data, not live owner authority.",
    "kind": "bytes",
    "test": "test_derived_learning_record_feedback_and_membership_cross_byte_limits"
+  },
+  "project_learning_corpus.py::_checked_content": {
+   "checks": 1,
+   "ends": "A process-local memo of the last 256 parsed and validated staged record contents (pure function of the bytes, read-only to callers), so one chunk is not re-checked by each of its readers. At the limit the oldest entry is evicted; it holds no history, counts nothing across runs and ends with the process.",
+   "test": "test_the_checked_content_keep_holds_the_limit_and_one_past_it_evicts_the_oldest",
+   "kind": "count"
   },
   "project_learning_corpus.py::_prepare_chunk": {
    "checks": 5,
@@ -2230,6 +2572,42 @@
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "validation"
   },
+  "project_start.py::_claim": {
+   "checks": 1,
+   "ends": "RS-E E2c-2 (review round 1, LOW): START_QUEUE_LIMIT (1,024) claims wait in memory at once; a worker taking one frees its place, a full queue is looked at again every tick, and a stopping collector releases what is left",
+   "test": "test_E2c_2_past_the_queue_and_slot_limits_every_due_project_is_still_started",
+   "kind": "count"
+  },
+  "project_start.py::_reconcile_probations": {
+   "checks": 1,
+   "ends": "RS-E E2c-4 (review round 1, HIGH 4): a page shorter than START_CLAIM_BATCH ends the pass; a full page continues after its last row, so every kept probation is reached",
+   "test": "test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page",
+   "kind": "count"
+  },
+  "project_start.py::_reconcile_stranded": {
+   "checks": 1,
+   "ends": "RS-E E2c-10: a page shorter than START_CLAIM_BATCH ends the pass; a full page continues after its last claim, so every outstanding claim is reached",
+   "test": "test_E2c_10_the_stranded_pass_reaches_every_claim_past_one_page",
+   "kind": "count"
+  },
+  "project_start.py::_record_child": {
+   "checks": 0,
+   "ends": "Retry count (range(tries)); no former time-comparison site remains. New test exhausts two actual refused recording attempts. RS-E E2c-10 (review round 1, HIGH 2): SETTLE_TRIES tries to keep a child's pid on its claim, per start; past them the child is still timed, killed at twice the timeout and reaped by its worker",
+   "test": "test_reaudited_start_child_recording_exhausts_its_actual_retry_count",
+   "kind": "count"
+  },
+  "project_start.py::_worker": {
+   "checks": 1,
+   "ends": "RS-E E2c-2 (review round 1, LOW, HIGH 3): START_SLOTS (2) starts at once, a dead collector's surviving child holding one; a slot is free again when its start ends (its outcome kept, or retried by the starter thread) or the surviving child serves, ends or reaches twice the start timeout",
+   "test": "test_E2c_2_past_the_queue_and_slot_limits_every_due_project_is_still_started",
+   "kind": "count"
+  },
+  "project_takeover.py::purge_takeover": {
+   "checks": 0,
+   "test": "test_B4t_A1_takeover_tables_have_retention_and_caps",
+   "ends": "takeover_runs drain with attempt replay retention (<=64 per update); orphan run rows expire by recorded_at_ms. Obligations end with hold/settlement evidence. Newest record and references stay, every complete unreferenced record except the newest 16 is removed in one separate atomic pass.",
+   "kind": "count"
+  },
   "project_usage_report.py::_by_run": {
    "checks": 1,
    "ends": "a read-only report over a caller-chosen window: its rows are never kept and never written; each statement reads at most the row limit (default 500, at most 2,000) plus one, and a window with more says truncated",
@@ -2248,29 +2626,29 @@
    "test": "test_a_window_past_the_row_limit_is_truncated_not_refused",
    "kind": "count"
   },
-  "project_usage_report.py::usage_report": {
-   "checks": 1,
-   "ends": "Request scalar range validation (window_ms and caller limit), not retained population; allocation/paging sites remain separately registered. a read-only report over a caller-chosen window: its rows are never kept and never written; each statement reads at most the row limit (default 500, at most 2,000) plus one, and a window with more says truncated",
-   "test": "test_a_window_past_the_row_limit_is_truncated_not_refused",
-   "kind": "validation"
-  },
   "project_usage_report.py::_service_reply": {
    "checks": 1,
    "ends": "a read-only reading for learning-status over the last 7 days: its rows are never kept and never written; it reads at most 2,000 runs plus one and says truncated, and stops after 1 second of SQLite work (replying partial, providers unknown) so it never outlasts the client's 2-second wait",
    "test": "test_s44a_2_the_service_reading_returns_at_most_its_row_cap_and_says_truncated",
    "kind": "count"
   },
+  "project_usage_report.py::usage_report": {
+   "checks": 1,
+   "ends": "Request scalar range validation (window_ms and caller limit), not retained population; allocation/paging sites remain separately registered. a read-only report over a caller-chosen window: its rows are never kept and never written; each statement reads at most the row limit (default 500, at most 2,000) plus one, and a window with more says truncated",
+   "test": "test_a_window_past_the_row_limit_is_truncated_not_refused",
+   "kind": "validation"
+  },
+  "project_wake.py::send_wake": {
+   "checks": 1,
+   "ends": "RS-E E2a-7: one reply frame of at most 16 KiB per publication; a reply past it ends that exchange (WakeUnavailable, the write keeps its unpublished flag and retries)",
+   "test": "test_E2a_7_a_reply_past_the_limit_is_refused_and_flagged",
+   "kind": "bytes"
+  },
   "provider_observation_contracts.py::checked_observation_reply": {
    "checks": 2,
    "ends": "Actual inert provider probes produce canonical records: worker output, retained record reads and reply validation independently cross exact reduced byte ceilings. Three real completed observation journals exceed batch one; repeated real purge deletes every request and companion origin then returns zero. Temporary buffers end with each call.",
    "kind": "bytes",
    "test": "test_observation_worker_retained_reply_and_purge_cross_independent_limits"
-  },
-  "providers.py::_response": {
-   "checks": 1,
-   "ends": "An actual pipe carries a valid app-server response at an exact byte ceiling and one byte past refuses output-too-large. A real file supplies proc-reader bytes through a path seam and crosses two bytes. A genuine payload vector validates at its byte length and refuses at length-1. No process-identity or signature-authority claim is made.",
-   "kind": "bytes",
-   "test": "test_pipe_response_proc_reader_and_signature_payload_cross_byte_limits"
   },
   "providers.py::parse_client_version": {
    "checks": 2,
@@ -2295,6 +2673,12 @@
    "ends": "Mixed site: MAX_WINDOWS+2 windows cross the retained-window count; no oversized canonical facts are tested. Classify count. Per-event window ceiling folds overflow restrictions into the top-level status. MAX_WINDOWS + 2 real input windows retain exactly MAX_WINDOWS and preserve the rejected/unknown restriction; temporary facts end with the event.",
    "test": "test_dropped_windows_never_make_the_event_less_restrictive",
    "kind": "count"
+  },
+  "recovery_report.py::recovery_pending": {
+   "checks": 1,
+   "ends": "B7b snapshot aggregation only, no admission/refusal cap: COUNT of open orchestrations blocked by execution holds; releasing the last execution hold clears the count, closing removes the orchestration. Pending identities are projected from live holds, sweep observations are replaced after each completed pass, and own-run observations are removed when recovery finishes.",
+   "test": "test_open_orchestrations_count_once_and_other_projects_never_leak",
+   "kind": "read_only"
   },
   "release_contracts.py::capture_cleanup_evidence": {
    "checks": 1,
@@ -2424,6 +2808,72 @@
    "kind": "bytes",
    "test": "test_actual_run_provenance_and_retained_record_cross_limits"
   },
+  "run_retention.py::_component": {
+   "checks": 1,
+   "ends": "The bounded recursive page ends at batch+1; oversized linked groups stay full and later candidates advance. No admission capacity limit.",
+   "test": "test_oversize_linked_group_stays_atomic_without_starving_later_work",
+   "kind": "count"
+  },
+  "run_retention.py::advance_import_history": {
+   "checks": 2,
+   "ends": "Imported summaries are rebuilt into the connection-local lookup in pages of at most 32 on project-owner maintenance; the page cursor advances and then drops, so it is neither an admission cap nor accumulated history. Summaries stay permanent history.",
+   "test": "test_import_rebuild_pages_resume_and_preserve_digest_answers",
+   "kind": "count"
+  },
+  "run_retention.py::page": {
+   "checks": 1,
+   "ends": "An indexed maintenance page of at most 32 records. The cursor advances even over protected rows; records end in immutable summaries. No admission cap.",
+   "test": "test_past_batch_limit_and_protected_prefix_drain_without_starvation",
+   "kind": "count"
+  },
+  "run_retention.py::rows": {
+   "checks": 1,
+   "ends": "The ledger's lookup rebuild reads at most 32 permanent summaries per owner turn and resumes from its committed cursor; the cursor ends at the last summary. A page bound, never an admission cap.",
+   "test": "test_reopen_upgrade_rebuild_is_paged_resumable_and_lookup_is_safe",
+   "kind": "count"
+  },
+  "run_retention.py::sweep": {
+   "checks": 1,
+   "ends": "Scalar batch validation; actual bounded SQL work is independently registered as nested page. One page at most 32 records; only maintenance, resumes after the page and skips readers/transactions. Not a run admission cap. SQL selection is limited to 2048 callbacks and 25 ms.",
+   "test": "test_past_batch_limit_and_protected_prefix_drain_without_starvation",
+   "kind": "validation"
+  },
+  "runtime_lineage.py::_drain": {
+   "checks": 0,
+   "kind": "count",
+   "ends": "S14F-9: a reset hands the old cycle's containers (edges, order, custody set, protected set) to the drop list in O(1); each later pass empties at most its remaining budget of items from them, so a 2,000-key reset spreads over passes and the list ends empty. Nothing is refused.",
+   "test": "test_S14F_9_a_reset_never_discards_cycle_sized_containers_in_one_pass"
+  },
+  "runtime_lineage.py::_scan": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S14F-1/-5: a per-pass work budget (CUSTODY_PASS_ROWS units: lineage edges read by key page with LIMIT ?, then rowid windows of already-retained history counted with COUNT), not an admission or lifetime cap. The cycle state is in memory on the store and ends when the cycle completes, its clock goes before the cycle start (S14F-4), the change watch, another connection's commit or a schema change/VACUUM invalidates it (S14F-6), or the store closes; the rows it reads are removed by their own retention. Nothing is refused by it; an unfinished pass resumes on the next sweep.",
+   "test": "test_S14F_1_each_pass_visits_at_most_the_bound_and_converges_to_the_exact_custody"
+  },
+  "runtime_lineage.py::advance": {
+   "checks": 0,
+   "kind": "count",
+   "ends": "S14F-5: the same per-pass budget also covers the protected-path walk (consuming the custody set itself, one visited set, linear) and the paged deletions (rechecked under the write lock, S14F-8), so one owner pass does at most CUSTODY_PASS_ROWS units in total; the walk queue, visited set and deletion index end with the cycle (reset on completion or invalidation). A 2,000-edge overlapping chain past the budget completes over many passes, each within the budget, and equals the whole-scan prune.",
+   "test": "test_S14F_5_every_pass_bounds_its_total_work_on_a_long_overlapping_chain"
+  },
+  "runtime_lineage.py::lineage_status": {
+   "checks": 1,
+   "test": "test_lineage_retention_keeps_65_live_branches_and_18_successive_links",
+   "ends": "Over64 is diagnostic only, never update refusal or protected-row eviction.",
+   "kind": "read_only"
+  },
+  "runtime_lineage.py::release_versions": {
+   "checks": 1,
+   "test": "test_release_catalogue_past_the_byte_limit_is_not_trusted",
+   "ends": "One bounded read of the shipped catalogue; excess bytes refuse trust and retain custody.",
+   "kind": "bytes"
+  },
+  "runtime_lineage.py::successor_custody": {
+   "checks": 0,
+   "test": "test_lineage_cycles_and_past_sixteen_links_are_refused_without_writes",
+   "ends": "At most 16 immutable lineage links per verification, not a lifetime record cap; longer or cyclic paths keep custody.",
+   "kind": "count"
+  },
   "service_enrollment.py::__init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
@@ -2529,42 +2979,6 @@
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "validation"
   },
-  "session_guard.py::_day_folders": {
-   "checks": 1,
-   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
-   "test": "test_day_scan_stops_at_two_of_three_real_days_and_can_scan_again",
-   "kind": "count"
-  },
-  "session_guard.py::_first_record": {
-   "checks": 1,
-   "ends": "Temporary first-record JSON bytes end on parser return/refusal. S15 stop witness: exact production 8-MiB JSON is accepted, but 8 MiB + 1 byte followed by newline is incorrectly accepted too; no product fix made.",
-   "kind": "bytes",
-   "test": "test_first_record_rejects_one_byte_past_its_real_byte_limit"
-  },
-  "session_guard.py::_last_turn_context": {
-   "checks": 1,
-   "ends": "The turn context lies beyond three million filler bytes at a one-million-byte tail ceiling; backwards scan refuses unknown shape. Per-file scan buffers end on return.",
-   "kind": "bytes",
-   "test": "test_the_last_turn_context_is_read_from_the_end_of_a_large_record"
-  },
-  "session_guard.py::_names": {
-   "checks": 1,
-   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
-   "test": "test_folder_entry_scan_stops_with_more_real_entries_than_the_limit",
-   "kind": "count"
-  },
-  "session_guard.py::bound_projects": {
-   "checks": 1,
-   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
-   "test": "test_setup_project_scan_stops_at_two_of_three_real_bindings",
-   "kind": "count"
-  },
-  "session_guard.py::scan_recent_sessions": {
-   "checks": 2,
-   "ends": "Per-call scan cap: the test supplies more real directory/session entries than a reduced limit of 2, verifies that at most 2 are examined/returned, then scans again with the normal limit. Temporary descriptors and findings end with the call.",
-   "test": "test_recent_session_scan_reads_only_two_of_three_real_rollouts",
-   "kind": "count"
-  },
   "signature_execution.py::_exchange": {
    "checks": 1,
    "ends": "An actual fixed helper emits its valid READY prefix and 2161 output bytes beyond the configured response cap. Execution returns signature_execution_output_limit, no indices and one reaped original root. Source reviewed; no process/sandbox execution claim in this continuation.",
@@ -2664,400 +3078,10 @@
    "test": "test_callbacks_accumulate_across_statements_and_latch_refusal",
    "kind": "count"
   },
-  "terminal_delivery.py::capture_terminal_evidence": {
+  "takeover_journal.py::create": {
    "checks": 1,
-   "ends": "Independent raw evidence captures accept two real bytes at a reduced ceiling two, refuse three, and accept two again; this tests capture bounds, not authentication of the captured bytes.",
-   "kind": "bytes",
-   "test": "test_captured_receipt_bytes_cross_each_independent_limit"
-  },
-  "write_merge.py::_merge_locked": {
-   "checks": 1,
-   "ends": "Real committed executable bytes pass their exact reduced read ceiling and fail at one byte past. Actual git patch bytes exceed a reduced byte ceiling before candidate creation; restoring creates a genuine two-path candidate. Its merge refuses reduced path count one, then merges with count two.",
-   "kind": "count",
-   "test": "test_git_patch_merge_path_count_and_committed_executable_cross_limits"
-  },
-  "write_merge.py::_merge_prepared": {
-   "checks": 1,
-   "ends": "Real merge candidate exceeds reduced undo budget 40 bytes (and independent file budget 16). Merge stops write_merge_too_large without changing owner files; per-merge preparation ends and temporary work is removed.",
-   "kind": "bytes",
-   "test": "test_too_large_stops_the_merge"
-  },
-  "learning_store.py::wake_reconcile_candidates": {
-   "checks": 1,
-   "ends": "RS-E E2a-9: a page of at most 64 unknown, not yet due projects per read; the next read resumes after the last one returned, and a project leaves the set once marked due or published clean_stop",
-   "test": "test_E2a_9_a_newer_publication_is_not_overwritten_and_serving_projects_are_skipped",
-   "kind": "count"
-  },
-  "learning_store.py::wake_reconcile_page": {
-   "checks": 1,
-   "ends": "RS-E E2a-9 (review round 1): at most 64 project rows examined per locked read; the pass continues from its cursor page by page, so every project is reached however many there are",
-   "test": "test_E2a_9_reconcile_reaches_every_project_past_one_page",
-   "kind": "count"
-  },
-  "project_wake.py::send_wake": {
-   "checks": 1,
-   "ends": "RS-E E2a-7: one reply frame of at most 16 KiB per publication; a reply past it ends that exchange (WakeUnavailable, the write keeps its unpublished flag and retries)",
-   "test": "test_E2a_7_a_reply_past_the_limit_is_refused_and_flagged",
-   "kind": "bytes"
-  },
-  "learning_store.py::<module>": {
-   "checks": 1,
-   "ends": "RS-E E2c-2: START_CLAIM_SQL / START_CLAIM_AFTER_SQL read at most one claim batch (64) of due rows per locked step; a full batch is followed by the next one at once (review round 1, HIGH 1), from the starter's cursor, and a claimed row leaves the set until its attempt ends",
-   "test": "test_E2c_3_a_collector_drains_1000_due_projects_within_60_seconds_and_starts_no_later",
-   "kind": "count"
-  },
-  "learning_store.py::outstanding_starts": {
-   "checks": 1,
-   "ends": "RS-E E2c-10: one page of at most 64 outstanding claims per read; the stranded pass reads page after page from its cursor, and a claim leaves the set once released or ended",
-   "test": "test_E2c_10_the_stranded_pass_reaches_every_claim_past_one_page",
-   "kind": "count"
-  },
-  "project_start.py::_reconcile_stranded": {
-   "checks": 1,
-   "ends": "RS-E E2c-10: a page shorter than START_CLAIM_BATCH ends the pass; a full page continues after its last claim, so every outstanding claim is reached",
-   "test": "test_E2c_10_the_stranded_pass_reaches_every_claim_past_one_page",
-   "kind": "count"
-  },
-  "learning_store.py::probation_starts": {
-   "checks": 1,
-   "ends": "RS-E E2c-4 (review round 1, HIGH 4): one page of at most 64 kept probations per read; the starter's pass reads page after page from its cursor, and a probation leaves the set once its host served it out or ended",
-   "test": "test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page",
-   "kind": "count"
-  },
-  "project_start.py::_reconcile_probations": {
-   "checks": 1,
-   "ends": "RS-E E2c-4 (review round 1, HIGH 4): a page shorter than START_CLAIM_BATCH ends the pass; a full page continues after its last row, so every kept probation is reached",
-   "test": "test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page",
-   "kind": "count"
-  },
-  "project_start.py::_claim": {
-   "checks": 1,
-   "ends": "RS-E E2c-2 (review round 1, LOW): START_QUEUE_LIMIT (1,024) claims wait in memory at once; a worker taking one frees its place, a full queue is looked at again every tick, and a stopping collector releases what is left",
-   "test": "test_E2c_2_past_the_queue_and_slot_limits_every_due_project_is_still_started",
-   "kind": "count"
-  },
-  "project_start.py::_worker": {
-   "checks": 1,
-   "ends": "RS-E E2c-2 (review round 1, LOW, HIGH 3): START_SLOTS (2) starts at once, a dead collector's surviving child holding one; a slot is free again when its start ends (its outcome kept, or retried by the starter thread) or the surviving child serves, ends or reaches twice the start timeout",
-   "test": "test_E2c_2_past_the_queue_and_slot_limits_every_due_project_is_still_started",
-   "kind": "count"
-  },
-  "project_start.py::_record_child": {
-   "checks": 0,
-   "ends": "Retry count (range(tries)); no former time-comparison site remains. New test exhausts two actual refused recording attempts. RS-E E2c-10 (review round 1, HIGH 2): SETTLE_TRIES tries to keep a child's pid on its claim, per start; past them the child is still timed, killed at twice the timeout and reaped by its worker",
-   "test": "test_reaudited_start_child_recording_exhausts_its_actual_retry_count",
-   "kind": "count"
-  },
-  "learning_store.py::__init__": {
-   "checks": 1,
-   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16\u219217 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
-   "test": "test_schema16_registration_gate_waits_for_writer_then_upgrades_without_record_consent",
-   "kind": "validation"
-  },
-  "hold_migration.py::__init__": {
-   "checks": 2,
-   "ends": "Temporary migration batching only; a batch of at most 64 source rows advances the durable cursor and ends at commit; progress is removed on validated publication.",
-   "test": "test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "kind": "count"
-  },
-  "hold_migration.py::batches": {
-   "checks": 2,
-   "ends": "Temporary migration batching only; a batch of at most 64 source rows advances the durable cursor and ends at commit; progress is removed on validated publication.",
-   "test": "test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "kind": "count"
-  },
-  "memory_holds.py::drop": {
-   "checks": 1,
-   "ends": "Reuses MAX_RETIRED_RUNS: the oldest memory tombstone is removed on insertion past the bound; durable project hold tombstones retain replay protection independently.",
-   "test": "test_retired_tombstones_rotate_past_bound",
-   "kind": "count"
-  },
-  "project_driver.py::_request": {
-   "checks": 1,
-   "ends": "the held run.register intake (RS-B-4 final fix) is bounded by MAX_INTAKE, the same bound as the driver's connection intake: held registers leave when the start-up memory recovery is done or failed, or at WAIT_SECONDS, and a register past the bound gets the plain bounded refusal (history_service_unavailable) at once",
-   "test": "test_RS_B_4_registers_past_the_intake_bound_during_start_up_get_the_plain_refusal_and_the_held_ones_register",
-   "kind": "count"
-  },
-  "ledger_owner_queue.py::__post_init__": {
-   "checks": 5,
-   "ends": "construction-time validation of the queue's own limits (requests, projects, per-project, their product, the wait bound); nothing is counted, an out-of-range limit is refused at construction",
-   "test": "test_limits_and_handle_owner_validation",
-   "kind": "validation"
-  },
-  "ledger_owner_queue.py::offer": {
-   "checks": 2,
-   "ends": "queued and running requests count until whole completion and acknowledgement, then leave; a full queue or project refuses the new offer as named, counted overflow (busy)",
-   "test": "test_overflow_is_named_counted_and_snapshot_is_detached",
-   "kind": "count"
-  },
-  "ledger_owner_queue.py::_count": {
-   "checks": 1,
-   "ends": "refusal counts keep at most MAX_REFUSAL_CALLERS caller buckets; further callers fold into 'other' with totals kept, so the map never grows",
-   "test": "test_refusal_caller_buckets_are_bounded_and_preserve_totals",
-   "kind": "count"
-  },
-  "learning_store.py::publish_health": {
-   "checks": 1,
-   "ends": "Published health is a working set of eight snapshots. The oldest publication is evicted when a new project enters; durable registrations and admission are never capped.",
-   "test": "test_published_health_evicts_past_project_limit",
-   "kind": "count"
-  },
-  "learning_store.py::_health_refresh_for": {
-   "checks": 1,
-   "ends": "Outstanding health refreshes: one per project root, at most MAX_PUBLISHED_PROJECT_HEALTH; each entry is pruned once its refresh is handled, which the owner always acknowledges (refused or run). Past the bound a cold read answers the existing ledger_busy.",
-   "test": "test_review_outstanding_health_refreshes_are_bounded_and_end_when_handled",
-   "kind": "count"
-  },
-  "learning_store.py::_published_project": {
-   "checks": 1,
-   "ends": "an age comparison (a publication older than PUBLISHED_HEALTH_MAX_AGE_MS is refreshed first); counts nothing; BOUNDED",
-   "test": "test_review_published_health_counts_a_run_slot_that_passed_its_deadline_since_publication",
-   "kind": "time"
-  },
-  "learning_store.py::ingestion_freshness": {
-   "checks": 1,
-   "ends": "moved from ingestion_snapshot (review 040-e1bw-r1): the hook freshness age comparison; counts nothing; BOUNDED",
-   "test": "test_review_published_health_ages_an_idle_project_at_read_time",
-   "kind": "time"
-  },
-  "history_api.py::_validate_result": {
-   "checks": 0,
-   "ends": "Wire scalar diagnostics validation (0..64), not a stored/admission population; explicit 65 rejection remains evidence. PREPCLEAN-3: optional run_slots.cleanup_pending and run_slots.cleanup_unlocated share the existing 0..64 diagnostic wire range; no stored record or admission limit changes. The bound plus one (65), bool, negative and noninteger values are refused; observed retirement makes the diagnostics zero.",
-   "test": "test_PREPCLEAN_3_capacity_transport_warning_and_clear",
-   "kind": "validation"
-  },
-  "memory_holds.py::pending_removals": {
-   "checks": 1,
-   "ends": "PREPCLEAN-4 (decision 309): a successor reads at most MAX_PENDING_REMOVALS (64, the run-slot diagnostic bound) recorded folder removals of other instances per read. A record ends when the folder is observed absent (removal_proven rewrites it as removed with no folder), after which it is no longer read; a full read is repeated once every record of it is done. The record lives in the preparation row's evidence, which stays as that row's tombstone, so no new table or hold kind exists.",
-   "test": "test_PREPCLEAN_4_a_successor_reads_at_most_the_pending_removal_bound_at_a_time",
-   "kind": "count"
-  },
-  "memory_holds.py::_read_pending": {
-   "checks": 1,
-   "ends": "HM2A-11: the same pending read as pending_workspaces, per project: it stops reading rows past MAX_PENDING_REMOVALS (64) and the caller answers unknown (None); nothing is stored between passes, each pass reads afresh under one deadline.",
-   "test": "test_HM2A_11_the_pending_reader_goes_past_its_bounds_and_says_unknown",
-   "kind": "count"
-  },
-  "memory_holds.py::pending_workspaces_detail": {
-   "checks": 2,
-   "ends": "HM-2a wiring (S11): one health pass reads at most MAX_PENDING_READ_PROJECTS (256) project folders and at most MAX_PENDING_REMOVALS (64) pending removal records per project, through the primary-key range of that project's preparation rows (no full-table scan, no temporary sort), under one monotonic deadline (PENDING_DEADLINE_SECONDS, 2 s, checked by a SQLite progress handler cleared in finally and in each Python loop); nothing is kept between passes, and a read that meets a bound or the deadline answers unknown (None), never a partial set, so the workspaces check removes nothing that pass and says so. No state, count or record is stored; each pass reads afresh.",
-   "test": "test_HM2A_11_the_pending_reader_goes_past_its_bounds_and_says_unknown",
-   "kind": "count"
-  },
-  "project_driver.py::_step_removals": {
-   "checks": 1,
-   "ends": "PREPCLEAN-4 (decision 309): at most MAX_PENDING_REMOVALS inherited removals are in memory (the read bound); each keeps only its folder, capped pause and deadline (the sixty-second cap of cleanup retries, no attempt count) and ends when the folder is observed absent and its proof recorded. The read is asked again only after a full one is all done.",
-   "test": "test_PREPCLEAN_4_a_full_read_is_asked_again_once_every_record_is_done",
-   "kind": "count"
-  },
-  "orchestration_api.py::checked_resume_state": {
-   "checks": 1,
-   "ends": "U1: per-checkpoint canonical JSON size (2048 bytes), replaced by the next recorded state and removed with closed orchestration retention; no cumulative count.",
-   "test": "test_resume_state_exact_byte_limit_and_one_past_preserves_packet",
-   "kind": "bytes"
-  },
-  "orchestration_lifetime.py::_capacity_due": {
-   "checks": 4,
-   "ends": "U1: registration attempt rows, open report rows, mixed distinct report runs and journal events belong to one orchestration. At each safe-point continuation the product atomically closes it and opens a successor before admitting more work; the old report and replay remain available during existing retention.",
-   "test": "test_events_replay_and_reserved_close_roll_repeatedly_past_limit",
-   "kind": "count"
-  },
-  "health_holds.py::execute": {
-   "checks": 2,
-   "ends": "HM-3 observation pages only, never admission limits. Each statement seeks its last key through an existing index, and exhaustion wraps. Deleted sources leave the set; later pages remain reachable. No retained-history count can refuse work.",
-   "test": "test_past_page_limit",
-   "kind": "count"
-  },
-  "health_holds.py::check_account": {
-   "checks": 2,
-   "ends": "HM-3 observation pages only, never admission limits. Each statement seeks its last key through an existing index, and exhaustion wraps. Deleted sources leave the set; later pages remain reachable. No retained-history count can refuse work.",
-   "test": "test_account_projects_past_page_limit",
-   "kind": "count"
-  },
-  "health_holds.py::projects_page": {
-   "checks": 1,
-   "ends": "HM-3 observation pages only, never admission limits. Each statement seeks its last key through an existing index, and exhaustion wraps. Deleted sources leave the set; later pages remain reachable. No retained-history count can refuse work.",
-   "test": "test_account_projects_past_page_limit",
-   "kind": "count"
-  },
-  "health_holds.py::_legacy_deadline": {
-   "checks": 0,
-   "ends": "Consistency precondition: at most two indexed legacy intents decide ambiguity; no lifetime/admission population ceiling. Two matching retained intents prove ambiguity, so later matches cannot change the answer. The existing records_run index seeks the run, and the two-row evidence window is rebuilt for each check. Three matching rows still yield ambiguous, and removing two restores the single-intent answer.",
-   "test": "test_past_legacy_evidence_limit",
-   "kind": "precondition"
-  },
-  "health_workspaces.py::_pass": {
-   "checks": 4,
-   "ends": "HM-2a: MAX_REMOVALS_PER_PASS counts removals in one pass only (it starts again at 0 every pass; the folders left over are reported as waiting and removed at the next pass, and a folder that is removed leaves the listing); PENDING_REPORT_PASSES is a number of passes a folder is pending, kept only for folders pending now and dropped when the driver removes the folder; MIN_ORPHAN_AGE_SECONDS (twice) is an age, not a count, and never alone allows a removal (the owner's free lock does)",
-   "test": "test_HM2A_6_more_orphans_than_one_pass_removes_wait_and_all_go",
-   "kind": "count"
-  },
-  "health_workspaces.py::read": {
-   "checks": 4,
-   "ends": "HM-2a: MAX_ENTRIES_SCANNED (entries of the projects folder), MAX_JOURNAL_PROJECTS, MAX_JOURNAL_NAMES (names in launch folders) and MAX_JOURNAL_ENTRIES bound one read of the launch journals, each counted while listing; past any of them the live set is reported as incomplete and nothing is removed that pass; journals are pruned by the driver (settled entries end after their tombstone time) and the count is taken afresh at every pass",
-   "test": "test_HM2A_7_a_projects_folder_longer_than_the_reader_scans_is_incomplete",
-   "kind": "count"
-  },
-  "health_workspaces.py::_listing": {
-   "checks": 1,
-   "ends": "HM-2a: MAX_ENTRIES_SCANNED and MAX_FOLDERS_LISTED bound what one pass reads of the scratch container: every entry read counts, and the time share is checked every _LISTING_DEADLINE_EVERY entries; the listing a pass stopped in is kept (one open listing of the pinned container, closed when it ends, when the container at that path is another folder, on an error, or by close()) and the next pass goes on with it, so entries past the cap are reached at later passes and a pass never reads more than the cap",
-   "test": "test_HM2A_6_a_cursor_deep_in_a_huge_folder_stays_within_the_cap_and_progresses",
-   "kind": "count"
-  },
-  "health_workspaces.py::_records": {
-   "checks": 2,
-   "ends": "HM-2a: MAX_RECORD_ITEMS (items, repeats included) and MAX_RECORD_PATHS (distinct paths, counted after deduplication) bound what a record reader may hand back in one pass; past either the set is incomplete, nothing is removed and the pass says so; nothing is stored between passes",
-   "test": "test_HM2A_7_a_reader_handing_back_more_items_than_the_check_reads_is_incomplete",
-   "kind": "count"
-  },
-  "health_workspaces.py::spent": {
-   "checks": 1,
-   "ends": "HM-2a: MAX_REMOVAL_ENTRIES_PER_PASS counts entries removed in one pass only (a new budget every pass); a folder not finished keeps its owner marker (removed last) and its removal goes on at the next pass",
-   "test": "test_HM2A_6_removal_inside_one_folder_stops_at_its_entry_limit_and_resumes",
-   "kind": "count"
-  },
-  "health_workspaces.py::_remove_tree": {
-   "checks": 1,
-   "ends": "HM-2a: MAX_REMOVAL_DEPTH bounds how deep the descriptor remover goes (one descriptor per level); a folder deeper than that is reported as not removed at every pass and left for a person (it keeps its marker); nothing is counted across passes",
-   "test": "test_HM2A_6_a_folder_deeper_than_the_remover_goes_is_reported_and_kept",
-   "kind": "count"
-  },
-  "health_workspaces.py::_owner": {
-   "checks": 1,
-   "ends": "HM-2a: MAX_MARKER_BYTES is a size check on one owner marker read (not a count); a larger file is not a marker, so its folder is only reported",
-   "test": "test_HM2A_1_an_oversized_marker_is_not_owner_proof",
-   "kind": "bytes"
-  },
-  "health_workspaces.py::_finish": {
-   "checks": 1,
-   "ends": "HM-2a: MAX_MARKER_BYTES is a size check on the owner marker read once more just before it is removed (to put it back if the folder's rmdir fails); not a count, nothing is kept",
-   "test": "test_reaudited_workspace_finish_checks_marker_bytes_before_unlink",
-   "kind": "bytes"
-  },
-  "account_billing_jobs.py::_settle_ended": {
-   "checks": 2,
-   "ends": "S12 N3: three non-transient record failures per unknown job, then denial; busy SQL never consumes the budget. Failed denial retries without repeating exhausted record attempts. Settled jobs never retry. The counter ends with the job at account replacement.",
-   "test": "test_record_retry_limit_denies_once_and_later_passes_do_not_retry_records",
-   "kind": "count"
-  },
-  "health_ledger.py::_load": {
-   "checks": 1,
-   "ends": "Per-store health metadata reads at most 1024 bytes plus the excess-byte probe; invalid metadata is reported and a new full check is scheduled. Observations and saved state for removed projects are pruned after a bounded registry scan.",
-   "test": "test_saved_state_past_byte_limit_is_reported_and_rechecked",
-   "kind": "bytes"
-  },
-  "health_ledger.py::measure": {
-   "checks": 3,
-   "ends": "Report-only size/rate limits. Growth requires six hours; daily renewal keeps the older sample until its replacement matures, then discards it. Truncation or backward clock correction resets both samples; eviction/project pruning drops candidates. No admission or record is refused.",
-   "test": "test_sustained_growth_alarms_immediately_after_each_daily_renewal",
-   "kind": "time"
-  },
-  "health_ledger.py::completion_findings": {
-   "checks": 1,
-   "ends": "The 24-hour completion clock raises a warning only. Completing the full copy check clears overdue; starting or pausing never does.",
-   "test": "test_daily_completion_boundaries",
-   "kind": "time"
-  },
-  "health_ledger.py::visit": {
-   "checks": 1,
-   "ends": "A full copy is scheduled before the daily deadline; one active copy continues across slices until complete. No project is excluded by database size or age.",
-   "test": "test_incomplete_copy_does_not_complete_full_check",
-   "kind": "time"
-  },
-  "health_ledger.py::step": {
-   "checks": 0,
-   "ends": "Deadline of one granted copy slice. COPY_PAGES is owned by the backup runner, not step; new expired-deadline row checks no grant. Each grant advances eight pages of the same Python backup VM, on one exclusive snapshot worker. Its read transaction pins the WAL snapshot across passes; WAL writers keep committing.",
-   "test": "test_reaudited_snapshot_step_with_an_expired_deadline_does_not_grant_work",
-   "kind": "time"
-  },
-  "health_ledger.py::_progress": {
-   "checks": 0,
-   "ends": "Progress callbacks yield while their granted deadline is expired. Count increment is bookkeeping, not a count cap. Backup and quick/full copy VMs pause between grants. One copy worker and one scan worker per check; cleanup joins before deletion and gates the next job.",
-   "test": "test_full_scan_resumes_after_quantum",
-   "kind": "time"
-  },
-  "health_ledger.py::_copy_slice": {
-   "checks": 0,
-   "ends": "Shared copy deadline, shortened under queue pressure to BUSY_COPY_SECONDS; inherited stub consumes time past that slice. A shared owner deadline bounds copying; a pending foreground queue reduces the copy quantum to 150 ms. Work resumes in later passes and uses spare time when idle.",
-   "test": "test_busy_queue_uses_shorter_slice_without_starving_copy",
-   "kind": "time"
-  },
-  "health_ledger.py::_retain": {
-   "checks": 1,
-   "ends": "The 32-store in-memory cache evicts old observations to bounded per-store metadata. Status loads the requested project independently, and registry traversal continues past the cache ceiling. Project metadata lives with that project and is deleted with it.",
-   "test": "test_past_observation_cache_limit_still_reports_old_project_status",
-   "kind": "count"
-  },
-  "health_ledger.py::_select": {
-   "checks": 0,
-   "ends": "Read-only indexed next-project lookup LIMIT 1 with a cursor; no project admission ceiling. One indexed project identity per pass, using a keyset cursor; registry exhaustion restarts the scan. Projects beyond the page are checked on later passes.",
-   "test": "test_project_enumeration_past_page",
-   "kind": "read_only"
-  },
-  "user_settings.py::load": {
-   "checks": 1,
-   "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S35 share this loader.",
-   "test": "test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
-   "kind": "bytes"
-  },
-  "run_retention.py::page": {
-   "checks": 1,
-   "ends": "An indexed maintenance page of at most 32 records. The cursor advances even over protected rows; records end in immutable summaries. No admission cap.",
-   "test": "test_past_batch_limit_and_protected_prefix_drain_without_starvation",
-   "kind": "count"
-  },
-  "run_retention.py::sweep": {
-   "checks": 1,
-   "ends": "Scalar batch validation; actual bounded SQL work is independently registered as nested page. One page at most 32 records; only maintenance, resumes after the page and skips readers/transactions. Not a run admission cap. SQL selection is limited to 2048 callbacks and 25 ms.",
-   "test": "test_past_batch_limit_and_protected_prefix_drain_without_starvation",
-   "kind": "validation"
-  },
-  "learning_contracts.py::validate_retention_summary": {
-   "checks": 1,
-   "ends": "Stored summaries have at most 32 represented records, the maintenance page bound. This is a record shape bound, never admission or accumulated history. Keep the stored-reader bound even if the live page shrinks.",
-   "test": "test_summary_contract_is_closed_and_old_vocabulary_remains_readable",
-   "kind": "validation"
-  },
-  "learning_store.py::_retention_detail": {
-   "checks": 0,
-   "ends": "Read-only indexed membership lookup; bounded query is nested read, no outer historical population ceiling remains. Historical lookup seeks one proven, typed summary member under the existing 2048-callback/25-ms read budget. Missing IDs stay not found; a budget refusal propagates without inventing membership. The connection-local index rebuilds from permanent summaries.",
-   "test": "test_typed_history_and_years_of_summaries_use_indexed_membership",
-   "kind": "read_only"
-  },
-  "run_retention.py::advance_import_history": {
-   "checks": 2,
-   "ends": "Imported summaries are rebuilt into the connection-local lookup in pages of at most 32 on project-owner maintenance; the page cursor advances and then drops, so it is neither an admission cap nor accumulated history. Summaries stay permanent history.",
-   "test": "test_import_rebuild_pages_resume_and_preserve_digest_answers",
-   "kind": "count"
-  },
-  "run_retention.py::rows": {
-   "checks": 1,
-   "ends": "The ledger's lookup rebuild reads at most 32 permanent summaries per owner turn and resumes from its committed cursor; the cursor ends at the last summary. A page bound, never an admission cap.",
-   "test": "test_reopen_upgrade_rebuild_is_paged_resumable_and_lookup_is_safe",
-   "kind": "count"
-  },
-  "run_retention.py::_component": {
-   "checks": 1,
-   "ends": "The bounded recursive page ends at batch+1; oversized linked groups stay full and later candidates advance. No admission capacity limit.",
-   "test": "test_oversize_linked_group_stays_atomic_without_starving_later_work",
-   "kind": "count"
-  },
-  "runtime_lineage.py::release_versions": {
-   "checks": 1,
-   "test": "test_release_catalogue_past_the_byte_limit_is_not_trusted",
-   "ends": "One bounded read of the shipped catalogue; excess bytes refuse trust and retain custody.",
-   "kind": "bytes"
-  },
-  "runtime_lineage.py::successor_custody": {
-   "checks": 0,
-   "test": "test_lineage_cycles_and_past_sixteen_links_are_refused_without_writes",
-   "ends": "At most 16 immutable lineage links per verification, not a lifetime record cap; longer or cyclic paths keep custody.",
-   "kind": "count"
-  },
-  "takeover_journal.py::validate": {
-   "checks": 7,
-   "test": "test_reaudited_takeover_validator_crosses_authorization_bytes_directly",
-   "ends": "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal ends at completion or pre-stop undo.",
+   "test": "test_prior_authorization_past_the_byte_limit_changes_nothing",
+   "ends": "Prior authorization cannot exceed 1 KiB; refused before intent and any stop.",
    "kind": "bytes"
   },
   "takeover_journal.py::read": {
@@ -3066,53 +3090,59 @@
    "ends": "One journal is at most 16 KiB, removed after completion or pre-stop undo; an oversized file is retained and refused.",
    "kind": "bytes"
   },
+  "takeover_journal.py::reconcile": {
+   "checks": 1,
+   "test": "test_B4t_A1_journal_stays_bounded_on_a_busy_project",
+   "ends": "Mixed site: 1070 launch rows are bounded to MAX_TAKEOVER_RUNS=64; classify demonstrated run count rather than bytes. Complete widest serialized journal <=16384 bytes; excess unsettled runs are counted durably, never dropped from totals.",
+   "kind": "count"
+  },
+  "takeover_journal.py::validate": {
+   "checks": 7,
+   "test": "test_reaudited_takeover_validator_crosses_authorization_bytes_directly",
+   "ends": "A1: fixed integer, version, path, authorization and at-most-64 listed-run widths; one journal ends at completion or pre-stop undo.",
+   "kind": "bytes"
+  },
+  "takeover_journal.py::widest": {
+   "checks": 0,
+   "test": "test_B4t_A1_journal_stays_bounded_on_a_busy_project",
+   "ends": "Conservative widest-document construction is a serialization precondition used by reconcile; widest itself has no quota comparison or retained population. Reserves all future fields at 2^63-1 before selecting runs; at most 64 copied rows per takeover.",
+   "kind": "precondition"
+  },
   "takeover_journal.py::write": {
    "checks": 1,
    "test": "test_reaudited_takeover_journal_writer_refuses_its_own_byte_limit",
    "ends": "Bounded intent bytes, not a lifetime run count; no replacement is made when it cannot fit.",
    "kind": "bytes"
   },
-  "takeover_journal.py::create": {
-   "checks": 1,
-   "test": "test_prior_authorization_past_the_byte_limit_changes_nothing",
-   "ends": "Prior authorization cannot exceed 1 KiB; refused before intent and any stop.",
-   "kind": "bytes"
-  },
-  "takeover_process.py::identity": {
-   "checks": 1,
-   "test": "test_process_arguments_past_byte_limit_are_unproven",
-   "ends": "One kernel argument read is bounded to 4 MiB; uninspectable or oversized arguments never authorize a signal.",
-   "kind": "bytes"
-  },
-  "update_takeover.py::stop_until_excluded": {
+  "takeover_owner.py::_service_answers": {
    "checks": 0,
-   "test": "test_B4t_3_a_straggler_that_passed_its_check_is_caught",
-   "ends": "At most three stop/probe rounds after the start barrier; an inherited lock leaves a resumable failure, never adoption.",
-   "kind": "count"
+   "test": "test_reaudited_service_probe_applies_its_connect_timeout_and_retains_uncertainty",
+   "ends": "A single scope-endpoint connect waits at most 0.2 seconds. An unreadable or timed-out endpoint remains live; only ENOENT/ECONNREFUSED proves it no longer answers. The enclosing stop deadline ends the loop.",
+   "kind": "time"
   },
-  "update_takeover.py::run": {
-   "checks": 2,
-   "test": "test_B4t_10_crash_at_each_phase_then_resume",
-   "ends": "Phase-index comparisons only, not admission counts; the finite intent is removed on completion or pre-stop undo.",
-   "kind": "validation"
-  },
-  "update_takeover.py::installed": {
-   "checks": 1,
-   "test": "test_B4t_10_crash_at_each_phase_then_resume",
-   "ends": "Phase ordering only; the installed phase cannot precede account completion.",
-   "kind": "validation"
-  },
-  "update_takeover.py::complete": {
-   "checks": 1,
-   "test": "test_B4t_10_crash_at_each_phase_then_resume",
-   "ends": "Phase ordering only; successful completion removes the journal.",
-   "kind": "validation"
+  "takeover_owner.py::run_owner_takeover": {
+   "checks": 0,
+   "test": "test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
+   "ends": "collector-runtime.lock wait ends at 20 seconds with write-free update_busy. Descriptor is retained through owner restart.",
+   "kind": "time"
   },
   "takeover_owner.py::stop_collector": {
    "checks": 1,
    "test": "test_wrong_identity_sends_nothing_and_the_stop_past_thirty_seconds_is_resumable",
    "ends": "A finite protocol-version split and one 30-second authenticated collector stop, never a lifetime count; an exceeded stop budget remains resumable.",
    "kind": "validation"
+  },
+  "takeover_owner.py::stop_service": {
+   "checks": 0,
+   "test": "test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
+   "ends": "Unproven hint: 30-second stop wait, never a signal. Proven idle candidate first gets that withdrawal opportunity; if still live it uses the same 30-second TERM plus 5-second KILL pin as a busy predecessor. New stop-op services have one 30-second lock/ack wait. Held locks always prevent adoption.",
+   "kind": "time"
+  },
+  "takeover_owner.py::withdraw_hint": {
+   "checks": 0,
+   "test": "test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
+   "ends": "hint.lock is held briefly by a service; after five seconds return service_stop_failed, preserving resumable intent.",
+   "kind": "time"
   },
   "takeover_preflight.py::_registry": {
    "checks": 2,
@@ -3126,35 +3156,17 @@
    "ends": "Five seconds for a starting service to publish a hint or release history/host flocks; absent service then project_store_busy. Authorization read remains capped at 1 KiB.",
    "kind": "bytes"
   },
-  "account_takeover.py::takeover_report": {
-   "checks": 4,
-   "test": "test_past_the_reply_byte_budget_continues_on_the_next_page_and_old_senders_stay_refused",
-   "ends": "At most eight rows and 14 KiB per read-only diagnostic page, with a continuation offset. More projects/bytes continue on the next page, never refuse a run or release any custody. COUNT(*) supplies diagnostic totals only.",
-   "kind": "bytes"
-  },
   "takeover_process.py::_darwin_argv": {
    "checks": 1,
    "test": "test_a_kernel_argument_limit_past_four_MiB_is_unproven_before_reading_arguments",
    "ends": "One kernel-declared argument buffer, capped at 4 MiB before allocation or reading. Excess or an unreadable kernel limit refuses proof without a signal.",
    "kind": "validation"
   },
-  "takeover_journal.py::reconcile": {
+  "takeover_process.py::identity": {
    "checks": 1,
-   "test": "test_B4t_A1_journal_stays_bounded_on_a_busy_project",
-   "ends": "Mixed site: 1070 launch rows are bounded to MAX_TAKEOVER_RUNS=64; classify demonstrated run count rather than bytes. Complete widest serialized journal <=16384 bytes; excess unsettled runs are counted durably, never dropped from totals.",
-   "kind": "count"
-  },
-  "takeover_journal.py::widest": {
-   "checks": 0,
-   "test": "test_B4t_A1_journal_stays_bounded_on_a_busy_project",
-   "ends": "Conservative widest-document construction is a serialization precondition used by reconcile; widest itself has no quota comparison or retained population. Reserves all future fields at 2^63-1 before selecting runs; at most 64 copied rows per takeover.",
-   "kind": "precondition"
-  },
-  "takeover_owner.py::stop_service": {
-   "checks": 0,
-   "test": "test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
-   "ends": "Unproven hint: 30-second stop wait, never a signal. Proven idle candidate first gets that withdrawal opportunity; if still live it uses the same 30-second TERM plus 5-second KILL pin as a busy predecessor. New stop-op services have one 30-second lock/ack wait. Held locks always prevent adoption.",
-   "kind": "time"
+   "test": "test_process_arguments_past_byte_limit_are_unproven",
+   "ends": "One kernel argument read is bounded to 4 MiB; uninspectable or oversized arguments never authorize a signal.",
+   "kind": "bytes"
   },
   "takeover_process.py::stop": {
    "checks": 0,
@@ -3162,71 +3174,59 @@
    "ends": "One TERM, 30 seconds; then same pinned target KILL, five seconds. No signal without last identity check.",
    "kind": "time"
   },
-  "takeover_owner.py::withdraw_hint": {
-   "checks": 0,
-   "test": "test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
-   "ends": "hint.lock is held briefly by a service; after five seconds return service_stop_failed, preserving resumable intent.",
-   "kind": "time"
-  },
-  "takeover_owner.py::run_owner_takeover": {
-   "checks": 0,
-   "test": "test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
-   "ends": "collector-runtime.lock wait ends at 20 seconds with write-free update_busy. Descriptor is retained through owner restart.",
-   "kind": "time"
-  },
-  "client_runtime.py::account_takeover_report_client": {
-   "checks": 0,
-   "test": "test_account_report_page_offsets_and_page_count_are_bounded",
-   "ends": "At most ceil(64/PAGE_SIZE)+1 pages; offsets must strictly increase; failure returns no diagnostic.",
-   "kind": "count"
-  },
-  "project_takeover.py::purge_takeover": {
-   "checks": 0,
-   "test": "test_B4t_A1_takeover_tables_have_retention_and_caps",
-   "ends": "takeover_runs drain with attempt replay retention (<=64 per update); orphan run rows expire by recorded_at_ms. Obligations end with hold/settlement evidence. Newest record and references stay, every complete unreferenced record except the newest 16 is removed in one separate atomic pass.",
-   "kind": "count"
-  },
-  "runtime_lineage.py::lineage_status": {
-   "checks": 1,
-   "test": "test_lineage_retention_keeps_65_live_branches_and_18_successive_links",
-   "ends": "Over64 is diagnostic only, never update refusal or protected-row eviction.",
-   "kind": "read_only"
-  },
   "takeover_process.py::wait": {
    "checks": 0,
    "test": "test_reaudited_kernel_wait_crosses_its_birth_pin_deadline",
    "ends": "Both birth fallback and kqueue waits end at their passed deadline (30 seconds TERM / 5 seconds KILL). NOTE_EXEC is retained for I4 and never mistaken for exit or timeout.",
    "kind": "time"
   },
-  "takeover_owner.py::_service_answers": {
-   "checks": 0,
-   "test": "test_reaudited_service_probe_applies_its_connect_timeout_and_retains_uncertainty",
-   "ends": "A single scope-endpoint connect waits at most 0.2 seconds. An unreadable or timed-out endpoint remains live; only ENOENT/ECONNREFUSED proves it no longer answers. The enclosing stop deadline ends the loop.",
-   "kind": "time"
-  },
-  "runtime_lineage.py::_scan": {
-   "checks": 2,
-   "kind": "count",
-   "ends": "S14F-1/-5: a per-pass work budget (CUSTODY_PASS_ROWS units: lineage edges read by key page with LIMIT ?, then rowid windows of already-retained history counted with COUNT), not an admission or lifetime cap. The cycle state is in memory on the store and ends when the cycle completes, its clock goes before the cycle start (S14F-4), the change watch, another connection's commit or a schema change/VACUUM invalidates it (S14F-6), or the store closes; the rows it reads are removed by their own retention. Nothing is refused by it; an unfinished pass resumes on the next sweep.",
-   "test": "test_S14F_1_each_pass_visits_at_most_the_bound_and_converges_to_the_exact_custody"
-  },
-  "runtime_lineage.py::_drain": {
-   "checks": 0,
-   "kind": "count",
-   "ends": "S14F-9: a reset hands the old cycle's containers (edges, order, custody set, protected set) to the drop list in O(1); each later pass empties at most its remaining budget of items from them, so a 2,000-key reset spreads over passes and the list ends empty. Nothing is refused.",
-   "test": "test_S14F_9_a_reset_never_discards_cycle_sized_containers_in_one_pass"
-  },
-  "runtime_lineage.py::advance": {
-   "checks": 0,
-   "kind": "count",
-   "ends": "S14F-5: the same per-pass budget also covers the protected-path walk (consuming the custody set itself, one visited set, linear) and the paged deletions (rechecked under the write lock, S14F-8), so one owner pass does at most CUSTODY_PASS_ROWS units in total; the walk queue, visited set and deletion index end with the cycle (reset on completion or invalidation). A 2,000-edge overlapping chain past the budget completes over many passes, each within the budget, and equals the whole-scan prune.",
-   "test": "test_S14F_5_every_pass_bounds_its_total_work_on_a_long_overlapping_chain"
-  },
-  "project_learning_corpus.py::_checked_content": {
+  "terminal_delivery.py::capture_terminal_evidence": {
    "checks": 1,
-   "ends": "A process-local memo of the last 256 parsed and validated staged record contents (pure function of the bytes, read-only to callers), so one chunk is not re-checked by each of its readers. At the limit the oldest entry is evicted; it holds no history, counts nothing across runs and ends with the process.",
-   "test": "test_the_checked_content_keep_holds_the_limit_and_one_past_it_evicts_the_oldest",
+   "ends": "Independent raw evidence captures accept two real bytes at a reduced ceiling two, refuse three, and accept two again; this tests capture bounds, not authentication of the captured bytes.",
+   "kind": "bytes",
+   "test": "test_captured_receipt_bytes_cross_each_independent_limit"
+  },
+  "update_takeover.py::complete": {
+   "checks": 1,
+   "test": "test_B4t_10_crash_at_each_phase_then_resume",
+   "ends": "Phase ordering only; successful completion removes the journal.",
+   "kind": "validation"
+  },
+  "update_takeover.py::installed": {
+   "checks": 1,
+   "test": "test_B4t_10_crash_at_each_phase_then_resume",
+   "ends": "Phase ordering only; the installed phase cannot precede account completion.",
+   "kind": "validation"
+  },
+  "update_takeover.py::run": {
+   "checks": 2,
+   "test": "test_B4t_10_crash_at_each_phase_then_resume",
+   "ends": "Phase-index comparisons only, not admission counts; the finite intent is removed on completion or pre-stop undo.",
+   "kind": "validation"
+  },
+  "update_takeover.py::stop_until_excluded": {
+   "checks": 0,
+   "test": "test_B4t_3_a_straggler_that_passed_its_check_is_caught",
+   "ends": "At most three stop/probe rounds after the start barrier; an inherited lock leaves a resumable failure, never adoption.",
    "kind": "count"
+  },
+  "user_settings.py::load": {
+   "checks": 1,
+   "ends": "Read at most 4096 bytes plus one probe. Validate typed bounds with whole-file default fallback and plain warnings; no persisted records or users are capped. S9/S10/S35 share this loader.",
+   "test": "test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
+   "kind": "bytes"
+  },
+  "write_merge.py::_merge_locked": {
+   "checks": 1,
+   "ends": "Real committed executable bytes pass their exact reduced read ceiling and fail at one byte past. Actual git patch bytes exceed a reduced byte ceiling before candidate creation; restoring creates a genuine two-path candidate. Its merge refuses reduced path count one, then merges with count two.",
+   "kind": "count",
+   "test": "test_git_patch_merge_path_count_and_committed_executable_cross_limits"
+  },
+  "write_merge.py::_merge_prepared": {
+   "checks": 1,
+   "ends": "Real merge candidate exceeds reduced undo budget 40 bytes (and independent file budget 16). Merge stops write_merge_too_large without changing owner files; per-merge preparation ends and temporary work is removed.",
+   "kind": "bytes",
+   "test": "test_too_large_stops_the_merge"
   }
  }
 }

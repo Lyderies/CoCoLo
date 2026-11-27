@@ -4,6 +4,8 @@ Only the actual registered signature return is consumed. An admitted request
 survives crashes as active/unknown custody; this component cannot release it.
 Native authentication, launch containment and confirmed return are separate gates.
 """
+
+from .installed_catalogue import billing_probe_provider
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 import hmac
@@ -283,7 +285,7 @@ class AccountBillingAdmission:
         with self._ledger._account_transaction():
             row = self._original(reservation, False)
             now = self._now()
-            decision = {'provider': 'claude', 'decision': 'deny', 'reason_code': 'probe_replay_stale',
+            decision = {'provider': billing_probe_provider(), 'decision': 'deny', 'reason_code': 'probe_replay_stale',
                         'admission_basis': None, 'account_fingerprint': None, 'evidence_digests': [],
                         'observed_at_ms': now}
             self._ledger._store_probe_denial_locked(reservation.project, decision, timestamp=now)  # BR-22
@@ -301,7 +303,7 @@ class AccountBillingAdmission:
         """BR-10: a repeat of a finished request with a provider API key in the environment is a denial,
         recorded as one (owner decision 44); the history row stays as it is and no signature work starts."""
         now = self._now()
-        decision = {'provider': 'claude', 'decision': 'deny', 'reason_code': 'provider_api_key_present',
+        decision = {'provider': billing_probe_provider(), 'decision': 'deny', 'reason_code': 'provider_api_key_present',
                     'admission_basis': None, 'account_fingerprint': None, 'evidence_digests': [],
                     'observed_at_ms': now}
         self._ledger._store_probe_denial_locked(project, decision, timestamp=now)  # BR-22
@@ -390,7 +392,7 @@ class AccountBillingAdmission:
         if not reservation.created <= self._now() < reservation.deadline:
             raise ProbeAdmissionError('probe_conflict')
         if reservation not in self._signatures:
-            self._signatures[reservation] = self._intake.capture_admission(reservation.project, 'claude', self._limits)
+            self._signatures[reservation] = self._intake.capture_admission(reservation.project, billing_probe_provider(), self._limits)
         return self._signatures[reservation]
 
     def owns_signature(self, handle):
@@ -418,9 +420,9 @@ class AccountBillingAdmission:
         """The admission inputs at the ledger clock (or, with `anchor_ms`, over that capture's own scope)."""
         limits = self._intake._limits
         signer = self._ledger._current_signer_bytes()
-        policy = self._intake._views._claim_policy('claude')
+        policy = self._intake._views._claim_policy(billing_probe_provider())
         return self._read(lambda: self._intake._views._capture_admission_rows_locked(project,
-            'claude', policy, AdmissionCaptureLimits(limits.rows_per_job, limits.bytes_per_job), signer, anchor_ms))
+            billing_probe_provider(), policy, AdmissionCaptureLimits(limits.rows_per_job, limits.bytes_per_job), signer, anchor_ms))
 
     def _fresh(self, reservation, snapshot, *, appended=None):
         """`appended`: the record (or records) this generation itself wrote after its snapshot: its admission record
@@ -503,7 +505,7 @@ class AccountBillingAdmission:
         snapshot, _ = self._intake.returned_admission(handle)
         if (result.reason != 'signature_execution_completed' or type(result.prepared) is not PreparedClaimAdmission
                 or result.prepared.snapshot is not snapshot or snapshot.project_id != reservation.project
-                or snapshot.provider != 'claude' or inputs.provider != 'claude'
+                or snapshot.provider != billing_probe_provider() or inputs.provider != billing_probe_provider()
                 or inputs.origin is not self._ledger._attestation_origin
                 or snapshot.origin is not self._intake._views._admission_capture_origin
                 or inputs.rows != admission_signature_rows(snapshot)
@@ -551,7 +553,7 @@ class AccountBillingAdmission:
                 latest = None
             # USAGE-RECHECK-5: an admitted probe of this account reserved its re-check interval when it was committed.
             attempts = tuple(r.record['observed_at_ms'] for r in result.prepared.rows
-                             if r.record['record_type'] == 'probe_admission' and r.record['provider'] == 'claude'
+                             if r.record['record_type'] == 'probe_admission' and r.record['provider'] == billing_probe_provider()
                              and r.record['decision'] == 'pass' and r.record['account_fingerprint'] == fingerprint)
             judged = None
             yes_kind = None  # decision 50: 'reply' / 'permit' when this judgment ends in a yes (gated below)
@@ -559,7 +561,7 @@ class AccountBillingAdmission:
             if latest is not None:
                 # B1: a reuse skips only the provider call, never the judgment. Paid usage, an API key, the client
                 # version and the attestation are judged again on the records at hand; a refusal is the answer.
-                judged = evaluate_admission(provider='claude', identities=prepared['identities'],
+                judged = evaluate_admission(provider=billing_probe_provider(), identities=prepared['identities'],
                     attestations=prepared['attestations'], billing=prepared['billing'], headroom=prepared['headroom'],
                     window_headroom=prepared['headroom'], prior_claude_admissions=prepared['prior_claude_admissions'],
                     environ=guard, now_ms=now, admission_policy=prepared['admission_policy'],
@@ -602,13 +604,13 @@ class AccountBillingAdmission:
             if selected is None:
                 cooldown = max((r.record['observed_at_ms'] for r in result.prepared.rows
                     if r.record['record_type'] == 'probe_admission'
-                    and r.record['provider'] == 'claude' and r.record['decision'] == 'pass'
+                    and r.record['provider'] == billing_probe_provider() and r.record['decision'] == 'pass'
                     and r.record['account_fingerprint'] == fingerprint and r.record['observed_at_ms'] > now-PROBE_COOLDOWN_MS
                     ), default=None)
                 # Owner decision 40 (a): the real problem is reported first; a cooldown names itself only when
                 # nothing else refuses. billing_unverified is the gap the cooling probe itself fills (its bootstrap
                 # is spent), so it is not a real problem and the cooldown names itself.
-                decision = judged if judged is not None else evaluate_admission(provider='claude',
+                decision = judged if judged is not None else evaluate_admission(provider=billing_probe_provider(),
                     identities=prepared['identities'],
                     attestations=prepared['attestations'], billing=prepared['billing'], headroom=prepared['headroom'],
                     window_headroom=prepared['headroom'], prior_claude_admissions=prepared['prior_claude_admissions'],
@@ -619,16 +621,16 @@ class AccountBillingAdmission:
                                or decision['reason_code'] == 'billing_unverified'):
                     # BR-13: passing would need a new provider call, which a repeat never makes: it is refused by
                     # name and the client asks again with a new request id.
-                    decision = {'provider': 'claude', 'decision': 'deny', 'reason_code': 'probe_replay_stale',
+                    decision = {'provider': billing_probe_provider(), 'decision': 'deny', 'reason_code': 'probe_replay_stale',
                         'admission_basis': None, 'account_fingerprint': fingerprint, 'evidence_digests': [],
                         'observed_at_ms': now}
                 elif cooldown is not None and (decision['decision'] == 'pass' or decision['reason_code'] == 'billing_unverified'):
-                    decision = {'provider': 'claude', 'decision': 'deny', 'reason_code': 'probe_cooldown',
+                    decision = {'provider': billing_probe_provider(), 'decision': 'deny', 'reason_code': 'probe_cooldown',
                         'admission_basis': None, 'account_fingerprint': fingerprint, 'evidence_digests': [],
                         'observed_at_ms': now}
                 if decision['decision'] == 'pass':  # never for a repeat (it is refused above)
                     try:
-                        self._read(lambda: self._ledger._check_active_capacity_locked('claude', fingerprint))
+                        self._read(lambda: self._ledger._check_active_capacity_locked(billing_probe_provider(), fingerprint))
                     except ClaimError as error:
                         if error.reason_code != 'claim_busy':
                             raise
@@ -1081,7 +1083,7 @@ class AccountBillingAdmission:
                     or not now-DEFAULT_RETENTION_MS <= raw['observed_at_ms'] <= now):
                 raise ProbeAdmissionError(gone)
             record = validate_learning_record(parse_bounded_json_value(bytes(raw['content']), max_bytes=MAX_PROBE_REPLY_BYTES))
-            if (record['provider'] != 'claude' or content_digest(record) != ref['content_digest']
+            if (record['provider'] != billing_probe_provider() or content_digest(record) != ref['content_digest']
                     or record['record_id'] != ref['record_id']):
                 raise ProbeAdmissionError('probe_conflict')
             records.append(record)
@@ -1160,7 +1162,7 @@ class AccountBillingAdmission:
     def _inputs_unchanged(self, snapshot):
         """BR-15: immediately before the commit, the signer and the policy are the ones the judgment used."""
         if (self._ledger._current_signer_bytes() != snapshot.signer
-                or self._intake._views._claim_policy('claude') != snapshot.policy):
+                or self._intake._views._claim_policy(billing_probe_provider()) != snapshot.policy):
             raise ProbeAdmissionError('probe_conflict')
 
     def _refs(self, selected, parsed_rows):

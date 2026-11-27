@@ -33,8 +33,32 @@ def drop_runtime_authority_for_legacy_fixture(connection):
     connection.execute("DROP TABLE IF EXISTS runtime_takeover")
 
 
+def legacy_provider_checks_for_legacy_fixture(connection):
+    """Leave the three provider columns as schema 18 wrote them (the layout every prior-source fixture pins).
+
+    A fresh ledger is schema 19 (S17c PP-8.7): its provider checks name no provider. The old layouts these
+    fixtures stand for carried `IN ('codex','claude')`; tables the fixture has not got yet are skipped."""
+    from codex_agents.provider_schema_step import PROVIDER_CHECK_FRAGMENTS
+    changes = []
+    for table, (old, new) in PROVIDER_CHECK_FRAGMENTS.items():
+        row = connection.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        if row is not None and new in row[0]:
+            changes.append((table, row[0].replace(new, old)))
+    if not changes:
+        return
+    version = connection.execute("PRAGMA schema_version").fetchone()[0]
+    connection.execute("PRAGMA writable_schema=ON")
+    for table, sql in changes:
+        connection.execute("UPDATE sqlite_master SET sql=? WHERE type='table' AND name=?", (sql, table))
+    connection.execute(f"PRAGMA schema_version={version + 1}")
+    connection.execute("PRAGMA writable_schema=OFF")
+    if connection.in_transaction:
+        connection.commit()
+
+
 def drop_admission_evidence_for_legacy_fixture(connection):
     """Leave a ledger as schema 13 wrote it: without the admission evidence index (derived data)."""
+    legacy_provider_checks_for_legacy_fixture(connection)
     drop_runtime_authority_for_legacy_fixture(connection)
     if "probe_id" in {row[1] for row in connection.execute("PRAGMA table_info(records)")}:
         if connection.execute("SELECT 1 FROM records WHERE probe_id IS NOT NULL").fetchone():

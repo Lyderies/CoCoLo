@@ -4,6 +4,8 @@ The singleton signature pool has one driver. This companion consumes only its
 own original handles; fixed observation/model workers receive no owner graph.
 Native enrollment and closed-descendant containment remain adapter gates.
 """
+
+from .installed_catalogue import billing_probe_provider
 from collections import deque
 from dataclasses import dataclass
 import itertools
@@ -246,7 +248,7 @@ class AccountBillingJobs:
         job.ident = 'billing-ident-'+original.key + (
             '' if original.history is None else f'-g{original.created}-{next(self._generations)}')
         job.observation = self._observations.submit(job.key[0], job.key[1], job.key[2],
-            job.ident, ObservationInput('claude'), job.context, job.before_publish,
+            job.ident, ObservationInput(billing_probe_provider()), job.context, job.before_publish,
             _ingress=self._ingress_owner, _billing_parent=(self, ticket))
 
     def _bind(self, job):
@@ -451,7 +453,7 @@ class AccountBillingJobs:
                 job.observed_again = True
                 project, runtime, caller = job.key[0], job.key[1], job.key[2]
                 job.observation = self._observations.submit(project, runtime, caller,
-                    job.ident+'-again', ObservationInput('claude'), job.context,
+                    job.ident+'-again', ObservationInput(billing_probe_provider()), job.context,
                     job.before_publish, _ingress=self._ingress_owner, _billing_parent=(self, ticket))
             elif reply.reason is not None:
                 # Say why: the observation's own fixed reason.

@@ -3,6 +3,8 @@
 This creates no admission, registration, claim, clock window or execution.
 Pending-lease MAC possession is not native identity or current authority.
 """
+
+from .installed_catalogue import CatalogueSet
 import os
 import threading
 
@@ -64,7 +66,7 @@ def _snapshot(ledger, request, lease):
         orchestration_digest = original_orchestration_digest(ledger, expected) if managed is None else managed['orchestration_digest']
     except OpenError as error:
         raise ClaimError('claim_execution_invalid' if error.reason_code == 'open_conflict' else 'claim_execution_unavailable') from None
-    if (row['project_status'] != 'active' or row['runtime_digest'] != expected.runtime_digest or row['provider'] not in {'codex', 'claude'}
+    if (row['project_status'] != 'active' or row['runtime_digest'] != expected.runtime_digest or row['provider'] not in CatalogueSet('providers')
             or row['client_version'] != 'bridge-v1' or row['run_id'] != expected.run_id
             or row['assignment_digest'] != lease.assignment_digest
             or orchestration_digest != keyed_digest(key, expected.orchestration_handle)):

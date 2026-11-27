@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 
 from .learning_contracts import MAX_RECORD_BYTES, parse_bounded_json
+from .installed_catalogue import CatalogueSet
 
 
 def initialize(connection):
@@ -58,7 +59,7 @@ def initialize(connection):
                        "WHEN NEW.record_type='billing_attestation' BEGIN "
                        'INSERT INTO capture_candidates SELECT consumer,NEW.rowid,NEW.project_id,'
                        'NEW.record_type,NEW.source_sequence FROM '
-                       "(SELECT 'codex' consumer UNION ALL SELECT 'claude'); END")
+                       "(" + _provider_consumers_sql() + "); END")
     connection.execute('CREATE TEMP TRIGGER capture_record_update AFTER UPDATE ON main.records '
                        'WHEN EXISTS(SELECT 1 FROM attestation_checks WHERE record_rowid IN (OLD.rowid,NEW.rowid)) '
                        'BEGIN ' + rebuild + ' END')
@@ -67,7 +68,7 @@ def initialize(connection):
                        'BEGIN DELETE FROM capture_candidates WHERE record_rowid=OLD.rowid;'
                        'INSERT INTO capture_candidates SELECT consumer,NEW.rowid,NEW.project_id,'
                        'NEW.record_type,NEW.source_sequence FROM '
-                       "(SELECT 'codex' consumer UNION ALL SELECT 'claude') "
+                       "(" + _provider_consumers_sql() + ") "
                        "WHERE NEW.record_type='billing_attestation'; END")
     connection.execute('CREATE TEMP TRIGGER capture_record_delete AFTER DELETE ON main.records BEGIN '
                        'DELETE FROM capture_candidates WHERE record_rowid=OLD.rowid;'
@@ -107,7 +108,7 @@ def initialize(connection):
 def _populate_sql():
     return (
         'INSERT INTO capture_candidates SELECT providers.consumer,r.rowid,r.project_id,r.record_type,r.source_sequence '
-        "FROM records r CROSS JOIN (SELECT 'codex' consumer UNION ALL SELECT 'claude') providers "
+        "FROM records r CROSS JOIN (" + _provider_consumers_sql() + ") providers "
         'LEFT JOIN attestation_checks c ON c.record_rowid=r.rowid '
         "WHERE r.record_type='billing_attestation' AND (c.current IS NOT 1 "
         'OR (c.valid=1 AND c.superseded=0 AND c.provider=providers.consumer))'
@@ -251,3 +252,9 @@ def sweep(ledger, batch, cited_sql):
                                               + cited_sql('r'), (row[0],)).rowcount
             ledger._attestation_due_after = due[-1][0] if len(due) == batch else 0
         return removed
+
+
+def _provider_consumers_sql():
+    providers = tuple(CatalogueSet('providers'))
+    return (' UNION ALL '.join("SELECT '" + p.replace("'", "''") + "' consumer" for p in providers)
+            if providers else 'SELECT NULL consumer WHERE 0')
