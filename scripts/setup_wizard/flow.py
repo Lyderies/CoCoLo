@@ -1954,6 +1954,28 @@ class Wizard:
         self.verify_rule()
         self.t.pause()
 
+    def step_bytecode_proof(self) -> None:
+        """S13H-S9: the run ends with one proof pass in a process that has no setup run folder and an empty memo: every
+        module is compiled fresh and compared byte for byte with the installed folder and the protected copy."""
+        if not self.install_applied:
+            return
+        saved = os.environ.pop("COCOLO_SETUP_COMPILED", None)
+        try:
+            native = CLONE / "packages" / "codex-agents" / "scripts" / "install.py"
+            status = self.run("Proving the installed bytecode",
+                              self.python_argv(str(native), "verify-bytecode", "--target", self.project),
+                              draw=self.t.render)
+        finally:
+            if saved is not None:
+                os.environ["COCOLO_SETUP_COMPILED"] = saved
+        if status == 0:
+            return
+        reason = steps.get(self.last_reply, "error") or "the installed bytecode was not proven against a fresh compilation"
+        self.t.list_add("fail", "The installed bytecode could not be proven: " + steps.plain(reason))
+        self.failed_any = True
+        raise Stop(1, "Setup stopped: " + steps.plain(reason) + ". Nothing unproven is left to run; run setup again.",
+                   stderr=True)
+
     def skip_rest(self, reason: str) -> None:
         for number in (5, 6, 7, 8):
             self.mark_step(number, "skip", reason)
@@ -2144,6 +2166,7 @@ class Wizard:
                 self.step_replace_key()
             if self.go_back:
                 continue
+            self.step_bytecode_proof()
             self.step_done()
             if not self.go_back:
                 break
