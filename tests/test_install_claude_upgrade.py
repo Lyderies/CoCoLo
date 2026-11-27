@@ -895,10 +895,13 @@ class FreshInstallFailureTests(unittest.TestCase):
         1d359e3b only at the write report (the reply has none); the undo itself worked there too, because
         nothing else writes while the step runs."""
         before = inventory(self.target)
-        codex = self.target / ".codex"
-        codex.mkdir()
-        codex.chmod(0o555)
-        self.addCleanup(codex.chmod, 0o755)
+        # S13H-U2 publishes .codex/orchestration/.cocolo-bytecode first, so a read-only .codex would fail before any
+        # write. The read-only folder is now .codex/agents (an existing folder the package cannot write into): the
+        # bytecode folder and the .agents files are written, then the agent files fail.
+        codex_agents = self.target / ".codex/agents"
+        codex_agents.mkdir(parents=True)
+        codex_agents.chmod(0o555)
+        self.addCleanup(codex_agents.chmod, 0o755)
         summary = installer.operate("install", self.target, apply=True, codex_options=self.codex_options)
         self.assertFalse(summary["ok"], summary)
         self.assertIn("error", summary["codex"])
