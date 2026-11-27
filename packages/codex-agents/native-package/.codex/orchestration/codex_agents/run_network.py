@@ -58,7 +58,7 @@ from typing import Callable, Iterable, Sequence
 from . import egress_proxy
 from .container_runtime import (
     CONTAINER_USER, CPU_PERIOD_US, PODMAN_PATHS, PROJECT_LABEL, RUN_LABEL, ContainerSpec, PodmanResult, PodmanRunner,
-    Refusal, SubprocessPodman,
+    Refusal, SubprocessPodman, bind_to_machine,
 )
 
 ROLE_LABEL = "cocolo.role"
@@ -205,7 +205,7 @@ class RunNetworks:
                  ready_timeout: float = DEFAULT_READY_TIMEOUT_SECONDS,
                  max_record_bytes: int = egress_proxy.DEFAULT_MAX_BYTES,
                  monotonic: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 poll_seconds: float = 0.1):
+                 poll_seconds: float = 0.1, machine: str | None = None):
         if not isinstance(project_id, str) or not _ID.fullmatch(project_id):
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not isinstance(name_prefix, str) or not _PREFIX.fullmatch(name_prefix):
@@ -222,6 +222,8 @@ class RunNetworks:
         self.image = image
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
+        if machine is not None:  # S19 round 3: every network/proxy command goes to CoCoLo's machine only
+            self.runner = bind_to_machine(self.runner, machine)
         self.command_timeout = command_timeout
         self.ready_timeout = ready_timeout
         self.max_record_bytes = max_record_bytes

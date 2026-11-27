@@ -46,7 +46,7 @@ import time
 
 from . import container_launch
 from .container_runtime import (DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, PROJECT_LABEL, RUN_LABEL,
-                                ContainerRuntime, Refusal, SubprocessPodman, list_runs)
+                                ContainerRuntime, Refusal, SubprocessPodman, bind_to_machine, list_runs)
 from .health_monitor import MAX_TEXT, PROJECT_ID, SUBJECT, Check, Finding
 from .launch_journal import container_tokens
 
@@ -83,8 +83,11 @@ class ContainerCheck(Check):
     name = CHECK_NAME
 
     def __init__(self, state_root, *, settings=None, runner=None, host_files=None, monotonic=time.monotonic,
-                 sleep=time.sleep):
+                 sleep=time.sleep, machine=None):
         self.projects = Path(state_root) / 'projects'
+        # S19 round 3: CoCoLo's machine (None: podman's own default, as before); when set, the listing, every stop
+        # and every cgroup read of the sweep go to that machine only (its value is wired in S19b).
+        self._machine = machine
         self._settings = settings if settings is not None else (lambda: container_launch.SETTINGS)
         self._runner, self._host_files = runner, host_files
         self._monotonic, self._sleep = monotonic, sleep
@@ -143,6 +146,8 @@ class ContainerCheck(Check):
 
     def _sweep(self, settings):
         runner = self._runner if self._runner is not None else SubprocessPodman()
+        if self._machine is not None:
+            runner = bind_to_machine(runner, self._machine)
         rows = list_runs(runner)
         if isinstance(rows, Refusal):
             return [Finding(CHECK_NAME, 'machine', 'podman', 'reported', 'podman_unavailable',
@@ -177,7 +182,7 @@ class ContainerCheck(Check):
             if not due:
                 continue
             runtime = ContainerRuntime(project_id, name_prefix=prefix, runner=runner, host_files=self._host_files,
-                                       monotonic=self._monotonic, sleep=self._sleep)
+                                       monotonic=self._monotonic, sleep=self._sleep, machine=self._machine)
             report = runtime.stop_orphans(due, live, grace_seconds=grace)
             findings.extend(self._finding(project_id, entry) for entry in report.entries)
         if waiting:
