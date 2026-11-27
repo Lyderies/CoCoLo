@@ -1,0 +1,63 @@
+"""Round-3 confirm counterexamples against the 2e46f536 CgroupWatch (host side) and verdict: overall PASS = false pass."""
+import importlib.util, io, contextlib, sys, tempfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("llc", sys.argv[1]); llc = importlib.util.module_from_spec(spec)
+sys.modules["llc"] = llc; spec.loader.exec_module(llc)
+MIB = 1024 * 1024
+C = "/scope"
+
+def put(root, rel, **files):
+    d = Path(root, "sys", rel.lstrip("/")); d.mkdir(parents=True, exist_ok=True)
+    for k, v in files.items(): (d / k.replace("_", ".")).write_text(v)
+
+def watch(cap, build, load, result):
+    with tempfile.TemporaryDirectory() as root:
+        ws = Path(root, "ws"); ws.mkdir(); build(root)
+        llc.CGROUP_ROOT = str(Path(root, "sys"))
+        w = llc.CgroupWatch(cap, C, ws)
+        (ws / "ready").write_text("1\n"); w.step(); load(root)
+        (ws / llc.CgroupWatch.SIGNALS[cap]).write_text("1\n"); w.step()
+        return llc.Outcome("launched", result=result, exit_code=0, oom_killed=False, cgroup_path=C,
+                           cgroup=w.evidence if w.released else None)
+
+class Env:
+    def __init__(self, cap, found): self.cap, self.found = cap, found
+    def git_version(self): return "git version 2.51.0"
+    def run_cap(self, cap):
+        if cap == self.cap: return self.found
+        return {"memory": None, "pids": None, "disk": None}[cap] or ENFORCED[cap]
+    def run_refusal_control(self, cap):
+        return llc.Outcome("refused", f"start check failed: {cap}.max is max", removed=True)
+
+ev = {"memory": llc.Outcome("launched", result="killed signal=9 mib=56", cgroup_path=C, cgroup=llc.CgroupEvidence(
+          path=C, limit=llc.MEMORY_CAP_BYTES, before={"oom": 0, "oom_kill": 0}, after={"oom": 1, "oom_kill": 1},
+          usage_peak=llc.MEMORY_CAP_BYTES)),
+      "pids": llc.Outcome("launched", result="count=31 error=EAGAIN", cgroup_path=C, cgroup=llc.CgroupEvidence(
+          path=C, limit=32, before={"max": 0}, after={"max": 1}, tasks_before=1, tasks_saturated=32)),
+      "disk": llc.Outcome("launched", result=f"fstype=tmpfs total={8*MIB} avail={8*MIB} written={8*MIB} error=ENOSPC")}
+ENFORCED = ev
+cap = str(llc.MEMORY_CAP_BYTES)
+cases = {
+ "memory: 16 MiB descendant OOM, hierarchical events, stale 64 MiB peak, mib=4": ("memory",
+   lambda r: (put(r, C, memory_max=cap + "\n", memory_events="oom 0\noom_kill 0\n", memory_peak=cap + "\n"),
+              put(r, C + "/inner", memory_max=f"{16*MIB}\n", memory_events="oom 0\noom_kill 0\n")),
+   lambda r: (put(r, C, memory_events="oom 1\noom_kill 1\n"), put(r, C + "/inner", memory_events="oom 1\noom_kill 1\n")),
+   "killed signal=9 mib=4"),
+ "memory: find_capped picks /scope/a-decoy, probe in unlimited /scope/z-probe": ("memory",
+   lambda r: (put(r, C, memory_max="max\n"), put(r, C + "/a-decoy", memory_max=cap + "\n", memory_events="oom 0\noom_kill 0\n", memory_peak=cap + "\n"),
+              put(r, C + "/z-probe", memory_max="max\n")),
+   lambda r: put(r, C + "/a-decoy", memory_events="oom 1\noom_kill 1\n"), "killed signal=9 mib=56"),
+ "pids: find_capped picks /scope/a-decoy, probe in unlimited /scope/z-probe": ("pids",
+   lambda r: (put(r, C, pids_max="max\n"), put(r, C + "/a-decoy", pids_max="32\n", pids_current="1\n", pids_events="max 0\n"),
+              put(r, C + "/z-probe", pids_max="max\n")),
+   lambda r: put(r, C + "/a-decoy", pids_current="32\n", pids_events="max 1\n"), "count=31 error=EAGAIN"),
+ "memory: descendant unreadable at baseline, readable at hold with old counts": ("memory",
+   lambda r: (put(r, C, memory_max=cap + "\n", memory_events="oom 0\noom_kill 0\n", memory_peak=cap + "\n"),
+              Path(r, "sys", "scope", "old").mkdir(parents=True)),
+   lambda r: put(r, C + "/old", memory_events="oom 3\noom_kill 3\n"), "killed signal=9 mib=56"),
+}
+for label, (capname, build, load, result) in cases.items():
+    found = watch(capname, build, load, result)
+    with contextlib.redirect_stdout(io.StringIO()):
+        verdict = llc.run_checks(Env(capname, found), require_enforced=True)
+    print(f"{label}: interpret={llc.interpret(capname, found).status} overall={'PASS = false pass' if verdict.ok else 'fail'}")
