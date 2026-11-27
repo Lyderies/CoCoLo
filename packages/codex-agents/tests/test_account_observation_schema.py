@@ -22,7 +22,7 @@ def drop_launch_and_wake_for_legacy_fixture(db):
             if db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0]:
                 raise AssertionError('cannot discard wake or starter state in a legacy fixture')
             db.execute('DROP TABLE ' + table)
-    for column in ('launch_digest', 'launch_copy'):
+    for column in ('bytecode_digest', 'launch_digest', 'launch_copy'):  # S13H-S6: bytecode_digest is newer too
         if column in {row[1] for row in db.execute('PRAGMA table_info(projects)')}:
             if db.execute(f'SELECT 1 FROM projects WHERE {column} IS NOT NULL').fetchone():
                 raise AssertionError('cannot discard a launch record in a legacy fixture')
@@ -114,13 +114,14 @@ class AccountObservationSchemaTests(unittest.TestCase):
         for name, rows in self.before.items():
             columns = [r[1] for r in ledger._connection.execute('PRAGMA table_info(' + name + ')')
                        if not (name == 'records' and r[1] == 'probe_id')
-                       and not (name == 'projects' and r[1] in ('launch_copy', 'launch_digest'))]
+                       and not (name == 'projects' and r[1] in ('launch_copy', 'launch_digest', 'bytecode_digest'))]
             self.assertEqual(rows, [tuple(row) for row in ledger._connection.execute(
                 'SELECT ' + ','.join(columns) + ' FROM ' + name)], name)
         self.assertIsNone(ledger._connection.execute('SELECT 1 FROM records WHERE probe_id IS NOT NULL').fetchone())
         # E2a-1 (0.8.60 full-run fixes): the upgrade adds the launch columns empty; it never invents a launch record.
         self.assertIsNone(ledger._connection.execute(
-            'SELECT 1 FROM projects WHERE launch_copy IS NOT NULL OR launch_digest IS NOT NULL').fetchone())
+            'SELECT 1 FROM projects WHERE launch_copy IS NOT NULL OR launch_digest IS NOT NULL '
+            'OR bytecode_digest IS NOT NULL').fetchone())
 
     def test_default_refuses_without_writes_and_explicit_upgrade_keeps_all_original_cells(self):
         self.eleven()

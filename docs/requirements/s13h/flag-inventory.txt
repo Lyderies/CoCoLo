@@ -58,7 +58,7 @@ tests/test_entrypoint_inventory.py:59:            result = subprocess.run([sys.e
 packages/codex-agents/tests/test_project_driver.py:151:        flags = ['-I', '-B', '-S'] if self.dispatch_pycache is None else ['-I', '-S', '-X', 'pycache_prefix=' + self.dispatch_pycache]
 tests/test_run_measurement.py:91:        done = subprocess.run([sys.executable, '-B', str(RUNNER), *flags, str(script)], env=self.env,
 tests/test_run_measurement.py:364:        done = subprocess.run([sys.executable, '-B', '-c', code], env=self.env, capture_output=True, text=True, cwd=self.dir)
-tests/test_run_measurement.py:416:                     'subprocess.run([sys.executable, "scripts/measure_x.py"])', 'cmd = [sys.executable, "-B", "x/measure_x.py"]',
+tests/test_run_measurement.py:416:                     (scanner fixture strings naming a measure script, omitted so no doc line reads as a direct measure_*.py invocation: S14D-4)
 tests/test_run_measurement.py:425:                     'subprocess.run([sys.executable, "-B", "scripts/run_measurement.py", "scripts/measure_x.py"])'):
 packages/codex-agents/tests/test_container_recovery.py:808:            [sys.executable, '-B', '-c', EARLIER_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
 packages/codex-agents/tests/test_project_service_startup.py:75:        return [sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'cli.py'), command,

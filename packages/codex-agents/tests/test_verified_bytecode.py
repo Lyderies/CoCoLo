@@ -224,6 +224,16 @@ print(json.dumps({key:hashlib.sha256(bc._compiled_bytes(*value)).hexdigest() for
         with mock.patch.object(tempfile, 'TemporaryDirectory', side_effect=AssertionError('tmp reread')):
             installer._verify_bytecode_fd(descriptor, sources, self.bc.runtime_digest(self.root), bound)
 
+    @requirements('S13H-S2', why_not_scenario=REASON)
+    def test_protected_copy_read_refuses_a_runtime_file_over_the_byte_limit_and_accepts_it_restored(self):
+        from codex_agents import host_commands
+        from codex_agents.runtime_files import RUNTIME_FILES
+        from tests.support import BUNDLE_ROOT
+        with mock.patch.object(host_commands, 'MAX_RUNTIME_FILE_BYTES', 64):
+            with self.assertRaisesRegex(host_commands.HostCommandError, 'too large'):
+                host_commands._runtime_contents(BUNDLE_ROOT)
+        self.assertEqual(set(RUNTIME_FILES), set(host_commands._runtime_contents(BUNDLE_ROOT)))
+
     @requirements('S13H-S2', 'S13H-3', why_not_scenario=REASON)
     def test_pinned_installer_verify_checks_every_cache_ancestor_mode(self):
         from tests.test_installer import installer

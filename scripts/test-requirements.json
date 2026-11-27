@@ -4226,7 +4226,8 @@
   "checks": [
    "codex:tests.test_bytecode_takeover_native_security.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_installer_verify_checks_every_cache_ancestor_mode",
-   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_verification_never_round_trips_through_tmp"
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_verification_never_round_trips_through_tmp",
+   "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_protected_copy_read_refuses_a_runtime_file_over_the_byte_limit_and_accepts_it_restored"
   ],
   "source": "tests/requirements/s13h.json#S13H-S2",
   "statement": "## S13H-S2 \u2014 Descriptor-only verification (LOW-1)\n\nInstaller verification consumes bytes read into memory from pinned no-follow descriptors, checking owner, type and permissions on those same descriptors. No verification round trip copies executable bytes to system tmp or rereads them by path. Setup verifies staged bytes before publishing through the pinned parent."
