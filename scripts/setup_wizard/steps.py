@@ -287,7 +287,7 @@ _INSTALLER_REFUSALS = (
     (("*holds files the orchestrator does not install*",),
      "The project's .codex/orchestration holds files the orchestrator does not install, which code running "
      "outside Codex's sandbox could load (a Codex session may have planted them). Remove them, then run setup "
-     "again. The installer names them: {manual}"),
+     "again. {files}"),
     (("*xdg_state_home must be inside a hidden folder*",),
      "XDG_STATE_HOME must be inside a hidden folder in your home, such as ~/.local/state. Unset it or move it, "
      "then run setup again."),
@@ -405,14 +405,41 @@ def rollback_notes(reply) -> list[str]:
     return [item["note"] for item in steps_ or [] if isinstance(item, dict) and isinstance(item.get("note"), str)]
 
 
-def installer_refusal(raw: str, manual: str, rollback_incomplete: bool = False) -> tuple[str, bool]:
+OWN_HAND_OVER_NOTICE = "Update hand-over not finished"
+
+
+def update_command(project) -> str:
+    """SUW-3: the rerun command as it must be typed: with the project path, quoted for the shell."""
+    return f"./setup.sh --update {shell_quote(str(project))}"
+
+
+def unexpected_files(reply) -> str:
+    """SUW-5: the file names the installer's refusal lists (at most five, it says when there are more), cleaned
+    of control characters; empty when the refusal names none."""
+    import re
+    reply = reply if isinstance(reply, dict) else {}
+    texts = [reply[key] for key in ("refused", "error") if isinstance(reply.get(key), str)]
+    for name in ("codex", "claude", "claude_settings", "codex_rule"):
+        source = reply.get(name) or {}
+        for key in ("errors", "project_errors", "package_errors"):
+            texts.extend(item for item in source.get(key) or [] if isinstance(item, str))
+        texts.extend(source[key] for key in ("error", "required_action") if isinstance(source.get(key), str))
+    for text in texts:
+        found = re.search(r"does not install: (.{1,700}?); remove them", text, re.S)
+        if found:
+            return re.sub(r"[\x00-\x1f\x7f-\x9f]", "", found.group(1))[:700]
+    return ""
+
+
+def installer_refusal(raw: str, manual: str, rollback_incomplete: bool = False, files: str = "") -> tuple[str, bool]:
     """W5.5, W10.4: the fixed message for an installer refusal, and whether it was recognised. The raw
     text is matched (case-sensitive, as bash's case is), never shown; an unknown refusal points to
     the command to run by hand."""
     from fnmatch import fnmatchcase
     for patterns, message in _INSTALLER_REFUSALS:
         if any(fnmatchcase(raw, pattern) for pattern in patterns):
-            message = message.format(manual=manual)
+            message = message.format(manual=manual, files=(f"Unexpected files: {files}." if files else
+                                     "Look in .codex/orchestration for files that are not part of the package."))
             if rollback_incomplete:
                 if patterns in (("*operation_failed*",), ("*write_failed*",)):
                     return ("The Claude package could not finish writing its files. " + NOT_UNDONE

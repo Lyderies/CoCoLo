@@ -309,6 +309,7 @@ def journal_notice(state_root, project_root):
     from pathlib import Path
     from .learning_contracts import keyed_digest
     from .takeover_journal import TakeoverJournal, JournalError
+    from .setup_command import update_command
     try:
         state = CollectorPaths(state_root)
         document = TakeoverJournal(state.root).read()
@@ -316,9 +317,9 @@ def journal_notice(state_root, project_root):
                 str(_canonical_project_root(Path(project_root))))):
             return []
         return [f"Update hand-over not finished ({document['phase'].replace('_', ' ')}). "
-                'Run: ./setup.sh --update.']
+                f'Run: {update_command(project_root)}.']
     except JournalError:
-        return ['Update hand-over not finished (intent unreadable). Run: ./setup.sh --update.']
+        return [f'Update hand-over not finished (intent unreadable). Run: {update_command(project_root)}.']
     except (OSError, ValueError, RuntimeError):
         return []
 
