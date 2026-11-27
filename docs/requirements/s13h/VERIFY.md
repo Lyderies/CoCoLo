@@ -50,3 +50,49 @@ registered account install and launch records; no fixture runs them without touc
 `scripts/measure_verified_bytecode.py` scope (import + argument parser, not socket readiness) was used.
 Also: that script itself fails at 4224e587 (it iterates the cache folder as files; per-version folders are directories;
 and its runtime_imports==0 assertion trips for cli.py). I used a patched private copy; the script is unchanged.
+
+## Finish round (after c9d7c2dd; builder, one module at a time, test Python 3.14.7, short TMPDIR, machine load 7-20)
+
+Causes and fixes (commits bba3132e, b9f5112c and the two after it):
+1. B4t active child, `predecessor_unproven`: NOT a bytecode regression. The World's stand-in interpreter puts
+   `.e2e-bin/boot.py` between the interpreter flags and the service entry, so `pin_predecessor` (A1 I3, exact launch
+   line) rightly refuses every World-run predecessor; the same refusal is reproduced at base 58968e49 with the same
+   scenario minus bytecode (a temporary copy of the test, deleted). test_b4t_native.py documents the same limit. The
+   idle variant failed for a real S13H bug: the takeover's stop proof (`.stopped-<digest>`) was written into the
+   project's `.cocolo-bytecode` even when the predecessor had no install-local folder, so attest called it a foreign
+   file ("holds a file ... such as bytecode"). `bytecode_runtime.prune` now writes proofs only when a folder exists and
+   removes proofs whose folder is gone (red test `test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry`).
+   The idle test's last check now runs under the World interpreter (the test process has another interpreter key).
+   The active-child World test still cannot pass: it needs a predecessor started with a trusted launch line, which the
+   World cannot give; decision needed (start the archived service directly in that test, as test_b4t_native does).
+2. test_project_start: (a) the collector verified the launch copy (fresh compile, seconds) inside the ledger owner
+   call, which has a 0.8 s request deadline: `record_launch` answered `operation_rejected`. Verification now runs in
+   the collector handler before the ledger call, which gets a fresh request deadline. (b) E2c_1 "not serving": launch
+   verification took 0.2-0.3 s per start (base 0.05 s) because `interpreter_key()` resolved the interpreter path once
+   per cache entry (1382 calls, ~36k lstat); the identity and stdlib root are now resolved once per process.
+3. Other reds found and fixed: host_commands upgrade test (`_source` got a new keyword the test's stand-in does not
+   take; call shape restored); setup_sh x3 (the wizard prepared bytecode with `install.py ... --apply` even for a first
+   install, which the existing fake installer matched as the install; now only an existing install is prepared ahead).
+
+Reruns (each alone; seconds are wall time under load):
+| Module | Result |
+|---|---|
+| codex:test_bytecode_takeover_native | idle PASS, 2 security natives PASS, active child FAIL (World limit above; fails identically at base) |
+| codex:test_b4t_native_p68, test_b4t_native | PASS (18 s, 16 s) |
+| codex:test_project_start | PASS (all 11 units) |
+| codex:test_installer | PASS (114 s) |
+| codex:test_owner_backup_streamed | PASS (39 s) |
+| codex:test_host_commands | PASS (after the _source fix) |
+| codex:test_bytecode_update, test_verified_bytecode | PASS |
+| root:test_setup_update | PASS (238 s, ceiling 275) |
+| root:test_setup_sh | PASS |
+| root:test_attest, root:test_install | PASS |
+One transient: the socket test with a 2 s client timeout errored once while the machine was at load 20; it passes on rerun.
+
+Start times (scripts/run_measurement.py scripts/measure_verified_bytecode.py, median of 5, `--help` entry starts, load ~7):
+| Entry | base 58968e49 (source) | now, verified cache |
+|---|---|---|
+| cli.py | 0.488 s | 0.239 s |
+| collector_host.py | 0.535 s | 0.236 s |
+| project_host.py | 0.388 s | 0.208 s |
+Source-only at this commit equals base (0.49 / 0.55 / 0.41). Zero runtime import compiles with the cache; cache unchanged; build 2.2 s.
