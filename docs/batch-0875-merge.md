@@ -28,3 +28,14 @@ VERSION 0.8.75; runtime-releases 0.8.74 stays 0cfa25cd's digest eda62cec... (ins
 claude-agents previous-releases gets 0.8.74 (source 0cfa25cd, same bundle eb34209d); takeover floor 0.8.75
 (test_b4t_takeover_store); native predecessor proof target 0.8.75 (test_b4t_native_p69, fixtures README);
 CHANGELOG entry; catalogue regenerated twice (byte-identical), stale 0.8.74-floor test names replaced.
+
+## 4. Defects the merged build showed in module runs
+
+- codex:tests.test_b4t_takeover_owner (2 tests, OwnerIntegrationTests): the Wizard fixtures built with `Wizard.__new__` did not
+  set `install_exists`, which S13h's `prepare_update_takeover` now reads (the S13h branch changed the pre-split
+  test_b4t_takeover.py only, so these split-off tests never got the attribute). Fixture now sets
+  `wizard.install_exists = False` (bytecode preparation is for an existing install and is not what these tests pin).
+- root:test_install_claude_upgrade FreshInstallFailureTests.test_a_real_codex_failure_partway_is_undone_from_the_packages_own_report:
+  NOT fixed here. With S13H-U2 the Codex package publishes the verified `.codex/orchestration/.cocolo-bytecode` folder first, so with
+  `.codex` read-only it fails before any write (`writes` is empty, error "Permission denied: 'orchestration'"). S13h updated the sibling
+  test_installer test for this but not this one; it needs a primary decision on how to keep its intent (write something, then fail).
