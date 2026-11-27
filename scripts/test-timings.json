@@ -2943,6 +2943,8 @@
  "root:test_install.UmbrellaInstallTests.test_verify_warns_about_hooks_in_the_claude_settings": 2.12,
  "root:test_install_claude_upgrade": 65.97,
  "root:test_install_report_validation": 0.26,
+ "root:test_linux_limits_check": 0.5,
+ "root:test_linux_limits_probes": 1.0,
  "root:test_measure_test_behaviour": 0.05,
  "root:test_measure_test_behaviour_probe": 0.22,
  "root:test_owner_tool_bounds": 2.01,

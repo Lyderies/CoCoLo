@@ -1,0 +1,13 @@
+{
+ "authority": "docs/requirements/s29a.md",
+ "requirements": [
+  {"id": "S29a-1", "source": "tests/requirements/s29a.json#S29a-1", "statement": "A memory cap that is reported but not enforced (the command allocates past it) fails the Linux limits check unless the start was refused; an out-of-memory kill passes."},
+  {"id": "S29a-2", "source": "tests/requirements/s29a.json#S29a-2", "statement": "A pids cap that is reported but not enforced (forks go past it without EAGAIN) fails the Linux limits check unless the start was refused; EAGAIN below the cap passes."},
+  {"id": "S29a-3", "source": "tests/requirements/s29a.json#S29a-3", "statement": "A disk (tmpfs) cap that is reported but not enforced (writes go past it) fails the Linux limits check unless the start was refused; ENOSPC within the cap passes."},
+  {"id": "S29a-4", "source": "tests/requirements/s29a.json#S29a-4", "statement": "A host that reports no memory or pids limit must make the real runtime refuse the start and remove the container; a start that is not refused fails the check."},
+  {"id": "S29a-5", "source": "tests/requirements/s29a.json#S29a-5", "statement": "Git in the Linux CI image must be 2.50.1 or newer: missing, unreadable or below the floor closes the gate; equal and above pass."},
+  {"id": "S29a-6", "source": "tests/requirements/s29a.json#S29a-6", "statement": "The check passes only when every cap is enforced, the refusal control held and the git gate is open; unknown results fail closed; a refused start is safe but not a pass under --require-enforced."},
+  {"id": "S29a-7", "source": "tests/requirements/s29a.json#S29a-7", "statement": "On a system other than Linux the check does no podman work, says it was skipped and why, and exits 3, never as a pass."},
+  {"id": "S29a-8", "source": "tests/requirements/s29a.json#S29a-8", "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."}
+ ]
+}

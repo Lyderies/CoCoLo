@@ -380,6 +380,8 @@
  "root:test_install": "e2e",
  "root:test_install_claude_upgrade": "e2e",
  "root:test_install_report_validation": "integration",
+ "root:test_linux_limits_check": "unit",
+ "root:test_linux_limits_probes": "integration",
  "root:test_login_start": "integration",
  "root:test_measure_test_behaviour": "unit",
  "root:test_measure_test_behaviour_probe": "integration",
