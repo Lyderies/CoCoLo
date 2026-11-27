@@ -479,5 +479,9 @@
  "codex:tests.test_bytecode_update": "integration",
  "codex:tests.test_bytecode_takeover_native": "e2e",
  "codex:tests.test_bytecode_takeover_native_active": "e2e",
- "codex:tests.test_bytecode_takeover_native_security": "e2e"
+ "codex:tests.test_bytecode_takeover_native_security": "e2e",
+ "codex:tests.test_billing_gate_named": "integration",
+ "codex:tests.test_project_start_backoff": "integration",
+ "codex:tests.test_project_start_drain": "integration",
+ "codex:tests.test_project_start_stranded": "integration"
 }

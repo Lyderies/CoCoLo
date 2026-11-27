@@ -749,7 +749,7 @@ def prepare_release(root, files, version):
         return  # Development/project checkouts always run from source.
     try:
         existing = json.loads((root / 'install-manifest.json').read_bytes())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # S9-HM4-4: deep JSON is unreadable, never a crash
         existing = {}
     if existing.get('files') == files and existing.get('version') == version and problem(root) is None:
         return
