@@ -3269,6 +3269,48 @@
    "kind": "bytes",
    "ends": "S21-5a: no-follow descriptor walk measures all retained bytes including incomplete work and refuses the first entry above the project cap, counting a conservative next-build allowance. Removing retained data or checked workspace removal restores capacity; buffers/descriptors end on return.",
    "test": "test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity"
+  },
+  "patch_out.py::_parts": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S23: extraction-local buffers, file/entry counters and private metadata are released on return or refusal; no retained admission counter. Exact boundary, one past and another successful extraction are exercised. Additional hard traversal/path/time ceilings are described in docs/requirements/s23.md.",
+   "test": "test_path_depth_edges_and_normalization_collisions"
+  },
+  "patch_out.py::_read_file": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S23: extraction-local buffers, file/entry counters and private metadata are released on return or refusal; no retained admission counter. Exact boundary, one past and another successful extraction are exercised. Additional hard traversal/path/time ceilings are described in docs/requirements/s23.md.",
+   "test": "test_size_edges_and_capacity_recovery"
+  },
+  "patch_out.py::walk": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S23: the per-extraction visited-entry counter is bounded at MAX_ENTRIES and freed on return/refusal; exact 4, over 3, then a fresh extraction are exercised by the named test. File-count edge/recovery is additionally exercised by test_size_edges_and_capacity_recovery. No retained admission counter.",
+   "test": "test_walk_and_deadline_bounds"
+  },
+  "patch_out.py::_base": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "S23: extraction-local buffers, file/entry counters and private metadata are released on return or refusal; no retained admission counter. Exact boundary, one past and another successful extraction are exercised. Additional hard traversal/path/time ceilings are described in docs/requirements/s23.md.",
+   "test": "test_size_edges_and_capacity_recovery"
+  },
+  "patch_out.py::_patch": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S23: extraction-local buffers, file/entry counters and private metadata are released on return or refusal; no retained admission counter. Exact boundary, one past and another successful extraction are exercised. Additional hard traversal/path/time ceilings are described in docs/requirements/s23.md.",
+   "test": "test_patch_and_envelope_edges"
+  },
+  "patch_out.py::extract_patch": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "S23: extraction-local buffers, file/entry counters and private metadata are released on return or refusal; no retained admission counter. Exact boundary, one past and another successful extraction are exercised. Additional hard traversal/path/time ceilings are described in docs/requirements/s23.md.",
+   "test": "test_patch_and_envelope_edges"
+  },
+  "patch_out.py::_check": {
+   "checks": 0,
+   "kind": "time",
+   "ends": "S23: the monotonic extraction deadline is capped at 30 seconds; it expires this extraction only and does not consume future capacity. A past deadline refuses and the next extraction succeeds. Git calls receive the same deadline.",
+   "test": "test_walk_and_deadline_bounds"
   }
  }
 }

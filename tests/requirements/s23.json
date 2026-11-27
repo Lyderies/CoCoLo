@@ -1,0 +1,45 @@
+{
+ "authority": "docs/requirements/s23.md",
+ "requirements": [
+  {
+   "id": "S23-1",
+   "source": "tests/requirements/s23.json#S23-1",
+   "statement": "GA-6/13: hardened owner Git only; child metadata and inherited configuration never redirect host Git or write owner objects."
+  },
+  {
+   "id": "S23-2",
+   "source": "tests/requirements/s23.json#S23-2",
+   "statement": "GA-7: normalized .git variants, staging and trusted verifier input subtrees are excluded from base, candidate, manifest and patch."
+  },
+  {
+   "id": "S23-3",
+   "source": "tests/requirements/s23.json#S23-3",
+   "statement": "GA-7: refuse links, special files, mounts, unsafe paths, collisions and races with pinned no-follow descriptors and before/after stat comparisons."
+  },
+  {
+   "id": "S23-4",
+   "source": "tests/requirements/s23.json#S23-4",
+   "statement": "GA-8: file/count/total, traversal, deadline, listing, patch and envelope bounds accept exact edges, refuse excess and recover capacity on the next extraction."
+  },
+  {
+   "id": "S23-5",
+   "source": "tests/requirements/s23.json#S23-5",
+   "statement": "Reuse the existing runtime credential scanner; planted secrets in changed paths and old/new bytes are refused without echo or partial output."
+  },
+  {
+   "id": "S23-6",
+   "source": "tests/requirements/s23.json#S23-6",
+   "statement": "Choice 13: protected client settings are always denied; .cocolo project settings remain separately editable."
+  },
+  {
+   "id": "S23-7",
+   "source": "tests/requirements/s23.json#S23-7",
+   "statement": "Choice 13/d456: runs-code-later files require the single initially empty owner executable allow-list; refusal names that list."
+  },
+  {
+   "id": "S23-8",
+   "source": "tests/requirements/s23.json#S23-8",
+   "statement": "GA-9 inputs: deterministic immutable envelope binds the pinned committed base, original and candidate manifests and exact binary patch; require original S21 workspace and stopped assertion."
+  }
+ ]
+}

@@ -461,5 +461,6 @@
  "codex:tests.test_rsf_s3_resumable_project_kill": "integration",
  "codex:tests.test_rsf_s3_resumable_project_last": "integration",
  "codex:tests.test_rsf_s3_resumable_account": "integration",
- "codex:tests.test_workspace": "integration"
+ "codex:tests.test_workspace": "integration",
+ "codex:tests.test_patch_out": "integration"
 }
