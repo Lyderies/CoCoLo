@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/e2ereal.md",
+ "requirements": [
+  {
+   "id": "E2EREAL-1",
+   "statement": "an e2e World that updates a project while a child runs starts the earlier build's project service exactly as the installer's starter does (the trusted interpreter, `-I -B -S -X pycache_prefix=/dev/null`, the recorded launch copy's `project_host.py`, `--state-root`, `--project-root`, no stand-in `boot.py`), so the product's takeover launch proof (A1 I3, `takeover_process._trusted`) pins the predecessor and the update goes ahead (G6 `running_child`, L12.3).",
+   "source": "tests/requirements/e2ereal.json#E2EREAL-1"
+  }
+ ]
+}

@@ -831,6 +831,10 @@ def child_scene():
     write_patches(world, fault_patches())
     scene.clone = previous_clone(world)
     set_up_previous(world, scene.clone)
+    # E2EREAL-1: the earlier build's service runs as the installer starts one (not through the stand-in), so the takeover's
+    # launch proof can pin it while the child runs.
+    (service_pid,) = observe(world, ready=True).service_pids
+    scene.service = world.replace_service_as_installed(service_pid, shared.state_dir(world))
     scene.finished = run_a_child(world, 'finished-before-update')
     scene.finished_history_before = history_dump(world, scene.finished.project_id)
     scene.finished_admissions_before = recovery.count_by_type(world, scene.finished.project_id).get('host_result_admission', 0)
