@@ -1,6 +1,11 @@
-"""The wizard's pure decisions (S5): no terminal, no process, no file. Each ports setup.sh exactly."""
+"""The wizard's pure decisions (S5): no terminal, no process, no file. Each ports setup.sh exactly.
 
+The one exception is the VM step's folder check (S19-1a, `vm_workspace_root`): it resolves the workspace folder's real
+path (it reads folder names and links; nothing is written or run)."""
+
+import os
 import re
+import sys
 
 _MODEL = re.compile(r"[A-Za-z0-9._-]+")
 
@@ -730,11 +735,17 @@ VM_SIZES = (VmSize("smallest", "Smallest working", 3072, 2, 20), VmSize("recomme
 _VM_DEFAULT = 1
 
 
-class VmQuestion:
-    """kind: "ask" (a pick-list), "keep" (CoCoLo's machine exists) or "skip" (no question; `explanation` says why)."""
+_VM_NAMES = re.compile(r"cocolo(-[a-z0-9]{1,24})?")  # the runtime's own rule (pinned by tests/test_setup_vm_step.py)
 
-    def __init__(self, kind: str, explanation: str, items: list[str] | None = None, default: int = 0) -> None:
+
+class VmQuestion:
+    """kind: "ask" (a pick-list), "keep" (CoCoLo's machine exists; `machine` names it) or "skip" (no question;
+    `explanation` says why)."""
+
+    def __init__(self, kind: str, explanation: str, items: list[str] | None = None, default: int = 0,
+                 machine: str | None = None) -> None:
         self.kind, self.explanation, self.items, self.default = kind, explanation, items or [], default
+        self.machine = machine
 
 
 class VmPlan:
@@ -749,8 +760,11 @@ def vm_question(system: str, podman_path: str | None, machines: list[str]) -> Vm
     if not podman_path:
         return VmQuestion("skip", "Children run in containers, but podman is not installed, so setup finishes "
                                   "read-only and says so. Install podman, then run setup again.")
-    if VM_NAME in machines:
-        return VmQuestion("keep", "CoCoLo's own virtual machine already exists; it is kept as it is.")
+    ours = sorted(name for name in machines if isinstance(name, str) and _VM_NAMES.fullmatch(name))
+    if ours:
+        kept = VM_NAME if VM_NAME in ours else ours[0]  # S19-5a: `cocolo-` and a suffix is CoCoLo's too
+        return VmQuestion("keep", f"CoCoLo's own virtual machine ({kept}) already exists; it is kept as it is.",
+                          machine=kept)
     explanation = ("Children run in containers, which on a Mac need a small virtual machine of CoCoLo's own that "
                    "shares only the workspace folder, not your home. Your own podman machine is never stopped or "
                    "changed; but only one machine runs at a time on a Mac, so while yours runs, CoCoLo's waits and "
@@ -759,8 +773,95 @@ def vm_question(system: str, podman_path: str | None, machines: list[str]) -> Vm
     return VmQuestion("ask", explanation, items, _VM_DEFAULT)
 
 
-def vm_plan(question: VmQuestion, index: int, workspace_root: str) -> VmPlan:
-    """What the chosen item means: no command for a skip, a keep or "Not now"; the init command (data) for a size."""
+def _vm_canonical(path: str) -> str:
+    resolved = os.path.realpath(path)
+    if sys.platform != "darwin":
+        return resolved
+    head, tail = resolved, []
+    while True:
+        try:
+            import fcntl
+            descriptor = os.open(head, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0))
+            try:
+                found = fcntl.fcntl(descriptor, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0].decode(
+                    "utf-8", "surrogateescape")
+            finally:
+                os.close(descriptor)
+            if found.startswith("/"):
+                return os.path.join(found, *reversed(tail)) if tail else found
+        except (ImportError, AttributeError, OSError):
+            pass
+        parent = os.path.dirname(head)
+        if parent == head:
+            return resolved
+        tail.append(os.path.basename(head))
+        head = parent
+
+
+def _vm_same(first: str, second: str) -> bool:
+    if (first.casefold() == second.casefold()) if sys.platform == "darwin" else first == second:
+        return True
+    try:
+        one, two = os.stat(first), os.stat(second)
+    except OSError:
+        return False
+    return (one.st_dev, one.st_ino) == (two.st_dev, two.st_ino)
+
+
+def _vm_plain(value) -> str | None:
+    if type(value) is not str or not value:
+        return None
+    if value == "~" or value.startswith("~/"):
+        value = os.path.expanduser("~") + value[1:]
+    trimmed = value.rstrip("/") or "/"
+    if trimmed != "/" and (not re.fullmatch(r"/[A-Za-z0-9@._:/-]{1,1023}", trimmed) or "//" in trimmed):
+        return None
+    return None if ".." in trimmed.split("/") else trimmed
+
+
+def vm_workspace_root(workspace_root, workspace_base) -> str:
+    """S19-1a, the runtime's `machine_workspace_root` again (the wizard cannot import the runtime; a test pins them
+    equal): the resolved root, or ChoiceError when it is the home, above it, / or not strictly inside the base."""
+    base, root = _vm_plain(workspace_base), _vm_plain(workspace_root)
+    if base is None or root is None:
+        raise ChoiceError("the workspace folder and its base must be absolute folders of plain letters, with no ..")
+    above = []
+    for home in {os.path.expanduser("~"), _vm_home_entry()} - {None}:
+        for path in {home, _vm_canonical(home)}:
+            while True:
+                above.append(path)
+                if os.path.dirname(path) == path:
+                    break
+                path = os.path.dirname(path)
+    resolved_base, resolved = _vm_canonical(base), _vm_canonical(root)
+    if any(_vm_same(resolved, folder) for folder in above or ["/"]):
+        raise ChoiceError("the workspace folder must be one folder of its own, not your home or a folder above it")
+    if any(_vm_same(resolved_base, folder) for folder in above or ["/"]):
+        raise ChoiceError("the workspace base must be a folder of its own, not your home or a folder above it")
+    parent = os.path.dirname(resolved)
+    while parent != os.path.dirname(parent):
+        if _vm_same(parent, resolved_base):
+            break
+        parent = os.path.dirname(parent)
+    else:
+        raise ChoiceError("the workspace folder is not inside the workspace base (after following its links)")
+    if not re.fullmatch(r"/[A-Za-z0-9@._:/-]{1,1023}", resolved) or "//" in resolved:
+        raise ChoiceError("the workspace folder resolves to a path with characters that cannot be shared")
+    return resolved
+
+
+def _vm_home_entry() -> str | None:
+    try:
+        import pwd
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError, OSError):
+        return None
+    return home if isinstance(home, str) and home.startswith("/") else None
+
+
+def vm_plan(question: VmQuestion, index: int, workspace_root: str, workspace_base: str | None = None) -> VmPlan:
+    """What the chosen item means: no command for a skip, a keep or "Not now"; the init command (data) for a size,
+    sharing the resolved workspace root, which must be strictly inside `workspace_base` (S19-1a)."""
     if question.kind != "ask":
         return VmPlan(None, question.explanation)
     if type(index) is not int or not 0 <= index < len(question.items):
@@ -768,10 +869,8 @@ def vm_plan(question: VmQuestion, index: int, workspace_root: str) -> VmPlan:
     if index == len(VM_SIZES):
         return VmPlan(None, "No virtual machine was created, so setup finishes read-only: children cannot run in "
                             "containers until one exists. Run setup again to choose a size.")
-    if (type(workspace_root) is not str or not re.fullmatch(r"/[A-Za-z0-9@._:/-]{1,1023}", workspace_root)
-            or "/../" in workspace_root + "/" or "//" in workspace_root or workspace_root.rstrip("/").count("/") < 2):
-        raise ChoiceError("the workspace folder must be one folder of its own, not your home or a top folder")
+    root = vm_workspace_root(workspace_root, workspace_base)
     size = VM_SIZES[index]
     return VmPlan(("machine", "init", "--cpus", str(size.cpus), "--memory", str(size.memory_mib), "--disk-size",
-                   str(size.disk_gib), "--volume", f"{workspace_root}:{workspace_root}", VM_NAME),
+                   str(size.disk_gib), "--volume", f"{root}:{root}", VM_NAME),
                   f"Creating CoCoLo's virtual machine ({size.label}).")

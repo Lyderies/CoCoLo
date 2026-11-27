@@ -4664,6 +4664,42 @@
   "source": "tests/requirements/s19.json#S19-10",
   "statement": "Free space on the VM disk below the Q1 floor refuses new runs and is reported; equal and above allow; unreadable refuses."
  },
+ "S19-1a": {
+  "checks": [
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_a_root_must_be_strictly_inside_the_workspace_base",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_no_base_or_an_unsafe_base_is_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_home_in_another_letter_case_is_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_homes_parents_and_the_top_folder_are_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_plan_carries_the_resolved_root",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_real_home_as_a_path_as_tilde_and_through_a_symlink_is_refused",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base"
+  ],
+  "source": "tests/requirements/s19.json#S19-1a",
+  "statement": "The workspace root is resolved (symlinks, ~, trailing slash, letter case) and refused when it is the home, a parent of it, / or not strictly inside the workspace base."
+ },
+ "S19-1b": {
+  "checks": [
+   "codex:tests.test_container_machine.MountCompareTests.test_a_foreign_source_at_the_root_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_a_realistic_machine_with_only_the_root_is_accepted",
+   "codex:tests.test_container_machine.MountCompareTests.test_a_share_beside_the_root_with_an_escaped_name_is_not_taken_for_it",
+   "codex:tests.test_container_machine.MountCompareTests.test_any_additional_share_of_any_type_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_any_mount_nested_under_the_root_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_the_root_given_with_a_trailing_slash_matches_its_share",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_a_root_in_another_letter_case_expects_the_share_of_the_folders_own_name",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_a_symlinked_root_expects_the_share_of_its_real_folder"
+  ],
+  "source": "tests/requirements/s19.json#S19-1b",
+  "statement": "Shares are compared by host source tag and guest target over every mount of any type; a foreign source, another share or a nested mount refuses runs."
+ },
+ "S19-1c": {
+  "checks": [
+   "codex:tests.test_container_machine.ResolvedShareTests.test_an_unframed_or_partial_answer_is_unreadable_not_empty",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_the_shares_come_from_the_named_machines_framed_answer_not_another_reader"
+  ],
+  "source": "tests/requirements/s19.json#S19-1c",
+  "statement": "Shares are read through the named machine's real framed ssh reader, with Podman 6.1 fixture shapes."
+ },
  "S19-2": {
   "checks": [
    "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_that_is_as_set_lets_the_launch_go_on",
@@ -4684,6 +4720,17 @@
   "source": "tests/requirements/s19.json#S19-3",
   "statement": "A machine that is not CoCoLo's own (the default machine) is refused and never touched."
  },
+ "S19-3a": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineBindingTests.test_a_reader_machine_or_connection_for_another_machine_is_refused_at_construction",
+   "codex:tests.test_container_machine.MachineBindingTests.test_a_runtime_given_only_the_machine_spec_reads_and_runs_in_the_named_machine",
+   "codex:tests.test_container_machine.MachineBindingTests.test_inspect_reads_the_shares_only_inside_the_named_machine",
+   "codex:tests.test_container_machine.MachineBindingTests.test_the_attach_and_watchdog_client_carries_the_machines_connection",
+   "codex:tests.test_container_machine.MachineBindingTests.test_the_exact_commands_of_a_checked_launch"
+  ],
+  "source": "tests/requirements/s19.json#S19-3a",
+  "statement": "Every machine and container operation is bound to the checked machine (named ssh, --connection); a reader or connection for another machine is refused."
+ },
  "S19-4": {
   "checks": [
    "codex:tests.test_container_machine.MachineCheckTests.test_an_existing_machine_below_the_minimum_refuses_runs",
@@ -4692,6 +4739,13 @@
   ],
   "source": "tests/requirements/s19.json#S19-4",
   "statement": "A machine size below the minimum is refused with a plain reason, for a plan and for an existing machine."
+ },
+ "S19-4a": {
+  "checks": [
+   "codex:tests.test_container_machine.ExistingMinimumTests.test_an_existing_machine_below_the_minimum_names_its_value_and_the_minimum"
+  ],
+  "source": "tests/requirements/s19.json#S19-4a",
+  "statement": "An existing machine below the minimum is refused with the numeric minimum."
  },
  "S19-5": {
   "checks": [
@@ -4705,6 +4759,13 @@
   ],
   "source": "tests/requirements/s19.json#S19-5",
   "statement": "Setup's VM step is a pick-list that asks and never acts; only a chosen size gives the plan."
+ },
+ "S19-5a": {
+  "checks": [
+   "root:test_setup_vm_step.VmStepTests.test_an_existing_suffixed_cocolo_machine_is_kept_and_named"
+  ],
+  "source": "tests/requirements/s19.json#S19-5a",
+  "statement": "An existing cocolo-<suffix> machine is kept with no plan, and named."
  },
  "S19-6": {
   "checks": [
@@ -4723,6 +4784,17 @@
   ],
   "source": "tests/requirements/s19.json#S19-7",
   "statement": "A stopped machine with a run live is reported and not started."
+ },
+ "S19-7a": {
+  "checks": [
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_journal_folder_container_tokens_cannot_read_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_launches_path_that_is_not_a_folder_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_project_with_no_launches_folder_holds_no_run",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_projects_folder_that_cannot_be_listed_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_an_answer_that_is_not_true_or_false_is_unknown"
+  ],
+  "source": "tests/requirements/s19.json#S19-7a",
+  "statement": "Liveness that cannot be told (unreadable journal, unlistable projects, unknown answer) never starts the machine and is reported unknown."
  },
  "S19-8": {
   "checks": [

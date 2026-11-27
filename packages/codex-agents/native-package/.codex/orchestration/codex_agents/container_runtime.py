@@ -80,6 +80,12 @@ Requirements:
   found into a plain refusal: not CoCoLo's, stopped, below the minimum, memory not as set, shares not exactly the root.
   A runtime given a `machine_spec` makes that check before it creates anything. `machine_start` and `machine_disk_usage`
   are the only other machine commands (start; a read-only `df`).
+  Round 2: the workspace root is resolved (symlinks, `~`, letter case on macOS) and must be strictly inside the set
+  workspace base, never the home, above it or `/` (`machine_workspace_root`); the shares are compared by host source
+  (podman's virtiofs tag of the host folder) and guest target over every mount line, of any type, so a foreign source
+  at the root, any other share and any nested mount refuse; and a runtime with a `machine_spec` is bound to that
+  machine (`bind_to_machine`: container commands carry `--connection <name>`, machine commands must name it, the
+  shares are read by `podman machine ssh <name>`), never the default machine.
 
 The caller's duties (not done here): include every run whose identity it recorded in the live set
 it gives the sweep (a launch between its snapshot and the listing would otherwise be swept), keep
@@ -682,22 +688,38 @@ MIN_MACHINE_DISK_GIB = 20
 MACHINE_TIMEOUT_SECONDS = 30.0
 MACHINE_START_TIMEOUT_SECONDS = 180.0
 _MACHINE_NAME = re.compile(r"cocolo(-[a-z0-9]{1,24})?")
-_SHARE_TYPES = ("virtiofs", "9p", "virtio_fs", "fuse.virtiofs", "vboxsf")
+# S19-1b: the filesystems a Fedora CoreOS machine has of its own (its disk, kernel and memory filesystems). A mount of
+# any other type is a share from outside the machine (virtiofs, 9p, NFS, CIFS/SMB, FUSE, or a type not known here),
+# and only the one share of the workspace root is allowed.
+_LOCAL_FS_TYPES = frozenset(("autofs", "binfmt_misc", "bpf", "btrfs", "cgroup", "cgroup2", "composefs", "configfs",
+                             "debugfs", "devpts", "devtmpfs", "efivarfs", "erofs", "ext2", "ext3", "ext4", "fusectl",
+                             "hugetlbfs", "mqueue", "nsfs", "overlay", "proc", "pstore", "ramfs", "rpc_pipefs",
+                             "securityfs", "selinuxfs", "squashfs", "sysfs", "tmpfs", "tracefs", "vfat", "xfs"))
+_SHARE_TYPE = "virtiofs"
+_TAG_DIGITS = 36
 _DF_FIELDS = 6
+# S19-3a: global options that would pick another podman service than the checked machine's connection.
+_CONNECTION_OPTIONS = ("--connection", "-c", "--url", "--remote", "-r", "--identity", "--host", "-H")
 
 
 @dataclass(frozen=True)
 class MachineSpec:
+    """The machine setting. `workspace_base` is the folder the workspace root must be strictly inside (S19-1a);
+    none set refuses the setting."""
+
     name: str
     workspace_root: str
     memory_mib: int
     cpus: int
     disk_gib: int
+    workspace_base: str | None = None
 
 
 @dataclass(frozen=True)
 class MachineState:
-    """What `podman machine inspect` said; `shares` is None while the machine is stopped (they cannot be read)."""
+    """What `podman machine inspect` said; `shares` is None while the machine is stopped (they cannot be read).
+    `mounts` is (source, target, type) of every share and of every mount at or under the workspace root (S19-1b);
+    `shares` their guest targets."""
 
     name: str
     running: bool
@@ -705,25 +727,143 @@ class MachineState:
     cpus: int
     disk_gib: int
     shares: tuple[str, ...] | None
+    mounts: tuple[tuple[str, str, str], ...] | None = None
 
 
-def _root_problem(root: object) -> bool:
-    return (type(root) is not str or not _HOST_PATH.fullmatch(root) or "/../" in root + "/" or "//" in root
-            or root.rstrip("/").count("/") < 2)
+def podman_mount_tag(host_path: str) -> str:
+    """podman 6's virtiofs tag of a host folder (the first 36 hex digits of the SHA-256 of its path): the source a
+    share shows inside the machine, so the guest's /proc/mounts proves which host folder it is."""
+    return hashlib.sha256(host_path.encode("utf-8")).hexdigest()[:_TAG_DIGITS]
+
+
+def _darwin_path(path: str) -> str | None:
+    """The folder's own path as macOS names it (letter case and symlinks resolved), or None when it cannot be opened."""
+    try:
+        import fcntl
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0))
+    except (ImportError, OSError):
+        return None
+    try:
+        raw = fcntl.fcntl(descriptor, fcntl.F_GETPATH, bytes(1024))
+    except (AttributeError, OSError):
+        return None
+    finally:
+        os.close(descriptor)
+    found = raw.split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
+    return found if found.startswith("/") else None
+
+
+def _canonical(path: str) -> str:
+    """The real path: symlinks followed, `..` and a trailing slash removed and, on macOS, the letter case its folders
+    really have (the part that does not exist yet is kept as given)."""
+    resolved = os.path.realpath(path)
+    if sys.platform != "darwin":
+        return resolved
+    head, tail = resolved, []
+    while True:
+        found = _darwin_path(head)
+        if found is not None:
+            return os.path.join(found, *reversed(tail)) if tail else found
+        parent = os.path.dirname(head)
+        if parent == head:
+            return resolved
+        tail.append(os.path.basename(head))
+        head = parent
+
+
+def _same_folder(first: str, second: str) -> bool:
+    if (first.casefold() == second.casefold()) if sys.platform == "darwin" else first == second:
+        return True
+    try:
+        one, two = os.stat(first), os.stat(second)
+    except OSError:
+        return False
+    return (one.st_dev, one.st_ino) == (two.st_dev, two.st_ino)
+
+
+def _home_and_above() -> list[str]:
+    """The owner's home (from $HOME and the password database), each resolved, and every folder above it up to /."""
+    homes = {os.path.expanduser("~")}
+    try:
+        import pwd
+        homes.add(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, OSError):
+        pass
+    chain: list[str] = []
+    for home in homes:
+        if not isinstance(home, str) or not home.startswith("/"):
+            continue
+        for path in {home, _canonical(home)}:
+            while True:
+                chain.append(path)
+                parent = os.path.dirname(path)
+                if parent == path:
+                    break
+                path = parent
+    return chain or ["/"]
+
+
+def _plain_folder(value: object) -> str | None:
+    """An absolute folder path of the allowed characters, `~` expanded, or None."""
+    if type(value) is not str or not value:
+        return None
+    if value == "~" or value.startswith("~/"):
+        value = os.path.expanduser("~") + value[1:]
+    trimmed = value.rstrip("/") or "/"
+    if trimmed != "/" and (not _HOST_PATH.fullmatch(trimmed) or "//" in trimmed):
+        return None
+    if ".." in trimmed.split("/"):
+        return None
+    return trimmed
+
+
+def machine_workspace_root(spec: MachineSpec) -> str | Refusal:
+    """S19-1a: the resolved workspace root of this setting, or why it cannot be shared. Nothing is written or run."""
+    base, root = _plain_folder(spec.workspace_base), _plain_folder(spec.workspace_root)
+    if base is None:
+        return Refusal("machine_spec", "no workspace base is set for the machine, so no folder can be shared with it")
+    if root is None:
+        return Refusal("machine_spec", "the workspace root for the machine must be an absolute path of plain letters, "
+                       "digits and . _ - @ : with no .. in it")
+    above = _home_and_above()
+    resolved_base, resolved = _canonical(base), _canonical(root)
+    if any(_same_folder(resolved, folder) for folder in above):
+        return Refusal("machine_spec", "the workspace root for the machine is your home folder or a folder above it; "
+                       "only one folder of its own, inside the workspace base, is shared")
+    if any(_same_folder(resolved_base, folder) for folder in above):
+        return Refusal("machine_spec", "the workspace base for the machine is your home folder or a folder above it; "
+                       "it must be a folder of its own")
+    parent, inside = os.path.dirname(resolved), False
+    while parent != os.path.dirname(parent):
+        if _same_folder(parent, resolved_base):
+            inside = True
+            break
+        parent = os.path.dirname(parent)
+    if not inside:
+        return Refusal("machine_spec", "the workspace root for the machine is not inside the workspace base (after "
+                       "following its links), so it is not shared")
+    if not _HOST_PATH.fullmatch(resolved) or "//" in resolved:
+        return Refusal("machine_spec", "the workspace root for the machine resolves to a path with characters that "
+                       "cannot be shared")
+    return resolved
+
+
+def _too_small(memory: object, cpus: object, disk: object) -> list[str]:
+    floors = (("memory", memory, MIN_MACHINE_MEMORY_MIB, " MiB"), ("CPUs", cpus, MIN_MACHINE_CPUS, ""),
+              ("disk", disk, MIN_MACHINE_DISK_GIB, " GiB"))
+    return [f"{word} {value}{unit} is below the minimum {floor}{unit}" for word, value, floor, unit in floors
+            if type(value) is not int or value < floor]
 
 
 def machine_spec_refusal(spec: MachineSpec) -> Refusal | None:
-    """Why this machine setting cannot be used, in plain words, or None. Nothing is read or run."""
+    """Why this machine setting cannot be used, in plain words, or None. Nothing is written or run."""
     if type(spec.name) is not str or _MACHINE_NAME.fullmatch(spec.name) is None:
         return Refusal("machine_not_cocolo", "CoCoLo only uses its own machine (named cocolo); your own machine is "
                        "never used, started or changed by it")
-    if _root_problem(spec.workspace_root):
-        return Refusal("machine_spec", "the workspace root for the machine must be one folder of its own, not your "
-                       "home or a top folder, as an absolute path with no .. in it")
-    floors = (("memory", spec.memory_mib, MIN_MACHINE_MEMORY_MIB, "MiB"), ("CPUs", spec.cpus, MIN_MACHINE_CPUS, ""),
-              ("disk", spec.disk_gib, MIN_MACHINE_DISK_GIB, "GiB"))
-    low = [f"{word} {value} is below the minimum {floor} {unit}".replace("  ", " ").strip()
-           for word, value, floor, unit in floors if type(value) is not int or value < floor]
+    root = machine_workspace_root(spec)
+    if isinstance(root, Refusal):
+        return root
+    low = _too_small(spec.memory_mib, spec.cpus, spec.disk_gib)
     if low:
         return Refusal("machine_below_minimum", "the machine is too small to run children: " + "; ".join(low))
     return None
@@ -731,32 +871,108 @@ def machine_spec_refusal(spec: MachineSpec) -> Refusal | None:
 
 def machine_init_args(spec: MachineSpec) -> list[str] | Refusal:
     """The command that would create CoCoLo's machine, only built (the setup step runs it after the owner agrees):
-    one volume, the workspace root, and the chosen size. Created stopped; starting is the health check's job."""
+    one volume, the resolved workspace root, and the chosen size. Created stopped; starting is the health check's job."""
     refusal = machine_spec_refusal(spec)
     if refusal is not None:
         return refusal
+    root = machine_workspace_root(spec)
     return ["machine", "init", "--cpus", str(spec.cpus), "--memory", str(spec.memory_mib), "--disk-size",
-            str(spec.disk_gib), "--volume", f"{spec.workspace_root}:{spec.workspace_root}", spec.name]
+            str(spec.disk_gib), "--volume", f"{root}:{root}", spec.name]
 
 
-def _shares(text: str) -> tuple[str, ...]:
+def _unescape(field: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda found: chr(int(found[1], 8)), field)
+
+
+def _mounts(text: str, root: str) -> tuple[tuple[str, str, str], ...]:
+    """S19-1b: every share (a type the machine has not of its own) and every mount at or under the root, as
+    (source, target, type); ValueError for a line that is not a mount line."""
     found = []
     for line in text.splitlines():
-        fields = line.split()
-        if len(fields) < 3:  # a mount line is "source target type options ..."; anything shorter is not one
+        if not line.strip():
             continue
-        if fields[2] in _SHARE_TYPES:
-            found.append(fields[1])
+        fields = line.split()
+        if len(fields) < 4:
+            raise ValueError("not a mount line")
+        source, target, kind = _unescape(fields[0]), _unescape(fields[1]), fields[2]
+        if kind not in _LOCAL_FS_TYPES or target == root or target.startswith(root + "/"):
+            found.append((source, target, kind))
     return tuple(sorted(found))
+
+
+class MachineBoundPodman(SubprocessPodman):
+    """S19-3a: the podman client bound to CoCoLo's machine: every container command carries `--connection <name>`
+    (podman's connection of that machine, so a detached watchdog and the attach command are bound too), and a
+    machine command is let through only when it names this machine. The flag wins over CONTAINER_HOST and
+    CONTAINER_CONNECTION in the environment."""
+
+    def __init__(self, podman: SubprocessPodman, machine: str):
+        _refuse_connection_options(podman.global_args)
+        super().__init__(podman.podman_path, global_args=(*podman.global_args, "--connection", machine))
+        self.machine = machine
+        self._plain = podman
+
+    def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
+        args = list(args)
+        if args[:1] == ["machine"]:
+            _check_machine_args(args, self.machine)
+            return self._plain(args, timeout)
+        return super().__call__(args, timeout)
+
+
+class _MachineBoundRunner:
+    """S19-3a for any other podman runner (a test's fake): the same binding as MachineBoundPodman."""
+
+    def __init__(self, runner: PodmanRunner, machine: str):
+        self.runner = runner
+        self.machine = machine
+
+    def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
+        args = list(args)
+        if args[:1] == ["machine"]:
+            _check_machine_args(args, self.machine)
+            return self.runner(args, timeout)
+        return self.runner(["--connection", self.machine, *args], timeout)
+
+
+def _refuse_connection_options(global_args: Sequence[str]) -> None:
+    for option in global_args:
+        if any(option == name or option.startswith(name + "=") for name in _CONNECTION_OPTIONS):
+            raise ValueError("the podman client already picks a connection; CoCoLo's machine binds its own")
+
+
+def _check_machine_args(args: list[str], machine: str) -> None:
+    if len(args) < 3 or args[2] != machine:
+        raise OSError("a machine command that does not name CoCoLo's machine was not run")
+
+
+def bind_to_machine(runner: PodmanRunner, machine: str) -> PodmanRunner:
+    """S19-3a: `runner` with every command bound to `machine` (see MachineBoundPodman)."""
+    if isinstance(runner, (MachineBoundPodman, _MachineBoundRunner)):
+        if runner.machine != machine:
+            raise ValueError("the podman client is bound to another machine")
+        return runner
+    if isinstance(runner, SubprocessPodman):
+        return MachineBoundPodman(runner, machine)
+    return _MachineBoundRunner(runner, machine)
+
+
+def _refusing_runner(args: Sequence[str], timeout: float) -> PodmanResult:
+    raise OSError("the machine setting is not CoCoLo's own machine, so podman is not used")
 
 
 def inspect_machine(runner: PodmanRunner, spec: MachineSpec, host_files: HostFiles | None = None,
                     timeout: float = MACHINE_TIMEOUT_SECONDS) -> MachineState | Refusal:
     """Read CoCoLo's machine (a listing only). A Refusal when the setting is unusable, podman does not answer, or the
-    machine is missing or unreadable; podman's own words are never repeated."""
+    machine is missing or unreadable; podman's own words are never repeated.
+
+    S19-3a/S19-1c: the shares are read only inside the named machine (`podman machine ssh <name>`, framed): the given
+    reader is used only when it is a MachineHostFiles of this machine, any other (a local reader, an unnamed or
+    another machine's one) is not."""
     refusal = machine_spec_refusal(spec)
     if refusal is not None:
         return refusal
+    root = machine_workspace_root(spec)
     try:
         result = _call_podman(runner, ["machine", "inspect", spec.name], timeout)
     except _Refused as refused:
@@ -777,32 +993,49 @@ def inspect_machine(runner: PodmanRunner, spec: MachineSpec, host_files: HostFil
     if name != spec.name:
         return Refusal("machine_not_cocolo", "podman answered for a machine that is not CoCoLo's own; nothing was used")
     running = state == "running"
-    shares = None
+    shares = mounts = None
     if running:
-        reader = host_files if host_files is not None else MachineHostFiles(runner, spec.name, timeout)
+        bound = isinstance(host_files, MachineHostFiles) and host_files.machine == spec.name
+        reader = host_files if bound else MachineHostFiles(runner, spec.name, timeout)
         try:
-            shares = _shares(reader.read(["/proc/mounts"])["/proc/mounts"] or "")
-        except HostUnreadable:
+            text = reader.read(["/proc/mounts"])["/proc/mounts"]
+            if text is None:
+                raise ValueError("no mount table")
+            mounts = _mounts(text, root)
+        except (HostUnreadable, ValueError):
             return Refusal("machine_unreadable", "the shares of CoCoLo's machine could not be read")
-    return MachineState(name, running, memory, cpus, disk, shares)
+        shares = tuple(sorted(target for _, target, _ in mounts))
+    return MachineState(name, running, memory, cpus, disk, shares, mounts)
 
 
 def machine_refusal(spec: MachineSpec, state: MachineState) -> Refusal | None:
     """The plain reason new runs are refused on this machine, or None when it is as set and safe to use."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
     if not state.running:
         return Refusal("machine_stopped", "CoCoLo's machine is not running; it is started when no run is live")
-    low = [word for word, value, floor in (("memory", state.memory_mib, MIN_MACHINE_MEMORY_MIB),
-                                           ("CPUs", state.cpus, MIN_MACHINE_CPUS),
-                                           ("disk", state.disk_gib, MIN_MACHINE_DISK_GIB)) if value < floor]
+    low = _too_small(state.memory_mib, state.cpus, state.disk_gib)
     if low:
-        return Refusal("machine_below_minimum", "CoCoLo's machine is too small to run children: its "
-                       + " and ".join(low) + " are below the minimum")
+        return Refusal("machine_below_minimum", "CoCoLo's machine is too small to run children: " + "; ".join(low))
     if state.memory_mib != spec.memory_mib:
         return Refusal("machine_memory", f"CoCoLo's machine has {state.memory_mib} MiB of memory, not the "
                        f"{spec.memory_mib} MiB it was set to")
-    if state.shares != (spec.workspace_root,):
-        return Refusal("machine_mounts", "CoCoLo's machine mounts something other than only the workspace root, so no "
-                       "run is started on it")
+    root = machine_workspace_root(spec)
+    expected = ((podman_mount_tag(root), root, _SHARE_TYPE),)
+    if state.mounts != expected:
+        mounts = state.mounts or ()
+        at_root = [mount for mount in mounts if mount[1] == root]
+        if any(mount[1].startswith(root + "/") for mount in mounts):
+            why = "something is mounted inside the workspace root"
+        elif at_root and at_root[0] not in expected:
+            why = "the folder shared at the workspace root is not the workspace root"
+        elif not at_root:
+            why = "the workspace root is not shared"
+        else:
+            why = "it shares another folder too"
+        return Refusal("machine_mounts", "CoCoLo's machine mounts something other than only the workspace root ("
+                       + why + "), so no run is started on it")
     return None
 
 
@@ -855,6 +1088,20 @@ class ContainerRuntime:
         self.project_id = project_id
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
+        if machine_spec is not None:
+            # S19-3a: everything this runtime does goes to the checked machine, never to the default one.
+            name = machine_spec.name
+            if machine is not None and machine != name:
+                raise ValueError("the machine named is not the machine the setting checks")
+            if isinstance(host_files, LocalHostFiles) or (isinstance(host_files, MachineHostFiles)
+                                                           and host_files.machine != name):
+                raise ValueError("the podman host reader is not bound to the machine the setting checks")
+            if type(name) is not str or _MACHINE_NAME.fullmatch(name) is None:
+                self.runner = _refusing_runner  # not CoCoLo's: the launch refuses before podman, and so does all else
+            else:
+                self.runner = bind_to_machine(self.runner, name)
+            if host_files is None:
+                host_files = MachineHostFiles(self.runner, name if type(name) is str else None)
         self.host_files = host_files if host_files is not None else default_host_files(self.runner, machine)
         self.monotonic = monotonic
         self.sleep = sleep

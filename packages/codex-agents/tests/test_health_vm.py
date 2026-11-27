@@ -84,7 +84,7 @@ class StartTests(VmCheckCase):
         def unknown():
             raise OSError('unreadable')
         findings = self.run_check(runs_live=unknown)
-        self.assertEqual([('vm_stopped_runs_live', 'reported')], self.codes(findings))
+        self.assertEqual([('vm_stopped_live_unknown', 'reported')], self.codes(findings))  # S19-7a (round 2)
         self.assertNotIn('start', self.podman.verbs())
 
 
@@ -196,6 +196,68 @@ class JournalLiveTests(VmCheckCase):
         findings = list(health_vm.VmCheck(self.state, spec=lambda: self.machine, runner=self.podman,
                                           host_files=self.host).run(context()))
         self.assertEqual([('vm_started', 'fixed')], self.codes(findings))
+
+
+class LiveUnknownTests(VmCheckCase):
+    """S19-7a (round 2, review HIGH-1): a live set that cannot be told never starts the machine, never says fixed."""
+
+    def project(self, name='prj_' + 'a' * 32):
+        folder = self.state / 'projects' / name
+        folder.mkdir(parents=True)
+        for path in (folder.parent, folder):
+            os.chmod(path, 0o700)
+        return folder
+
+    def default_check(self):
+        return health_vm.VmCheck(self.state, spec=lambda: self.machine, runner=self.podman, host_files=self.host)
+
+    def assert_unknown_and_not_started(self, findings):
+        self.assertEqual([('vm_stopped_live_unknown', 'reported')], self.codes(findings))
+        self.assertNotIn('start', self.podman.verbs())
+        self.assertEqual('stopped', self.podman.machines['cocolo']['State'])
+        self.assertNotIn('fixed', [item.outcome for item in findings])
+        self.assertIn('could not be told', findings[0].text)
+
+    @requirements('S19-7a')
+    def test_a_journal_folder_container_tokens_cannot_read_is_unknown(self):
+        from codex_agents.launch_journal import container_tokens
+        launches = self.project() / 'launches'
+        launches.mkdir()
+        os.chmod(launches, 0o755)  # not owner-only: container_tokens answers None (its real contract)
+        (launches / ('lnc_' + '1' * 32 + '.json')).write_text('{}')
+        self.assertIsNone(container_tokens(launches))
+        self.podman.add_machine(state='stopped')
+        self.assert_unknown_and_not_started(list(self.default_check().run(context())))
+
+    @requirements('S19-7a')
+    def test_a_launches_path_that_is_not_a_folder_is_unknown(self):
+        (self.project() / 'launches').write_text('not a folder')
+        self.podman.add_machine(state='stopped')
+        self.assert_unknown_and_not_started(list(self.default_check().run(context())))
+
+    @requirements('S19-7a')
+    def test_a_projects_folder_that_cannot_be_listed_is_unknown(self):
+        self.project()
+        projects = self.state / 'projects'
+        os.chmod(projects, 0o000)
+        self.addCleanup(os.chmod, projects, 0o700)
+        self.podman.add_machine(state='stopped')
+        self.assert_unknown_and_not_started(list(self.default_check().run(context())))
+
+    @requirements('S19-7a')
+    def test_an_answer_that_is_not_true_or_false_is_unknown(self):
+        def raises():
+            raise OSError('unreadable')
+        for answer in (lambda: None, lambda: 'maybe', lambda: 1, lambda: set(), raises):
+            self.podman = MachineFake(self.host)
+            self.podman.add_machine(state='stopped')
+            self.assert_unknown_and_not_started(self.run_check(runs_live=answer))
+
+    @requirements('S19-7a')
+    def test_a_project_with_no_launches_folder_holds_no_run(self):
+        self.project()
+        self.podman.add_machine(state='stopped')
+        self.assertEqual([('vm_started', 'fixed')], self.codes(list(self.default_check().run(context()))))
 
 
 class RegisterTests(VmCheckCase):
