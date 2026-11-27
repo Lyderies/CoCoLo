@@ -2348,6 +2348,7 @@
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
@@ -2366,6 +2367,8 @@
  "PP-2.1": {
   "checks": [
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
+   "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare",
@@ -2377,6 +2380,9 @@
  },
  "PP-2.2": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
@@ -2386,6 +2392,7 @@
  },
  "PP-3.1": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue"
@@ -2400,6 +2407,10 @@
  },
  "PP-4.1": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+   "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns"
   ],
@@ -2408,6 +2419,7 @@
  },
  "PP-4.2": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards"
   ],
   "source": "tests/requirements/s17c.json#PP-4.2",
@@ -2425,6 +2437,9 @@
  },
  "PP-5.1": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+   "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run"
@@ -2434,6 +2449,8 @@
  },
  "PP-5.2": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
   ],
@@ -2502,6 +2519,7 @@
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
@@ -2524,6 +2542,7 @@
  },
  "PP-8.3": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes"

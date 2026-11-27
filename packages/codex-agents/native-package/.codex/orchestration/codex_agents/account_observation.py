@@ -76,7 +76,7 @@ def run_observation_probe(capture, popen=None):
     if type(capture) is not _CapturedProbe:
         raise ObservationError('observation_invalid_request')
     from .host_paths import private_directory, remove_private_directory
-    from . import providers
+    from .installed_catalogue import provider_adapter
 
     temporary = None
     try:
@@ -88,8 +88,8 @@ def run_observation_probe(capture, popen=None):
                        untrusted=tuple(Path(root) for root in capture.untrusted))
         if popen is not None:
             options['popen'] = popen
-        records = (providers.observe_codex(Path(capture.root), run_id=capture.run_id, phase=capture.phase, **options)
-                   if capture.provider == 'codex' else providers.observe_claude(**options))
+        records = provider_adapter(capture.provider).observe_snapshot(
+            project_root=Path(capture.root), run_id=capture.run_id, phase=capture.phase, **options)
         raw = canonical_json(records)
         if len(raw) > MAX_OBSERVATION_REPLY_BYTES:
             raise ObservationError('observation_invalid_response')

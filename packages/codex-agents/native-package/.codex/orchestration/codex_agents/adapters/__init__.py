@@ -7,5 +7,15 @@ def installed_adapters():
     return {'builtin.claude': ClaudeAdapter(), 'builtin.codex': CodexAdapter()}
 
 
-RUNTIME_FILES = ('codex_agents/adapters/__init__.py', 'codex_agents/adapters/claude.py',
-                 'codex_agents/adapters/codex.py')
+RUNTIME_FILES = (
+    'codex_agents/adapters/__init__.py',
+    'codex_agents/adapters/admission_sql.py',
+    'codex_agents/adapters/app_server.py',
+    'codex_agents/adapters/claude.py',
+    'codex_agents/adapters/claude_activity.py',
+    'codex_agents/adapters/claude_host.py',
+    'codex_agents/adapters/codex.py',
+    'codex_agents/adapters/codex_activity.py',
+    'codex_agents/adapters/read_only.py',
+    'codex_agents/adapters/session_guard.py',
+)

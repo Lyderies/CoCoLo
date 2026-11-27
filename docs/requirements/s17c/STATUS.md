@@ -1,157 +1,173 @@
-# S17c round 1 handoff — 2026-11-27
+# S17c round 2 handoff — 2026-11-27
 
-Round-one implementation; S17c as a whole remains in progress. Authority is
-`docs/requirements/s17c.md`, decisions 406/408/409, and the owner's BUILD-round-one
-instruction. No install, service change, push, merge, VERSION change, or recorded
-digest change was performed.
+Round 1 is committed as `dd49e946`. Round 2 changes are in this named worktree.
+Authority: `s17c.md`, the owner's round-two BUILD instruction and
+`BUILDER-RULES-0.4.0.md`. S17c still needs primary native/socket acceptance,
+review and the later live/custody promises; this is not phase completion.
+No install, running service change, push, merge, VERSION or recorded digest edit.
 
 ## What moved
 
-- `provider_registry.py`: structural adapter interface, strict versioned registry,
-  trusted object lookup only, provider/host ownership, write-gate capability check,
-  immutable JSON metadata, and retained installed adapter versions for active pins.
-- `model_catalogue.py`: strict explicit ownership, aliases, efforts, modes,
-  helper/probe references, named routes/roles/fallbacks, provider policy and client
-  ranges. Configuration is in `config/provider-registry.json` and
-  `config/model-catalogue.json`. The catalogue retains all 11 previously accepted
-  model identities; old Terra/Luna evidence is not silently reclassified.
-- `adapters/claude.py` and `adapters/codex.py`: existing definition parsers,
-  discovery behavior, usage-field metadata, policy access, bridge eligibility,
-  agent/verifier selection and delegation to the original read-only runners.
-  Both adapters advertise only read-only mode. Launch argv, environment custody,
-  process ownership, fences, raw-answer custody and admission rules stay with the
-  existing implementations for round two.
-- Production routing now validates every selected model/effort through the
-  registry/catalogue, uses adapter agent/verifier policy, and derives default
-  provider settings from installed configuration. A third adapter is tested
-  through the existing `route_task`, in addition to `route_registered`.
-- Discovery/setup options, model/role/provider/host enums, provider resolution,
-  project open/QA verifier roles, review provider selection, baseline counters,
-  result usage shapes and launch egress policy now consult configuration/adapter
-  metadata. All 15 original AST findings are gone without changing the AST test.
-- All 10 audited JSON-schema enum sites are marked and expanded from a validated
-  catalogue by `load_catalogue_schema`; field sets and additional-property
-  constraints are preserved. Shipped enums remain default snapshots for
-  standalone JSON-schema tools. Runtime expansion accepts an opaque configured
-  provider/model and drops removed choices without editing schema code.
-- Runtime packaging includes the registry, catalogue and declarative adapter file
-  inventory. The package/runtime file-set equality check passes. V1 signature
-  wire numeric tags remain historical protocol data: reordering them would
-  reinterpret signed input, so they are deliberately unchanged.
-- Scoped configuration uses `ContextVar`, not shared monkeypatches. Cold metadata
-  and signature-codec imports/calculations retain their existing I/O isolation.
+- Claude/Codex argv, settings, model/usage event decoding, client/version checks,
+  managed configuration and role interpretation now run in adapter methods.
+  Legacy entry-point signatures forward through the registry. Their shared
+  runtime dependencies remain explicit so existing instrumentation observes the
+  same objects. Fixed-worker launch/report selection and preparation now use
+  adapter policy instead of binary provider dispatch.
+- Claude/Codex activity, Claude host interpretation and the Codex session guard
+  moved under `codex_agents/adapters/`; their old module names alias the same
+  implementation objects. Codex's read-only account app-server transport moved
+  there too, retaining its read allowlist, bounded reader and stop/reap behavior.
+- Real adapters expose bounded client diagnostics, original-owner supervisor
+  cancellation, observation/usage normalization and result capture. Cancellation
+  returns `stop_requested`; it cannot assert terminal death or release capacity.
+  Shared lifecycle/custody still owns those proofs. Health reports reviewed
+  client compatibility and explicitly leaves an unobserved login unknown.
+- Both adapters declare disabled future pre-effect transports. Codex declares
+  app-server with `approvalPolicy=untrusted`. Neither advertises contained-write
+  or a callable gate. Shared selection refuses write mode before preparation;
+  the existing fail-closed gate contract remains tested with a write-capable stub.
+- Hook rendering and Codex telemetry normalizers moved behind the adapter.
+  Existing asynchronous observation hooks remain observational.
+- Host markers, observation dispatch, billing/subscription/spend interpretation,
+  probe preparation, worker usage shapes, persisted usage interpretation,
+  provider coverage and TEMP attestation membership use adapter/registry policy.
+  The probe model is the catalogue's named `billing_probe` route; its allowed
+  models are explicit. Catalogue revision is `s17c-2`; registry stays `s17c-1`.
+- Indexed admission SQL resides in the adapter package and its production
+  capture callers use the adapter interface. Historical indexed query strings
+  and override hooks are preserved. The pure cold-admission API uses immutable
+  compatibility metadata without importing adapters or doing calculation I/O;
+  installed/scoped contexts supply their actual adapter policies.
+- Runtime packaging declares all added adapter files. Persistent schema/table,
+  column, operation and record layouts are unchanged. In particular schema-18's
+  historical provider CHECKs and `claude_pass` projection were not rewritten.
+  Fast third-provider envelopes do not establish arbitrary third-provider
+  execution through those frozen relational layouts, restart, or native custody.
 
-## PP evidence and limits
+## PP status
 
-The original module was run before implementation: **25 tests, 24 intended
-failures**, with only the AST-matcher fixture passing. The final original module
-has **25 passing tests** and no edits. The new installed-integration module has
-**7 passing tests**, including exact runner argument/return parity, immutable
-metadata, all 10 schema enum sites, cross-provider alias rejection, existing
-record-validator injection, and the existing production task selector choosing
-`stubprov`/`stub-model-1` from configuration alone.
-
-| Checks | Round-one result |
+| Checks | Round-two evidence |
 | --- | --- |
-| PP-1.1..1.3 | Registry/configuration/add-drop checks green; production discovery, selection and packaging boundary wired. |
-| PP-6.1..6.2 | Opaque models, configured selectors/fallbacks/policy and AST guard green. |
-| PP-7.1..7.3 | Strict loaders, named refusals, closed schema/result shapes and history-reader checks green. |
-| PP-8.1..8.3 | Third stub, production selector, removal, retained historical envelope and pinned capture/stop checks green. |
-| PP-2, PP-3.1, PP-4, PP-5 | Fast injected boundary checks pass; this does not complete the real-provider migrations deferred to round two. |
-| PP-3.2 | Unchecked here; live Codex app-server/GA-16 and write-effect acceptance remain S18. No write mode was enabled. |
+| PP-1, PP-6, PP-7, PP-8 | Original installed/configuration/add-drop/pinning checks stay green. AST guard: **0** shared provider-from-model findings, unchanged matcher/exclusion boundary. Full third-provider relational/restart proof remains open. |
+| PP-2.1 | Explicit modes/version/capability refusal plus real argv/environment/control/report parity green. Native execution acceptance needs the primary. |
+| PP-2.2 | Deadline diagnostics, original-owner cancellation and pinned stop checks green. No fabricated process-death receipt; S20/S26 still own death proof. |
+| PP-3.1 | Real transport declarations/write refusal plus all bound-decision/transport failure checks green. |
+| PP-3.2 | Live GA-16/app-server/bypass matrix remains **S18**, unchecked here. No writes enabled. |
+| PP-4 | Existing provider/admission tests and independent identity, billing, spend, headroom and capacity denials green; unknown limits/resets retained. |
+| PP-5 | Closed capture/read envelopes, raw/final identity/usage preservation and named diagnostic failures green; original native custody acceptance remains required. |
 
-Round two still needs the real-provider launch/stop/health interfaces, hooks,
-observation and billing normalization, usage/result ingestion, admission/SQL
-interpretations and the remaining audit groups (including wizard/status). The new
-generic admission/usage/gate/health/result entry points establish the shared
-contract; existing real-provider custody and billing code has not been replaced
-by those small injected boundary consumers. SQL record/table shapes were not
-changed in this round. Full restart/custody and macOS/Linux proof remain open.
+## Passing validation
 
-## Validation
+Original `test_s17c_provider_adapters.py` is byte-identical to round one; its
+25 checks pass. The original installed module is an unchanged byte prefix;
+9 execution/observation/transcript tests were appended (16 tests total).
+No existing Python test or assertion was edited. The 16 lifetime-cap inventory
+relocations retain every count, kind, end description and past-limit test;
+see `assertions.md` for the exact old/new names.
 
-Test Python used:
-`<trusted python3.11+ with the test extras>`.
-From `packages/codex-agents`, set `PYTHONPATH=../../scripts` and
-`TMPDIR=/private/tmp/s17c` (created first).
+Golden fixtures were generated by executing the committed `dd49e946` bridge and
+billing normalizer implementations with non-launching transport and fixed clock/
+probe identity. They compare exact argv, environment, control bytes, returned
+cancellation reports and normalized billing record bytes. Ten shared process,
+export and environment primitive function ASTs are identical to `dd49e946`.
 
-The final affected pass passed **484 tests in 32.614 seconds**. It covers `test_s17c_provider_adapters`,
-`test_s17c_installed_catalogue`, `test_catalog`, `test_routing`,
-`test_routing_risk`, `test_routing_judgment`, `test_validation`,
-`test_learning_contracts`, `test_contracts`, `test_providers`, `test_hosts`,
-`test_project_history`, `test_signature_job_intake`, `test_review_runner`,
-`test_review_runner_provenance`, `test_lifetime_cap_guard`,
-`test_signature_input_wire`, `test_admission_metadata`, and runtime file-set /
-release-list structure checks. A separate routing/recovery pass includes
-`test_route_exhausted_open`: 140 tests passed in 9.912 seconds.
+Using `/private/tmp/cocolo-s13h-r4-venv/bin/python` with `PYTHONPATH=../../scripts`
+and `TMPDIR=/private/tmp/s17c`, from `packages/codex-agents`:
 
-Registered runner proof (from repository root):
+- Core affected pass: **256 tests, 33.502 s**, green. Includes all provider tests,
+  S17c modules, pure admission, lifetime guard, hooks, host/session/event/activity
+  parsers, strict schema/deadline/input checks, project result usage and runtime
+  file-set/release-list structure checks.
+- Final conformance/provider pass: **181 tests, 24.990 s**, green after the final
+  probe/preparation changes. Covers both S17c modules, admission, lifetime guard,
+  hook/telemetry normalizers, all provider tests and frozen receipt-layout tests.
+- Final catalogue-pin pass after advancing its revision is recorded below.
+- `ruff check .` and `git diff --check` pass.
+
+The registered runner passed **52 checks** (48 codex, 4 root), reported elapsed
+**7.8 s**, `failed_units: []`, `requirement_failures: []`, and
+`metadata_errors: []`. Requirement metadata generation is byte-identical twice.
+Exact runner command, from repository root:
 
 ```sh
-TMPDIR=/private/tmp/s17c "$PY" -B scripts/parallel_tests.py --jobs 2 \
+TMPDIR=/private/tmp/s17c "$PY" -B scripts/parallel_tests.py --jobs 1 \
   --module codex:tests.test_s17c_provider_adapters \
   --module codex:tests.test_s17c_installed_catalogue \
   --module codex:tests.test_lifetime_cap_guard \
-  --module codex:tests.test_signature_input_wire \
-  --module codex:tests.test_admission_metadata \
   --module root:test_generate_test_metadata
 ```
 
-Metadata is registered in layer/stage/timing maps and the requirement catalogue.
-The final runner passed **67 checks** (63 codex, 4 root) in its reported **5.3 seconds**,
-with `failed_units: []` and `metadata_errors: []`; generation is byte-identical twice.
-`ruff check .` and `git diff --check` pass. Assertion/guard metadata changes are
-fully recorded in `assertions.md`.
+## Incomplete sandbox passes and primary reruns
 
-## Primary reruns: sockets, native processes and release bookkeeping
+This sandbox refuses socket `bind()` and native process-table access. A 107-test
+protocol pass had four collector socket errors in `test_learning_hook`; a 117-test
+pass had seven native activity failures. An installed-usage fail-fast run passed
+10 query cases before the first child-backed case failed its expected terminal
+state after a native run could not execute normally. Probe protocol fixture cases
+likewise reported `process_tracking_unavailable`, before their expected frames.
+These are not passing native/socket acceptance evidence.
 
-This workspace sandbox refuses local `bind()` with `PermissionError: Operation
-not permitted`. The attempted socket/network pass cannot prove those cases.
-Affected socket modules for the primary include:
-`tests.test_project_open_scope`, `tests.test_project_operational_qa`,
-`tests.test_run_network`, `tests.test_account_api`, `tests.test_history_api`,
-`tests.test_health_monitor`, `tests.test_learning_store`, and service cases in
+The broad billing/usage attempt stopped at its **240-second cap** while waiting
+for an original signature-worker return. A SQL/history attempt was interrupted
+in the same native signature/open wait. An earlier bridge attempt was interrupted
+at its detached native fixture wait. None was a full-suite run, and none is left
+running. Their incomplete module results must be rerun by the primary.
+
+Run serially on the quiet primary, one named module per invocation, with a short
+TMPDIR and clean environment; do not overlap a full run. Native-heavy modules may
+need named classes to respect the builder's five-minute per-invocation budget.
+
+Socket/service modules:
+`tests.test_learning_hook`, `tests.test_usage_report`, `tests.test_run_network`,
+`tests.test_account_api`, `tests.test_history_api`, `tests.test_health_monitor`,
+`tests.test_learning_store`, `tests.test_project_open_scope`,
+`tests.test_project_operational_qa`, and service cases in
 `tests.test_bridge` / `tests.test_learning_engine`.
 
-The affected `test_result_persistence` run had six native-path failures; an
-isolated real fixture decoded its input successfully but returned
-`process_tracking_unavailable` before producing its normal worker result. This
-sandbox cannot supply that native process-table proof. Primary should rerun
-`tests.test_codex_worker`, `tests.test_result_persistence`, and
-`tests.test_bridge` with native process access, and include `test_learning_engine`
-for sandbox execution parity. Other affected modules passed in that run.
-
-Run these serially, on the quiet primary machine, one named module per invocation
-so each stays within the builder's five-minute budget (never overlap a full run):
+Native/signature/custody modules:
+`tests.test_bridge`, `tests.test_codex_worker`, `tests.test_codex_preparation`,
+`tests.test_codex_activity_execution`, `tests.test_claude_activity`,
+`tests.test_result_persistence`, `tests.test_project_driver`,
+`tests.test_billing_probe_worker`, `tests.test_account_billing_admission`,
+`tests.test_account_billing_execution`, `tests.test_account_billing_jobs`,
+`tests.test_account_observation`, `tests.test_s44a_usage_install`,
+`tests.test_admission_history_growth`, `tests.test_admission_inputs`,
+`tests.test_admission_capture_bytes`, `tests.test_p9b_attestation_followups`,
+`tests.test_u3_review_fixes`, `tests.test_type_lookups`, `tests.test_run_retention`,
+and `tests.test_project_history`.
 
 ```sh
-# From packages/codex-agents; use the test venv as PY.
+# From packages/codex-agents; repeat for each named module/class above.
 mkdir -p /private/tmp/s17c-primary
-export TMPDIR=/private/tmp/s17c-primary PYTHONPATH=../../scripts
-# Repeat this exact invocation for each named module above:
-"$PY" -B -m unittest tests.test_result_persistence
+TMPDIR=/private/tmp/s17c-primary PYTHONPATH=../../scripts \
+  "$PY" -B -m unittest tests.test_result_persistence
 ```
 
-`tests.test_runtime_release.RuntimeReleaseTests.test_current_runtime_is_recorded_for_the_current_version`
-is still red because this build changes runtime bytes while VERSION and recorded
-digests were explicitly frozen. Its assertion is unchanged. Primary release
-bookkeeping and the required quiet full run remain necessary before landing.
-No full-suite run was started or left in flight.
+`test_runtime_release.RuntimeReleaseTests.test_current_runtime_is_recorded_for_the_current_version`
+retains its assertion and still requires primary release bookkeeping: runtime
+bytes changed while VERSION/recorded digests were explicitly frozen. No quiet
+full-suite or macOS/Linux restart/custody acceptance is claimed here.
 
-## Commit handoff
+## Final pin check and commit handoff
 
-No commit could be created in this workspace. `git add` failed before staging:
+After advancing the catalogue revision to `s17c-2`, the final pin/contract pass
+passed **61 tests in 1.670 s**: both S17c modules, pure admission and lifetime
+guard. This pass also confirms **0** shared AST findings at the final revision.
+The final lint and whitespace checks pass.
+
+`git add` failed before staging because the linked worktree's index is outside
+this sandbox's writable roots:
 
 ```text
 fatal: Unable to create '~/Code/temp/orchestrator-child-liveness/.git/worktrees/cocolo-s17c/index.lock': Operation not permitted
 ```
 
-The worktree's Git metadata lies outside the permitted writable roots. No bypass
-or write to the live worktree was attempted. All changes remain unstaged in this
-named worktree. Primary can stage them here and use this commit message:
+No bypass or write to the live checkout was attempted. All round-two changes
+remain unstaged here. Primary can stage this worktree and commit with:
 
 ```text
-S17c PP-1 PP-6 PP-7 PP-8: add provider registry, catalogue and read-only adapters
+S17c PP-2 PP-3 PP-4 PP-5: migrate read-only execution and provider evidence to adapters
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ```

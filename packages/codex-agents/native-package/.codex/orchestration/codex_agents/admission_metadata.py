@@ -9,12 +9,14 @@ must come from closed bounded data decoding; no normal API is enabled here.
 
 from __future__ import annotations
 
+from .learning_contracts import provider_admission_semantics as provider_adapter
+
 from collections.abc import Mapping
 from dataclasses import dataclass
 from copy import deepcopy
 from typing import Any
 
-from .learning_contracts import CLAUDE_SUBSCRIPTION_TYPES, CODEX_SUBSCRIPTION_PLAN_TYPES, parse_semver
+from .learning_contracts import CLAUDE_SUBSCRIPTION_TYPES as CLAUDE_SUBSCRIPTION_TYPES, CODEX_SUBSCRIPTION_PLAN_TYPES as CODEX_SUBSCRIPTION_PLAN_TYPES, parse_semver
 
 API_KEY_VARIABLES = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
 
@@ -92,7 +94,7 @@ def _headroom_state(
         # A producer may report only an aggregate Claude status, including an
         # empty unifiedWindows map. With no reset information, use the same
         # fallback age bound. Explicitly expired windows never use this path.
-        if (provider == "claude" and not record["windows"]
+        if (provider_adapter(provider).aggregate_status and not record["windows"]
                 and now_ms - record["observed_at_ms"] <= FIVE_HOURS_MS):
             if record["status"] == "rejected":
                 return "exhausted"
@@ -102,7 +104,7 @@ def _headroom_state(
                 return "ample"
         return None
     used = [window["used_percent"] for window in windows if window["used_percent"] is not None]
-    if provider == "codex":
+    if provider_adapter(provider).ordinary_usage_evidence:
         if any(value >= CODEX_EXHAUSTED_PERCENT for value in used):
             return "exhausted"
         if any(value >= CODEX_CONSTRAINED_PERCENT for value in used):
@@ -250,14 +252,9 @@ def evaluate_admission(
     if attestation is None:
         return decision("billing_attestation_missing", fingerprint, evidence)
     evidence.append(attestation[1])
-    if provider == "claude" and not (
-        identity["logged_in"]
-        and identity["auth_method"] == "claude.ai"
-        and identity["subscription_type"] in CLAUDE_SUBSCRIPTION_TYPES
-    ):
-        return decision("claude_subscription_missing", fingerprint, evidence)
-    if provider == "codex" and identity["plan_type"] not in CODEX_SUBSCRIPTION_PLAN_TYPES:
-        return decision("codex_plan_not_subscription", fingerprint, evidence)
+    identity_reason = provider_adapter(provider).identity_refusal(identity)
+    if identity_reason is not None:
+        return decision(identity_reason, fingerprint, evidence)
     spent = spend_control_digest(provider, fingerprint, billing, now_ms)
     if spent is not None:
         return decision("codex_spend_control_reached", fingerprint, [*evidence, spent])
@@ -277,7 +274,7 @@ def evaluate_admission(
         and now_ms - latest_billing[0]["observed_at_ms"] <= BILLING_MAX_AGE_MS
     )
     basis = "evidence"
-    if provider == "codex":
+    if provider_adapter(provider).ordinary_usage_evidence:
         # Codex billing comes from the same non-spending read, so it is required.
         if not fresh:
             return decision("billing_unverified", fingerprint, evidence)
@@ -335,14 +332,7 @@ def credits_waived(provider: str, record: dict[str, Any], attestation: Any) -> b
     reached. Any other reading keeps its observed billing meaning.
     """
 
-    return (
-        provider == "codex"
-        and attestation is not None
-        and attestation.get("codex_credits_spending_disabled") is True
-        and record.get("has_credits") is True
-        and record.get("unlimited") is False
-        and record.get("spend_control_reached") is not True
-    )
+    return provider_adapter(provider).credits_waived(record, attestation)
 
 
 def spend_control_digest(
@@ -353,14 +343,14 @@ def spend_control_digest(
 ) -> str | None:
     """The digest of a Codex billing record from the last day reporting spend control reached."""
 
-    if provider != "codex":
+    if not provider_adapter(provider).ordinary_usage_evidence:
         return None
     for record, digest in billing:
         if (
             record["provider"] == provider
             and record["account_fingerprint"] == fingerprint
             and now_ms - record["observed_at_ms"] <= EVIDENCE_HORIZON_MS
-            and record.get("spend_control_reached") is True
+            and provider_adapter(provider).spend_reached(record)
         ):
             return digest
     return None
@@ -517,7 +507,7 @@ def classify_provider_state(provider, fingerprint, headroom, billing, now_ms, *,
             rated.append((state, digest, resets,
                           record["observed_at_ms"] + FIVE_HOURS_MS + 1 if fallback else None,
                           "headroom"))
-    if provider == "codex":
+    if provider_adapter(provider).ordinary_usage_evidence:
         own_billing = [(r, d) for r, d in billing
                        if r["provider"] == provider and r["account_fingerprint"] == fingerprint]
         latest = _latest([(r, d) for r, d in own_billing if r["observed_at_ms"] <= now_ms])
@@ -585,14 +575,9 @@ def evaluate_launch(
     """
 
     fingerprint = identity["account_fingerprint"]
-    if provider == "codex" and identity["plan_type"] not in CODEX_SUBSCRIPTION_PLAN_TYPES:
-        return "codex_plan_not_subscription"
-    if provider == "claude" and not (
-        identity["logged_in"]
-        and identity["auth_method"] == "claude.ai"
-        and identity["subscription_type"] in CLAUDE_SUBSCRIPTION_TYPES
-    ):
-        return "claude_subscription_missing"
+    identity_reason = provider_adapter(provider).identity_refusal(identity)
+    if identity_reason is not None:
+        return identity_reason
     attestation = _latest([
         item for item in attestations or []
         if item[0]["provider"] == provider
@@ -613,7 +598,7 @@ def evaluate_launch(
         and item[0]["observed_at_ms"] <= now_ms
     ])
     if latest is None:
-        if not (provider == "claude" and bootstrap):
+        if not (provider_adapter(provider).billing_bootstrap and bootstrap):
             return "billing_unverified"
     elif now_ms - latest[0]["observed_at_ms"] > BILLING_MAX_AGE_MS:
         # A dispatch long after its open must refresh billing first (for

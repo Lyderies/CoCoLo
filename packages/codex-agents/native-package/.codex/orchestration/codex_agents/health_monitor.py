@@ -332,8 +332,10 @@ class HealthMonitor:
 
 def registered_provider_health(provider, *, deadline_ms, registry, catalogue):
     """Ask the named adapter for diagnostics with an explicit bounded deadline."""
+    from .installed_catalogue import using_context
     try:
-        report = registry.resolve_provider(provider).health(deadline_ms=deadline_ms)
+        with using_context(registry, catalogue):
+            report = registry.resolve_provider(provider).health(deadline_ms=deadline_ms)
         if (isinstance(report, dict) and report.keys() == {'provider', 'status', 'message'}
                 and report['provider'] == provider and report['status'] == 'ok'
                 and isinstance(report['message'], str)):

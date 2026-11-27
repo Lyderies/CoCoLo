@@ -8,6 +8,16 @@ production listener; normal API clients remain denied without native enrollment.
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet, provider_adapter
+
+from .adapters.admission_sql import (
+    _ADMISSION_CONTENT as _ADMISSION_CONTENT,
+    _ADMISSION_EVIDENCE as _ADMISSION_EVIDENCE,
+    _ADMISSION_INPUT_SCOPE as _ADMISSION_INPUT_SCOPE,
+    _ADMISSION_CANDIDATES as _ADMISSION_CANDIDATES,
+    _ADMISSION_INPUT_JOIN as _ADMISSION_INPUT_JOIN,
+)
+
 import os
 import hashlib
 import sqlite3
@@ -80,87 +90,8 @@ WITHDRAW_LEDGER_REASONS = {
 # candidates are still charged until checked. Content is never parsed here: the account, a
 # headroom record's latest reset and a passing Claude decision come from the
 # admission_evidence index, which a trigger fills as each record is written.
-_ADMISSION_EVIDENCE = "SELECT 1 FROM admission_evidence e WHERE e.project_id=r.project_id AND e.record_id=r.record_id"
-_ADMISSION_INPUT_SCOPE = (
-    "((r.project_id=:p AND r.record_type='provider_identity' AND r.observed_at_ms>=:a-1800000)"
-    " OR (r.project_id=:p AND r.record_type='billing_attestation')"
-    " OR (r.project_id=:p AND r.record_type='admission_decision' AND r.source<>'lifecycle')"
-    " OR (r.source='lifecycle' AND r.record_type IN ('admission_decision','probe_admission')"
-    " AND (r.observed_at_ms>=:a-18000000 OR EXISTS(" + _ADMISSION_EVIDENCE + " AND e.claude_pass=1"
-    # The first passing Claude decision of its account, in a fixed order.
-    " AND NOT EXISTS(SELECT 1 FROM admission_evidence f WHERE f.claude_pass=1 AND f.source='lifecycle'"
-    " AND f.provider='claude' AND f.account_fingerprint=e.account_fingerprint"
-    " AND (f.observed_at_ms,f.project_id,f.record_id)<(e.observed_at_ms,e.project_id,e.record_id)))))"
-    " OR (r.source='provider' AND r.record_type IN ('provider_billing','provider_headroom')"
-    " AND (r.observed_at_ms>=:a-86400000"
-    " OR (r.record_type='provider_headroom' AND EXISTS(" + _ADMISSION_EVIDENCE + " AND e.live_until_ms>:a))"
-    # Claude's latest older billing or headroom per account, every tie kept.
-    " OR EXISTS(" + _ADMISSION_EVIDENCE + " AND e.provider='claude' AND e.account_fingerprint IS NOT NULL"
-    " AND NOT EXISTS(SELECT 1 FROM admission_evidence f WHERE f.provider='claude' AND f.source='provider'"
-    " AND f.record_type=e.record_type AND f.account_fingerprint=e.account_fingerprint"
-    " AND f.observed_at_ms>e.observed_at_ms AND f.observed_at_ms<:a-86400000)))))"
-)
-# U3: seek each non-attestation rule's candidates before applying the unchanged
-# scope. The recursive MIN seeks visit each account once, skipping its
-# historical rows. P9's projected attestation membership remains the source for
-# attestations (its own bounded branch below). CTE names avoid an `r` prefix so
-# a plan's `SCAN <cte>` line never reads as a records scan (P9b-2 plan check).
-_ADMISSION_CANDIDATES = (
-    "WITH RECURSIVE pass(fp) AS ("
-    "SELECT MIN(account_fingerprint) FROM admission_evidence WHERE claude_pass=1"
-    " UNION ALL SELECT (SELECT MIN(account_fingerprint) FROM admission_evidence"
-    " WHERE claude_pass=1 AND account_fingerprint>pass.fp) FROM pass WHERE pass.fp IS NOT NULL),"
-    " older(t,fp) AS ("
-    "SELECT k.t,(SELECT MIN(account_fingerprint) FROM admission_evidence WHERE provider='claude'"
-    " AND source='provider' AND record_type=k.t AND account_fingerprint IS NOT NULL)"
-    " FROM (SELECT 'provider_billing' AS t UNION ALL SELECT 'provider_headroom') k"
-    " UNION ALL SELECT older.t,(SELECT MIN(account_fingerprint) FROM admission_evidence WHERE provider='claude'"
-    " AND source='provider' AND record_type=older.t AND account_fingerprint>older.fp)"
-    " FROM older WHERE older.fp IS NOT NULL)"
-    " SELECT rowid AS id FROM records INDEXED BY records_type_observed WHERE record_type='provider_identity'"
-    " AND observed_at_ms>=:a-1800000 AND project_id=:p"
-    " UNION SELECT rowid FROM records INDEXED BY records_foreign_admissions WHERE project_id=:p"
-    " AND record_type='admission_decision' AND source<>'lifecycle'"
-    " UNION SELECT rowid FROM records INDEXED BY records_type_observed"
-    " WHERE record_type IN ('admission_decision','probe_admission') AND observed_at_ms>=:a-18000000"
-    " UNION SELECT (SELECT x.rowid FROM admission_evidence f JOIN records x"
-    " ON x.project_id=f.project_id AND x.record_id=f.record_id WHERE f.claude_pass=1"
-    " AND f.account_fingerprint=pass.fp AND f.source='lifecycle' AND f.provider='claude'"
-    " ORDER BY f.observed_at_ms,f.project_id,f.record_id LIMIT 1) FROM pass WHERE pass.fp IS NOT NULL"
-    " UNION SELECT rowid FROM records INDEXED BY records_type_observed"
-    " WHERE record_type IN ('provider_billing','provider_headroom') AND observed_at_ms>=:a-86400000"
-    " UNION SELECT x.rowid FROM admission_evidence e JOIN records x"
-    " ON x.project_id=e.project_id AND x.record_id=e.record_id WHERE e.live_until_ms>:a"
-    " UNION SELECT x.rowid FROM older CROSS JOIN admission_evidence g JOIN records x"
-    " ON x.project_id=g.project_id AND x.record_id=g.record_id WHERE older.fp IS NOT NULL"
-    " AND g.provider='claude' AND g.source='provider' AND g.record_type=older.t"
-    " AND g.account_fingerprint=older.fp AND g.observed_at_ms=(SELECT MAX(h.observed_at_ms)"
-    " FROM admission_evidence h WHERE h.provider='claude' AND h.source='provider'"
-    " AND h.record_type=older.t AND h.account_fingerprint=older.fp AND h.observed_at_ms<:a-86400000)"
-)
-_ADMISSION_INPUT_JOIN = (
-    # P9b-2: attestations start from bounded projected membership; other
-    # admission evidence from U3's indexed candidate seeks, keeping its original
-    # scope. Each branch's first :limit rows contain every possible row in the
-    # global first :limit, so both are bounded before the final sort and the
-    # record/signature joins.
-    " FROM (SELECT record_rowid FROM (SELECT record_rowid FROM temp.capture_candidates "
-    "WHERE consumer=:provider AND project_id=:p ORDER BY record_rowid LIMIT :limit) "
-    "UNION ALL SELECT record_rowid FROM (SELECT r.rowid AS record_rowid FROM (" + _ADMISSION_CANDIDATES + ") k "
-    "CROSS JOIN records r ON r.rowid=k.id WHERE r.record_type IN "
-    "('provider_identity','admission_decision','probe_admission','provider_billing','provider_headroom') "
-    "AND " + _ADMISSION_INPUT_SCOPE + " ORDER BY r.rowid LIMIT :limit)) c CROSS JOIN records r "
-    "LEFT JOIN owner_attestations a ON a.project_id=r.project_id AND a.subject_record_id=r.record_id "
-    "WHERE r.rowid=c.record_rowid ORDER BY c.record_rowid LIMIT :limit"
-)
-# Guard the streaming packing query even though headers have already
-# validated these lengths inside this same read snapshot.
-_ADMISSION_CONTENT = (
-    f"CASE WHEN typeof(r.content)='blob' AND length(r.content) BETWEEN 1 AND {MAX_RECORD_BYTES} "
-    "AND typeof(r.record_id)='text' AND length(CAST(r.record_id AS BLOB)) BETWEEN 1 AND 640 "
-    "AND typeof(r.observed_at_ms)='integer' AND r.observed_at_ms>=0 "
-    "THEN admission_capture_content(r.record_type,r.content,r.record_id,r.observed_at_ms) ELSE NULL END"
-)
+
+
 
 
 @dataclass(frozen=True)
@@ -423,7 +354,7 @@ class AccountOwnerViews:
         use AdmissionCaptureError. Neither error grants a fallback admission.
         """
         self._guard()
-        if (not matches(project_id, _PROJECT) or type(provider) is not str or provider not in {"codex", "claude"}
+        if (not matches(project_id, _PROJECT) or type(provider) is not str or provider not in CatalogueSet('providers')
                 or type(policy) is not AdmissionInputPolicy or type(limits) is not AdmissionCaptureLimits
                 or type(work_limits) is not SQLReadLimits):
             raise AdmissionCaptureError("admission_capture_invalid_request")
@@ -555,7 +486,7 @@ class AccountOwnerViews:
             "CASE WHEN r.rowid=MIN(r.rowid) OVER (PARTITION BY r.record_type) "
             "THEN length(CAST(r.record_type AS BLOB)) ELSE 0 END,"
             "CASE WHEN r.rowid=MIN(r.rowid) OVER (PARTITION BY r.source) "
-            "THEN length(CAST(r.source AS BLOB)) ELSE 0 END" + _ADMISSION_INPUT_JOIN,
+            "THEN length(CAST(r.source AS BLOB)) ELSE 0 END" + provider_adapter(provider).admission_input_join(_ADMISSION_INPUT_JOIN),
             scope,
         ).fetchall()
         if len(headers) > limits.max_rows:
@@ -625,7 +556,7 @@ class AccountOwnerViews:
             raise AdmissionCaptureError("admission_capture_incompatible")
         raw = connection.execute(
             "SELECT r.rowid,r.project_id,r.record_id,r.source_sequence,r.record_type,NULL,"
-            "r.content_digest,r.source,r.observed_at_ms,r.ingested_at_ms,a.signature" + _ADMISSION_INPUT_JOIN,
+            "r.content_digest,r.source,r.observed_at_ms,r.ingested_at_ms,a.signature" + provider_adapter(provider).admission_input_join(_ADMISSION_INPUT_JOIN),
             scope,
         )
         rows, shared = [], {}
@@ -681,7 +612,7 @@ class AccountOwnerViews:
         capacity. No RPC, worker or installed defaults are activated here.
         """
         self._guard()
-        if (type(provider) is not str or provider not in {"codex", "claude"}
+        if (type(provider) is not str or provider not in CatalogueSet('providers')
                 or type(limits) is not SignatureCaptureLimits or type(work_limits) is not SQLReadLimits):
             raise SignatureCaptureError("signature_capture_invalid_request")
         limits.__post_init__()

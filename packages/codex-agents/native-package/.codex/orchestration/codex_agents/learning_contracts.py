@@ -8,6 +8,9 @@ from __future__ import annotations
 
 from .contracts import CatalogueSet
 
+from contextvars import ContextVar
+from dataclasses import dataclass
+from types import MappingProxyType
 import hashlib
 import hmac
 import json
@@ -2523,3 +2526,44 @@ def validate_learning_record(data: Any, *, stored: bool = False) -> dict[str, An
     if len(canonical_json(checked)) > MAX_RECORD_BYTES:
         raise ContractError("learning record is oversized")
     return checked
+
+
+# Frozen compatibility metadata for the pure, cold admission calculation API.
+# Runtime scopes replace these values with their installed adapter policies.
+# This data preserves retained read-only record meaning without loading files,
+# provider clients or persistence during metadata-only calculations.
+@dataclass(frozen=True)
+class AdmissionSemantics:
+    aggregate_status: bool
+    ordinary_usage_evidence: bool
+    billing_bootstrap: bool
+    identity_requirements: tuple
+    identity_reason: str
+    credit_waiver_field: str | None = None
+
+    def identity_refusal(self, identity):
+        return (None if all(identity.get(field) in values for field, values in self.identity_requirements)
+                else self.identity_reason)
+
+    def credits_waived(self, record, attestation):
+        return (self.credit_waiver_field is not None and attestation is not None
+                and attestation.get(self.credit_waiver_field) is True and record.get('has_credits') is True
+                and record.get('unlimited') is False and record.get('spend_control_reached') is not True)
+
+    def spend_reached(self, record):
+        return self.ordinary_usage_evidence and record.get('spend_control_reached') is True
+
+
+_HISTORICAL_ADMISSION_SEMANTICS = {
+    'claude': AdmissionSemantics(aggregate_status=True, ordinary_usage_evidence=False, billing_bootstrap=True,
+        identity_requirements=(('logged_in', (True,)), ('auth_method', ('claude.ai',)),
+                               ('subscription_type', CLAUDE_SUBSCRIPTION_TYPES)), identity_reason='claude_subscription_missing'),
+    'codex': AdmissionSemantics(aggregate_status=False, ordinary_usage_evidence=True, billing_bootstrap=False,
+        identity_requirements=(('plan_type', CODEX_SUBSCRIPTION_PLAN_TYPES),), identity_reason='codex_plan_not_subscription',
+        credit_waiver_field='codex_credits_spending_disabled'),
+}
+_ADMISSION_SEMANTICS = ContextVar('admission_semantics', default=MappingProxyType(_HISTORICAL_ADMISSION_SEMANTICS))
+
+
+def provider_admission_semantics(provider):
+    return _ADMISSION_SEMANTICS.get()[provider]

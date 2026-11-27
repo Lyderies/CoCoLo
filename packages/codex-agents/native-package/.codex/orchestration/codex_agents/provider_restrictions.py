@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from .installed_catalogue import provider_adapter
 
 from .admission_metadata import FIVE_HOURS_MS, _headroom_components, _headroom_state
 from .learning_contracts import content_digest, validate_provider_headroom
@@ -21,12 +22,7 @@ def _headroom_record(**material: Any) -> dict[str, Any]:
 def _restriction_windows(record: dict[str, Any]) -> list[dict[str, Any]]:
     """Include an unscoped fallback window for an aggregate Claude restriction."""
 
-    if record["windows"]:
-        return record["windows"]
-    if record["status"] in {"rejected", "allowed_warning"}:
-        return [{"scope": None, "window_minutes": None,
-                 "used_percent": None, "resets_at": None}]
-    return []
+    return provider_adapter(record['provider']).restriction_windows(record)
 
 
 def _effective_window_reset(window: dict[str, Any], observed_at_ms: int) -> int:
@@ -78,8 +74,8 @@ def _more_restrictive(record: dict[str, Any], prior: list[dict[str, Any]]) -> bo
                and (not component["windows"] or any(w["resets_at"] is None for w in component["windows"]))
                for item in prior for component in _headroom_components(item)):
             return True
-    status = CLAUDE_STATUS_RANK[record["status"]]
-    covering = [item for item in prior if CLAUDE_STATUS_RANK[item["status"]] >= status]
+    status = provider_adapter(record["provider"]).status_rank(record["status"])
+    covering = [item for item in prior if provider_adapter(item["provider"]).status_rank(item["status"]) >= status]
     if not covering:
         return True
     return any(
@@ -104,7 +100,7 @@ def _merged_restriction(
     so neither merging nor a clock rollback can shorten that restriction.
     """
 
-    status = max((item["status"] for item in records), key=CLAUDE_STATUS_RANK.__getitem__)
+    status = max((item["status"] for item in records), key=provider_adapter(records[0]["provider"]).status_rank)
     windows: dict[tuple[Any, Any], dict[str, Any]] = {}
     for item in records:
         for window in _restriction_windows(item):

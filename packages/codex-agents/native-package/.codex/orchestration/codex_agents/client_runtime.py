@@ -4,6 +4,8 @@ These private metadata files do not authenticate a native peer or confer launch
 authority. Reviewed native bootstrap must supply/authorize the endpoints; this
 client never creates state, starts a runtime or falls back to a database.
 """
+
+from .installed_catalogue import CatalogueSet, provider_adapter
 import re
 import os
 from pathlib import Path
@@ -49,7 +51,7 @@ from . import user_settings
 
 ACCOUNT_START_SECONDS = 10.0
 ACCOUNT_GENERATION = 1  # account_host.GENERATION; that module is a persistence owner.
-BRIDGE_PROVIDERS = frozenset({"codex", "claude"})  # Read-only children the project host runs.
+BRIDGE_PROVIDERS = CatalogueSet("providers")  # Read-only children the project host runs.
 # Why the project host could not start a run: its run driver's codes (project_driver.REASON_CODES),
 # the account's (a refused claim, say) and a denied claim receipt's. All fixed identifiers, safe to report.
 START_REASONS = frozenset({
@@ -429,7 +431,7 @@ def _status_collector_fields(health):
             or (freshness['state'] not in {'fresh', 'idle'} and freshness['age_ms'] is not None)):
         raise ValueError()
     attestations = health['provider_attestations']
-    if (type(attestations) is not dict or attestations.keys() != {'codex', 'claude'}
+    if (type(attestations) is not dict or attestations.keys() != set(CatalogueSet("providers"))
             or any(type(v) is not dict or v.keys() != {'state'} or v['state'] not in
                    {'present', 'missing', 'identity_missing'} for v in attestations.values())):
         raise ValueError()
@@ -479,7 +481,7 @@ def _apply_health(report, health):
         report.update(active=True, reason_code='status_ledger_busy',
                       error="The collector is busy; this project's status could not be read in time.",
                       ingestion=_status_ingestion_unavailable(), account_capacity=None, account_holds=None,
-                      provider_attestations={p: {'state': 'unavailable'} for p in ('codex', 'claude')})
+                      provider_attestations={p: {'state': 'unavailable'} for p in CatalogueSet("providers")})
         report.pop('collector_health', None)
         report.pop('account_slots', None)
         # M4b E1a-3 (review 040-m4b-e1a-code-2): the refusal counts are read without the ledger lock,
@@ -500,7 +502,7 @@ def status_client(state_root, project_root):
     """Observe existing collector/account APIs once each; never start or open a DB."""
     report = {'ready': False, 'active': False, 'client_failures': {},
               'ingestion': _status_ingestion_unavailable(),
-              'provider_attestations': {p: {'state': 'unavailable'} for p in ('codex', 'claude')},
+              'provider_attestations': {p: {'state': 'unavailable'} for p in CatalogueSet("providers")},
               'owner_key': {'state': 'unavailable',
                             'replacements': None, 'last_replaced_at_ms': None},
               # Whether this project's learning history still has to move to its own store.
@@ -1705,7 +1707,7 @@ def open_codex_client(state_root, project_root, orchestration_handle, task, rout
             'status': 'started' if opened else 'denied',
             'observation_started_at_ms': reply['recorded_at_ms'] if opened else None,
             # Only a bridged Claude child's reads are contained (its client enforces the tool set).
-            'read_containment': 'enforced' if route['provider'] == 'claude' else 'advisory',
+            'read_containment': provider_adapter(route['provider']).read_containment,
             'project_host_registered': registered}
 
 
