@@ -31,6 +31,12 @@ ContainerRecovery lists each machine on its own (per-machine back-off and reason
 machine that listed is recovered in the same pass. RecoveryIsolationTests (2). Orphan sweep on the current machine only
 is documented as an S26 remainder in docs/requirements/s19b.md.
 
+Round 4 FINAL (decision 479, Codex confirm r3 HIGH: a malformed listing on B raised TypeError and held A): S19b-2e.
+container_runtime._listing checks every row strictly (`_row_problem`: object, labels text->text, names list of
+text, id text; else `podman_failed`), so HM-1 and recovery never decide from a part of a listing; container_recovery
+wraps each machine's listing, recovery and orphan sweep, so an unexpected error is that machine's refusal and back-off
+reported by its type only. RecoveryFaultTests (4); recovery helpers moved into RecoveryCase.
+
 Not done / for the primary or owner:
 - Containers stay off (SETTINGS None): setup asks nothing and the collector issues no machine command until S26.
 - RunNetworks has no production constructor yet (S26): it takes `machine_for(state).name`.

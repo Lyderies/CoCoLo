@@ -657,7 +657,27 @@ def _listing(runner: PodmanRunner, label: str, timeout: float) -> list[dict] | R
         rows = None
     if not isinstance(rows, list):
         return Refusal("podman_failed", "podman's container list was not readable")
-    return [row for row in rows if isinstance(row, dict) and isinstance(row.get("Labels"), dict)]
+    # S19b-2e: every row is checked strictly; one of the wrong shape makes the whole listing unreadable (that
+    # machine's refusal), so nothing is decided from a part of it.
+    for row in rows:
+        if _row_problem(row) is not None:
+            return Refusal("podman_failed", "podman's container list was not readable: " + _row_problem(row))
+    return rows
+
+
+def _row_problem(row: object) -> str | None:
+    """Why a `podman ps --format=json` row is not of podman's shape (labels, names and id are text), or None."""
+    if not isinstance(row, dict):
+        return "a row is not an object"
+    labels = row.get("Labels")
+    if not isinstance(labels, dict) or not all(type(k) is str and type(v) is str for k, v in labels.items()):
+        return "a row's labels are not text"
+    names = row.get("Names", [])
+    if names is not None and (not isinstance(names, list) or not all(type(n) is str for n in names)):
+        return "a row's names are not text"
+    if "Id" in row and type(row["Id"]) is not str:
+        return "a row's id is not text"
+    return None
 
 
 def list_runs(runner: PodmanRunner, *, command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS) -> list[dict] | Refusal:

@@ -4906,6 +4906,16 @@
   "source": "tests/requirements/s19b.json#S19b-2d",
   "statement": "Recovery lists, backs off and reports each machine on its own; one that cannot be listed never holds up another."
  },
+ "S19b-2e": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_in_bs_listing_holds_only_b",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_while_recovering_b_holds_only_b_and_names_its_type",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_other_malformed_listings_are_that_machines_refusal",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_the_reviewers_malformed_listing_on_b_first_never_blocks_a"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2e",
+  "statement": "A malformed listing row or a program error on one machine is that machine's refusal and back-off; every other machine still recovers."
+ },
  "S19b-3": {
   "checks": [
    "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman",

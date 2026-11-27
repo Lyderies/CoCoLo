@@ -75,3 +75,15 @@ AssertionError: {'lnc_0b537441b7ac1cef974598e36d5dc07e': 'settled'} != {}
 Ran 2 tests in 0.013s
 FAILED (failures=2)
 (Round 2 returned {} for the pass: A stayed started while B, or a machine-less record, could not be listed.)
+
+## Round 4 (S19b-2e, confirm review r3 HIGH): RecoveryFaultTests on e61664ad's container_recovery.py and container_runtime.py
+ERROR: test_a_program_error_in_bs_listing_holds_only_b (tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_in_bs_listing_holds_only_b)
+KeyError: 'injected'
+ERROR: test_a_program_error_while_recovering_b_holds_only_b_and_names_its_type (tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_while_recovering_b_holds_only_b_and_names_its_type)
+RuntimeError: injected
+ERROR: test_the_reviewers_malformed_listing_on_b_first_never_blocks_a (tests.test_container_machine_wiring.RecoveryFaultTests.test_the_reviewers_malformed_listing_on_b_first_never_blocks_a)
+TypeError: cannot use 'list' as a set element (unhashable type: 'list')
+FAIL: test_other_malformed_listings_are_that_machines_refusal (tests.test_container_machine_wiring.RecoveryFaultTests.test_other_malformed_listings_are_that_machines_refusal)
+AssertionError: [] is not an instance of <class 'codex_agents.container_runtime.Refusal'> : ['row']
+Ran 6 tests in 0.024s
+FAILED (failures=1, errors=3)
