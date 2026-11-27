@@ -161,6 +161,7 @@ from codex_agents.learning_store import (  # noqa: E402
     default_state_root,
     ensure_collector,
     ledger_schema_behind,
+    ledger_schema_edited,
     legacy_ledger_schema_behind,
     migrate_legacy_state,
     registered_project_roots,
@@ -1019,6 +1020,11 @@ def _migrate_learning(args):
     try:
         # A report-only request never performs a schema step (decision 352); the step's own transaction
         # creates the retention indexes when a real migration does perform it.
+        if not args.status:
+            # Like the registration and takeover paths: the whole-ledger copy precedes a step that edits the store (18 -> 19).
+            edited = ledger_schema_edited(state)
+            if edited is not None:
+                copy_ledger_before_upgrade(state, edited)
         ledger = LearningLedger(state, allow_schema_upgrade=not args.status)
         project_id = ledger.project_for_root(args.project_root)
         try:
@@ -1102,8 +1108,10 @@ def _register_project(args, moved_aside, upgrade_required, progress):
         # Looked at again now that nothing else can write: only what is
         # still an earlier version's ledger is copied and upgraded.
         behind = progress["behind"] = ledger_schema_behind(state) if args.upgrade_ledger else None
-        if behind is not None:
-            progress["copy"] = copy_ledger_before_upgrade(state, behind)
+        # The whole-ledger copy also precedes steps that edit the store without changing project records (18 -> 19).
+        edited = progress["edited"] = ledger_schema_edited(state) if args.upgrade_ledger else None
+        if edited is not None:
+            progress["copy"] = copy_ledger_before_upgrade(state, edited)
         # --upgrade-ledger is the owner's consent for every records step, including the additive 17 -> 18 one
         # (its transaction creates the retention indexes, decision 352).
         ledger = LearningLedger(state, allow_schema_upgrade=bool(args.upgrade_ledger),
@@ -1144,7 +1152,7 @@ def _register_project(args, moved_aside, upgrade_required, progress):
         "collector_runtime_version": health["runtime_version"],
         "collector_runtime_digest": health["runtime_digest"],
         "state_moved": str(moved_aside) if moved_aside is not None else None,
-        "ledger_upgraded_from": behind,
+        "ledger_upgraded_from": behind if behind is not None else edited,
         "ledger_copy": str(progress["copy"]) if progress["copy"] is not None else None,
     }
 
@@ -1187,6 +1195,9 @@ def _registration_failure(moved_aside, progress, failure):
     registration that completed is never described as unfinished.
     """
     behind, copy = progress["behind"], progress["copy"]
+    edited_only = behind is None and progress.get("edited") is not None  # a step that edits the store, no project record
+    if edited_only:
+        behind = progress["edited"]
     if behind is None and moved_aside is None:
         return None
     kept = "; keep the copy of the records as they were" if copy is not None else ""
@@ -1200,7 +1211,8 @@ def _registration_failure(moved_aside, progress, failure):
             "run setup again")
     else:
         try:
-            still_behind = ledger_schema_behind(progress["state"]) is not None
+            still_behind = (ledger_schema_edited(progress["state"]) if edited_only
+                            else ledger_schema_behind(progress["state"])) is not None
         except Exception:
             still_behind = None
         if still_behind and isinstance(failure, LedgerCapacityError):
@@ -2970,7 +2982,7 @@ def main() -> int:
             # From here on old records may have been moved, and an approved upgrade may
             # be under way: whatever then fails, the owner is told how far it got and
             # where the records and their copy are.
-            progress: dict[str, Any] = {"state": None, "behind": None, "copy": None, "registered": False}
+            progress: dict[str, Any] = {"state": None, "behind": None, "edited": None, "copy": None, "registered": False}
             try:
                 report = _register_project(args, moved_aside, upgrade_required, progress)
             except Exception as failure:

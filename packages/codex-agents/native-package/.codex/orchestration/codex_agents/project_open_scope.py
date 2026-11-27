@@ -4,6 +4,8 @@ Reads only local original history and the optional private worker result. It
 creates no run, lease, account history, admission, clock window or execution.
 Native authentication and current permission remain independent adapter gates.
 """
+
+from .installed_catalogue import CatalogueSet, verifier_role
 from .contracts import validate_assignment, validate_task
 from .history_contracts import HistoryError
 from .learning_contracts import canonical_json, content_digest, route_identity, keyed_digest, provider_for_model, validate_execution_configuration
@@ -33,7 +35,7 @@ def current_open_scope(history, context):
         assignment = validate_assignment(captured['assignment'], task=task, route=route, parent_grant=captured['parent_grant'])
         configuration = validate_execution_configuration(route['execution_configuration'])
         if (assignment['task_id'] != task['id'] or route['task_id'] != task['id']
-                or route.get('provider', 'codex') not in {'codex', 'claude'} or route.get('dispatch') != 'bridge'
+                or route.get('provider', 'codex') not in CatalogueSet('providers') or route.get('dispatch') != 'bridge'
                 or provider_for_model(assignment['model']) != route.get('provider', 'codex')
                 or route.get('sandbox_mode') != 'read-only'
                 or any(not p.endswith(':read') for p in assignment['permissions']['filesystem'])
@@ -56,7 +58,7 @@ def current_open_scope(history, context):
             if (facts['worker_outcome_digest'] is not None or facts['task_family'] == 'verification'
                     or facts['task_family'] != task['verification_for_family']
                     or facts['provider'] != task['verification_for_provider']
-                    or assignment['role'] != route.get('provider', 'codex') + '_agents_verification_worker'
+                    or assignment['role'] != verifier_role(route.get('provider', 'codex'))
                     or assignment['assignment_id'] == original['assignment_id']
                     or assignment['context'] != [worker_digest]
                     or assignment['required_evidence'] != original['required_evidence']

@@ -64,6 +64,8 @@ task, route, the client capability it was prepared with and its host class) is s
 writer, and the service's authorizers read it back from the store; so a successor service of the same runtime records
 a result a stopped one left on disk, and this service may stop when idle. `run.recorded` is only a hint.
 """
+
+from .installed_catalogue import provider_adapter
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from dataclasses import dataclass, field, replace
@@ -1695,7 +1697,7 @@ class RunDriver:
             if lane.snapshot(run.persistence)['state'] == 'consuming_execution':
                 return
             inputs = run.prepared_inputs
-            if run.prospective.route['provider'] == 'claude':
+            if provider_adapter(run.prospective.route['provider']).model_usage_details:
                 run.recorder = _RateLimitRecorder(self, run)
                 self._runtime.pool.attach_recorder(inputs.worker, run.recorder)
             run.context = PreparedDispatchContext(run.binding, run.persistence, inputs.worker,

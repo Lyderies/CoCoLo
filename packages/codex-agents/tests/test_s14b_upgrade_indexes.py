@@ -28,7 +28,7 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
         self.database = LearningState(self.state_root, create=False).database
         ledger = LearningLedger(LearningState(self.state_root, create=False))
         store_product_row(ledger, self.cli.project_id, identity('old'))
-        self.assertEqual(5, index_count(self.database))  # created with the fresh schema-18 ledger
+        self.assertEqual(5, index_count(self.database))  # created with the fresh schema-19 ledger
         for name in run_retention.RETENTION_INDEX_NAMES:  # then made like a ledger that lacks them (0.8.67 had none)
             ledger._connection.execute(f'DROP INDEX {name}')
         self.assertEqual(0, index_count(self.database))
@@ -74,14 +74,14 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
         self.set_version(17)
         self.cli._run('learning-register', '--upgrade-ledger')
         self.cli._stop_collector()
-        self.assertEqual((18, 5), (self.user_version(), index_count(self.database)))
+        self.assertEqual((19, 5), (self.user_version(), index_count(self.database)))
 
     @requirements('S14b-6')
     def test_a_schema_16_ledger_migrated_through_17_gets_the_indexes(self):
         self.set_version(16)
         self.cli._run('learning-register', '--upgrade-ledger')
         self.cli._stop_collector()
-        self.assertEqual((18, 5), (self.user_version(), index_count(self.database)))
+        self.assertEqual((19, 5), (self.user_version(), index_count(self.database)))
 
     @requirements('S14b-6')
     def test_a_failure_on_the_third_index_leaves_17_with_no_index_and_a_retry_gets_all_five(self):
@@ -95,7 +95,7 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
                 LearningLedger(state, allow_schema_upgrade=True)
         self.assertEqual((17, 0), (self.user_version(), index_count(self.database)))
         LearningLedger(state, allow_schema_upgrade=True).close()
-        self.assertEqual((18, 5), (self.user_version(), index_count(self.database)))
+        self.assertEqual((19, 5), (self.user_version(), index_count(self.database)))
 
     def committed_probes(self, count):
         """`count` finished probe requests: more than one hold-migration batch (64) of hold-source rows."""
@@ -129,7 +129,7 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
         version, pending, count = self.state_of()
         self.assertFalse(version == 18 and not pending and count != 5, (version, pending, count))
         LearningLedger(state, allow_schema_upgrade=True).close()
-        self.assertEqual((18, False, 5), self.state_of())
+        self.assertEqual((19, False, 5), self.state_of())
 
     @requirements('S14b-6')
     def test_schema_16_without_consent_goes_no_further_than_17_and_creates_no_index(self):
@@ -143,7 +143,7 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
         self.assertLessEqual(version, 17)
         self.assertEqual(0, count)
         LearningLedger(state, allow_schema_upgrade=True).close()
-        self.assertEqual((18, False, 5), self.state_of())
+        self.assertEqual((19, False, 5), self.state_of())
 
     @requirements('S14b-6')
     def test_learning_migrate_status_on_an_offline_schema_17_ledger_changes_nothing(self):
@@ -167,7 +167,7 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
             project = ledger.register_project(Path(folder))
             store_product_row(ledger, project, identity('old'))
             ledger.close()
-            self.assertEqual(5, index_count(state.database))  # schema 18 includes them from its creation
+            self.assertEqual(5, index_count(state.database))  # schema 19 (as 18) includes them from its creation
             reopened = LearningLedger(state)
             try:
                 self.assertTrue(reopened._retention_ready)
@@ -187,7 +187,7 @@ class UpgradeCreatesRetentionIndexesTests(unittest.TestCase):
         done = subprocess.run([sys.executable, str(ORCHESTRATION_ROOT / 'cli.py'), 'learning-migrate-project',
                                '--state-root', str(self.state_root), '--project-root', str(self.cli.project)],
                               text=True, capture_output=True, env=self.cli._environment(), check=False)
-        self.assertEqual(18, self.user_version(), done.stdout + done.stderr)  # the open performed the 17 -> 18 step
+        self.assertEqual(19, self.user_version(), done.stdout + done.stderr)  # the open performed the 17 -> 18 -> 19 steps
         self.assertEqual(5, index_count(self.database), done.stdout + done.stderr)
 
     def user_version(self):

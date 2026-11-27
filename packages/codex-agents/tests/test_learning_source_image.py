@@ -210,8 +210,8 @@ class LearningSourceImageTests(unittest.TestCase):
         self.refuse('history_conflict')
 
     def test_schema_version_columns_and_primary_key_are_exact(self):
-# B4t: schema 18 is supported; 19 is newer and refused.
-        self.connection.execute('PRAGMA user_version=19').close()
+# S17c PP-8.7: schema 19 is supported; 20 is newer and refused.
+        self.connection.execute('PRAGMA user_version=20').close()
         self.refuse('history_incompatible')
         self.connection.execute('PRAGMA user_version=17').close()
         self.connection.execute('ALTER TABLE sessions ADD COLUMN unexpected TEXT').close()

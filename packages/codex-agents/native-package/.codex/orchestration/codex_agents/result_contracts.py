@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import usage_fields
+
 from dataclasses import asdict, dataclass
 
 from .contracts import ContractError, result_axes, validate_assignment_shape, validate_result
@@ -41,10 +43,9 @@ class CodexUsageObservation:
         self.as_data()
 
     def as_data(self):
-        if (type(self.requested_model) is not str or self.requested_model not in SUPPORTED_MODELS
-                or not self.requested_model.startswith(("gpt-", "claude-"))):
+        if (type(self.requested_model) is not str or self.requested_model not in SUPPORTED_MODELS):
             raise HistoryError("history_invalid_input")
-        fields = CLAUDE_USAGE_FIELDS if self.requested_model.startswith("claude-") else CODEX_USAGE_FIELDS
+        fields = usage_fields(self.requested_model)
         if self.usage is not None and (type(self.usage) is not dict or self.usage.keys() != set(fields)
                                       or any(v is not None and not valid_integer(v) for v in self.usage.values())):
             raise HistoryError("history_invalid_input")
@@ -311,3 +312,57 @@ def checked_result_body(body: object, assignment: dict, terminal: dict) -> bytes
     if invalid:
         raise HistoryError("history_invalid_input")
     return body
+
+
+_REGISTERED_CAPTURE_FIELDS = {'observed_model', 'usage', 'activity', 'raw_result', 'final_result', 'terminal_state'}
+_REGISTERED_PIN_FIELDS = {'provider', 'requested_model', 'adapter_version', 'registry_revision', 'catalogue_revision'}
+_REGISTERED_USAGE_FIELDS = {'input_tokens', 'output_tokens', 'limit', 'reset_at_ms'}
+
+
+def _registered_record_error(detail):
+    from .provider_registry import ConfigurationError
+    raise ConfigurationError('record_invalid', f'registered result: {detail}')
+
+
+def read_registered_record(record, *, registry, catalogue):
+    """Read retained envelopes without interpreting historical ids using today's installation."""
+    from copy import deepcopy
+    if not isinstance(record, dict) or record.keys() != (
+            _REGISTERED_CAPTURE_FIELDS | _REGISTERED_PIN_FIELDS | {'schema_version'}):
+        _registered_record_error('closed envelope fields')
+    if type(record['schema_version']) is not int or record['schema_version'] != 1:
+        _registered_record_error('schema_version')
+    for field in _REGISTERED_PIN_FIELDS:
+        if not isinstance(record[field], str) or not record[field]:
+            _registered_record_error(field)
+    # An unobserved model and an unverified terminal state are retained as null, never invented.
+    if record['observed_model'] is not None and (
+            not isinstance(record['observed_model'], str) or not record['observed_model']):
+        _registered_record_error('observed_model')
+    if record['terminal_state'] is not None and record['terminal_state'] not in {
+            'completed', 'cancelled', 'failed', 'timed_out', 'interrupted'}:
+        _registered_record_error('terminal_state')
+    usage = record['usage']
+    if not isinstance(usage, dict) or usage.keys() != _REGISTERED_USAGE_FIELDS:
+        _registered_record_error('usage fields')
+    if any(value is not None and (type(value) is not int or value < 0) for value in usage.values()):
+        _registered_record_error('usage values')
+    if not isinstance(record['activity'], list) or any(not isinstance(item, str) for item in record['activity']):
+        _registered_record_error('activity')
+    # Ensure the envelope is serializable, independent of adapter objects and snapshots.
+    import json
+    try:
+        json.dumps(record, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
+        _registered_record_error(str(exc))
+    return deepcopy(record)
+
+
+def capture_registered_result(route, raw_result, *, registry, catalogue):
+    captured = registry.pinned_adapter(route).capture(raw_result)
+    if not isinstance(captured, dict) or captured.keys() != _REGISTERED_CAPTURE_FIELDS:
+        _registered_record_error('adapter capture fields')
+    record = {'schema_version': 1, 'provider': route['provider'], 'requested_model': route['model'],
+              **{field: route[field] for field in ('adapter_version', 'registry_revision', 'catalogue_revision')},
+              **captured}
+    return read_registered_record(record, registry=registry, catalogue=catalogue)

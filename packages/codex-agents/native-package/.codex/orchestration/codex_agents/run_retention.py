@@ -287,13 +287,17 @@ def import_history_detail(history, import_id, identifier, record_type, *, by_dig
 
 def _protected_ids(ledger, candidates, now):
     """Recheck all live authority under the same write lock as summary and deletion."""
-    from .account_service import _ADMISSION_INPUT_SCOPE
+    from .account_service import _ADMISSION_INPUT_SCOPE, HISTORICAL_BOOTSTRAP
+    from .adapters.admission_sql import admission_input_scope
+    from .installed_catalogue import bootstrap_providers
+    providers = bootstrap_providers()
     parameters = {'a': now}
     values = []
     for i, (row, record) in enumerate(candidates):
         values.append(f'(:p{i},:r{i},:run{i})')
         parameters.update({f'p{i}': row['project_id'], f'r{i}': row['record_id'], f'run{i}': record.get('run_id')})
-    scope = _ADMISSION_INPUT_SCOPE.replace(':p', 'r.project_id')
+    scope = (_ADMISSION_INPUT_SCOPE if providers == HISTORICAL_BOOTSTRAP
+             else admission_input_scope(providers)).replace(':p', 'r.project_id')
     # An internal edge is ignored only for distinct expired members of the same
     # run. External edges and explicit self-links continue to pin full evidence.
     links = []

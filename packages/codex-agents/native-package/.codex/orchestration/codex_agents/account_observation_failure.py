@@ -1,5 +1,6 @@
 """Atomic fixed failure metadata on the original observation account owner."""
 from . import account_observation
+from .account_observation_schema import insert_observation_request
 from .account_observation import AccountObservationOwner, ObservationContext, _FIELDS
 from .history_contracts import _DIGEST, _ID, _PROJECT, matches
 from .learning_contracts import canonical_json, content_digest, keyed_digest, validate_observation_unavailable
@@ -80,8 +81,7 @@ def record_observation_failure(owner, project, runtime, caller, identity, reques
                 'ON CONFLICT(project_id,handle_digest) DO UPDATE SET identity_digest=excluded.identity_digest,'
                 'observed_at_ms=excluded.observed_at_ms', (project, row['handle_digest'], owner._generation(row), now))
             current()
-        owner._ledger._connection.execute('INSERT INTO account_observation_requests VALUES('
-            + ','.join('?' for _ in range(14)) + ')', (*row.values(), owner._seal(row)))
+        insert_observation_request(owner._ledger._connection, (*row.values(), owner._seal(row)))
         current()
         if not now <= owner._now() < row['deadline_at_ms'] or owner._run(project, request) != run_id:
             raise ObservationError('observation_not_authorized')

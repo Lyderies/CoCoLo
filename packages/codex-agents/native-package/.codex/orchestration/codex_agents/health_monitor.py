@@ -328,3 +328,22 @@ class HealthMonitor:
                 summary += ' ' + describe()
         return {"last_pass_at_ms": last.started_at_ms, "pass_ms": last.duration_ms, "summary": summary,
                 "checks": checks, "findings": [f.shown() for f in shown], "more": len(visible) - len(shown)}
+
+
+def registered_provider_health(provider, *, deadline_ms, registry, catalogue):
+    """Ask the named adapter for diagnostics with an explicit bounded deadline."""
+    from .installed_catalogue import using_context
+    try:
+        with using_context(registry, catalogue):
+            report = registry.resolve_provider(provider).health(deadline_ms=deadline_ms)
+        if (isinstance(report, dict) and report.keys() == {'provider', 'status', 'message'}
+                and report['provider'] == provider and report['status'] == 'ok'
+                and isinstance(report['message'], str)):
+            return dict(report)
+        code = 'adapter_unavailable'
+    except TimeoutError:
+        code = 'adapter_timeout'
+    except Exception:
+        code = 'adapter_failed'
+    return {'provider': provider, 'status': 'unavailable', 'message': f'{provider}: {code}',
+            'finding': {'code': code, 'provider': provider}}

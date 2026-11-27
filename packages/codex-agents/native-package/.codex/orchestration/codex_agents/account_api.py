@@ -7,6 +7,8 @@ gates. No startup, automatic retries or SQLite fallback are performed here.
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 import hashlib
 import math
 import re
@@ -389,7 +391,7 @@ def _checked_result(result: object, request: AccountRequest) -> dict:
             checked = ProviderStateSnapshot(result["project_id"], result["evaluated_at_ms"], result["providers"])
             if (result != checked.audit() or result["project_id"] != request.project_id
                     or type(result["evaluated_at_ms"]) is not int
-                    or set(result["providers"]) != {"codex", "claude"}
+                    or set(result["providers"]) != CatalogueSet('providers')
                     or any(v["state"] not in {"unknown", "ample", "constrained", "exhausted"}
                            for v in result["providers"].values())):
                 raise ValueError()

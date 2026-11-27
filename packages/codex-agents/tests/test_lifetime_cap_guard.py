@@ -45,8 +45,8 @@ def cap_sites(source: str, name: str) -> collections.Counter:
 
 def runtime_sites() -> collections.Counter:
     sites = collections.Counter()
-    for path in sorted(RUNTIME.glob("*.py")):
-        sites.update(cap_sites(path.read_text(encoding="utf-8"), path.name))
+    for path in sorted(RUNTIME.rglob("*.py")):
+        sites.update(cap_sites(path.read_text(encoding="utf-8"), path.relative_to(RUNTIME).as_posix()))
     return sites
 
 

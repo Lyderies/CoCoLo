@@ -260,6 +260,8 @@ class HoldsTests(unittest.TestCase):
             if change['new'] is None:
                 del original['sites'][site]
                 self.assertNotIn(site, current['sites'], site)
+                if 'moved_to' in change:  # a relocation: the entry at its new key is pinned too (S17c round 5c)
+                    self.assertEqual(change.get('moved_entry', change['old']), current['sites'][change['moved_to']], site)
             else:
                 original['sites'][site] = change['new']
         for site, entry in original['sites'].items():

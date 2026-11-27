@@ -6,6 +6,11 @@ and ingest time are assigned by the collector and are not fields a producer may 
 
 from __future__ import annotations
 
+from .contracts import CatalogueSet
+
+from contextvars import ContextVar
+from dataclasses import dataclass
+from types import MappingProxyType
 import hashlib
 import hmac
 import json
@@ -120,18 +125,7 @@ EVENT_CODES = {
     "repair",
     "escalation",
 }
-ROLES = {
-    "codex_agents_researcher",
-    "codex_agents_planner",
-    "codex_agents_implementation_worker",
-    "codex_agents_security_reviewer",
-    "codex_agents_verification_worker",
-    "claude_agents_researcher",
-    "claude_agents_planner",
-    "claude_agents_implementation_worker",
-    "claude_agents_security_reviewer",
-    "claude_agents_verification_worker",
-}
+ROLES = CatalogueSet('roles')
 TASK_FAMILIES = {
     "inventory",
     "research",
@@ -251,19 +245,7 @@ TARGET_CHANGE_PATHS = {
     "verification": {"verification.additional_checks"},
     "bounds": {"bounds.limits"},
 }
-SUPPORTED_MODELS = {
-    "gpt-5.6-luna",
-    "gpt-5.6-terra",
-    "gpt-5.6-sol",
-    "gpt-6-luna",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.1-terra",
-    "gpt-6-astra",
-    "claude-opus-5-5",
-    "claude-sonnet-5-5",
-    "claude-haiku-5-5",
-}
+SUPPORTED_MODELS = CatalogueSet('models')
 SUPPORTED_EFFORTS = {"low", "medium", "high", "xhigh", "max", "ultra"}
 BOUND_KEYS = {
     "max_attempts",
@@ -419,21 +401,32 @@ def _enum(value: Any, choices: set[str], field: str, *, nullable: bool = False) 
 
 
 def provider_for_model(model: Any) -> str:
-    """Derive the provider from a model name; records never store it separately."""
-
-    if isinstance(model, str) and model.startswith("gpt-"):
-        return "codex"
-    if isinstance(model, str) and model.startswith("claude-"):
-        return "claude"
-    raise ContractError("model does not belong to a supported provider")
+    """Resolve explicit catalogue ownership; spelling carries no authority."""
+    from .contracts import _FIXED_VIEW
+    view = _FIXED_VIEW.get()
+    if view is not None:
+        if isinstance(model, str) and model in view['models']:
+            return view['models'][model]
+        raise ContractError("model does not belong to a supported provider")
+    from .installed_catalogue import installed_context
+    try:
+        return installed_context()[1].provider_for_model(model)
+    except ValueError as exc:
+        raise ContractError("model does not belong to a supported provider") from exc
 
 
 def provider_for_role(role: Any) -> str:
-    if isinstance(role, str) and role.startswith("codex_agents_"):
-        return "codex"
-    if isinstance(role, str) and role.startswith("claude_agents_"):
-        return "claude"
-    raise ContractError("role does not belong to a supported provider")
+    from .contracts import _FIXED_VIEW
+    view = _FIXED_VIEW.get()
+    if view is not None:
+        if isinstance(role, str) and role in view['roles']:
+            return view['roles'][role]
+        raise ContractError("role does not belong to a supported provider")
+    from .installed_catalogue import installed_context
+    try:
+        return installed_context()[1].provider_for_role(role)
+    except ValueError as exc:
+        raise ContractError("role does not belong to a supported provider") from exc
 
 
 def _provider_consistent(model: Any, role: Any, label: str) -> None:
@@ -1726,7 +1719,7 @@ def validate_learning_export(data: Any) -> dict[str, Any]:
     return data
 
 
-PROVIDER_NAMES = {"codex", "claude"}
+PROVIDER_NAMES = CatalogueSet('providers')
 PROVIDER_IDENTITY_FIELDS = {
     "schema_version", "record_type", "record_id", "provider", "account_fingerprint",
     "logged_in", "auth_method", "subscription_type", "plan_type", "client_path",
@@ -2545,3 +2538,44 @@ def validate_learning_record(data: Any, *, stored: bool = False) -> dict[str, An
     if len(canonical_json(checked)) > MAX_RECORD_BYTES:
         raise ContractError("learning record is oversized")
     return checked
+
+
+# Frozen compatibility metadata for the pure, cold admission calculation API.
+# Runtime scopes replace these values with their installed adapter policies.
+# This data preserves retained read-only record meaning without loading files,
+# provider clients or persistence during metadata-only calculations.
+@dataclass(frozen=True)
+class AdmissionSemantics:
+    aggregate_status: bool
+    ordinary_usage_evidence: bool
+    billing_bootstrap: bool
+    identity_requirements: tuple
+    identity_reason: str
+    credit_waiver_field: str | None = None
+
+    def identity_refusal(self, identity):
+        return (None if all(identity.get(field) in values for field, values in self.identity_requirements)
+                else self.identity_reason)
+
+    def credits_waived(self, record, attestation):
+        return (self.credit_waiver_field is not None and attestation is not None
+                and attestation.get(self.credit_waiver_field) is True and record.get('has_credits') is True
+                and record.get('unlimited') is False and record.get('spend_control_reached') is not True)
+
+    def spend_reached(self, record):
+        return self.ordinary_usage_evidence and record.get('spend_control_reached') is True
+
+
+_HISTORICAL_ADMISSION_SEMANTICS = {
+    'claude': AdmissionSemantics(aggregate_status=True, ordinary_usage_evidence=False, billing_bootstrap=True,
+        identity_requirements=(('logged_in', (True,)), ('auth_method', ('claude.ai',)),
+                               ('subscription_type', CLAUDE_SUBSCRIPTION_TYPES)), identity_reason='claude_subscription_missing'),
+    'codex': AdmissionSemantics(aggregate_status=False, ordinary_usage_evidence=True, billing_bootstrap=False,
+        identity_requirements=(('plan_type', CODEX_SUBSCRIPTION_PLAN_TYPES),), identity_reason='codex_plan_not_subscription',
+        credit_waiver_field='codex_credits_spending_disabled'),
+}
+_ADMISSION_SEMANTICS = ContextVar('admission_semantics', default=MappingProxyType(_HISTORICAL_ADMISSION_SEMANTICS))
+
+
+def provider_admission_semantics(provider):
+    return _ADMISSION_SEMANTICS.get()[provider]
