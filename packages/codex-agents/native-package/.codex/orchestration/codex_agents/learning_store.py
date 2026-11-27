@@ -1593,8 +1593,11 @@ def _free_backup_bytes(path: Path) -> int:
     return int(shutil.disk_usage(path).free)
 
 
-def _schema_behind(database: Path) -> int | None:
+def _schema_behind(database: Path, *, edited: bool = False) -> int | None:
     """The schema requiring a project-record upgrade, else None (additive, current, newer, new or absent).
+
+    With `edited`, the schema whose step edits the store itself (the whole-ledger copy precedes it): every
+    step but the purely additive 16->17 and 17->18 CREATEs, so 18 -> 19 (S17c PP-8.9) too.
 
     A ledger that is there but cannot be read is an error, never taken for a current one.
     """
@@ -1616,13 +1619,28 @@ def _schema_behind(database: Path) -> int | None:
     # Step 18->19 (S17c PP-8.7) likewise changes no project record (three CHECKs
     # loosened in place, a derived index rebuilt); it still needs the owner's
     # explicit schema-upgrade authorization at open, as step 17->18 does.
-    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in (16, 17, 18) else None
+    skipped = (16, 17) if edited else (16, 17, 18)
+    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in skipped else None
 
 
-def ledger_schema_behind(state: "LearningState") -> int | None:
-    """This ledger's schema when a project-record upgrade needs consent, else None."""
+def ledger_schema_behind(state: "LearningState", *, edited: bool = False) -> int | None:
+    """This ledger's schema when a project-record upgrade needs consent, else None.
 
-    return _schema_behind(state.database)
+    With `edited`: when the coming upgrade edits the store (so it is copied whole first), a superset of the
+    above: step 18 -> 19 rewrites schema text and rebuilds an index, changes no project record, so it needs the
+    copy but not per-project backups (S17c PP-8.9)."""
+
+    return _schema_behind(state.database, edited=edited)
+
+
+def _schema_edited(database: Path) -> int | None:
+    return _schema_behind(database, edited=True)
+
+
+def ledger_schema_edited(state: "LearningState") -> int | None:
+    """The schema of a ledger whose coming upgrade edits the store (copy it whole first), else None."""
+
+    return ledger_schema_behind(state, edited=True)
 
 
 def legacy_ledger_schema_behind() -> int | None:
@@ -3592,7 +3610,7 @@ class LearningLedger:
             with self._account_transaction():
                 try:
                     upgrade_provider_schema(self._connection)
-                except ValueError:
+                except (ValueError, sqlite3.Error):
                     raise LedgerError('provider schema migration is unavailable or incompatible') from None
                 self._connection.execute('PRAGMA user_version=19')
                 self._validate_current_ledger()

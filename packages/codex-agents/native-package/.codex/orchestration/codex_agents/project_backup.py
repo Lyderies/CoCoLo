@@ -49,6 +49,13 @@ def _file_schema(schema_version: int) -> str:
     schema = _store()._BACKUP_RESTORE_SCHEMA
     if schema_version < 16:
         schema = schema.replace(",probe_id TEXT", "")
+    if schema_version < 19:
+        # S17c PP-8.8: files written before schema 19 hold schema 18's provider checks (the step loosens only live ledgers).
+        from .provider_schema_step import PROVIDER_CHECK_FRAGMENTS
+        for old, new in dict.fromkeys(PROVIDER_CHECK_FRAGMENTS.values()):  # two tables share one fragment
+            if new not in schema:
+                raise _error("project backup restore schema is incompatible")
+            schema = schema.replace(new, old)
     return (schema + ";\n" + _MANIFEST_SCHEMA + ";\n"
             + "".join(f"DROP TABLE {table};\n" for table in later))
 

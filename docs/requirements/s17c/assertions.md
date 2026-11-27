@@ -154,3 +154,45 @@ is UNCHANGED (18 still asks for no project-record consent; `_schema_behind` now 
 | `test_e2a_launch_record.py:61` | `self.assertEqual(18, connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, connection.execute('PRAGMA user_version').fetchone()[0])` |
 | `test_e2a_launch_record.py:73` | `self.assertEqual(18, reopened._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19, reopened._connection.execute('PRAGMA user_version').fetchone()[0])` |
 | `test_b4t_takeover_owner.py:1208` | `self.assertEqual(18,owner._connection.execute('PRAGMA user_version').fetchone()[0])` | `self.assertEqual(19,owner._connection.execute('PRAGMA user_version').fetchone()[0])` |
+
+## Round 5 (decision 457): review corrections
+
+No existing assertion was edited. Setup-only or data changes, each listed:
+
+- `tests/s15-cap-shape-updates.json` (the accepted old -> new map `test_health_holds::test_unrelated_lifetime_caps_bytes_are_preserved`
+  applies to the 95ebe3a5 baseline): 18 relocated lifetime-cap sites gain an explicit `old -> new: null` entry with `moved_to`
+  (the 16 in the round-2 table above, plus `catalog.py::_claude_agent_candidate`, plus
+  `admission_metadata.py::evaluate_admission` whose existing entry became `new: null`, `moved_entry` = its previous `new`).
+  Every moved entry is byte-equal to the entry now registered under its new key in `lifetime_caps.json`.
+  - `admission_metadata.py::evaluate_admission` -> `admission_metadata.py::_evaluate_admission`
+  - `claude_activity.py::_partial` -> `adapters/claude_activity.py::_partial`
+  - `bridge.py::_check_claude_init` -> `adapters/claude.py::bridge__check_claude_init`
+  - `bridge.py::_client_diagnostics` -> `adapters/claude.py::bridge__client_diagnostics`
+  - `bridge.py::dispatch` -> `adapters/claude.py::validate_launch_client`
+  - `bridge.py::on_frame` -> `adapters/claude.py::on_frame`
+  - `bridge.py::run_codex` -> `adapters/codex.py::bridge_run_codex`
+  - `providers.py::_response` -> `adapters/app_server.py::_response`
+  - `claude_activity.py::_count` -> `adapters/claude_activity.py::_count`
+  - `claude_host.py::_settings` -> `adapters/claude_host.py::_settings`
+  - `codex_activity.py::observe` -> `adapters/codex_activity.py::observe`
+  - `session_guard.py::_day_folders` -> `adapters/session_guard.py::_day_folders`
+  - `session_guard.py::_first_record` -> `adapters/session_guard.py::_first_record`
+  - `session_guard.py::_last_turn_context` -> `adapters/session_guard.py::_last_turn_context`
+  - `session_guard.py::_names` -> `adapters/session_guard.py::_names`
+  - `session_guard.py::bound_projects` -> `adapters/session_guard.py::bound_projects`
+  - `session_guard.py::scan_recent_sessions` -> `adapters/session_guard.py::scan_recent_sessions`
+  - `catalog.py::_claude_agent_candidate` -> `adapters/claude.py::_claude_agent_candidate`
+- `tests/lifetime_caps.json`: the key `admission_metadata.py::evaluate_admission` becomes `admission_metadata.py::_evaluate_admission`
+  (round 3 renamed the function and added a wrapper; the entry's content, including its past-limit test, is unchanged).
+- `tests/test_s17c_provider_adapters.py`: fixture `WriteAdapter` gains `issue()`; `verify_gate_authority` accepts only a decision
+  this adapter instance issued (round 3's fixture accepted any dict, so a forged allow reached the transport and
+  `test_low2_forged_allow_never_reaches_transport` failed; the product `registered_gate` was already correct). One setup line in
+  `test_gate_requires_bound_fresh_allow_and_denies_transport_failure`: `allow = {...}` -> `allow = adapter.issue({...})`. Its
+  assertions are unchanged.
+- `tests/test_s15_contract_caps.py::test_pipe_response_proc_reader_and_signature_payload_cross_byte_limits`: one setup line,
+  `session._runtime = providers`, because round 2 moved the shared transport behind `ReadOnlyAppServerSession`, which reads
+  `self._runtime` (the real `AppServerSession.__init__` passes the providers module); the test builds the object without
+  calling the constructor. Assertions unchanged.
+- `tests/test_contracts.py::test_assignment_accepts_mapped_coding_write_within_parent_grant` is UNCHANGED and passes again:
+  the round-3 mode refusal is scoped to adapter dispatch (PP-8.12).
+- `tests/test_account_observation_jobs.py` untouched (4 native/sandbox failures belong to the primary's native rerun).

@@ -54,7 +54,7 @@ class BootstrapStub(StubAdapter, ReadOnlyAdapter):
         self.billing_bootstrap = billing_bootstrap
 
 
-def third_provider_context(*, installed=True, bootstrap=False):
+def third_provider_context(*, installed=True, bootstrap=False, disable=(), drop=()):
     """The installed registry and catalogue, plus `stubprov` when `installed`; read from the real config."""
     root = ORCHESTRATION_ROOT / "config"
     registry = json.loads((root / "provider-registry.json").read_text())
@@ -68,6 +68,15 @@ def third_provider_context(*, installed=True, bootstrap=False):
                                  "client_aliases": {"stubprov-cli": "stub-model-1"}, "efforts": ["high"],
                                  "modes": ["read-only"], "helper_models": [], "probe_models": []})
         models["provider_policy"]["stubprov"] = {"label": "Stub", "egress": [], "reviewed_client_range": ">=1.0.0,<2.0.0"}
+    for entry in registry["providers"]:
+        if entry["id"] in disable:
+            entry["enabled"] = False
+    registry["providers"] = [entry for entry in registry["providers"] if entry["id"] not in drop]
+    gone = {model["id"] for model in models["models"] if model["provider"] in drop}
+    models["models"] = [model for model in models["models"] if model["provider"] not in drop]
+    for section in ("routes", "roles"):
+        models[section] = {name: model for name, model in models[section].items() if model not in gone}
+    models["provider_policy"] = {name: value for name, value in models["provider_policy"].items() if name not in drop}
     with tempfile.TemporaryDirectory() as directory:
         (Path(directory) / "registry.json").write_text(json.dumps(registry))
         (Path(directory) / "catalogue.json").write_text(json.dumps(models))
@@ -612,6 +621,254 @@ class InstallerPathUpgradeTests(unittest.TestCase):
             self.assertEqual("ok", db.execute("PRAGMA integrity_check").fetchone()[0])
             self.assertNotIn("'codex'", table_sql(db, "launch_inputs"))
             self.assertIn("bootstrap_pass", [row[1] for row in db.execute("PRAGMA table_info(admission_evidence)")])
+
+    @requirements("PP-8.9", why_not_scenario=WHY)
+    def test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step(self):
+        ledger = LearningLedger(LearningState(self.cli.state_root, create=False))
+        as_0874(ledger)
+        ledger.close()
+
+        def picture(path):
+            with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+                tables = [row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+                return (db.execute("PRAGMA user_version").fetchone()[0],
+                        sorted(tuple(row) for row in db.execute("SELECT type,name,sql FROM sqlite_master")),
+                        {name: sorted((tuple(row) for row in db.execute(f'SELECT * FROM "{name}"')), key=repr)
+                         for name in tables})
+        before = picture(self.database)
+        report = self.cli._run("learning-register", "--upgrade-ledger")
+        self.cli._stop_collector()
+        self.assertIsNotNone(report["ledger_copy"])
+        self.assertEqual(before, picture(report["ledger_copy"]))
+        self.assertEqual(19, self.user_version())
+        self.assertEqual(18, before[0])
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "learning"
+
+
+class OlderProjectBackupTests(unittest.TestCase):
+    """PP-8.8: a project backup written before schema 19 still verifies after the upgrade."""
+
+    @requirements("PP-8.8", why_not_scenario=WHY)
+    def test_backups_written_by_the_0874_era_code_verify_at_schemas_12_17_and_18(self):
+        from codex_agents import project_backup
+        meta = json.loads((FIXTURES / "project-backup-fixtures.json").read_text())
+        for version, name in meta["files"].items():
+            with self.subTest(schema=version):
+                path = FIXTURES / name
+                with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+                    self.assertEqual(int(version), db.execute(
+                        "SELECT ledger_schema_version FROM cocolo_backup_manifest").fetchone()[0])
+                    self.assertIn("IN ('codex','claude')", table_sql(db, "launch_inputs") if int(version) >= 8 else "IN ('codex','claude')")
+                result = project_backup.verify(path, project_id=meta["project_id"], schema_version=int(version))
+                self.assertEqual(int(version), result["ledger_schema_version"])
+
+    @requirements("PP-8.8", why_not_scenario=WHY)
+    def test_backups_written_now_verify_at_every_supported_schema_and_differ_only_in_the_provider_check(self):
+        from codex_agents import project_backup
+        ledger = new_ledger(self)
+        with tempfile.TemporaryDirectory() as directory:
+            for version in (12, 17, 18, 19):
+                with self.subTest(schema=version):
+                    path = Path(directory) / f"backup{version}.sqlite3"
+                    project_backup.write(ledger._connection, path, PROJECT, version)
+                    self.assertEqual(version, project_backup.verify(path, project_id=PROJECT, schema_version=version)
+                                     ["ledger_schema_version"])
+        old, new = project_backup._reference_objects(18), project_backup._reference_objects(19)
+        changed = {name for _kind, name, _sql in old ^ new}
+        self.assertEqual({"launch_inputs", "active_run_capacity", "account_observation_requests"}, changed)
+
+
+class WholeLedgerCopyTests(unittest.TestCase):
+    """PP-8.9: the whole-ledger copy precedes every step that edits the store; project consent stays off for 18."""
+
+    @requirements("PP-8.9", why_not_scenario=WHY)
+    def test_the_copy_predicate_reports_18_and_the_records_predicate_does_not(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve() / "ledger.sqlite3"
+            expected = {15: (15, 15), 16: (None, None), 17: (None, None), 18: (None, 18), 19: (None, None)}
+            for version, (behind, edited) in expected.items():
+                with closing(sqlite3.connect(path)) as db:
+                    db.execute(f"PRAGMA user_version={version}")
+                self.assertEqual(behind, learning_store._schema_behind(path), version)
+                self.assertEqual(edited, learning_store._schema_edited(path), version)
+
+    @requirements("PP-8.9", why_not_scenario=WHY)
+    def test_adoption_copies_an_18_ledger_before_the_step_without_asking_for_project_backups(self):
+        from codex_agents import takeover_owner
+        calls = []
+        owner = object.__new__(takeover_owner.OwnerOperations)
+        owner.state = mock.Mock(lock="lock")
+
+        class Recorder:
+            def __init__(self, state, **options):
+                calls.append(("ledger", options))
+
+            def close(self):
+                calls.append(("closed",))
+
+        with mock.patch.object(takeover_owner, "stop_until_excluded", lambda stop, attempt, **kw: attempt()), \
+                mock.patch("codex_agents.takeover_preflight._lock_held", return_value=False), \
+                mock.patch.object(learning_store, "ledger_schema_behind",
+                                  side_effect=lambda state, edited=False: 18 if edited else None), \
+                mock.patch.object(learning_store, "copy_ledger_before_upgrade",
+                                  side_effect=lambda state, version: calls.append(("copy", version))), \
+                mock.patch.object(learning_store, "LearningLedger", Recorder):
+            owner.adopt_ledger(mock.Mock())
+        self.assertEqual("copy", calls[0][0])
+        self.assertEqual(18, calls[0][1])
+        self.assertEqual(("ledger", True, False), (calls[1][0], calls[1][1]["allow_schema_upgrade"],
+                                                    calls[1][1]["backup_before_upgrade"]))
+
+
+class StepHardeningTests(unittest.TestCase):
+    """PP-8.11: exact post-check, quick_check, SQLite errors refused, NUL refused, one canonical wire encoding."""
+
+    def legacy_ledger(self):
+        ledger = new_ledger(self)
+        as_0874(ledger)
+        return ledger
+
+    class Proxy:
+        """A connection whose chosen statements do nothing, or fail, or answer differently."""
+
+        def __init__(self, connection, *, skip=(), fail=(), answer=None):
+            self.connection, self.skip, self.fail, self.answer = connection, skip, fail, answer or {}
+
+        @property
+        def in_transaction(self):
+            return self.connection.in_transaction
+
+        def execute(self, sql, *arguments):
+            if any(sql.startswith(prefix) for prefix in self.fail):
+                raise sqlite3.OperationalError("not authorized (fixture)")
+            if any(sql.startswith(prefix) for prefix in self.skip):
+                return self.connection.execute("SELECT 1 WHERE 0")
+            for prefix, value in self.answer.items():
+                if sql.startswith(prefix):
+                    return self.connection.execute("SELECT ?", (value,))
+            return self.connection.execute(sql, *arguments)
+
+    @requirements("PP-8.11", why_not_scenario=WHY)
+    def test_a_step_that_changed_nothing_is_not_accepted_by_the_post_check(self):
+        from codex_agents.provider_schema_step import upgrade_18_to_19
+        ledger = self.legacy_ledger()
+        before = {name: table_sql(ledger._connection, name) for name in PROVIDER_COLUMN_TABLES}
+        with ledger._account_transaction():
+            with self.assertRaises(ValueError):
+                upgrade_18_to_19(self.Proxy(ledger._connection, skip=("UPDATE sqlite_master",)))
+        self.assertEqual(before, {name: table_sql(ledger._connection, name) for name in PROVIDER_COLUMN_TABLES})
+        self.assertEqual(18, ledger._connection.execute("PRAGMA user_version").fetchone()[0])
+
+    @requirements("PP-8.11", why_not_scenario=WHY)
+    def test_quick_check_must_be_ok_inside_the_transaction(self):
+        from codex_agents.provider_schema_step import upgrade_18_to_19
+        ledger = self.legacy_ledger()
+        with ledger._account_transaction():
+            ledger._connection.execute("SAVEPOINT s")
+            with self.assertRaises(ValueError):
+                upgrade_18_to_19(self.Proxy(ledger._connection, answer={"PRAGMA quick_check": "row 1 missing from index"}))
+            ledger._connection.execute("ROLLBACK TO s")
+        self.assertIn("IN ('codex','claude')", table_sql(ledger._connection, "launch_inputs"))
+
+    @requirements("PP-8.11", why_not_scenario=WHY)
+    def test_a_sqlite_error_in_the_step_is_the_normal_refusal_and_leaves_18(self):
+        ledger = self.legacy_ledger()
+        root = ledger.state.root
+        ledger.close()
+        with mock.patch.object(learning_store, "upgrade_provider_schema",
+                               side_effect=sqlite3.OperationalError("attempt to write a readonly database")):
+            with self.assertRaises(LedgerError):
+                LearningLedger(LearningState(root, create=False), allow_schema_upgrade=True)
+        with closing(sqlite3.connect(LearningState(root, create=False).database)) as db:
+            self.assertEqual(18, db.execute("PRAGMA user_version").fetchone()[0])
+            self.assertIn("IN ('codex','claude')", table_sql(db, "launch_inputs"))
+
+    @requirements("PP-8.11", why_not_scenario=WHY)
+    def test_the_provider_check_refuses_an_embedded_nul(self):
+        ledger = new_ledger(self)
+        for value in ("a\x00b", "\x00", "codex\x00"):
+            with self.subTest(value=repr(value)), self.assertRaises(sqlite3.IntegrityError):
+                ledger._connection.execute("INSERT INTO launch_inputs VALUES(?,?,?,?,?,?,?,?)",
+                    (PROJECT, digest("nul"), run_id("nul"), digest("runtime"), value, "m", "high", 60))
+
+    @requirements("PP-8.11", why_not_scenario=WHY)
+    def test_a_version_two_frame_naming_a_version_one_provider_is_refused(self):
+        inputs = wire_snapshot("stubprov")
+        limits = SignatureWireLimits(1, inputs.retained_bytes + 4)
+        raw = encode_signature_inputs(inputs, NONCE, limits)
+        offset = 8 + 16 + 4 + 36
+        for provider in (b"codex", b"claude"):
+            forged = raw[:offset] + struct.pack(">I", len(provider)) + provider + raw[offset + 12:]
+            with self.subTest(provider=provider):
+                with self.assertRaises(SignatureWireError) as caught:
+                    decode_signature_inputs(forged, limits)
+                self.assertEqual("signature_wire_invalid_input", caught.exception.reason_code)
+
+
+class DisabledBootstrapProviderTests(unittest.TestCase):
+    """PP-8.10: bootstrap evidence stays protected whether or not its provider is enabled or even configured."""
+
+    copies = growth.AdmissionHistoryGrowthTests.copies
+    oldest = growth.AdmissionHistoryGrowthTests.oldest
+    captured = BootstrapEvidenceTests.captured
+    setUp = BootstrapEvidenceTests.setUp
+
+    def claude_pass(self, record, now):
+        record.update(provider="claude", decision="pass", account_fingerprint="c" * 64)
+
+    def protected(self, record_id):
+        project = self.open.reference.base.scope.project_id
+        row = {"project_id": project, "record_id": record_id}
+        return (project, record_id) in run_retention._protected_ids(self.ledger, [(row, {})], self.ledger._clock_ms())
+
+    @requirements("PP-8.10", why_not_scenario=WHY)
+    def test_disabling_or_removing_claude_does_not_unprotect_its_first_passing_decision(self):
+        self.copies("admission_decision", 1, age_ms=30 * DAY_MS, change=self.claude_pass)
+        first = self.oldest("admission_decision")
+        self.assertTrue(self.protected(first))
+        for name, context in (("disabled", third_provider_context(installed=False, disable=("claude",))),
+                              ("removed", third_provider_context(installed=False, drop=("claude",)))):
+            with self.subTest(claude=name), using_context(*context):
+                self.assertTrue(self.protected(first))
+                kept, _ = self.captured()
+                if name == "disabled":
+                    self.assertIn(first, kept)
+        kept, _ = self.captured()
+        self.assertIn(first, kept)  # re-enabled: the evidence is still there for the next admission
+
+    @requirements("PP-8.10", why_not_scenario=WHY)
+    def test_a_disabled_third_providers_bootstrap_evidence_is_protected_too(self):
+        def stub_pass(record, now):
+            record.update(provider="stubprov", decision="pass", account_fingerprint="e" * 64)
+        self.copies("admission_decision", 1, age_ms=30 * DAY_MS, change=stub_pass)
+        first = self.oldest("admission_decision")
+        with using_context(*third_provider_context(bootstrap=True, disable=("stubprov",))):
+            self.assertTrue(self.protected(first))
+
+
+class RegisteredModeScopeTests(unittest.TestCase):
+    """PP-8.12: the write-mode refusal belongs to adapter dispatch, not to native route selection."""
+
+    @requirements("PP-8.12", why_not_scenario=WHY)
+    def test_dispatch_maps_the_sandbox_mode_explicitly_and_an_adapter_without_write_refuses_it(self):
+        from codex_agents import bridge
+        from codex_agents.installed_catalogue import installed_context
+        from codex_agents.providers import launch_registered
+        self.assertEqual("read-only", bridge._registered_launch_mode("read-only"))
+        self.assertEqual("contained-write", bridge._registered_launch_mode("workspace-write"))
+        with self.assertRaises(bridge.BridgeRefused):
+            bridge._registered_launch_mode("danger-full-access")
+        registry, catalogue = installed_context()
+        model = next(name for name, entry in catalogue.models.items() if entry["provider"] == "codex")
+        answer = launch_registered({"provider": "codex", "model": model, "effort": "high",
+                                    "mode": bridge._registered_launch_mode("workspace-write"),
+                                    "client_version": "0.165.0"}, registry=registry, catalogue=catalogue,
+                                   dispatch_context={})
+        self.assertEqual("deny", answer["decision"])
+        self.assertEqual("capability_unsupported", answer["reason_code"])
 
 
 if __name__ == "__main__":

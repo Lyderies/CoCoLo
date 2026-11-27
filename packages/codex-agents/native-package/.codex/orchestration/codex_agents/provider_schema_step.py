@@ -13,6 +13,8 @@ provider `claude` (checked before the old table is dropped).
 `LEGACY_PROVIDER_CHECK` is the schema-18 text; a ledger below 19 may still carry it and validators accept
 either text there. No I/O at import.
 """
+import sqlite3
+
 from .stored_providers import PROVIDER_SQL_CHECK
 
 LEGACY_PROVIDER_CHECK = "provider IN ('codex','claude')"
@@ -41,25 +43,33 @@ def _normalized(sql):
     return " ".join(sql.replace("IF NOT EXISTS ", "").strip().rstrip(";").split())
 
 
-def matches_layout(connection, table, current_sql):
-    """True when the table's stored SQL is the current text, or (below schema 19) the schema-18 text."""
+def matches_layout(connection, table, current_sql, *, exact=False):
+    """True when the table's stored SQL is the current text, or (below schema 19, unless `exact`) the schema-18 text."""
     row = connection.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
     if row is None or type(row[0]) is not str:
         return False
     stored = _normalized(row[0])
     if stored == _normalized(current_sql):
         return True
-    return accepts_legacy(connection) and stored == _normalized(legacy_variant(table, current_sql))
+    return (not exact and accepts_legacy(connection)
+            and stored == _normalized(legacy_variant(table, current_sql)))
 
 
 def upgrade_18_to_19(connection):
     """Convert a schema-18 layout in place; the caller owns the transaction and sets the version afterwards."""
+    if not connection.in_transaction:
+        raise ValueError("provider schema step requires an owner transaction")
+    try:
+        _convert(connection)
+    except sqlite3.Error as error:  # e.g. a defensive build refusing the schema edit: the normal refusal, ledger untouched
+        raise ValueError("provider schema step: the database refused it") from error
+
+
+def _convert(connection):
     from .active_run_capacity import CAPACITY_SCHEMA
     from .account_observation_schema import OBSERVATION_SCHEMA
     from .admission_evidence_schema import rebuild_admission_evidence
     from .learning_store import _LAUNCH_INPUTS_SCHEMA
-    if not connection.in_transaction:
-        raise ValueError("provider schema step requires an owner transaction")
     current = {"launch_inputs": _LAUNCH_INPUTS_SCHEMA, "active_run_capacity": CAPACITY_SCHEMA,
                "account_observation_requests": OBSERVATION_SCHEMA}
     pending = []
@@ -84,6 +94,8 @@ def upgrade_18_to_19(connection):
         finally:
             connection.execute("PRAGMA writable_schema=OFF")
     for table, expected in current.items():
-        if not matches_layout(connection, table, expected):
+        if not matches_layout(connection, table, expected, exact=True):
             raise ValueError("provider schema step: converted layout is not the current one")
     rebuild_admission_evidence(connection)
+    if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+        raise ValueError("provider schema step: the database does not pass quick_check")

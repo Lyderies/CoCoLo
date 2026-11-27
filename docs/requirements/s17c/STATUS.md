@@ -1,3 +1,22 @@
+# S17c round 5 (decision 457) - review corrections, status
+
+Requirements PP-8.8..PP-8.12 (`s17c.md`); tests added to `test_s17c_stored_records.py` (now 34), each shown red on 589322ff
+before its code. HIGH-1: `project_backup._file_schema` uses the schema-18 provider check text below ledger version 19; committed
+fixtures `tests/fixtures/learning/project-backup-schema{12,17,18}-0.8.74.sqlite3` were written by the 0730ff2a (0.8.74-shaped)
+code and verify. MED-1: `ledger_schema_edited` (18 -> copy, 16/17 not) drives the whole-ledger copy in `learning-register
+--upgrade-ledger` and takeover adoption; `ledger_schema_behind` still excludes 18 (no per-project backups). MED-2:
+`bootstrap_providers()` ignores `enabled` and always includes Claude. LOW-1: exact post-check, `PRAGMA quick_check`, SQLite
+errors -> `LedgerError`. LOW-2: `instr(provider,char(0))=0` in the provider check (no schema-19 ledger was released, so the
+schema-19 text is still free to change). LOW-3: v2 frames naming codex/claude refused. LOW-4: bridge maps the sandbox mode with
+`_registered_launch_mode`. Regressions: see `assertions.md` round 5 (low2 stub authority, 18 relocated cap sites, `evaluate_admission`
+rename, AppServer test setup); `mapped_coding_write` test unchanged and green (the mode refusal moved to adapter dispatch).
+Long modules each run alone with jobs 2: test_lost_run_settlement 35 s, test_project_start 59 s, test_bridge 104 s,
+test_project_driver 146 s: all green. Version-pin/upgrade/backup/ledger group (47 modules, 177 s) green after one call-shape fix.
+Not touched: `test_account_observation_jobs` (primary's native rerun). Note: `PRAGMA quick_check` runs inside the upgrade
+transaction, so its cost grows with ledger size (not measured on the 259 MB local-routing ledger).
+
+---
+
 # S17c round 4 (decision 441): third provider in stored records - status
 
 Builder: Claude (Opus 5.5 brief). Requirements: `s17c.md` PP-8.4..PP-8.7 (new). Tests: new module

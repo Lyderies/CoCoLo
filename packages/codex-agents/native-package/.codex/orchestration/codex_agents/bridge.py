@@ -1589,7 +1589,8 @@ def dispatch(
         from .providers import launch_registered
         registry, catalogue = installed_context()
         requested = {'provider': provider, 'model': route['model'], 'effort': route['effort'],
-                     'mode': route['sandbox_mode'], 'client_version': identity['client_version']}
+                     'mode': _registered_launch_mode(route['sandbox_mode']),
+                     'client_version': identity['client_version']}
         launched = launch_registered(requested, registry=registry, catalogue=catalogue, dispatch_context=dict(
             ledger=ledger, project_id=project_id, run_handle=run_handle,
             route=route, assignment=assignment, role_prompt=role_prompt,
@@ -1633,6 +1634,16 @@ def dispatch(
         terminal_state=terminal_state,
     )
     return {"result": result, "bridge_report": report}
+
+
+def _registered_launch_mode(sandbox_mode):
+    """The registry mode of a route's sandbox for adapter dispatch; an unknown sandbox is a refusal, never a guess."""
+    from .contracts import ContractError
+    from .routing import _registered_mode
+    try:
+        return _registered_mode(sandbox_mode)
+    except ContractError as error:
+        raise BridgeRefused(str(error)) from None
 
 
 def _registered_capture_input(requested, report, terminal_state):

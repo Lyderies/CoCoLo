@@ -393,6 +393,12 @@
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "validation"
   },
+  "admission_metadata.py::_evaluate_admission": {
+   "checks": 1,
+   "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
+   "kind": "time",
+   "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
+  },
   "admission_metadata.py::_headroom_state": {
    "checks": 5,
    "ends": "Empty-window restrictions remain at the five-hour horizon and expire one millisecond beyond it, for warning/rejection and both decision entry points; each calculation releases its local inputs.",
@@ -410,12 +416,6 @@
    "ends": "usage-recheck (decision 134/225): not a count; compares the time left to a window's reset with USAGE_RECHECK_FAR_RESET_MS (1 h) to decide whether a re-check is due; nothing accumulates",
    "test": "test_a_far_reset_exhaustion_is_due_for_a_recheck_after_the_interval",
    "kind": "time"
-  },
-  "admission_metadata.py::evaluate_admission": {
-   "checks": 1,
-   "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",
-   "kind": "time",
-   "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
   },
   "admission_metadata.py::evaluate_launch": {
    "checks": 1,
