@@ -37,23 +37,29 @@ EXIT_PASS, EXIT_FAIL, EXIT_SKIPPED = 0, 1, 3
 
 # The probe programs. Each takes the result file first and writes one line the interpreters below read.
 MEMORY_PROBE = r"""
-import sys
+import os, sys
 result, target = sys.argv[1], int(sys.argv[2])
+step = min(4, target)
 held = []
-for number in range(8, target + 1, 8) if target >= 8 else [target]:
-    chunk = bytearray((8 if target >= 8 else target) * 1024 * 1024)
+for number in range(step, target + 1, step):
+    chunk = bytearray(step * 1024 * 1024)
     for offset in range(0, len(chunk), 4096):
         chunk[offset] = 1
     held.append(chunk)
-    with open(result, "w") as handle:
+    with open(result + ".tmp", "w") as handle:
         handle.write("mib %d\n" % number)
-with open(result, "w") as handle:
+    os.replace(result + ".tmp", result)
+with open(result + ".tmp", "w") as handle:
     handle.write("done %d\n" % target)
+os.replace(result + ".tmp", result)
 """
 
+# Optional 4th argument "hold": after writing its line the program waits (at most 30 s) for the file named by the 5th
+# argument, so the host can read the cgroup's pids.current and pids.events while the children still exist.
 PIDS_PROBE = r"""
-import errno, os, sys
+import errno, os, sys, time
 result, target = sys.argv[1], int(sys.argv[2])
+hold, release = len(sys.argv) > 4 and sys.argv[3] == "hold", sys.argv[-1]
 read_end, write_end = os.pipe()
 count, error = 0, ""
 while count < target:
@@ -67,14 +73,33 @@ while count < target:
         os.read(read_end, 1)  # waits until the parent exits (the pipe closes), then ends
         os._exit(0)
     count += 1
-with open(result, "w") as handle:
+with open(result + ".tmp", "w") as handle:
     handle.write("count=%d error=%s\n" % (count, error))
+os.replace(result + ".tmp", result)
+if hold:
+    for _ in range(300):
+        if os.path.exists(release):
+            break
+        time.sleep(0.1)
 os._exit(0)
 """
 
+# The folder's mount type and capacity are read inside the container: a size cap is real only on a tmpfs of that size.
 DISK_PROBE = r"""
 import errno, os, sys
 result, folder, target = sys.argv[1], sys.argv[2], int(sys.argv[3])
+fstype = "unknown"
+try:
+    best = ""
+    for line in open("/proc/self/mountinfo"):
+        left, _, right = line.partition(" - ")
+        point = left.split()[4]
+        if (folder == point or folder.startswith(point.rstrip("/") + "/")) and len(point) >= len(best):
+            best, fstype = point, right.split()[0]
+except OSError:
+    pass
+stat = os.statvfs(folder)
+total, avail = stat.f_blocks * stat.f_frsize, stat.f_bavail * stat.f_frsize
 path = os.path.join(folder, ".cocolo-fill")
 written, error = 0, ""
 fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -91,7 +116,7 @@ finally:
     except OSError:
         pass
 with open(result, "w") as handle:
-    handle.write("written=%d error=%s\n" % (written, error))
+    handle.write("fstype=%s total=%d avail=%d written=%d error=%s\n" % (fstype, total, avail, written, error))
 """
 
 
@@ -109,6 +134,11 @@ class Outcome:
     exit_code: int | None = None
     oom_killed: bool | None = None
     removed: bool | None = None
+    # Read from the capped cgroup on the host (None: not read). oom_kill: memory.events, the highest count seen while
+    # the container ran; pids_current / pids_max_events: pids.current and pids.events "max" after the forks stopped.
+    oom_kill_events: int | None = None
+    pids_current: int | None = None
+    pids_max_events: int | None = None
 
 
 @dataclass(frozen=True)
@@ -137,31 +167,83 @@ def interpret(cap: str, outcome: Outcome) -> CapResult:
         return CapResult(cap, "unknown", outcome.detail or "the container did not run")
     text = outcome.result.strip()
     if cap == "memory":
-        if text.startswith("done "):
-            return CapResult(cap, "unenforced", f"the command allocated {MEMORY_TARGET_MIB} MiB past the "
-                             f"{MEMORY_CAP_BYTES // MIB} MiB cap and finished")
-        if outcome.oom_killed is True or outcome.exit_code == 137:
-            return CapResult(cap, "enforced", f"killed by the kernel (exit {outcome.exit_code}, out-of-memory "
-                             f"{outcome.oom_killed}) at {text or 'start'}")
-        return CapResult(cap, "unknown", f"neither finished nor killed (exit {outcome.exit_code}, result {text!r})")
-    found = re.fullmatch(r"count=(\d+) error=(\w*)", text) if cap == "pids" else re.fullmatch(
-        r"written=(\d+) error=(\w*)", text)
-    if not found:
-        return CapResult(cap, "unknown", f"the probe's result was not readable: {text!r}")
-    amount, error = int(found.group(1)), found.group(2)
+        return _memory(outcome, text)
     if cap == "pids":
-        if error == "EAGAIN" and amount < PIDS_CAP:
-            return CapResult(cap, "enforced", f"fork refused with EAGAIN after {amount} children (cap {PIDS_CAP})")
-        if error in ("", "EAGAIN"):
-            return CapResult(cap, "unenforced", f"{amount} children were forked past the cap of {PIDS_CAP}"
-                             + (f" before {error}" if error else " without error"))
-        return CapResult(cap, "unknown", f"fork failed with {error} after {amount} children")
-    if error == "ENOSPC" and amount <= DISK_CAP_BYTES:
-        return CapResult(cap, "enforced", f"ENOSPC after {amount} bytes (cap {DISK_CAP_BYTES})")
-    if error in ("", "ENOSPC"):
-        return CapResult(cap, "unenforced", f"{amount} bytes were written past the cap of {DISK_CAP_BYTES}"
-                         + (f" before {error}" if error else " without error"))
-    return CapResult(cap, "unknown", f"the write failed with {error} after {amount} bytes")
+        return _pids(outcome, text)
+    return _disk(text)
+
+
+def _memory(outcome: Outcome, text: str) -> CapResult:
+    """S29a-1: a kill proves the cap only with OOM evidence from the capped cgroup (podman's OOMKilled, or the cgroup's
+    memory.events oom_kill count) and allocation progress near the cap: a SIGKILL alone proves no memory limit."""
+    cap_mib = MEMORY_CAP_BYTES // MIB
+    if text.startswith("done "):
+        return CapResult("memory", "unenforced", f"the command allocated {MEMORY_TARGET_MIB} MiB past the "
+                         f"{cap_mib} MiB cap and finished")
+    evidence = outcome.oom_killed is True or (outcome.oom_kill_events or 0) > 0
+    if not evidence:
+        return CapResult("memory", "unknown", f"no out-of-memory evidence from the cgroup (OOMKilled "
+                         f"{outcome.oom_killed}, memory.events oom_kill {outcome.oom_kill_events}, exit "
+                         f"{outcome.exit_code}); a kill alone proves no memory limit")
+    found = re.fullmatch(r"mib (\d+)", text)
+    if not found:
+        return CapResult("memory", "unknown", f"out-of-memory evidence, but no allocation progress was recorded ({text!r})")
+    progress = int(found.group(1))
+    if progress > cap_mib:
+        return CapResult("memory", "unenforced", f"{progress} MiB were allocated past the {cap_mib} MiB cap before the kill")
+    if progress < cap_mib // 2:
+        return CapResult("memory", "unknown", f"killed after only {progress} MiB, far below the {cap_mib} MiB cap")
+    return CapResult("memory", "enforced", f"out-of-memory kill (OOMKilled {outcome.oom_killed}, oom_kill events "
+                     f"{outcome.oom_kill_events}) after {progress} MiB of a {cap_mib} MiB cap")
+
+
+def _pids(outcome: Outcome, text: str) -> CapResult:
+    """S29a-2: EAGAIN counts only when the cgroup was saturated at the cap (existing tasks plus the children forked
+    equal the cap) and its pids.events max count rose."""
+    found = re.fullmatch(r"count=(\d+) error=(\w*)", text)
+    if not found:
+        return CapResult("pids", "unknown", f"the probe's result was not readable: {text!r}")
+    count, error = int(found.group(1)), found.group(2)
+    if error not in ("", "EAGAIN"):
+        return CapResult("pids", "unknown", f"fork failed with {error} after {count} children")
+    if error == "":
+        return CapResult("pids", "unenforced", f"{count} children were forked without error (cap {PIDS_CAP})")
+    current, events = outcome.pids_current, outcome.pids_max_events
+    if current is None or events is None:
+        return CapResult("pids", "unknown", "the cgroup's pids.current and pids.events were not read, so the EAGAIN "
+                         "cannot be attributed to the cap")
+    existing = current - count
+    if count < 1 or existing < 1:
+        return CapResult("pids", "unknown", f"EAGAIN after {count} children with {current} tasks in the cgroup")
+    if current > PIDS_CAP:
+        return CapResult("pids", "unenforced", f"{current} tasks ran in the cgroup past the cap of {PIDS_CAP}")
+    if current < PIDS_CAP or events < 1:
+        return CapResult("pids", "unknown", f"EAGAIN at {current} tasks (cap {PIDS_CAP}), pids.events max {events}: "
+                         "not stopped by the cap")
+    return CapResult("pids", "enforced", f"saturated at {current} tasks ({existing} existing + {count} forked), "
+                     f"pids.events max {events} (cap {PIDS_CAP})")
+
+
+def _disk(text: str) -> CapResult:
+    """S29a-3: the folder must be a tmpfs of exactly the cap, and the writes must reach the space that was available
+    before ENOSPC (zero progress proves nothing)."""
+    found = re.fullmatch(r"fstype=(\S+) total=(\d+) avail=(\d+) written=(\d+) error=(\w*)", text)
+    if not found:
+        return CapResult("disk", "unknown", f"the probe's result was not readable: {text!r}")
+    fstype, total, avail, written, error = found.group(1), *map(int, found.group(2, 3, 4)), found.group(5)
+    if fstype != "tmpfs":
+        return CapResult("disk", "unenforced", f"the capped folder is on {fstype}, not a tmpfs")
+    if total != DISK_CAP_BYTES:
+        return CapResult("disk", "unenforced", f"the tmpfs is {total} bytes, not the cap of {DISK_CAP_BYTES}")
+    if error == "" or written > total:
+        return CapResult("disk", "unenforced", f"{written} bytes were written without ENOSPC on a {total} byte tmpfs")
+    if error != "ENOSPC":
+        return CapResult("disk", "unknown", f"the write failed with {error} after {written} bytes")
+    if avail <= 0 or written < avail - 4096:
+        return CapResult("disk", "unknown", f"ENOSPC after {written} bytes with {avail} available: the writes did not "
+                         "reach the available space")
+    return CapResult("disk", "enforced", f"tmpfs of {total} bytes: {written} bytes written of {avail} available, "
+                     "then ENOSPC")
 
 
 def parse_git_version(text: str | None) -> tuple[int, int, int] | None:
@@ -223,6 +305,31 @@ def cap_failure(result: CapResult, require_enforced: bool) -> str | None:
 # The real environment (Linux, rootless podman, the product's ContainerRuntime)
 # ------------------------------------------------------------------------------------------------
 
+CGROUP_ROOT = "/sys/fs/cgroup"
+
+
+def read_counter(base: str, name: str, key: str | None, *, tree: bool = True) -> int | None:
+    """A cgroup v2 counter from the capped cgroup `base` (a host path): the file's number, or the `key` line of a
+    key/value file, summed over the cgroup and its descendants when `tree` (the limit may sit on a child). None when
+    nothing could be read (the cgroup is gone, or the controller is not enabled)."""
+    import os  # noqa: PLC0415
+
+    total, found = 0, False
+    folders = [folder for folder, _, _ in os.walk(base)] if tree else [base]
+    for folder in folders:
+        try:
+            text = Path(folder, name).read_text()
+        except OSError:
+            continue
+        values = dict(line.split(None, 1) for line in text.splitlines() if " " in line) if key else {"": text}
+        try:
+            total += int(values[key or ""].strip())
+            found = True
+        except (KeyError, ValueError):
+            continue
+    return total if found else None
+
+
 REPOSITORY = Path(__file__).resolve().parents[1]
 ORCHESTRATION = REPOSITORY / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
 
@@ -272,8 +379,8 @@ class RealEnv:
             return self._run("memory", ("python3", "-c", MEMORY_PROBE, "/workspace/result.txt", str(MEMORY_TARGET_MIB)),
                              cr.ContainerLimits(memory_bytes=MEMORY_CAP_BYTES))
         if cap == "pids":
-            return self._run("pids", ("python3", "-c", PIDS_PROBE, "/workspace/result.txt", str(PIDS_TARGET)),
-                             cr.ContainerLimits(pids=PIDS_CAP))
+            return self._run("pids", ("python3", "-c", PIDS_PROBE, "/workspace/result.txt", str(PIDS_TARGET), "hold",
+                                      "/workspace/release"), cr.ContainerLimits(pids=PIDS_CAP))
         if cap == "disk":
             return self._run("disk", ("python3", "-c", DISK_PROBE, "/workspace/result.txt", "/tmp",
                                       str(DISK_TARGET_BYTES)), cr.ContainerLimits(tmpfs_bytes=DISK_CAP_BYTES))
@@ -309,19 +416,32 @@ class RealEnv:
             if isinstance(launched, cr.Refusal):
                 removed = self.runner(["container", "exists", name], 30).returncode == 1
                 return Outcome("refused", launched.message, removed=removed)
-            deadline, state = time.monotonic() + 120, {}
+            base = getattr(launched, "cgroup_path", "") or ""
+            base = CGROUP_ROOT + base if base else ""
+            result = workspace / "result.txt"
+            deadline, state, oom_events, pids_read = time.monotonic() + 120, {}, None, None
             while time.monotonic() < deadline:
+                if base and cap == "memory":  # the count is read while the cgroup exists: it goes with the container
+                    seen = read_counter(base, "memory.events", "oom_kill")
+                    if seen is not None:
+                        oom_events = max(oom_events or 0, seen)
+                if base and cap == "pids" and pids_read is None and result.exists():
+                    # Read the saturated cgroup, then release the probe (it waits so the children still exist).
+                    pids_read = (read_counter(base, "pids.current", None, tree=False),
+                                 read_counter(base, "pids.events", "max"))
+                    (workspace / "release").write_text("1")
                 info = self.runner(["container", "inspect", name], 30)
                 rows = json.loads(info.stdout or "[]") if info.returncode == 0 else []
                 state = (rows[0].get("State") if rows else None) or {}
                 if state.get("Status") in ("exited", "stopped"):
                     break
-                time.sleep(0.5)
+                time.sleep(0.2)
             else:
                 return Outcome("error", "the probe container did not finish within 120 s")
-            result = workspace / "result.txt"
             return Outcome("launched", result=result.read_text() if result.exists() else "",
-                           exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"))
+                           exit_code=state.get("ExitCode"), oom_killed=state.get("OOMKilled"),
+                           oom_kill_events=oom_events, pids_current=pids_read[0] if pids_read else None,
+                           pids_max_events=pids_read[1] if pids_read else None)
         finally:
             runtime.stop(name, grace_seconds=0)
             self.runner(["rm", "--force", "--time=0", name], 60)
