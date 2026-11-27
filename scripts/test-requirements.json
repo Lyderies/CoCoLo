@@ -2772,7 +2772,7 @@
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
    "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_T0_does_not_ignore_an_offline_predecessor_store_without_a_trusted_package",
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop"
+   "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-0",
   "statement": "Update with a child running proceeds; lost settlement, retained committed custody and phase recovery; all other preflight refusals write nothing."
@@ -4181,8 +4181,8 @@
  },
  "S13H-S1": {
   "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
-   "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_seatbelt_copy_write_access_cannot_rewrite_external_install_record",
+   "codex:tests.test_bytecode_takeover_native_security.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
+   "codex:tests.test_bytecode_takeover_native_security.BytecodeSecurityNativeTests.test_seatbelt_copy_write_access_cannot_rewrite_external_install_record",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_installed_inventory_accepts_only_the_verified_manifest_files",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_prepared_successor_inventory_survives_the_source_switch",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry",
@@ -4196,7 +4196,7 @@
  },
  "S13H-S2": {
   "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
+   "codex:tests.test_bytecode_takeover_native_security.BytecodeSecurityNativeTests.test_collector_refuses_self_consistent_planted_bytecode_over_socket",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_installer_verify_checks_every_cache_ancestor_mode",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_verification_never_round_trips_through_tmp"
   ],
@@ -4267,8 +4267,8 @@
  },
  "S13H-U2": {
   "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_declined_records_upgrade_creates_no_prepared_folders",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",
@@ -4286,8 +4286,8 @@
  },
  "S13H-U3": {
   "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch",
@@ -4298,8 +4298,8 @@
  },
  "S13H-U4": {
   "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder",
@@ -4322,8 +4322,8 @@
  },
  "S13H-U6": {
   "checks": [
-   "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_takeover_native.BytecodeTakeoverNativeTests.test_idle_predecessor_update_keeps_old_folder_until_stop",
+   "codex:tests.test_bytecode_takeover_native_active.BytecodeTakeoverNativeActiveTests.test_B4t_0_active_child_update_keeps_old_folder_until_stop",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing",
    "codex:tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output",

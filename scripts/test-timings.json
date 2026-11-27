@@ -3216,5 +3216,7 @@
  "codex:tests.test_rsf_s3_resumable_account": 5.6,
  "codex:tests.test_verified_bytecode": 4.64,
  "codex:tests.test_bytecode_update": 9.2,
- "codex:tests.test_bytecode_takeover_native": 60.0
+ "codex:tests.test_bytecode_takeover_native": 46.0,
+ "codex:tests.test_bytecode_takeover_native_active": 52.0,
+ "codex:tests.test_bytecode_takeover_native_security": 3.0
 }
