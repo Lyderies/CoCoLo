@@ -2534,6 +2534,29 @@
   "source": "tests/requirements/s13.json#RS-10-DUE-PROD",
   "statement": "1,000 due holds are released within 60 s through the real driver maintenance step and real persistence writer: one lease pass at limit 64 per request, full or backed-off passes continued on the next driver step, otherwise the ten-second cadence applies."
  },
+ "RS-10-DUE-TX-1": {
+  "checks": [
+   "codex:tests.test_s13_batch_tx.BatchTransactionTests.test_a_row_that_fails_after_its_writes_is_restored_by_its_savepoint_and_the_others_commit",
+   "codex:tests.test_s13_batch_tx.BatchTransactionTests.test_a_row_that_fails_verification_rolls_back_alone_is_backed_off_and_the_others_commit"
+  ],
+  "source": "tests/requirements/s13.json#RS-10-DUE-TX-1",
+  "statement": "A start-pass batch (at most 64 rows) commits in one transaction with a savepoint per row: a row that fails verification mid-batch rolls back alone, is backed off like any blocked row, the failure is reported after the batch, and every other row of the batch commits."
+ },
+ "RS-10-DUE-TX-2": {
+  "checks": [
+   "codex:tests.test_s13_batch_tx.BatchTransactionTests.test_a_kill_at_the_batch_commit_leaves_every_row_reserved_and_removes_no_file",
+   "codex:tests.test_s13_batch_tx.BatchTransactionTests.test_a_kill_in_the_middle_of_the_batch_leaves_every_row_reserved_and_the_next_pass_releases_each_once"
+  ],
+  "source": "tests/requirements/s13.json#RS-10-DUE-TX-2",
+  "statement": "A crash or kill before the batch COMMIT (mid-batch or at the commit) leaves every row of the batch reserved; the next pass releases them all exactly once, with no double release and no lost file removal (file removal runs only after the commit)."
+ },
+ "RS-10-DUE-TX-3": {
+  "checks": [
+   "codex:tests.test_s13_batch_tx.BatchTransactionTests.test_an_error_that_is_not_a_history_error_rolls_the_whole_batch_back_and_the_next_pass_redoes_it"
+  ],
+  "source": "tests/requirements/s13.json#RS-10-DUE-TX-3",
+  "statement": "An error that is not a HistoryError mid-batch rolls the whole batch back: every row stays reserved and held, the error surfaces unchanged, no transaction is left open, and the next pass redoes the batch; file removal happens only for rows whose release committed."
+ },
  "RS-10-FLAT": {
   "checks": [
    "codex:tests.test_s13_budgets.S13Budgets.test_b6_start_pass_work_is_equal_with_and_without_released_leases_of_history"
@@ -2806,30 +2829,30 @@
    "codex:tests.test_b4t_native.NativeArchiveTests.test_B4t_A1_idle_predecessor_with_native_identity_updates_without_a_signal",
    "codex:tests.test_b4t_native_p68.RealP68LaunchCopyTests.test_B4t_0869_idle_service_that_cannot_be_proven_names_a_working_step",
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_busy_service_that_cannot_be_proven_refuses_write_free_with_the_busy_wording",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_busy_predecessor_without_identity_refuses_write_free",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_held_store_lock_without_a_service",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_idle_predecessor_updates_without_process_proof",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_idle_predecessor_with_readable_identity_also_receives_no_signal",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_one_peer_identity_is_captured_per_planning_pass",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_registration_without_owner_consent_never_enables_records_upgrade",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_released_0859_owner_upgrade_preserves_project_local_enumeration",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_drained_stop_forces_only_a_running_child_refusal_without_any_signal",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_every_write_free_refusal_still_writes_nothing",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_no_half_installed_file_at_any_step",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_update_with_a_running_child_goes_ahead",
    "codex:tests.test_b4t_takeover.JournalTests.test_installed_and_complete_phase_cuts_resume_without_reinstalling_or_repeating_a_stop",
    "codex:tests.test_b4t_takeover.JournalTests.test_published_phase_names_follow_exit_authorization_and_the_completed_run_reads",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_newer_ledger_floor_is_refused_by_T0_before_intent_or_epoch_writes",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_additive_17_to_18_does_not_ask_for_records_upgrade_consent",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_declined_upgrade_or_failed_takeover_does_not_start_an_install",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_owner_command_does_not_report_an_uninspectable_ledger_as_absent",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_owner_command_exposes_run_installed_and_complete_without_a_second_install",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_preflight_prior_authorization_past_the_existing_limit_is_read_only",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_records_upgrade_approval_keeps_the_other_projects_warning_literal",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
-   "codex:tests.test_b4t_takeover.StoreTests.test_T0_does_not_ignore_an_offline_predecessor_store_without_a_trusted_package"
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_busy_predecessor_without_identity_refuses_write_free",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_held_store_lock_without_a_service",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_idle_predecessor_updates_without_process_proof",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_idle_predecessor_with_readable_identity_also_receives_no_signal",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_one_peer_identity_is_captured_per_planning_pass",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_registration_without_owner_consent_never_enables_records_upgrade",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_released_0859_owner_upgrade_preserves_project_local_enumeration",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_newer_ledger_floor_is_refused_by_T0_before_intent_or_epoch_writes",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_additive_17_to_18_does_not_ask_for_records_upgrade_consent",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_declined_upgrade_or_failed_takeover_does_not_start_an_install",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_command_does_not_report_an_uninspectable_ledger_as_absent",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_command_exposes_run_installed_and_complete_without_a_second_install",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_preflight_prior_authorization_past_the_existing_limit_is_read_only",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_records_upgrade_approval_keeps_the_other_projects_warning_literal",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_T0_does_not_ignore_an_offline_predecessor_store_without_a_trusted_package"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-0",
   "statement": "Update with a child running proceeds; lost settlement, retained committed custody and phase recovery; all other preflight refusals write nothing."
@@ -2839,22 +2862,14 @@
    "codex:tests.test_b4t_native_p68.RealP68LaunchCopyTests.test_B4t_0869_idle_real_P68_service_from_its_launch_copy_is_stopped_by_its_stop_op",
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_idle_real_P69_service_is_taken_over_without_a_signal_and_the_floor_rises",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_update_with_a_running_child_goes_ahead",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply"
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_update_check_replaces_only_the_running_child_refusal",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-1",
   "statement": "No idle wait or manual stop for a verified predecessor."
  },
  "RS-B-B4t-10": {
   "checks": [
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_journal_stays_bounded_on_a_busy_project",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_withdrawn_service_that_still_holds_work",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_later_stop_generation_and_stopped_count_have_fixed_integer_widths",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_maximum_path_bytes_and_all_later_fields_fit_the_journal",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_unbounded_identity_fields_refuse_before_journal_creation",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_withdrawn_hint_does_not_hide_an_endpoint_that_still_answers",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_wrong_identity_sends_nothing_and_the_stop_past_thirty_seconds_is_resumable",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_no_half_installed_file_at_any_step",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_10_crash_at_each_phase_then_resume",
@@ -2870,38 +2885,46 @@
    "codex:tests.test_b4t_takeover.JournalTests.test_native_owner_failure_keeps_the_phase_and_never_exposes_raw_error_text",
    "codex:tests.test_b4t_takeover.JournalTests.test_published_phase_names_follow_exit_authorization_and_the_completed_run_reads",
    "codex:tests.test_b4t_takeover.LineageTests.test_B4t_5_chained_takeover_A_B_C",
-   "codex:tests.test_b4t_takeover.MemoryTakeoverTests.test_archived_memory_holds_recover_only_with_positive_inode_evidence_and_retry_the_removal",
    "codex:tests.test_b4t_takeover.MigrationCutsTests.test_B4t_10_internal_T5_crash_cuts",
    "codex:tests.test_b4t_takeover.MigrationCutsTests.test_B4t_10_pending_old_target_migrations",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_J6a_excludes_both_old_and_late_settled_entries_after_restart",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_ledger_straggler_is_stopped_again_before_the_owner_open",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_project_straggler_is_stopped_again_before_an_owner_open",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_straggler_past_three_rounds_never_reaches_an_owner_open",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_declined_upgrade_or_failed_takeover_does_not_start_an_install",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_owner_command_exposes_run_installed_and_complete_without_a_second_install",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
-   "codex:tests.test_b4t_takeover.RetentionA1Tests.test_B4t_A1_takeover_tables_have_retention_and_caps",
-   "codex:tests.test_b4t_takeover.RetentionA1Tests.test_retention_keeps_refused_obligations_and_rolls_back_a_failed_pass",
-   "codex:tests.test_b4t_takeover.RolloverTakeoverTests.test_rollover_killed_after_commit_returns_the_same_successor_after_takeover",
-   "codex:tests.test_b4t_takeover.RolloverTakeoverTests.test_rollover_killed_inside_its_transaction_replays_both_ends_after_takeover",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_4_rollover_replay_across_the_takeover",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_5_cross_digest_outbox_replay",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_A1_overflow_count_survives_the_journal",
-   "codex:tests.test_b4t_takeover.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata"
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_journal_stays_bounded_on_a_busy_project",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_withdrawn_service_that_still_holds_work",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_later_stop_generation_and_stopped_count_have_fixed_integer_widths",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_maximum_path_bytes_and_all_later_fields_fit_the_journal",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_unbounded_identity_fields_refuse_before_journal_creation",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_withdrawn_hint_does_not_hide_an_endpoint_that_still_answers",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_J6a_excludes_both_old_and_late_settled_entries_after_restart",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_ledger_straggler_is_stopped_again_before_the_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_project_straggler_is_stopped_again_before_an_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_straggler_past_three_rounds_never_reaches_an_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_declined_upgrade_or_failed_takeover_does_not_start_an_install",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_command_exposes_run_installed_and_complete_without_a_second_install",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_wizard_runs_the_takeover_after_approval_and_before_installer_apply",
+   "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_B4t_A1_takeover_tables_have_retention_and_caps",
+   "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_retention_keeps_refused_obligations_and_rolls_back_a_failed_pass",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
+   "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_archived_memory_holds_recover_only_with_positive_inode_evidence_and_retry_the_removal",
+   "codex:tests.test_b4t_takeover_store.RolloverTakeoverTests.test_rollover_killed_after_commit_returns_the_same_successor_after_takeover",
+   "codex:tests.test_b4t_takeover_store.RolloverTakeoverTests.test_rollover_killed_inside_its_transaction_replays_both_ends_after_takeover",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_4_rollover_replay_across_the_takeover",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_5_cross_digest_outbox_replay",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_A1_overflow_count_survives_the_journal",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-10",
   "statement": "Every named phase resumes with one effect, including internal migration and atomic-file crash cuts."
  },
  "RS-B-B4t-2": {
   "checks": [
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_2_a_result_committed_during_the_stop_is_judged_on_the_final_store",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_2_committed_results_stay_recordable",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_predecessors_classification_is_not_the_successors_takeover_authority",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_result_cannot_borrow_an_unrelated_or_noncurrent_takeover_record",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_taken_over_result_requires_its_own_takeover_authority",
-   "codex:tests.test_b4t_takeover.StoreTests.test_adopted_open_and_paused_orchestrations_are_not_closed_by_runtime_change",
-   "codex:tests.test_b4t_takeover.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata"
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_a_result_committed_during_the_stop_is_judged_on_the_final_store",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_committed_results_stay_recordable",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_predecessors_classification_is_not_the_successors_takeover_authority",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_result_cannot_borrow_an_unrelated_or_noncurrent_takeover_record",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_taken_over_result_requires_its_own_takeover_authority",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_adopted_open_and_paused_orchestrations_are_not_closed_by_runtime_change",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-2",
   "statement": "Committed results and open/paused orchestrations stay recordable under current authority."
@@ -2919,50 +2942,50 @@
    "codex:tests.test_b4t_native_p68.RealP68LaunchCopyTests.test_B4t_0869_idle_real_P68_service_from_its_launch_copy_is_stopped_by_its_stop_op",
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_after_adoption_released_P69_cannot_reopen_the_store",
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_idle_real_P69_service_is_taken_over_without_a_signal_and_the_floor_rises",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_exec_after_last_check_is_recorded",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_held_store_lock_without_a_service",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_idle_predecessor_updates_without_process_proof",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_no_other_process_is_inspected",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_withdrawn_service_that_still_holds_work",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_candidate_gone_at_last_read_counts_as_exited",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_exit_event_between_identity_and_last_event_read_counts_as_exited",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_idle_predecessor_with_readable_identity_also_receives_no_signal",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_one_peer_identity_is_captured_per_planning_pass",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_withdrawn_hint_does_not_hide_an_endpoint_that_still_answers",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_B4t_3_collector_and_new_services_are_never_signalled",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_drained_stop_forces_only_a_running_child_refusal_without_any_signal",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_pre_identity_collectors_receive_only_the_verified_predecessors_bare_shape",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_wrong_identity_sends_nothing_and_the_stop_past_thirty_seconds_is_resumable",
-   "codex:tests.test_b4t_takeover.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_and_0873",
-   "codex:tests.test_b4t_takeover.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
-   "codex:tests.test_b4t_takeover.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_security_takeover_has_no_writer_of_its_own",
-   "codex:tests.test_b4t_takeover.NativeExecA1Tests.test_archived_service_exec_sites_are_beyond_explicit_child_process_boundaries",
-   "codex:tests.test_b4t_takeover.NativeExecA1Tests.test_native_exec_before_and_after_I4_reaches_only_the_same_process",
    "codex:tests.test_b4t_takeover.NativeProcessProofTests.test_B4t_A1_native_candidate_pin_reads_no_other_process_and_stops_only_it",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_ledger_straggler_is_stopped_again_before_the_owner_open",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_project_straggler_is_stopped_again_before_an_owner_open",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_straggler_past_three_rounds_never_reaches_an_owner_open",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_additive_17_to_18_does_not_ask_for_records_upgrade_consent",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_legacy_exit_does_not_add_another_thirty_second_wait_for_an_inherited_lock",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_linux_below_pidfd_support_uses_the_accepted_birth_recheck_fallback",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_B4t_3_bounded_stop_then_kill_the_same_process",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_B4t_3_inherited_lock_blocks_adoption",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_B4t_3_signals_only_the_proven_process",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_a_kernel_argument_limit_past_four_MiB_is_unproven_before_reading_arguments",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover.ServiceStopTests.test_stop_for_update_requires_the_owner_and_the_exact_enrolled_request",
    "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_a_straggler_that_passed_its_check_is_caught",
    "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_direct_learning_serve_is_refused_at_every_phase",
    "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_ensure_collector_project_host_and_e2c_are_refused",
    "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_login_agent_restart_is_refused_at_every_phase",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_3_injected_stale_owner_commits_nothing",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_3_real_predecessor_is_excluded_by_proven_exit",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_exec_after_last_check_is_recorded",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_held_store_lock_without_a_service",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_idle_predecessor_updates_without_process_proof",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_no_other_process_is_inspected",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_withdrawn_service_that_still_holds_work",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_candidate_gone_at_last_read_counts_as_exited",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_exit_event_between_identity_and_last_event_read_counts_as_exited",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_idle_predecessor_with_readable_identity_also_receives_no_signal",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_one_peer_identity_is_captured_per_planning_pass",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_withdraw_hint_past_five_seconds_and_owner_lock_past_twenty_seconds",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_withdrawn_hint_does_not_hide_an_endpoint_that_still_answers",
+   "codex:tests.test_b4t_takeover_owner.NativeExecA1Tests.test_archived_service_exec_sites_are_beyond_explicit_child_process_boundaries",
+   "codex:tests.test_b4t_takeover_owner.NativeExecA1Tests.test_native_exec_before_and_after_I4_reaches_only_the_same_process",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_ledger_straggler_is_stopped_again_before_the_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_new_service_that_ignores_its_stop_operation_has_one_thirty_second_bound",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_project_straggler_is_stopped_again_before_an_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_straggler_past_three_rounds_never_reaches_an_owner_open",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_additive_17_to_18_does_not_ask_for_records_upgrade_consent",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_legacy_exit_does_not_add_another_thirty_second_wait_for_an_inherited_lock",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_linux_below_pidfd_support_uses_the_accepted_birth_recheck_fallback",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_B4t_3_bounded_stop_then_kill_the_same_process",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_B4t_3_inherited_lock_blocks_adoption",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_B4t_3_signals_only_the_proven_process",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_a_kernel_argument_limit_past_four_MiB_is_unproven_before_reading_arguments",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_and_0873",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_injected_stale_owner_commits_nothing",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_real_predecessor_is_excluded_by_proven_exit",
    "root:test_login_start.InstallTests.test_B4t_systemd_failed_start_is_reset_before_refresh_and_a_failed_reset_keeps_the_entry"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-3",
@@ -2970,86 +2993,86 @@
  },
  "RS-B-B4t-4": {
   "checks": [
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_B4t_4_another_projects_child_keeps_running",
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_successor_lost_settlement_and_closure_find_the_original_claim_once",
-   "codex:tests.test_b4t_takeover.AccountTakeoverReadTests.test_more_than_one_page_of_other_projects_is_read_without_releasing_any_slot",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_4_runs_admitted_after_the_intent_are_ended_by_update",
-   "codex:tests.test_b4t_takeover.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
-   "codex:tests.test_b4t_takeover.MemoryTakeoverTests.test_archived_memory_holds_recover_only_with_positive_inode_evidence_and_retry_the_removal",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_J6a_excludes_both_old_and_late_settled_entries_after_restart",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_B4t_3_bounded_stop_then_kill_the_same_process",
-   "codex:tests.test_b4t_takeover.RetentionA1Tests.test_B4t_A1_takeover_tables_have_retention_and_caps",
-   "codex:tests.test_b4t_takeover.RolloverTakeoverTests.test_rollover_killed_after_commit_returns_the_same_successor_after_takeover",
-   "codex:tests.test_b4t_takeover.RolloverTakeoverTests.test_rollover_killed_inside_its_transaction_replays_both_ends_after_takeover",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_4_memory_holds_and_pending_removals_carry_over",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_4_open_bindings_end_by_their_own_rules",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_4_rollover_replay_across_the_takeover",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_4_the_old_child_ends_lost_by_update_and_its_slot_frees_once",
-   "codex:tests.test_b4t_takeover.StoreTests.test_post_stop_count_includes_an_unsettled_orphan_but_excludes_a_result_committed_before_stop"
+   "codex:tests.test_b4t_takeover_owner.AccountTakeoverReadTests.test_more_than_one_page_of_other_projects_is_read_without_releasing_any_slot",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_J6a_excludes_both_old_and_late_settled_entries_after_restart",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_B4t_3_bounded_stop_then_kill_the_same_process",
+   "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_B4t_A1_takeover_tables_have_retention_and_caps",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_B4t_4_another_projects_child_keeps_running",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_successor_lost_settlement_and_closure_find_the_original_claim_once",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
+   "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
+   "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_archived_memory_holds_recover_only_with_positive_inode_evidence_and_retry_the_removal",
+   "codex:tests.test_b4t_takeover_store.RolloverTakeoverTests.test_rollover_killed_after_commit_returns_the_same_successor_after_takeover",
+   "codex:tests.test_b4t_takeover_store.RolloverTakeoverTests.test_rollover_killed_inside_its_transaction_replays_both_ends_after_takeover",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_4_memory_holds_and_pending_removals_carry_over",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_4_open_bindings_end_by_their_own_rules",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_4_rollover_replay_across_the_takeover",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_4_the_old_child_ends_lost_by_update_and_its_slot_frees_once",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_post_stop_count_includes_an_unsettled_orphan_but_excludes_a_result_committed_before_stop"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-4",
   "statement": "Updated project's running children end lost; other work follows D2.5 and other projects survive."
  },
  "RS-B-B4t-5": {
   "checks": [
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_successor_lost_settlement_and_closure_find_the_original_claim_once",
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_successor_terminal_uses_original_scope_and_capacity_row_and_missing_lineage_writes_nothing",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover.LineageTests.test_B4t_5_chained_takeover_A_B_C",
    "codex:tests.test_b4t_takeover.LineageTests.test_B4t_5_successor_custody_is_the_only_older_runtime_path",
-   "codex:tests.test_b4t_takeover.RetentionA1Tests.test_lineage_retention_keeps_65_live_branches_and_18_successive_links",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_2_committed_results_stay_recordable",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_5_cross_digest_outbox_replay",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_5_no_double_record_in_any_order"
+   "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_lineage_retention_keeps_65_live_branches_and_18_successive_links",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_successor_lost_settlement_and_closure_find_the_original_claim_once",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_successor_terminal_uses_original_scope_and_capacity_row_and_missing_lineage_writes_nothing",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_committed_results_stay_recordable",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_5_cross_digest_outbox_replay",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_5_no_double_record_in_any_order"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-5",
   "statement": "One recording or settlement effect per binding across versions and retries."
  },
  "RS-B-B4t-6": {
   "checks": [
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_6_primary_recheck_idempotent_across_takeover"
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_6_primary_recheck_idempotent_across_takeover"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-6",
   "statement": "Primary recheck remains idempotent across takeover."
  },
  "RS-B-B4t-7": {
   "checks": [
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_owner_report_reads_other_projects_after_account_handover_without_a_project_service",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_recovery_handover_names_the_B4m_update_command",
-   "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_direct_learning_serve_is_refused_at_every_phase"
+   "codex:tests.test_b4t_takeover.StartBarrierTests.test_B4t_3_direct_learning_serve_is_refused_at_every_phase",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_report_reads_other_projects_after_account_handover_without_a_project_service",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_recovery_handover_names_the_B4m_update_command"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-7",
   "statement": "Existing B4m commands and documented installed-old-client refusals remain accurate."
  },
  "RS-B-B4t-8": {
   "checks": [
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_B4t_4_another_projects_child_keeps_running",
-   "codex:tests.test_b4t_takeover.AccountTakeoverReadTests.test_lineage_over_cap_notice_is_produced_by_the_real_account_handler",
-   "codex:tests.test_b4t_takeover.AccountTakeoverReadTests.test_more_than_one_page_of_other_projects_is_read_without_releasing_any_slot",
-   "codex:tests.test_b4t_takeover.AccountTakeoverReadTests.test_past_the_reply_byte_budget_continues_on_the_next_page_and_old_senders_stay_refused",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_journal_stays_bounded_on_a_busy_project",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_account_report_page_offsets_and_page_count_are_bounded",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_maximum_path_bytes_and_all_later_fields_fit_the_journal",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_4_runs_admitted_after_the_intent_are_ended_by_update",
    "codex:tests.test_b4t_takeover.JournalTests.test_a_post_stop_failure_uses_the_designs_lost_count_and_rerun_text",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_owner_report_reads_other_projects_after_account_handover_without_a_project_service",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_post_start_account_diagnostics_wait_for_the_existing_bounded_service_start",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_recovery_handover_names_the_B4m_update_command",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_takeover_report_is_a_new_closed_read_without_changing_existing_shapes",
    "codex:tests.test_b4t_takeover.ServiceStopTests.test_the_new_history_read_is_produced_by_the_real_handler_without_writes",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_4_the_old_child_ends_lost_by_update_and_its_slot_frees_once",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_8_status_names_the_takeover",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_A1_overflow_count_survives_the_journal",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_run_cannot_borrow_an_unrelated_takeover_id_for_its_annotation",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_tampered_takeover_run_is_refused_without_relabelling_another_run",
-   "codex:tests.test_b4t_takeover.StoreTests.test_nonempty_takeover_counts_are_produced_by_the_real_history_handler",
-   "codex:tests.test_b4t_takeover.StoreTests.test_post_stop_count_includes_an_unsettled_orphan_but_excludes_a_result_committed_before_stop",
-   "codex:tests.test_b4t_takeover.StoreTests.test_status_wording_uses_fixed_outcomes_and_other_project_commands",
-   "codex:tests.test_b4t_takeover.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata"
+   "codex:tests.test_b4t_takeover_owner.AccountTakeoverReadTests.test_lineage_over_cap_notice_is_produced_by_the_real_account_handler",
+   "codex:tests.test_b4t_takeover_owner.AccountTakeoverReadTests.test_more_than_one_page_of_other_projects_is_read_without_releasing_any_slot",
+   "codex:tests.test_b4t_takeover_owner.AccountTakeoverReadTests.test_past_the_reply_byte_budget_continues_on_the_next_page_and_old_senders_stay_refused",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_journal_stays_bounded_on_a_busy_project",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_account_report_page_offsets_and_page_count_are_bounded",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_maximum_path_bytes_and_all_later_fields_fit_the_journal",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_another_projects_unfinished_takeover_names_its_verified_B4m_command",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_report_reads_other_projects_after_account_handover_without_a_project_service",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_post_start_account_diagnostics_wait_for_the_existing_bounded_service_start",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_recovery_handover_names_the_B4m_update_command",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_takeover_report_is_a_new_closed_read_without_changing_existing_shapes",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_B4t_4_another_projects_child_keeps_running",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_4_the_old_child_ends_lost_by_update_and_its_slot_frees_once",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_8_status_names_the_takeover",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_A1_overflow_count_survives_the_journal",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_run_cannot_borrow_an_unrelated_takeover_id_for_its_annotation",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_tampered_takeover_run_is_refused_without_relabelling_another_run",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_nonempty_takeover_counts_are_produced_by_the_real_history_handler",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_post_stop_count_includes_an_unsettled_orphan_but_excludes_a_result_committed_before_stop",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_status_wording_uses_fixed_outcomes_and_other_project_commands",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_the_successor_completes_its_adopted_record_after_recovery_and_reports_only_metadata"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-8",
   "statement": "Status names each takeover outcome using D2.8 wording without changing existing reply shapes."
@@ -3064,23 +3087,7 @@
    "codex:tests.test_b4t_native_kill.AcceptedResidualKillTests.test_same_user_impostor_ignoring_TERM_is_KILLed_after_bound",
    "codex:tests.test_b4t_native_p68.RealP68LaunchCopyTests.test_B4t_0869_idle_service_that_cannot_be_proven_names_a_working_step",
    "codex:tests.test_b4t_native_p69.RealP69LaunchCopyTests.test_B4t_0871_busy_service_that_cannot_be_proven_refuses_write_free_with_the_busy_wording",
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_earlier_runtime_is_passed_only_at_the_four_approved_call_sites",
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_successor_lost_settlement_and_closure_find_the_original_claim_once",
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_successor_terminal_uses_original_scope_and_capacity_row_and_missing_lineage_writes_nothing",
-   "codex:tests.test_b4t_takeover.AccountTakeoverReadTests.test_past_the_reply_byte_budget_continues_on_the_next_page_and_old_senders_stay_refused",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_busy_predecessor_without_identity_refuses_write_free",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_exec_after_last_check_is_recorded",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_B4t_A1_no_other_process_is_inspected",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_later_stop_generation_and_stopped_count_have_fixed_integer_widths",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_registration_without_owner_consent_never_enables_records_upgrade",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_released_0859_owner_upgrade_preserves_project_local_enumeration",
-   "codex:tests.test_b4t_takeover.AmendmentA1Tests.test_unbounded_identity_fields_refuse_before_journal_creation",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover.CollectorStopTests.test_wrong_identity_sends_nothing_and_the_stop_past_thirty_seconds_is_resumable",
-   "codex:tests.test_b4t_takeover.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_and_0873",
-   "codex:tests.test_b4t_takeover.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_0_every_write_free_refusal_still_writes_nothing",
    "codex:tests.test_b4t_takeover.JournalTests.test_B4t_security_takeover_has_no_writer_of_its_own",
    "codex:tests.test_b4t_takeover.JournalTests.test_a_database_failure_is_redacted_and_keeps_its_resumable_phase",
@@ -3091,32 +3098,48 @@
    "codex:tests.test_b4t_takeover.LineageTests.test_B4t_9_lineage_refuses_unknown_mismatched_or_newer_digests",
    "codex:tests.test_b4t_takeover.LineageTests.test_lineage_cycles_and_past_sixteen_links_are_refused_without_writes",
    "codex:tests.test_b4t_takeover.LineageTests.test_release_catalogue_past_the_byte_limit_is_not_trusted",
-   "codex:tests.test_b4t_takeover.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
-   "codex:tests.test_b4t_takeover.NativeExecA1Tests.test_archived_service_exec_sites_are_beyond_explicit_child_process_boundaries",
-   "codex:tests.test_b4t_takeover.NativeExecA1Tests.test_native_exec_before_and_after_I4_reaches_only_the_same_process",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_a_newer_ledger_floor_is_refused_by_T0_before_intent_or_epoch_writes",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_historical_package_identity_is_hashed_without_loading_its_code",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_owner_command_does_not_report_an_uninspectable_ledger_as_absent",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_preflight_prior_authorization_past_the_existing_limit_is_read_only",
-   "codex:tests.test_b4t_takeover.OwnerIntegrationTests.test_preflight_requires_both_catalogue_and_matching_authorized_loaded_identity",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_B4t_3_signals_only_the_proven_process",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_a_kernel_argument_limit_past_four_MiB_is_unproven_before_reading_arguments",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_linux_foreign_flock_holder_is_busy_without_descriptor_reads",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_process_arguments_past_byte_limit_are_unproven",
-   "codex:tests.test_b4t_takeover.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
-   "codex:tests.test_b4t_takeover.RetentionA1Tests.test_lineage_retention_keeps_65_live_branches_and_18_successive_links",
-   "codex:tests.test_b4t_takeover.RetentionA1Tests.test_retention_keeps_refused_obligations_and_rolls_back_a_failed_pass",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_9_corrupt_receipts_context_and_outbox_are_refused",
-   "codex:tests.test_b4t_takeover.StoreTests.test_B4t_machine_local_tables_never_travel",
-   "codex:tests.test_b4t_takeover.StoreTests.test_T0_does_not_ignore_an_offline_predecessor_store_without_a_trusted_package",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_predecessors_classification_is_not_the_successors_takeover_authority",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_result_cannot_borrow_an_unrelated_or_noncurrent_takeover_record",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_run_cannot_borrow_an_unrelated_takeover_id_for_its_annotation",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_taken_over_result_requires_its_own_takeover_authority",
-   "codex:tests.test_b4t_takeover.StoreTests.test_a_tampered_takeover_run_is_refused_without_relabelling_another_run",
-   "codex:tests.test_b4t_takeover.StoreTests.test_adopted_open_and_paused_orchestrations_are_not_closed_by_runtime_change"
+   "codex:tests.test_b4t_takeover_owner.AccountTakeoverReadTests.test_past_the_reply_byte_budget_continues_on_the_next_page_and_old_senders_stay_refused",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_busy_predecessor_without_identity_refuses_write_free",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_exec_after_last_check_is_recorded",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_B4t_A1_no_other_process_is_inspected",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_later_stop_generation_and_stopped_count_have_fixed_integer_widths",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_registration_without_owner_consent_never_enables_records_upgrade",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_released_0859_owner_upgrade_preserves_project_local_enumeration",
+   "codex:tests.test_b4t_takeover_owner.AmendmentA1Tests.test_unbounded_identity_fields_refuse_before_journal_creation",
+   "codex:tests.test_b4t_takeover_owner.NativeExecA1Tests.test_archived_service_exec_sites_are_beyond_explicit_child_process_boundaries",
+   "codex:tests.test_b4t_takeover_owner.NativeExecA1Tests.test_native_exec_before_and_after_I4_reaches_only_the_same_process",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_a_newer_ledger_floor_is_refused_by_T0_before_intent_or_epoch_writes",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_historical_package_identity_is_hashed_without_loading_its_code",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_owner_command_does_not_report_an_uninspectable_ledger_as_absent",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_preflight_prior_authorization_past_the_existing_limit_is_read_only",
+   "codex:tests.test_b4t_takeover_owner.OwnerIntegrationTests.test_preflight_requires_both_catalogue_and_matching_authorized_loaded_identity",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_B4t_3_signals_only_the_proven_process",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_a_kernel_argument_limit_past_four_MiB_is_unproven_before_reading_arguments",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_linux_foreign_flock_holder_is_busy_without_descriptor_reads",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_process_arguments_past_byte_limit_are_unproven",
+   "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
+   "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_lineage_retention_keeps_65_live_branches_and_18_successive_links",
+   "codex:tests.test_b4t_takeover_owner.RetentionA1Tests.test_retention_keeps_refused_obligations_and_rolls_back_a_failed_pass",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_earlier_runtime_is_passed_only_at_the_four_approved_call_sites",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_successor_lost_settlement_and_closure_find_the_original_claim_once",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_successor_terminal_uses_original_scope_and_capacity_row_and_missing_lineage_writes_nothing",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_and_0873",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
+   "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_9_corrupt_receipts_context_and_outbox_are_refused",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_machine_local_tables_never_travel",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_T0_does_not_ignore_an_offline_predecessor_store_without_a_trusted_package",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_predecessors_classification_is_not_the_successors_takeover_authority",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_result_cannot_borrow_an_unrelated_or_noncurrent_takeover_record",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_run_cannot_borrow_an_unrelated_takeover_id_for_its_annotation",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_taken_over_result_requires_its_own_takeover_authority",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_a_tampered_takeover_run_is_refused_without_relabelling_another_run",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_adopted_open_and_paused_orchestrations_are_not_closed_by_runtime_change"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-9",
   "statement": "Unknown lineage or corrupt custody is refused and held, never guessed or freed."
@@ -3609,58 +3632,58 @@
  },
  "RSF-S3-1": {
   "checks": [
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_resumed_classification_keeps_original_wall_and_monotonic_evidence"
+   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_resumed_classification_keeps_original_wall_and_monotonic_evidence",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_kill.ResumableProjectKillTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_last.ResumableProjectLastTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically"
   ],
   "source": "tests/requirements/rsf-s3.json#RSF-S3-1",
   "statement": "**RSF-S3-1 \u2014 Durable bounded progress.** Adopt historical account slots,\nbindings and probes, and project leases, reservations, contexts, custody and\norchestrations by class, seeking a durable source cursor. Each adoption batch visits at\nmost 64 source rows. Its writes and cursor commit together. Resume skips\ncommitted batches and retries an uncommitted batch. A migration whose entire\nadoption fits in 64 source rows may retain one atomic transaction. Freeze\nclassification time across resumptions. Historical records remain upgradeable.\nThe first transaction's legacy backfills for account ledgers below 17 and the\nfinal transaction's account release-due sweep and full account/project validators\nare **not batch-bounded**. These transactions are atomic and idempotent on resume;\nthe 64-row bound applies to adoption, not to the entire upgrade."
  },
  "RSF-S3-2": {
   "checks": [
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_real_successor_after_sigkill_increments_epoch_and_stale_batch_cannot_commit",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_revoked_batch_and_failed_validation_keep_progress_unpublished"
+   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_revoked_batch_and_failed_validation_keep_progress_unpublished",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_real_successor_after_sigkill_increments_epoch_and_stale_batch_cannot_commit",
+   "codex:tests.test_rsf_s3_resumable_project_kill.ResumableProjectKillTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically"
   ],
   "source": "tests/requirements/rsf-s3.json#RSF-S3-2",
   "statement": "**RSF-S3-2 \u2014 Fence every batch.** Retain S2's lifetime writer lock and claim\nthe runtime_takeover epoch before adoption. Check ownership and epoch at each\nbatch transaction and commit. A dead owner releases its lock; a successor\nclaims a fresh epoch. Revocation must roll back the pending batch and cursor.\nPreserve the authorization and verified backup gates on the original upgrade.\nExercise a real successor process after SIGKILL, assert its epoch increments on\nresume, and prove a retained stale owner cannot commit adoption rows and cursor."
  },
  "RSF-S3-3": {
   "checks": [
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
    "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_migration_context_is_reset_after_adoption_and_validation_exceptions",
    "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_pending_refusal_gives_plain_next_step_and_update_command",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically",
    "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_resume_refuses_missing_kept_before_copy_without_writes",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_revoked_batch_and_failed_validation_keep_progress_unpublished"
+   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_revoked_batch_and_failed_validation_keep_progress_unpublished",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_kill.ResumableProjectKillTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_last.ResumableProjectLastTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically"
   ],
   "source": "tests/requirements/rsf-s3.json#RSF-S3-3",
   "statement": "**RSF-S3-3 \u2014 Validate before exposure.** Pending migration metadata prevents\nordinary startup from serving a partial register. Only an explicitly authorized\nowner may resume it. Before the first durable batch, install the existing\ntarget version to exclude old executables. This version is an exclusion fence,\nnot publication: remove the pending marker only with successful register,\ncustody and schema validation. Keep the original project pre-upgrade copy\nthrough an interrupted migration. A failure before the first checkpoint keeps\nthe existing rollback behavior; after it, retain progress for retry.\nPending refusals give the plain next step and `Run: ./setup.sh --update`.\nReset the connection's temporary migration context even if adoption or validation\nraises. Before resuming a project, require the kept before-copy named by the\noriginal attempt marker; refuse plainly if that recovery copy is missing."
  },
  "RSF-S3-4": {
   "checks": [
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_real_successor_after_sigkill_increments_epoch_and_stale_batch_cannot_commit",
    "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_resumed_classification_keeps_original_wall_and_monotonic_evidence",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_revoked_batch_and_failed_validation_keep_progress_unpublished"
+   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_revoked_batch_and_failed_validation_keep_progress_unpublished",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_real_successor_after_sigkill_increments_epoch_and_stale_batch_cannot_commit",
+   "codex:tests.test_rsf_s3_resumable_project_kill.ResumableProjectKillTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_last.ResumableProjectLastTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically"
   ],
   "source": "tests/requirements/rsf-s3.json#RSF-S3-4",
   "statement": "**RSF-S3-4 \u2014 Process-death equivalence.** Use real subprocesses and SIGKILL\nimmediately before and after a batch commit, including a second interruption\nafter resume, the last short batch / `done=1` commit for every class, and the\npublication commit containing progress-table removal after full validation.\nReopen twice and compare all historical identities, row counts,\nsigned/sealed bytes and adopted rows against an uninterrupted upgrade from\nthe same source. Verify durable cursors at the kill boundary, class coverage,\nbounded batches, failed validation and revoked ownership."
  },
  "RSF-S3-5": {
   "checks": [
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
-   "codex:tests.test_rsf_s3_resumable.ResumableMigrationTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically"
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_account.ResumableAccountTests.test_account_last_short_done_and_publication_commits_reopen_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_kill.ResumableProjectKillTests.test_project_killed_before_and_after_each_class_commit_reopens_twice_identically",
+   "codex:tests.test_rsf_s3_resumable_project_last.ResumableProjectLastTests.test_project_last_short_done_and_publication_commits_reopen_twice_identically"
   ],
   "source": "tests/requirements/rsf-s3.json#RSF-S3-5",
   "statement": "**RSF-S3-5 \u2014 Stable final formats.** Reuse ledger 17 and project 22. Temporary\nprogress metadata exists only during migration and disappears atomically on\npublication; no permanent schema step, VERSION or runtime catalogue bump is\nneeded. Keep progress out of backups and source images by withholding the\nowner until validation. Exercise the source-image reader and named copy,\nbackup, restore, move and record-enumeration modules. Register scenario tests\nand prove `metadata_errors: []`. Record evidence and limitations in\n[STATUS.md](rsf-s3/STATUS.md); pair any existing assertion edits in\n[assertions.md](rsf-s3/assertions.md)."
@@ -4154,7 +4177,8 @@
  },
  "S13d-1": {
   "checks": [
-   "codex:tests.test_idle_cpu_budget.IdleCpuBudgetTests.test_S13d_1_idle_collector_and_project_host_stay_within_their_cpu_budgets"
+   "codex:tests.test_idle_cpu_budget.IdleCpuBudgetTests.test_S13d_1_idle_collector_and_project_host_stay_within_their_cpu_budgets",
+   "codex:tests.test_project_ingress.ProjectIngressTests.test_S13d_1_an_ingress_with_no_connection_does_not_wake_every_poll_interval"
   ],
   "source": "tests/requirements/s13d.json#S13d-1",
   "statement": "Measure real idle host CPU before setting a regression budget or changing waits; preserve queue and latency contracts."
@@ -4499,7 +4523,7 @@
  },
  "S14b-6": {
   "checks": [
-   "codex:tests.test_b4t_takeover.AccountLineageTests.test_S14b_6_takeover_adoption_keeps_the_retention_indexes_of_the_consented_step",
+   "codex:tests.test_b4t_takeover_store.AccountLineageTests.test_S14b_6_takeover_adoption_keeps_the_retention_indexes_of_the_consented_step",
    "codex:tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_a_chunked_hold_migration_never_leaves_18_not_pending_without_the_five_indexes",
    "codex:tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_a_failure_on_the_third_index_leaves_17_with_no_index_and_a_retry_gets_all_five",
    "codex:tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_a_fresh_ledger_is_created_with_the_five_indexes_and_retention_is_ready",
@@ -5162,6 +5186,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",
@@ -5200,6 +5226,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-16",
@@ -5363,9 +5391,7 @@
    "codex:tests.test_merge_library_table.TableOutcomes.test_G6_accepts_permitted_and_rejects_corrupt_outcomes",
    "codex:tests.test_merge_library_table.TableOutcomes.test_H1_accepts_permitted_and_rejects_corrupt_outcomes",
    "codex:tests.test_merge_library_table.TableOutcomes.test_H2_accepts_permitted_and_rejects_corrupt_outcomes",
-   "codex:tests.test_merge_library_table.TableOutcomes.test_I1_accepts_permitted_and_rejects_corrupt_outcomes",
-   "planned:TF-19",
-   "review:TF-19"
+   "codex:tests.test_merge_library_table.TableOutcomes.test_I1_accepts_permitted_and_rejects_corrupt_outcomes"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-19",
   "statement": "**TF-19 \u2014 Preserve the single merge oracle and its review gate.** Step 3's `check_end_state` is derived from\nsections 1, 2, 3 and 5 of `ANALYSIS-0.4.0-merge-library-states.md`, with one POLICY dictionary at Q1\u2013Q6 recommended\ndefaults. Read durable history independently; never infer direction from a report or all-new tree. The state\nmachine selects land/retry/cancel/undo/crash/recover and fault points, not a second handwritten outcome oracle.\nTrace every replaced assertion to a table cell and replacement file:line; primary checks the table line by line.\nWitness: every permitted outcome in all 41 cells is ACCEPTED and deliberately wrong outcomes for each cell are rejected; the four required mutations (private-location\ncheck, flush before A, third history commit, injected EIO falsely landed) each have a named catching test.\nIf a current test contradicts its requirement, stop on it and record test name, exact requirement and conflict;\nthe already-identified oracle corrections are requirement-driven work, not permission to fit expectations to code."
@@ -5379,25 +5405,25 @@
   "statement": "**TF-2 \u2014 Every module declares one valid layer.** Before running bodies, reject missing, duplicate, unknown,\nor stale module declarations and incompatible stage/layer pairs. Stale means no longer discovered. Check all discovered suites, including\nmodules selected out of the current run, and import failures; never silently default an undeclared module to\nintegration. Witness: remove one module's layer, add a bogus layer, add a stale entry, duplicate a JSON key,\nor declare layer component with stage unit; each is rejected with the full module ID. Valid mappings above pass."
  },
  "TF-20": {
-  "checks": [
-   "planned:TF-20"
-  ],
+  "checks": [],
+  "planned_reason": "Step 4 scenario coverage of all 80 lifecycle requirements through six parts and a fault matrix is not built; only the shared lifecycle runner exists.",
   "source": "REQUIREMENTS-test-framework.md#TF-20",
-  "statement": "**TF-20 \u2014 Scenario coverage uses the shared fixture and exact statements.** Step 4 extends the existing\n`scripts/e2e_lifecycle.py` with a shared temporary project, prepared git repo, scripted stand-in Claude/Codex\nbinaries and service on a Unix socket. Build the shared project/providers first, then implement the\nchecks in six parts covering all 80 requirements. Cover all 80 requirements, not necessarily exactly 80 checks, in six\nparts: API (27), G1\u2013G9 (9), L12 (7), TERM (5), and two parts containing the other L requirements (32 total).\nParts do not multiply a module's budget; fragments aggregate under TF-8. Each part obeys the scenario budget, preserves all-flow checks and AND aggregation, and emits per-requirement\npass/fail with content-free reports. Every assertion matches its statement's exact reason codes/states. One\ndeliberate fault per group must make that group's checks red; shared G checks may also detect it and must\nnever be suppressed to obtain an 'exactly one group' presentation. `test_e2e_requirements` must pass unchanged\nin meaning. Witness: all-80 execution, isolated and combined part execution, fault matrix, private-value checks."
+  "statement": "**TF-20 \u2014 Scenario coverage uses the shared fixture and exact statements.** Step 4 extends the existing\n`scripts/e2e_lifecycle.py` with a shared temporary project, prepared git repo, scripted stand-in Claude/Codex\nbinaries and service on a Unix socket. Build the shared project/providers first, then implement the\nchecks in six parts covering all 80 requirements. Cover all 80 requirements, not necessarily exactly 80 checks, in six\nparts: API (27), G1\u2013G9 (9), L12 (7), TERM (5), and two parts containing the other L requirements (32 total).\nParts do not multiply a module's budget; fragments aggregate under TF-8. Each part obeys the scenario budget, preserves all-flow checks and AND aggregation, and emits per-requirement\npass/fail with content-free reports. Every assertion matches its statement's exact reason codes/states. One\ndeliberate fault per group must make that group's checks red; shared G checks may also detect it and must\nnever be suppressed to obtain an 'exactly one group' presentation. `test_e2e_requirements` must pass unchanged\nin meaning. Witness: all-80 execution, isolated and combined part execution, fault matrix, private-value checks.",
+  "status": "planned"
  },
  "TF-21": {
-  "checks": [
-   "review:TF-21"
-  ],
+  "checks": [],
+  "planned_reason": "Step 5 pruning with replacement ledger and remeasurement has not been done, and it must follow the matching TF-20 scenario proof.",
   "source": "REQUIREMENTS-test-framework.md#TF-21",
-  "statement": "**TF-21 \u2014 Prune only with equivalent named proof.** After step 4, address the ten heaviest modules by\nbaseline job-seconds (`MEASURE-test-framework.md` top-ten rows, originally lines 92\u2013101) before wider\npruning. Before each step-5 module change, record its requirement\nIDs and keep/move/remove disposition. A removed test requires a named start-to-finish check proving the same\nstatement and relevant edge cases; a moved function test keeps identical assertions/expected values and cites\nthe requirement. Every removed/changed assertion is listed with old and replacement file:line; no weakening.\nKeep real boundary checks per TF-13 and remeasure the affected module after each change, quoting the timing\nfile's job-seconds. Witness: report links to executed replacement and retained assertions, with before/after\nmeasurements; metadata-only replacement is insufficient. No pruning precedes the matching scenario proof."
+  "statement": "**TF-21 \u2014 Prune only with equivalent named proof.** After step 4, address the ten heaviest modules by\nbaseline job-seconds (`MEASURE-test-framework.md` top-ten rows, originally lines 92\u2013101) before wider\npruning. Before each step-5 module change, record its requirement\nIDs and keep/move/remove disposition. A removed test requires a named start-to-finish check proving the same\nstatement and relevant edge cases; a moved function test keeps identical assertions/expected values and cites\nthe requirement. Every removed/changed assertion is listed with old and replacement file:line; no weakening.\nKeep real boundary checks per TF-13 and remeasure the affected module after each change, quoting the timing\nfile's job-seconds. Witness: report links to executed replacement and retained assertions, with before/after\nmeasurements; metadata-only replacement is insufficient. No pruning precedes the matching scenario proof.",
+  "status": "planned"
  },
  "TF-22": {
-  "checks": [
-   "review:TF-22"
-  ],
+  "checks": [],
+  "planned_reason": "Review-checkpoint evidence (step reports, assertion replacement ledger, outstanding Linux/macOS gate) is a human process with no automated check since review outcomes were retired.",
   "source": "REQUIREMENTS-test-framework.md#TF-22",
-  "statement": "**TF-22 \u2014 Review checkpoints and evidence.** Step reports are under 15 lines each and name commits,\nrequirements -> red/green or measurement evidence, every assertion replacement, and open issues. Owner subsequently set the next review stop after step 3 (step-1 review r1). Apply that stop before proceeding to steps 4\u20135. Use only own worktrees/branches; never push, install outside the authorized temporary test environment, or modify the\ncontrol project or 0.3.3. Step 2 is authorized; step 3 rebases the existing merge\nbranch only after step 2 is committed. Acceptance includes macOS and Linux / Python 3.11 evidence or an\nexplicit outstanding platform gate; this Mac run alone cannot prove portability."
+  "statement": "**TF-22 \u2014 Review checkpoints and evidence.** Step reports are under 15 lines each and name commits,\nrequirements -> red/green or measurement evidence, every assertion replacement, and open issues. Owner subsequently set the next review stop after step 3 (step-1 review r1). Apply that stop before proceeding to steps 4\u20135. Use only own worktrees/branches; never push, install outside the authorized temporary test environment, or modify the\ncontrol project or 0.3.3. Step 2 is authorized; step 3 rebases the existing merge\nbranch only after step 2 is committed. Acceptance includes macOS and Linux / Python 3.11 evidence or an\nexplicit outstanding platform gate; this Mac run alone cannot prove portability.",
+  "status": "planned"
  },
  "TF-23": {
   "checks": [],
@@ -5450,6 +5476,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",
@@ -5462,7 +5490,6 @@
  },
  "TF-5": {
   "checks": [
-   "review:TF-5",
    "root:test_test_framework.MetadataTests.test_a_requirement_passes_only_when_all_checks_passed_and_actually_ran",
    "root:test_test_framework.MetadataTests.test_shards_preserve_metadata_failures_and_reject_duplicate_tests_and_invalid_time",
    "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
@@ -5471,6 +5498,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",
@@ -5485,6 +5514,12 @@
    "root:test_test_framework_guards.RunnerIntegrationTests.test_review_C9_executed_expected_failure_and_unexpected_success_do_not_pass_gate",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_skipped_only_requirement_is_not_a_passing_run",
    "root:test_test_framework_guards.WorkerTests.test_machine_results_distinguish_pass_skip_failure_and_import_error",
+   "root:test_test_framework_r2.RequirementGateProfiles.test_ci_gate_passes_when_only_soak_checks_are_unrun_and_reports_them",
+   "root:test_test_framework_r2.RequirementGateProfiles.test_ci_gate_still_fails_on_any_unrun_or_failed_ci_check",
+   "root:test_test_framework_r2.RequirementGateProfiles.test_gate_cli_reports_planned_and_release_mode_fails_on_them",
+   "root:test_test_framework_r2.RequirementGateProfiles.test_planned_status_is_validated_and_cannot_hide_checks",
+   "root:test_test_framework_r2.RequirementGateProfiles.test_skipped_does_not_hide_a_check_that_never_ran",
+   "root:test_test_framework_r2.RequirementGateProfiles.test_soak_gate_fails_if_a_soak_check_is_not_run_and_ignores_ci_only_requirements",
    "root:test_test_framework_r2.RoundTwo.test_M4_caller_cannot_accept_failure_bearing_combiner_result",
    "root:test_test_framework_r2.RoundTwo.test_M4_real_gate_rejects_not_run_failed_and_incomplete_evidence",
    "root:test_test_framework_r3.RoundThree.test_p05_CI_selects_trusted_bases_for_supported_events"
@@ -5494,7 +5529,6 @@
  },
  "TF-6": {
   "checks": [
-   "review:TF-6",
    "root:test_test_framework.MetadataTests.test_unknown_and_empty_tags_and_missing_tagged_rationale_are_rejected"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-6",
@@ -5515,6 +5549,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",
@@ -5542,6 +5578,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards",
    "root:test_test_framework_integration.ReleaseIntegration.test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches",
    "root:test_test_framework_r2.RoundTwo.test_M3_no_report_or_empty_plan_cannot_authorize_retirement",
@@ -5561,6 +5599,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper",
    "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine",
    "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt",
+   "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
+   "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected",
    "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded",
@@ -5591,6 +5631,14 @@
   "source": "REQUIREMENTS-test-framework.md#TF-9",
   "statement": "**TF-9 \u2014 Preserve honest timing and timeout evidence.** Save per-worker elapsed values and run identity,\nselected tests, actual jobs, platform/interpreter, completion/timeout status and module totals. Sum only\ncurrent-run workers for job-seconds (never stale seed timings, module totals plus per-test estimates, or CPU).\nKeep wall time separate; report discovery and preflight seconds separately from worker job-seconds,\nincluding on preflight failure. Always write available measurements on test failure and timeout. Name timed-out\nworkers and keep their diagnostic log. The scheduler's historical estimates are not measurements. Witness:\nseed timings with obsolete entries, fail one worker and time out another; current totals and diagnostics remain\ncorrect. Hard worker timeout is a safety bound separate from the module's budget. Overall elapsed time is\nreported without a five-minute failure threshold."
  },
+ "TORN-1": {
+  "checks": [
+   "codex:tests.test_torn_read.TornReadTests.test_TORN_1_a_check_from_another_thread_waits_for_a_held_lock",
+   "codex:tests.test_torn_read.TornReadTests.test_TORN_1_the_epoch_read_runs_under_the_connection_lock"
+  ],
+  "source": "tests/requirements/rsf-s2.json#TORN-1",
+  "statement": "**TORN-1 \u2014 No torn reads on a shared connection.** Every read or write on a connection shared between threads happens under that connection's lock. A fence check never judges a live owner from a read taken outside it: the epoch read in `StoreFence.check` takes the connection's owner lock (the ledger RLock set by `share_with_lock`; re-entrant for a holder), so a racing locked writer cannot make it see no row and refuse a live owner. Prose: docs/requirements/rsf-s2.md."
+ },
  "U3": {
   "checks": [
    "codex:tests.test_read_growth.ReadGrowthTests.test_U3_10_open_and_provenance_ignore_released_account_history",
@@ -5620,16 +5668,16 @@
  },
  "UH-1": {
   "checks": [
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_6_the_unverified_fact_written_at_adoption_survives_completion_maintenance_restart_and_a_copy",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_a_hold_the_takeover_left_unverified_is_its_own_plain_finding_not_overdue"
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_6_the_unverified_fact_written_at_adoption_survives_completion_maintenance_restart_and_a_copy",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_a_hold_the_takeover_left_unverified_is_its_own_plain_finding_not_overdue"
   ],
   "source": "tests/requirements/unverified-hold.json#UH-1",
   "statement": "A project hold the update takeover recorded as unverified at adoption (a releasing lease/reservation hold whose takeover_obligations row carries the unverified marker) is not reported as hold_overdue."
  },
  "UH-2": {
   "checks": [
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_6_the_unverified_fact_written_at_adoption_survives_completion_maintenance_restart_and_a_copy",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_a_hold_the_takeover_left_unverified_is_its_own_plain_finding_not_overdue"
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_6_the_unverified_fact_written_at_adoption_survives_completion_maintenance_restart_and_a_copy",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_a_hold_the_takeover_left_unverified_is_its_own_plain_finding_not_overdue"
   ],
   "source": "tests/requirements/unverified-hold.json#UH-2",
   "statement": "Such a hold is reported as its own plain finding, hold_unverified_takeover, once per project, saying it is harmless, takes no run slot, will not clear by itself and needs nothing."
@@ -5638,7 +5686,7 @@
   "checks": [
    "codex:tests.test_account_settlement_driver.ConfirmFixSweepTests.test_UH_3_what_this_service_remembers_of_unverified_runs_is_capped",
    "codex:tests.test_account_settlement_driver.ConfirmFixSweepTests.test_UH_a_run_whose_hold_the_takeover_left_unverified_is_not_settled_again_by_this_service",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_the_writer_says_which_runs_the_takeover_left_unverified",
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_the_writer_says_which_runs_the_takeover_left_unverified",
    "codex:tests.test_container_recovery.UnverifiedTakeoverRecoveryTests.test_UH_3_container_recovery_stops_settling_a_run_the_takeover_left_unverified"
   ],
   "source": "tests/requirements/unverified-hold.json#UH-3",
@@ -5654,15 +5702,15 @@
  "UH-5": {
   "checks": [
    "codex:tests.test_account_settlement_driver.ConfirmFixSweepTests.test_UH_a_conflict_that_is_not_an_unverified_takeover_hold_is_still_retried",
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_a_verified_takeover_hold_that_is_overdue_is_still_reported_overdue",
-   "codex:tests.test_b4t_takeover.StoreTests.test_UH_5_a_run_still_held_at_adoption_that_later_goes_releasing_is_not_taken_for_unverified"
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_a_verified_takeover_hold_that_is_overdue_is_still_reported_overdue",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_UH_5_a_run_still_held_at_adoption_that_later_goes_releasing_is_not_taken_for_unverified"
   ],
   "source": "tests/requirements/unverified-hold.json#UH-5",
   "statement": "Verified takeover rows, a run still held at adoption that later goes releasing, and genuinely overdue holds behave exactly as before (never taken for unverified)."
  },
  "UH-6": {
   "checks": [
-   "codex:tests.test_b4t_takeover.ChainedOutboxTests.test_UH_6_the_unverified_fact_written_at_adoption_survives_completion_maintenance_restart_and_a_copy"
+   "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_UH_6_the_unverified_fact_written_at_adoption_survives_completion_maintenance_restart_and_a_copy"
   ],
   "source": "tests/requirements/unverified-hold.json#UH-6",
   "statement": "The takeover records each releasing hold it refuses as unverifiable as a durable fact in the same adoption transaction (an additive takeover_obligations row, no schema change); the fact survives journal completion, maintenance, restarts and copies of the store, and is kept and pruned under the A1 obligation retention."

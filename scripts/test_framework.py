@@ -118,6 +118,10 @@ def validate_metadata(*, inventory, stages, layers, catalogue):
             errors.append(requirement + ': requirement cannot be marked inactive')
         if not row.get('statement', '').strip() or not row.get('source', '').strip():
             errors.append(f'{requirement}: requirement has no statement or source')
+        if row.get('status', 'planned') != 'planned':
+            errors.append(f'{requirement}: unknown requirement status {row["status"]!r}')
+        elif row.get('status') == 'planned' and row.get('checks'):
+            errors.append(f'{requirement}: planned requirement lists checks; remove the planned status once it has proof')
         if len(row.get('checks', [])) != len(set(row.get('checks', []))):
             errors.append(f'{requirement}: duplicate check')
         for name in row.get('checks', []):
@@ -130,11 +134,39 @@ def coverage(catalogue, outcomes):
     result = {}
     for requirement, row in catalogue.items():
         states = [outcomes.get(name, 'not_run') for name in row['checks']]
-        # A skip proves nothing here but is not a failure: it is reported as 'skipped' (test reset, decision 126).
+        # A skip proves nothing here but is not a failure: it is reported as 'skipped' (test reset, decision 126), but a never-run check outranks a skip.
         result[requirement] = ('unchecked' if not states else
                                'failed' if any(s not in ('passed', 'not_run', 'skipped') for s in states) else
-                               'skipped' if 'skipped' in states else
-                               'not_run' if 'not_run' in states else 'passed')
+                               'not_run' if 'not_run' in states else
+                               'skipped' if 'skipped' in states else 'passed')
+    return result
+
+
+def check_layer(name, layers):
+    """Layer of the module a check belongs to (longest 'suite:module' prefix), or None for a registry-only name."""
+    best = max((key for key in layers if name == key or name.startswith(key + '.')), key=len, default=None)
+    return layers.get(best)
+
+
+def profile_coverage(catalogue, outcomes, layers, profile):
+    """Decision 420: judge each check only in the run profile that selects its layer.
+
+    ci/dev profile: soak-layer checks are not judged; a requirement whose judged checks all passed but which still has
+    soak checks is 'awaiting_soak' (visible, never a pass). soak profile: only soak-linked checks are judged and
+    requirements with no soak link are left out. A requirement marked planned is 'planned' in every profile."""
+    result = {}
+    for requirement, row in catalogue.items():
+        if row.get('status') == 'planned':
+            result[requirement] = 'planned'
+            continue
+        soak = [n for n in row['checks'] if check_layer(n, layers) == 'soak']
+        ordinary = [n for n in row['checks'] if n not in soak]
+        if profile == 'soak':
+            if soak:
+                result[requirement] = coverage({requirement: {'checks': soak}}, outcomes)[requirement]
+            continue
+        status = coverage({requirement: {'checks': ordinary}}, outcomes)[requirement]
+        result[requirement] = 'awaiting_soak' if soak and status in ('passed', 'unchecked') else status
     return result
 
 
@@ -147,7 +179,7 @@ def select_layers(layers, profile):
 
 
 def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1), profile='ci', catalogue=None,
-                 budget_debt=None, discovery_seconds=0., preflight_seconds=0., invocation_id=None, expected_fragments=None):
+                 budget_debt=None, discovery_seconds=0., preflight_seconds=0., invocation_id=None, expected_fragments=None, origin='ci'):
     modules = {}
     fragments = {}
     for row in rows:
@@ -168,7 +200,9 @@ def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1),
     expected_fragments = expected_fragments or {}
     complete = {name for name, units in expected_fragments.items() if units and
                 set(units) == {row['unit'] for row in rows if row['suite'] + ':' + row['unit'].split('#')[0] == name and row.get('returncode') == 0 and not row.get('timed_out')} }
-    retirement = sorted(name for name in debt if name in complete and name in modules and modules[name] <= BUDGETS[layers[name]]) if part == (1, 1) else []
+    looks_retirable = sorted(name for name in debt if name in complete and name in modules and modules[name] <= BUDGETS[layers[name]]) if part == (1, 1) else []
+    # Decision 425: a debt is retired only on CI-runner evidence; a local run may only report that a module looks retirable.
+    retirement = looks_retirable if origin == 'ci' else []
     plan = {'expected_fragments': supplied_fragments or {}, 'budget_debt': budget_debt or {}, 'layers': layers, 'stages': stages, 'selection': sorted(selection), 'profile': profile,
             'catalogue': catalogue or {}}
     return {'schema': 1, 'run_id': uuid.uuid4().hex, 'invocation_id': invocation_id or __import__('os').environ.get('COCOLO_TEST_RUN_ID') or uuid.uuid4().hex, 'python': platform.python_version(),
@@ -177,6 +211,7 @@ def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1),
             'unchecked_requirement_count': sum(not row['checks'] for row in (catalogue or {}).values()),
             'job_seconds': sum(row['seconds'] for row in rows), 'workers': rows, 'modules': modules,
             'budget_failures': failures, 'budget_warnings': warnings, 'debt_retirement_required': retirement,
+            'debt_retirable_local': [] if origin == 'ci' else looks_retirable, 'origin': origin,
             'discovery_seconds': discovery_seconds, 'preflight_seconds': preflight_seconds,
             'over_budget': over, 'partial': part != (1, 1), 'shard': list(part), 'plan': plan,
             'plan_digest': hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()}
@@ -210,14 +245,15 @@ def combine_measurements(reports):
                           budget_debt=first['plan']['budget_debt'],
                           discovery_seconds=sum(r['discovery_seconds'] for r in reports),
                           preflight_seconds=sum(r['preflight_seconds'] for r in reports), invocation_id=first['invocation_id'],
-                          expected_fragments=first['plan'].get('expected_fragments'))
+                          expected_fragments=first['plan'].get('expected_fragments'),
+                          origin='ci' if all(r.get('origin') == 'ci' for r in reports) else 'local')
     result['metadata_errors'] = sorted({error for report in reports for error in report.get('metadata_errors', [])})
     outcomes = {key: value for row in rows for key, value in row.get('outcomes', {}).items()}
     result['requirements'] = coverage(first['plan']['catalogue'], outcomes)
     return result
 
 
-def combine_run_records(reports):
+def combine_run_records(reports, release=False):
     """Complete stage evidence for one invocation; not_run is never green."""
     if not reports:
         raise ValueError('missing run records')
@@ -231,7 +267,9 @@ def combine_run_records(reports):
         groups.setdefault(report['plan_digest'], []).append(report)
     complete = [combine_measurements(group) for group in groups.values()]
     selected = {name for report in complete for name in report['plan']['selection']}
-    required = {name for name, layer in first['plan']['layers'].items() if layer != 'soak'}
+    profile = first['plan']['profile']
+    # The soak gate requires every soak module's run; the ci gate every non-soak module's (decision 420).
+    required = {name for name, layer in first['plan']['layers'].items() if (layer == 'soak') == (profile == 'soak')}
     if not required.issubset(selected):
         raise ValueError('missing/incomplete stage evidence: ' + repr(sorted(required - selected)))
     outcomes = {}
@@ -243,12 +281,17 @@ def combine_run_records(reports):
                 if name in outcomes:
                     raise ValueError('duplicate stage check: ' + name)
                 outcomes[name] = status
-    result = coverage(first['plan']['catalogue'], outcomes)
+    result = profile_coverage(first['plan']['catalogue'], outcomes, first['plan']['layers'], profile)
     # Same rule as a local run (decision 126.2): skipped-only requirements are reported, not failures.
-    failures = {name: status for name, status in result.items() if status not in ('passed', 'unchecked', 'skipped')}
+    failures = {name: status for name, status in result.items()
+                if status not in ('passed', 'unchecked', 'skipped', 'awaiting_soak', 'planned')}
+    if release:  # A planned requirement never ships: the release gate fails on it (decision 420).
+        failures.update({name: status for name, status in result.items() if status == 'planned'})
     if failures:
         raise ValueError('requirements failed/not_run: ' + repr(failures))
-    return {'invocation_id': first['invocation_id'], 'requirements': result,
+    return {'invocation_id': first['invocation_id'], 'requirements': result, 'profile': profile,
+            'awaiting_soak': sorted(k for k, v in result.items() if v == 'awaiting_soak'),
+            'planned': sorted(k for k, v in result.items() if v == 'planned'),
             'unchecked_requirement_ids': sorted(k for k, v in result.items() if v == 'unchecked'),
             'unchecked_requirement_count': sum(v == 'unchecked' for v in result.values()),
             'job_seconds': sum(r['job_seconds'] for r in reports)}
