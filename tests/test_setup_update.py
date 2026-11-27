@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_setup_sh import WizardTerminalTests  # noqa: E402
 from wizard_direct_driver import DirectDriverMixin  # noqa: E402
+from test_framework import requirements  # noqa: E402
 
 REGISTERED = {"FAKE_REGISTER": '{"ready": true, "state_moved": null}'}
 
@@ -463,6 +464,134 @@ class SetupUpdateTests(DirectDriverMixin, WizardTerminalTests):
         self.assertNotIn('nothing was changed', flat)
         self.assertNotIn('Nothing was changed', flat)
         self.assertEqual(before, self.snapshot(project))
+
+    # SUW (decision 433): the hand-over the wizard itself is finishing is never shown as unfinished ---------------
+
+    NOTICE = "Update hand-over not finished (installed). Run: ./setup.sh --update."
+    PLAN = json.dumps(dict(ready=True, children_running=True, would_replace=True, refused=False,
+        takeover=dict(takeover='planned', children=1, other_children=0, service_version='0.8.66', records_upgrade=False)))
+    TAKEN = json.dumps(dict(ready=True, takeover=True, phase='account_done', predecessor_version='0.8.66',
+                            successor_version='0.8.67', runs=1, lost=1, finished_kept=2, killed=False))
+
+    def takeover_env(self, **more) -> dict:
+        """The real learning-status prints the journal notice while the wizard's own hand-over is at 'installed'."""
+        status = json.dumps(dict(ready=True, collector_runtime_version="0.0.0",
+                                 project_service=dict(summary="ok", warnings=[self.NOTICE])))
+        return {**REGISTERED, "FAKE_CHILDREN": self.PLAN, "FAKE_TAKEOVER": self.TAKEN, "FAKE_STATUS_REPLY": status, **more}
+
+    def assert_hand_over_completed(self, flat: str) -> None:
+        self.assertNotIn("hand-over not finished", flat)
+        self.assertNotIn("Update hand-over not finished", flat)
+        actions = [call for call in (self.base / "register.log").read_text().splitlines() if "learning-update-takeover" in call]
+        self.assertTrue(actions[-1].endswith("--action complete"), actions)
+
+    @requirements("SUW-1", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_1_update_command_shows_no_unfinished_notice_for_its_own_hand_over(self):
+        project = self.installed()
+        code, screen = self.update(project, self.takeover_env())
+        self.assertEqual(0, code, screen[-1500:])
+        self.assert_hand_over_completed(" ".join(screen.split()))
+
+    @requirements("SUW-1", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_1_update_this_project_menu_shows_no_unfinished_notice_for_its_own_hand_over(self):
+        project = self.installed()
+        self.attest_count = self.base / "attest.count"
+        self.start(project, {**self.takeover_env(), "FAKE_ATTEST": str(self.attest_count)})
+        self.expect("Everything looks good")
+        self.send("\r")
+        self.choose_project()
+        self.expect("Update this project (recommended)")
+        self.send("\r")
+        self.assertEqual(0, self.finish(timeout=60))
+        self.assert_hand_over_completed(" ".join(self.plain(self.transcript).split()))
+
+    @requirements("SUW-1", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_1_configure_update_menu_shows_no_unfinished_notice_for_its_own_hand_over(self):
+        project = self.installed()
+        self.attest_count = self.base / "attest.count"
+        self.start(project, {**self.takeover_env(), "FAKE_ATTEST": str(self.attest_count)})
+        self.expect("Everything looks good")
+        self.send("\r")
+        self.choose_project()
+        self.expect("Update this project (recommended)")
+        self.send("\x1b[B\r")  # Configure
+        self.expect("Update the install and walk through every step")
+        self.send("\x1b[B\r")
+        for wait in ("Continue", "Keep the existing configuration", "Install now", "Continue"):
+            self.expect(wait)
+            self.send("\r")
+        self.expect("Register now")
+        self.send("\r")
+        self.expect("Not now")  # the login-start question
+        self.send("\x1b[B\r")
+        self.expect("Continue")
+        self.send("\r")
+        self.expect("Start the attestation")
+        self.send("\x1b[B\r")
+        self.expect("Not chosen")
+        self.send("\r")
+        self.expect("remove --target")
+        self.send("\r")
+        self.assertEqual(0, self.finish(timeout=60), self.plain(self.transcript)[-1500:])
+        self.assert_hand_over_completed(" ".join(self.plain(self.transcript).split()))
+
+    @requirements("SUW-2", "SUW-3", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command(self):
+        import shlex
+        project = self.installed()
+        failed = json.dumps(dict(ready=False, takeover=True, phase='installed', reason_code='service_stop_failed',
+                                 error="The update stopped partway (service_stop_failed)."))
+        code, screen = self.update(project, self.takeover_env(FAKE_TAKEOVER_COMPLETE=failed))
+        flat = " ".join(screen.split())
+        self.assertEqual(1, code, screen[-1500:])
+        self.assertIn("Update hand-over not finished.", flat)
+        self.assertIn(f"Run ./setup.sh --update {shlex.quote(str(project))} to finish.", flat)
+
+    @requirements("SUW-3", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces(self):
+        import shlex
+        from setup_wizard import steps
+        command = steps.update_command("/tmp/my project/it's")
+        self.assertEqual(["./setup.sh", "--update", "/tmp/my project/it's"], shlex.split(command))
+
+    # SUW-4, SUW-5: an update that stops says so, and names the files it refused over -----------------------------
+
+    def planted(self) -> Path:
+        import subprocess
+        project = self.installed()
+        (project / ".codex" / "orchestration" / "socket.py").write_text("raise SystemExit(1)\n")
+        subprocess.run(["git", "-C", str(project), "add", "-f", ".codex"], check=True, env=self.env)
+        subprocess.run(["git", "-C", str(project), "commit", "-qm", "planted"], check=True, env=self.env)
+        return project
+
+    def assert_stopped_summary(self, screen: str, project: Path) -> None:
+        flat = " ".join(screen.split())
+        self.assertIn("socket.py", flat)  # the refusal itself lists the file (SUW-5)
+        self.assertNotIn("install.py install", flat)  # no installer command needed to learn the names
+        self.assertIn("Update stopped at step 2", flat)  # which step, once, in one line (SUW-4)
+        self.assertIn("3. Providers: not run (update stopped)", flat)
+        self.assertIn("8. Commands: not run (update stopped)", flat)
+        for wrong in ("skipped", "finished", "all checks passed", "No project was chosen"):
+            self.assertNotIn(wrong, flat)
+
+    @requirements("SUW-4", "SUW-5", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_4_a_stopped_update_command_says_stopped_and_names_the_files(self):
+        project = self.planted()
+        code, screen = self.update(project)
+        self.assertEqual(1, code, screen[-1500:])
+        self.assert_stopped_summary(screen, project)
+
+    @requirements("SUW-4", "SUW-5", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_4_a_stopped_update_from_the_menu_says_stopped_and_names_the_files(self):
+        project = self.planted()
+        self.start(project, {**REGISTERED})
+        self.expect("Everything looks good")
+        self.send("\r")
+        self.choose_project()
+        self.expect("Update this project (recommended)")
+        self.send("\r")
+        self.assertEqual(1, self.finish(timeout=60))
+        self.assert_stopped_summary(self.plain(self.transcript), project)
 
 
 def load_tests(loader, tests, pattern):

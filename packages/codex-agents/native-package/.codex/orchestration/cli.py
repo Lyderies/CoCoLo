@@ -310,6 +310,10 @@ def _bounded_json_input(path: str) -> dict:
     return parse_bounded_json(raw)
 
 
+class _PRINT_PROJECT:
+    root = None
+
+
 def _print(data: object) -> None:
     if type(data) is dict and data.get("ready") is False and type(data.get("reason_code")) is str:
         from codex_agents.refusal_steps import next_step
@@ -2686,6 +2690,7 @@ def main() -> int:
     args = build_parser().parse_args()
     global _EXPLICIT_HOST_CLIENT, _COLLECTOR_UNREACHED
     _EXPLICIT_HOST_CLIENT = args.host_client
+    _PRINT_PROJECT.root = getattr(args, "project_root", None)
     _COLLECTOR_UNREACHED = False
     try:
         _require_protected_runtime(args)

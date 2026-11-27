@@ -1276,3 +1276,38 @@ class AmendmentA1Tests(unittest.TestCase):
                 document.update(runs_unlisted=MAX_INTEGER,stopped_children=MAX_INTEGER+1)
                 with self.assertRaises(JournalError):
                     journal.write(document)
+
+
+class SetupRerunCommandTests(unittest.TestCase):
+    @requirements('SUW-2', 'SUW-3', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed(self):
+        import shlex
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.learning_store import LearningState
+        from codex_agents.learning_contracts import keyed_digest
+        from codex_agents.project_takeover import journal_notice
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            root = Path(folder).resolve()
+            project = root / 'my project'
+            project.mkdir()
+            state = LearningState(root / 'state')
+            intent = Operations(state.root).preflight()
+            intent['root_digest'] = keyed_digest(state.digest_key(), str(project))
+            journal = TakeoverJournal(state.root)
+            journal.phase(journal.create(intent, []), 'installed')
+            [notice] = journal_notice(state.root, project)
+            self.assertIn('Update hand-over not finished (installed).', notice)
+            command = notice.split('Run: ', 1)[1].rstrip('.')
+            self.assertEqual(['./setup.sh', '--update', str(project)], shlex.split(command))
+
+    @requirements('SUW-3', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_every_bare_update_command_in_a_printed_message_gets_the_project_path(self):
+        import shlex
+        from codex_agents.setup_command import qualify
+        project = Path('/tmp/a b/it\'s')
+        text = qualify('Nothing changed. Run ./setup.sh --update to finish. Or bash setup.sh --update again; '
+                       'Retry ./setup.sh --update.', project)
+        self.assertEqual(3, text.count('./setup.sh --update ' + shlex.quote(str(project))))
+        self.assertNotIn('bash setup.sh', text)
+        self.assertEqual(text, qualify(text, project))  # already qualified: unchanged
+        self.assertEqual('no command here', qualify('no command here', project))
