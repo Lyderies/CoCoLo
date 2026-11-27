@@ -112,45 +112,68 @@ class ContainerRecovery:
                 problems.append(self._machine_problem.get(machine, 'podman could not be asked'))
                 continue
             tried = True
-            each = runtime if sweep_orphans and machine == runtime.machine else self._runtime_on(machine)
-            unavailable = getattr(each, 'unavailable', None)
-            if unavailable is not None:
-                rows = Refusal(unavailable.reason, f'{len(wanted[machine])} run(s) recorded with no machine are held: '
-                               "on a Mac they are never asked of podman's default machine")
-            else:
-                rows = each.list_project()
+            try:
+                each = runtime if sweep_orphans and machine == runtime.machine else self._runtime_on(machine)
+                unavailable = getattr(each, 'unavailable', None)
+                if unavailable is not None:
+                    rows = Refusal(unavailable.reason, f'{len(wanted[machine])} run(s) recorded with no machine are '
+                                   "held: on a Mac they are never asked of podman's default machine")
+                else:
+                    rows = each.list_project()
+                    if not isinstance(rows, Refusal):
+                        listed = {row['Labels'][RUN_LABEL] for row in rows if RUN_LABEL in row['Labels']}
+                        if not all(type(token) is str for token in listed):
+                            rows = Refusal('podman_failed', "podman's container list was not readable")
+            except Exception as error:  # S19b-2e: a program error is this machine's alone, said by its type
+                rows = Refusal('recovery_error', self._error_text(machine, error))
             if isinstance(rows, Refusal):
-                failures = self._machine_later.get(machine, (0, 0.0))[0] + 1
-                self._machine_later[machine] = (failures, now + stop_retry_delay(failures))
-                self._machine_problem[machine] = rows.message
-                problems.append(rows.message)
+                problems.append(self._machine_failed(machine, rows.message, now))
                 continue
             self._machine_later.pop(machine, None)
             self._machine_problem.pop(machine, None)
-            listings[machine] = rows
+            listings[machine] = (rows, listed)
         if not tried:
             return {}  # every machine is waiting for its back-off: nothing asked, nothing written
         settled = {}
-        for machine, rows in listings.items():
-            listed = {row['Labels'].get(RUN_LABEL) for row in rows}
-            for entry in wanted[machine]:
-                outcome = self._recover_one(entry, entry['token'] in listed)
-                if outcome is not None:
-                    settled[entry['token']] = outcome
+        for machine, (rows, listed) in list(listings.items()):
+            try:
+                for entry in wanted[machine]:
+                    outcome = self._recover_one(entry, entry['token'] in listed)
+                    if outcome is not None:
+                        settled[entry['token']] = outcome
+            except Exception as error:  # S19b-2e: held and backed off; every other machine still recovers
+                problems.append(self._machine_failed(machine, self._error_text(machine, error), now))
+                del listings[machine]
         if sweep_orphans and runtime.machine not in listings:
             sweep_orphans = False
         if sweep_orphans:
-            rows = listings[runtime.machine]
-            live = self.journal.tokens()  # read after the listing: a run being launched is in it
-            if live is not None:
-                report = runtime.stop_orphans(rows, live, grace_seconds=self.launcher.config.grace_seconds)
-                self._record_orphans(report)
-                self._orphans_at = now + ORPHAN_SWEEP_SECONDS
+            rows = listings[runtime.machine][0]
+            try:
+                live = self.journal.tokens()  # read after the listing: a run being launched is in it
+                if live is not None:
+                    report = runtime.stop_orphans(rows, live, grace_seconds=self.launcher.config.grace_seconds)
+                    self._record_orphans(report)
+                    self._orphans_at = now + ORPHAN_SWEEP_SECONDS
+            except Exception as error:
+                problems.append(self._machine_failed(runtime.machine, self._error_text(runtime.machine, error), now))
         if problems:
             self._report('unavailable', '; '.join(problems), len(pending) - len(settled))
         else:
             self._report('ok', None, len(pending) - len(settled))
         return settled
+
+    def _machine_failed(self, machine, message, now):
+        """This machine's listing or recovery failed: it is backed off and its reason kept for status."""
+        failures = self._machine_later.get(machine, (0, 0.0))[0] + 1
+        self._machine_later[machine] = (failures, now + stop_retry_delay(failures))
+        self._machine_problem[machine] = message
+        return message
+
+    @staticmethod
+    def _error_text(machine, error):
+        where = 'with no machine' if machine is None else f'on machine {machine}'
+        return (f'recovery of the runs {where} failed with {type(error).__name__} (a program error); they are held '
+                'and tried again')
 
     def _runtime_on(self, machine):
         runtime_on = getattr(self.launcher, 'runtime_on', None)

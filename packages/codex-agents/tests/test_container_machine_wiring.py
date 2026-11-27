@@ -412,12 +412,16 @@ class MachineLaunchCase(StateCase):
         class Fake(MachineFake, TimeoutPodman):  # TimeoutPodman: inspect reports the configured --timeout
             reported_timeout = None
             down = set()  # machines whose podman service does not answer
+            malformed = {}  # machine -> the `ps` answer it gives instead of its real listing
 
             def __call__(self, args, timeout):
                 args = tuple(args)
                 if args[:1] == ('--connection',) and args[1] in self.down:
                     self.raw_calls.append(args)
                     return cr.PodmanResult(125, '', 'Cannot connect to Podman. Error: unable to connect to Podman')
+                if args[:1] == ('--connection',) and args[2:3] == ('ps',) and args[1] in self.malformed:
+                    self.raw_calls.append(args)
+                    return cr.PodmanResult(0, self.malformed[args[1]], '')
                 return super().__call__(args, timeout)
         self.fake = Fake(FakeHostFiles())
         for name in ('cocolo', 'cocolo-b'):
@@ -434,15 +438,15 @@ class MachineLaunchCase(StateCase):
         return container_launch.launcher_for('cocolo-test-project', self.launch_journal, self.config,
                                              runtime_options=self.options)
 
-    def prepared(self, launcher):
+    def prepared(self, launcher, bridge=None):
         token = self.write_intent(launcher)
         from tests.test_container_launch_journal import deadline_ms
-        self.launch_journal.admitted(token, self.bridge, deadline_ms())
+        self.launch_journal.admitted(token, bridge or self.bridge, deadline_ms())
         return token
 
-    def start(self, launcher):
+    def start(self, launcher, bridge=None):
         import time
-        return launcher.start(self.bridge, ('python3', '-c', 'print(1)'), workspace=str(self.workspace),
+        return launcher.start(bridge or self.bridge, ('python3', '-c', 'print(1)'), workspace=str(self.workspace),
                               run_tag='0' * 32, deadline_ns=time.monotonic_ns() + 30 * 10 ** 9)
 
     def machines_used(self, calls):
@@ -563,9 +567,8 @@ class TransitionTests(MachineLaunchCase):
             self.assertIsNone(launch_journal.checked_entry({**entry, 'machine': bad}), bad)
 
 
-class RecoveryIsolationTests(MachineLaunchCase):
-    """S19b-2d (round 3, confirm review HIGH): recovery lists each machine on its own; one that cannot be listed
-    never holds up a machine that can."""
+class RecoveryCase(MachineLaunchCase):
+    """A ContainerRecovery over the launcher's journal; the account's answers are stand-ins."""
 
     def recovery(self, launcher):
         from codex_agents.container_recovery import ContainerRecovery
@@ -584,6 +587,11 @@ class RecoveryIsolationTests(MachineLaunchCase):
     def podman_report(self):
         from codex_agents import launch_journal
         return launch_journal.container_holds(self.journal_folder)['recovery']
+
+
+class RecoveryIsolationTests(RecoveryCase):
+    """S19b-2d (round 3, confirm review HIGH): recovery lists each machine on its own; one that cannot be listed
+    never holds up a machine that can."""
 
     @requirements('S19b-2d')
     def test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable(self):
@@ -626,6 +634,92 @@ class RecoveryIsolationTests(MachineLaunchCase):
         self.assertTrue(calls)
         self.assertNotIn(None, self.machines_used(calls))  # nothing asked of the default machine
         self.assertEqual({'cocolo'}, self.machines_used(calls))
+
+
+class RecoveryFaultTests(RecoveryCase):
+    """S19b-2e (round 4, confirm review r3 HIGH): a malformed listing or a program error on one machine is that
+    machine's recorded refusal and back-off; every other machine is recovered in the same pass."""
+
+    def started_on_b_then_a(self):
+        self.write({'machine': self.machine()})
+        launcher = self.launcher()
+        on_b = self.prepared(launcher)
+        self.start(launcher)
+        on_a = self.prepared(launcher, 'brg_' + 'd' * 32)
+        self.start(launcher, 'brg_' + 'd' * 32)
+        # The first run's record names machine B (the fake serves cgroup reads for one machine only).
+        self.launch_journal._write(on_b, {**self.launch_journal.entry(on_b), 'machine': 'cocolo-b'})
+        entries = sorted(self.launch_journal.entries(), key=lambda entry: entry['token'] != on_b)  # B first
+        self.assertEqual(['cocolo-b', 'cocolo'], [entry['machine'] for entry in entries])
+        return launcher, on_b, on_a, entries
+
+    def assert_a_recovered_and_b_held(self, recovery, on_b, on_a, settled, words):
+        self.assertEqual({on_a: 'settled'}, settled)
+        self.assertEqual('settled', self.launch_journal.entry(on_a)['state'])
+        self.assertEqual('started', self.launch_journal.entry(on_b)['state'])
+        report = self.podman_report()
+        self.assertEqual('unavailable', report['podman'])
+        self.assertIn(words, report['detail'])
+        self.assertIn('cocolo-b', recovery._machine_later)  # B backed off on its own
+        calls = len(self.fake.raw_calls)
+        recovery.recover(self.launch_journal.entries())  # B waits for its back-off: no call
+        self.assertEqual(calls, len(self.fake.raw_calls))
+
+    @requirements('S19b-2e')
+    def test_the_reviewers_malformed_listing_on_b_first_never_blocks_a(self):
+        launcher, on_b, on_a, entries = self.started_on_b_then_a()
+        self.fake.malformed['cocolo-b'] = json.dumps(
+            [{'Labels': {'cocolo.project': 'cocolo-test-project', 'cocolo.run': []}}])
+        recovery = self.recovery(launcher)
+        settled = recovery.recover(entries)
+        self.assert_a_recovered_and_b_held(recovery, on_b, on_a, settled, 'not readable')
+
+    @requirements('S19b-2e')
+    def test_other_malformed_listings_are_that_machines_refusal(self):
+        shapes = (['row'], [{'Labels': None}], [{'Labels': {'cocolo.project': 5}}],
+                  [{'Labels': {'cocolo.project': 'cocolo-test-project', 'cocolo.run': {'a': 1}}}],
+                  [{'Labels': {'cocolo.project': 'cocolo-test-project', 'cocolo.run': 'lnc_x'}, 'Names': [3]}],
+                  [{'Labels': {'cocolo.project': 'cocolo-test-project'}, 'Id': 7}], {'Labels': {}})
+        for shape in shapes:
+            listing = cr._listing(lambda args, timeout: cr.PodmanResult(0, json.dumps(shape), ''), 'x=y', 5)
+            self.assertIsInstance(listing, cr.Refusal, shape)
+            self.assertEqual('podman_failed', listing.reason)
+        good = [{'Labels': {'cocolo.project': 'p', 'cocolo.run': 'r'}, 'Names': ['n'], 'Id': 'abc'}, {'Labels': {}}]
+        self.assertEqual(good, cr._listing(lambda args, timeout: cr.PodmanResult(0, json.dumps(good), ''), 'x=y', 5))
+        launcher, on_b, on_a, entries = self.started_on_b_then_a()
+        self.fake.malformed['cocolo-b'] = json.dumps(
+            [{'Labels': {'cocolo.project': 'cocolo-test-project', 'cocolo.run': 'lnc_x'}, 'Names': [3]}])
+        recovery = self.recovery(launcher)
+        self.assert_a_recovered_and_b_held(recovery, on_b, on_a, recovery.recover(entries), 'not readable')
+
+    @requirements('S19b-2e')
+    def test_a_program_error_while_recovering_b_holds_only_b_and_names_its_type(self):
+        launcher, on_b, on_a, entries = self.started_on_b_then_a()
+        recovery = self.recovery(launcher)
+        real = recovery._recover_one
+
+        def recover_one(entry, listed):
+            if entry['token'] == on_b:
+                raise RuntimeError('injected')
+            return real(entry, listed)
+        recovery._recover_one = recover_one
+        settled = recovery.recover(entries)
+        self.assert_a_recovered_and_b_held(recovery, on_b, on_a, settled, 'RuntimeError')
+        self.assertIn('program error', self.podman_report()['detail'])
+        self.assertNotIn('injected', self.podman_report()['detail'])  # the type only, never the message
+
+    @requirements('S19b-2e')
+    def test_a_program_error_in_bs_listing_holds_only_b(self):
+        launcher, on_b, on_a, entries = self.started_on_b_then_a()
+        recovery = self.recovery(launcher)
+        real = recovery._runtime_on
+
+        def runtime_on(machine):
+            if machine == 'cocolo-b':
+                raise KeyError('injected')
+            return real(machine)
+        recovery._runtime_on = runtime_on
+        self.assert_a_recovered_and_b_held(recovery, on_b, on_a, recovery.recover(entries), 'KeyError')
 
 
 class InitPlanTests(StateCase):

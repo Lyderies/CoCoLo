@@ -37,3 +37,7 @@ _stored_machine builds its StartedContainer with `machine=runtime.machine`; its 
 
 No assertion or fixture changed. Test code only: TransitionTests' setUp/helpers moved into a base class
 `MachineLaunchCase` (unchanged), shared with the new RecoveryIsolationTests; the fake gains a per-machine `down` set.
+
+## Round 4 (S19b-2e)
+
+No assertion changed. Behaviour change for callers: `container_runtime._listing` (list_runs, list_project) now refuses a listing with any row not of podman's shape, where it used to drop rows that were not objects or had no label map; every listing module (container_runtime, container_stop, health_containers, container_recovery, run_network) passed unchanged. Test code: MachineLaunchCase prepared/start take an optional bridge run id; recovery helpers moved to RecoveryCase.
