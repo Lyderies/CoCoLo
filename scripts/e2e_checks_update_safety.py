@@ -360,7 +360,8 @@ def do_update(view, *, refuses: bool = False) -> SimpleNamespace:
     update.alive_before = {pid: recovery.alive(pid) for pid in update.before.pids}
     update.steps_before = len(view.steps)
     update.run = update_run(view, refuses=refuses)
-    update.steps = [step["step"] for step in view.steps[update.steps_before:]]
+    update.step_records = list(view.steps[update.steps_before:])
+    update.steps = [step["step"] for step in update.step_records]
     update.alive_after = {pid: recovery.alive(pid) for pid in update.before.pids}  # right now, not when a check runs
     update.after = observe(view)
     update.snapshot_after = take(view)
@@ -593,7 +594,13 @@ def l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost(phase: 
     phase.expect(run.open_code == 0 and (run.opened or {}).get('admission') == 'admitted', 'the run opens admitted')
     phase.expect((scene.running.get('liveness') or {}).get('last_activity_category') == 'startup'
                  and scene.running.get('stop_requested') is False, 'the child really runs before the update')
-    phase.expect(update.steps == ['setup_update'], 'the busy update is one command')
+    # E2EREAL-1: the update is one command; the only other step in its window is THIS scene's own background dispatch, which
+    # ends when the update stops its child (exactly one `dispatch` step, the one started with refuses=True, whose exit code
+    # is the run's recorded code). Any other command issued by or during the update still fails this.
+    others = [step for step in update.step_records if step["step"] != "setup_update"]
+    phase.expect(update.steps.count('setup_update') == 1 and len(others) == 1 and others[0]["step"] == "dispatch"
+                 and others[0]["refuses"] is True and not run.thread.is_alive() and others[0]["code"] == run.code,
+                 'the busy update is one command (only the scene\'s own dispatch ends beside it)')
     phase.expect(not update.run.timed_out and update.run.code == 0 and 'FAIL' not in states_of(update).values(),
                  'the busy update goes ahead without an idle wait or manual stop')
     phase.expect(replaced(update.before.pids, update.after.pids, recovery.alive)
@@ -831,6 +838,10 @@ def child_scene():
     write_patches(world, fault_patches())
     scene.clone = previous_clone(world)
     set_up_previous(world, scene.clone)
+    # E2EREAL-1: the earlier build's service runs as the installer starts one (not through the stand-in), so the takeover's
+    # launch proof can pin it while the child runs.
+    (service_pid,) = observe(world, ready=True).service_pids
+    scene.service = world.replace_service_as_installed(service_pid, shared.state_dir(world))
     scene.finished = run_a_child(world, 'finished-before-update')
     scene.finished_history_before = history_dump(world, scene.finished.project_id)
     scene.finished_admissions_before = recovery.count_by_type(world, scene.finished.project_id).get('host_result_admission', 0)
