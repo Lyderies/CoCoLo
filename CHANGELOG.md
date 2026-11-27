@@ -4,6 +4,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.75: install and update compile the runtime and interpreter library into verified bytecode that every entry point then reads without writing (S13h; decisions 414, 415, 419, 427, 437), and the setup update warning and rerun commands are corrected (SUW-1 to SUW-5; decisions 433, 435); builds 0.8.74 and older refuse a store this build wrote.
+
 - Package 0.8.74: custody scan and next hold due use the live hold index (S14i, S14g-4), and the account hold status profile is linear in held rows only (S14h); builds 0.8.73 and older refuse a store this build wrote (decisions 399, 400).
 
 - Package 0.8.73: hold queries use the full key (S14g), the test metadata generator is deterministic, and the preparation test follows the single folders finding (IP-G; decisions 395, 396); builds 0.8.72 and older refuse a store this build wrote.
