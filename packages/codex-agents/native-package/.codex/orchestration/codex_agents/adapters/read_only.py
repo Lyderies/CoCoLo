@@ -12,6 +12,10 @@ from ..provider_registry import ConfigurationError
 
 
 class ReadOnlyAdapter:
+    def check_client(self, *, deadline_ms):
+        from ..client_check import adapter_check
+        return adapter_check(self, deadline_ms=deadline_ms)
+
     def stop(self, run_id, *, deadline_ms):
         from ..owned_execution import ExecutionCustodyError, ExecutionSupervisor
         if type(deadline_ms) is not int or deadline_ms <= 0:

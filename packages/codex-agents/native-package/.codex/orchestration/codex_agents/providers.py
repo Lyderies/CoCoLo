@@ -187,8 +187,8 @@ def trusted_search_path() -> str:
     )
 
 
-def resolve_client(name: str, *, untrusted: Iterable[Path] = ()) -> tuple[str, str]:
-    """Find a provider client on the trusted path; return its real path and digest.
+def resolve_client_path(name: str, *, untrusted: Iterable[Path] = ()) -> str:
+    """Find a provider client on the trusted path without reading its contents.
 
     A client runs outside the Codex sandbox, so before anything executes it its
     resolved file must pass the same location checks as the interpreter: no
@@ -208,6 +208,12 @@ def resolve_client(name: str, *, untrusted: Iterable[Path] = ()) -> tuple[str, s
         raise ObservationError(
             f"{name} client is not in a trusted location", "client_unavailable"
         )
+    return real
+
+
+def resolve_client(name: str, *, untrusted: Iterable[Path] = ()) -> tuple[str, str]:
+    """Resolve a trusted executable and hash its contents for a live provider operation."""
+    real = resolve_client_path(name, untrusted=untrusted)
     digest = hashlib.sha256()
     try:
         with open(real, "rb") as handle:

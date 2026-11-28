@@ -746,6 +746,9 @@ def owner_tool(argv: list[str]) -> int:
             except (store.StateError, OSError) as exc:
                 raise AttestError("the owner key record could not be read") from exc
             return 0
+        if argv == ["client-ranges"]:
+            print(json.dumps(clone_module("client_check").client_ranges(), sort_keys=True))
+            return 0
         if len(argv) in (2, 3) and argv[0] == "client-status" and argv[1] in CLIENT_COMMANDS:
             previous = _install_handlers()  # SIGTERM or SIGHUP unwinds, stopping the client's group.
             try:

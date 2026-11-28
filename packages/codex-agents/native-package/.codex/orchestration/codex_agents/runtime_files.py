@@ -96,6 +96,7 @@ RUNTIME_FILES = (
     "codex_agents/claude_host.py",
     "codex_agents/cleanup_contracts.py",
     "codex_agents/cli_reports.py",
+    "codex_agents/client_check.py",
     "codex_agents/client_runtime.py",
     "codex_agents/codex_activity.py",
     "codex_agents/codex_preparation.py",

@@ -1987,6 +1987,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    client_parser = subparsers.add_parser("check-client", help="owner live client diagnostics; never widens reviewed ranges")
+    client_parser.add_argument("--records", type=Path, default=BUNDLE_ROOT / ".orch" / "records")
+    client_parser.add_argument("--deadline-ms", type=int, default=60000)
+
     orch_parser = subparsers.add_parser('orch', help='run or control the independent orchestrator runner')
     orch_parser.add_argument('runner_args', nargs=argparse.REMAINDER)
 
@@ -2726,7 +2730,12 @@ def main() -> int:
         if args.command == 'orch':
             from codex_agents.runner import main as runner_main
             return runner_main(args.runner_args)
-        if args.command == "validate":
+        if args.command == "check-client":
+            from codex_agents.client_check import owner_check
+            report = owner_check(args.records, deadline_ms=args.deadline_ms)
+            print(json.dumps(report, indent=2))
+            return 0 if report.get("ready") else 2
+        elif args.command == "validate":
             report = validate_package(args.root)
         elif args.command == "inventory":
             report = discover(args.root, load_discovery_policy(args.policy))

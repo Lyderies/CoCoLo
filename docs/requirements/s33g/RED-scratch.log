@@ -1,0 +1,16 @@
+.....F..
+======================================================================
+FAIL: test_production_probe_uses_real_schema_argv_and_frame_fences_with_fake_process (tests.test_s33g_check_client.ClientCheckTests.test_production_probe_uses_real_schema_argv_and_frame_fences_with_fake_process)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/packages/codex-agents/tests/test_s33g_check_client.py", line 163, in test_production_probe_uses_real_schema_argv_and_frame_fences_with_fake_process
+    scratch.assert_called_once()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 965, in assert_called_once
+    raise AssertionError(msg)
+AssertionError: Expected 'private_workspace' to have been called once. Called 0 times.
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.354s
+
+FAILED (failures=1)
