@@ -3411,5 +3411,10 @@
  "root:test_setup_wizard_direct_k": 10.38,
  "root:test_setup_wizard_direct_l": 10.68,
  "root:test_setup_wizard_direct_m": 11.26,
- "codex:tests.test_test_receipt": 18.0
+ "codex:tests.test_test_receipt": 18.0,
+ "codex:tests.test_gate_server": 0.15,
+ "codex:tests.test_claude_gate_transport": 0.15,
+ "codex:tests.test_codex_gate_transport": 0.15,
+ "codex:tests.test_gate_socket": 0.2,
+ "codex:tests.test_s18_security_corrections": 3.0
 }

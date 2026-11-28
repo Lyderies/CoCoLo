@@ -142,6 +142,17 @@ class Registry:
         return self.retained[pin]
 
 
+def write_gate_ready(adapter, *, run_id=None, attempt_id=None):
+    """Only the trusted adapter can attest its enabled, live bound transport."""
+    ready = getattr(adapter, 'gate_ready', None)
+    try:
+        return (getattr(adapter, 'write_transport_enabled', False) is True
+                and callable(getattr(adapter, 'gate', None)) and callable(ready)
+                and ready(run_id=run_id, attempt_id=attempt_id) is True)
+    except Exception:
+        return False
+
+
 def load_registry(path, *, trusted_adapters):
     data = read_configuration(path, {'schema_version', 'revision', 'providers'})
     if not isinstance(data['providers'], list):
@@ -172,7 +183,7 @@ def load_registry(path, *, trusted_adapters):
         for mode in adapter.modes:
             if mode not in MODES:
                 fail('capability_unsupported', provider, mode)
-        if 'contained-write' in adapter.modes and not callable(getattr(adapter, 'gate', None)):
+        if 'contained-write' in adapter.modes and not write_gate_ready(adapter):
             fail('capability_unsupported', 'write gate', provider)
         for host in entry['host_clients']:
             if host in hosts:

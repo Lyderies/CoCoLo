@@ -2,6 +2,7 @@
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
+from .gate_transport import GateAdapter
 
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ CLAUDE_AGENT_ALLOWED_KEYS = {"name", "description", "tools", "model", "maxTurns"
 CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
 
 
-class ClaudeAdapter(ReadOnlyAdapter):
+class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
     provider_id = 'claude'
     expected_role_map = MappingProxyType({'inventory': 'claude_agents_researcher', 'research': 'claude_agents_researcher', 'planning': 'claude_agents_planner', 'coding': 'claude_agents_implementation_worker', 'security': 'claude_agents_security_reviewer', 'verification': 'claude_agents_verification_worker'})
     version = '1.0.0'
@@ -34,6 +35,48 @@ class ClaudeAdapter(ReadOnlyAdapter):
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
             raise ValueError('a nonempty contained prompt is required')
         return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json', '--tools', 'Read,Glob,Grep', '--', prompt)
+
+    # None until owner records exact help/docs and GA-16 evidence for >=2.1.0,<2.2.0.
+    gate_setting_sources = None
+
+    def _gate_settings_sources(self, *, cwd, environ, settings):
+        from .. import bridge
+        value = self.gate_setting_sources
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError('owner-verified explicit Claude no-settings source is missing')
+        if (not isinstance(cwd, str) or not Path(cwd).is_absolute()
+                or not isinstance(environ, dict) or not isinstance(environ.get('HOME'), str)
+                or not Path(environ['HOME']).is_absolute()):
+            raise ValueError('isolated Claude cwd and HOME required')
+        # Reject sources even with a reviewed switch: allow lists merge, and hooks
+        # must have no alternate user/project permission authority on fallback.
+        import os
+        candidates = [Path(environ['HOME']) / '.claude', Path(environ['HOME']) / '.claude.json']
+        if 'CLAUDE_CONFIG_DIR' in environ:
+            config = Path(environ['CLAUDE_CONFIG_DIR'])
+            if not config.is_absolute():
+                raise ValueError('absolute Claude config directory required')
+            candidates.append(config)
+        workspace = Path(cwd).resolve(strict=True)
+        candidates.extend(parent / '.claude' for parent in (workspace, *workspace.parents))
+        if any(os.path.lexists(path) for path in candidates) or bridge.managed_configuration_present():
+            raise ValueError('reachable Claude user/project/managed settings')
+        import json
+        config = json.loads(Path(settings).read_bytes())
+        if not isinstance(config, dict) or config.get('permissions', {}).get('allow', []) != []:
+            raise ValueError('Claude gate settings contain allow rules')
+        return value
+
+    def gated_command(self, prompt, *, settings, cwd=None, environ=None):
+        """S18 construction only; production write capability remains disabled."""
+        from ..hook_config import path_problem
+        if not isinstance(prompt, str) or not prompt or '\0' in prompt or path_problem(settings):
+            raise ValueError('invalid gated Claude launch')
+        sources = self._gate_settings_sources(cwd=cwd, environ=environ, settings=settings)
+        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+                '--tools', 'Read,Glob,Grep,Write,Edit,MultiEdit,NotebookEdit',
+                '--permission-mode', 'dontAsk', '--setting-sources', sources, '--no-session-persistence',
+                '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--', prompt)
 
     def run_read_only(self, **arguments):
         from .. import bridge

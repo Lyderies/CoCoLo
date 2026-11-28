@@ -3381,6 +3381,95 @@
    "kind": "bytes",
    "ends": "S24-7: a receipt over MAX_RECEIPT_BYTES is not stored; the store itself holds at most MAX_RECEIPTS files and writing one more removes the oldest, so a run past the cap still gets its receipt. Removing receipts also frees capacity.",
    "test": "test_lifetime_cap_evicts_oldest_and_new_still_works"
+  },
+  "adapters/codex_gate.py::changes": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): a patch request lists at most MAX_CHANGES changes; checked per message and nothing is retained."
+  },
+  "adapters/codex_gate.py::_write": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S18 (merge 0.8.77): the bytes one Codex transport sent are counted on that transport only; at MAX_LIFETIME_BYTES the transport refuses and the process is killed. The counter ends with the transport when its run attempt closes; nothing is shared across runs.",
+   "test": "test_item_message_and_byte_caps_and_duplicate_requests"
+  },
+  "adapters/codex_gate.py::feed": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "S18 (merge 0.8.77): received bytes are counted per transport (MAX_LIFETIME_BYTES) and one unterminated frame is held up to MAX_FRAME_BYTES; past either the transport refuses and the process is killed. Buffer and counter end with the transport when its run attempt closes.",
+   "test": "test_item_message_and_byte_caps_and_duplicate_requests"
+  },
+  "adapters/codex_gate.py::handle": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S18 (merge 0.8.77): messages (MAX_MESSAGES) and distinct request ids (MAX_ITEMS) are counted per transport; past either the transport refuses and the process is killed. Both end with the transport when its run attempt closes; nothing is shared across runs.",
+   "test": "test_item_message_and_byte_caps_and_duplicate_requests"
+  },
+  "adapters/codex_gate.py::_item": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "S18 (merge 0.8.77): distinct item ids (MAX_ITEMS) are held per transport; past the limit the transport refuses and the process is killed. The set ends with the transport when its run attempt closes.",
+   "test": "test_item_message_and_byte_caps_and_duplicate_requests"
+  },
+  "gate_hook.py::exchange_hook": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): one hook reply frame is checked against MAX_FRAME_BYTES per call; an oversized reply blocks the action (exit 2); nothing is retained."
+  },
+  "gate_policy.py::is_read_command": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): one command is checked for byte size and word count per call to classify an observation; nothing is retained."
+  },
+  "gate_server.py::canonical": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): one frame is checked against MAX_FRAME_BYTES per call; nothing is retained."
+  },
+  "gate_server.py::decode": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): one received frame is checked against MAX_FRAME_BYTES per call; nothing is retained."
+  },
+  "gate_server.py::__init__": {
+   "checks": 4,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): constructor arguments (max records, max bytes, max effects, lifetime seconds) are range-checked against the module maxima once per object; nothing is retained."
+  },
+  "gate_server.py::append": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "S18 (merge 0.8.77): a decision journal file belongs to one run attempt and holds at most max_records records and max_bytes bytes (private 0600 file); past either it refuses and the gate refuses the effect. The journal ends with the attempt.",
+   "test": "test_capacity_private_journal_and_lifetime"
+  },
+  "gate_server.py::_record": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S18 (merge 0.8.77): recorded bytes are counted per gate (MAX_LIFETIME_BYTES); past the limit the gate refuses new effects. The counter ends with the gate when its attempt closes or its lifetime_seconds (at most MAX_LIFETIME_SECONDS) passes.",
+   "test": "test_capacity_private_journal_and_lifetime"
+  },
+  "gate_server.py::authorize": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S18 (merge 0.8.77): effect ids are held per gate up to max_effects (at most MAX_EFFECTS); past it the gate refuses. The set ends with the gate when its attempt closes or its lifetime_seconds passes.",
+   "test": "test_capacity_private_journal_and_lifetime"
+  },
+  "gate_server.py::observe_read": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "S18 (merge 0.8.77): observed read ids share the per-gate effect set bounded by max_effects; past it the observation is refused. The set ends with the gate when its attempt closes or its lifetime passes.",
+   "test": "test_capacity_private_journal_and_lifetime"
+  },
+  "gate_server.py::handle_request": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S18 (merge 0.8.77): received bytes (MAX_LIFETIME_BYTES) and connections (MAX_EFFECTS) are counted per gate server; past either the server refuses. Counters end with the server when its attempt closes or its lifetime passes.",
+   "test": "test_capacity_private_journal_and_lifetime"
+  },
+  "gate_server.py::serve_once": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S18 (merge 0.8.77): one request frame is read in chunks and refused past MAX_FRAME_BYTES; the buffer is released when the connection ends."
   }
  }
 }
