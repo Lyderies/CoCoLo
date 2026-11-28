@@ -26,6 +26,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
+from tests import real_probe
 
 from codex_agents import container_runtime as cr
 
@@ -1364,6 +1365,7 @@ class RealPodmanTests(unittest.TestCase):
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
+        cls.review = real_probe.review(cls, cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)  # S20: test-only reviewed recipe
         cls.folder = tempfile.mkdtemp(prefix="cocolo-test-", dir=SHORT_TMP)
         cls.seccomp = os.path.join(os.path.realpath(cls.folder), "seccomp.json")
         Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
@@ -1376,11 +1378,15 @@ class RealPodmanTests(unittest.TestCase):
 
     def setUp(self):
         self.project = "cocolo-test-" + secrets.token_hex(4)
-        self.runtime = cr.ContainerRuntime(self.project, name_prefix="cocolo-test-", runner=cr.SubprocessPodman(REAL_PODMAN))
+        self.runtime = cr.ContainerRuntime(self.project, name_prefix="cocolo-test-", runner=real_probe.runner(REAL_PODMAN),
+                                           **self.options())
         folder = tempfile.TemporaryDirectory(prefix="cocolo-test-", dir=SHORT_TMP)
         self.addCleanup(folder.cleanup)
         self.workspace = os.path.realpath(folder.name)
         self.addCleanup(self.remove_test_containers)
+
+    def options(self):
+        return real_probe.options(self.review)
 
     def podman(self, *args, timeout=60):
         return subprocess.run([REAL_PODMAN, *args], capture_output=True, text=True, timeout=timeout,
@@ -1483,8 +1489,9 @@ class RealPodmanTests(unittest.TestCase):
         marker = "cocolo-test-marker-" + secrets.token_hex(6)
         launched = self.launch(self.spec("run:survivor", ("python3", "-c", SURVIVOR, marker, "3", "0")))
         self.assertTrue(launched.ok, launched)
-        self.assertTrue(self.wait_for(lambda: len(self.processes_in_host(marker)) == 2, 10),
-                        "main and the grandchild were not both seen")
+        # S20-3: every child runs under --init, whose own command line carries the marker too: init, main, grandchild.
+        self.assertTrue(self.wait_for(lambda: len(self.processes_in_host(marker)) == 3, 10),
+                        "init, main and the grandchild were not all seen")
         self.assertEqual("present", self.runtime.gone(launched.identity.name, cgroup_path=launched.cgroup_path).state)
         started = time.monotonic()
         self.assertTrue(self.wait_for(
@@ -1503,7 +1510,7 @@ class RealPodmanTests(unittest.TestCase):
         marker = "cocolo-test-marker-" + secrets.token_hex(6)
         launched = self.launch(self.spec("run:ignorer", ("python3", "-c", SURVIVOR, marker, "3600", "1")))
         self.assertTrue(launched.ok, launched)
-        self.assertTrue(self.wait_for(lambda: len(self.processes_in_host(marker)) == 2, 10))
+        self.assertTrue(self.wait_for(lambda: len(self.processes_in_host(marker)) == 3, 10))  # S20-3: init, main, grandchild
         events = self.host.read([f"/sys/fs/cgroup{launched.cgroup_path}/cgroup.events"])
         self.assertIn("populated 1", next(iter(events.values())))
         started = time.monotonic()
@@ -1547,7 +1554,7 @@ class RealPodmanTests(unittest.TestCase):
                                               (NoSeccomp, "run:noseccomp", "nested user namespace")):
             with self.subTest(needle):
                 runtime = runtime_class(self.project, name_prefix="cocolo-test-",
-                                        runner=cr.SubprocessPodman(REAL_PODMAN))
+                                        runner=real_probe.runner(REAL_PODMAN), **self.options())
                 marker = Path(self.workspace, run_id.replace(":", "-"))
                 result = self.launch(self.spec(run_id, ("touch", "/workspace/" + marker.name),
                                                workspace_writable=True), runtime=runtime)
@@ -1565,7 +1572,7 @@ class RealPodmanTests(unittest.TestCase):
         self.assertTrue(live.ok and orphan.ok, (live, orphan))
         # A container of another (test) project and one with no labels at all: never touched.
         other = cr.ContainerRuntime(self.project + "-other", name_prefix="cocolo-test-",
-                                    runner=cr.SubprocessPodman(REAL_PODMAN))
+                                    runner=real_probe.runner(REAL_PODMAN), **self.options())
         self.addCleanup(self.podman, "rm", "--force", "--time=0", other.identity("run:orphan").name)
         foreign = other.launch(self.spec("run:orphan", ("sleep", "60")), lambda identity: None)
         self.assertTrue(foreign.ok, foreign)
@@ -1587,9 +1594,9 @@ class RealPodmanTests(unittest.TestCase):
               file=sys.stderr)
 
     def test_real_unreachable_podman_is_a_plain_refusal(self):
-        runner = cr.SubprocessPodman(REAL_PODMAN, global_args=("--url", "unix:///private/tmp/cocolo-test-no.sock"))
+        runner = real_probe.runner(REAL_PODMAN, global_args=("--url", "unix:///private/tmp/cocolo-test-no.sock"))
         runtime = cr.ContainerRuntime(self.project, name_prefix="cocolo-test-", runner=runner,
-                                      host_files=self.host)
+                                      host_files=self.host, **self.options())
         result = runtime.sweep_orphans(set())
         self.assertEqual("podman_unavailable", result.refusal.reason)
         launch = runtime.launch(self.spec("run:x", ("true",)), lambda identity: None)

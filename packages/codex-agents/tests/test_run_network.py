@@ -34,6 +34,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from test_framework import requirements
 from tests.support import SHORT_TMP
+from tests import real_probe
 
 from codex_agents import container_runtime as cr
 from codex_agents import egress_proxy as ep
@@ -1025,6 +1026,7 @@ class RealNetworkTests(unittest.TestCase):
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
+        cls.review = real_probe.review(cls, cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)  # S20: test-only reviewed recipe
         cls.folder = tempfile.mkdtemp(prefix="cocolo-test-", dir=SHORT_TMP)
         cls.seccomp = os.path.join(os.path.realpath(cls.folder), "seccomp.json")
         Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
@@ -1042,10 +1044,11 @@ class RealNetworkTests(unittest.TestCase):
         self.root = os.path.realpath(folder.name)
         self.records = os.path.join(self.root, "records")
         os.mkdir(self.records)
-        runner = cr.SubprocessPodman(REAL_PODMAN)
-        self.runtime = cr.ContainerRuntime(self.project, name_prefix="cocolo-test-", runner=runner)
+        runner = real_probe.runner(REAL_PODMAN)
+        self.runtime = cr.ContainerRuntime(self.project, name_prefix="cocolo-test-", runner=runner,
+                                           **real_probe.options(self.review))
         self.networks = rn.RunNetworks(self.project, self.records, REAL_IMAGE, name_prefix="cocolo-test-",
-                                       runner=runner)
+                                       runner=runner, state_root=self.review["state_root"])
         self.addCleanup(self.remove_test_objects)
 
     def podman(self, *args, timeout=60):
@@ -1233,8 +1236,9 @@ class RealNetworkTests(unittest.TestCase):
         self.assertEqual(1, self.podman("container", "exists", self.networks.proxy_name).returncode)
 
     def test_real_unreachable_podman_is_a_plain_refusal(self):
-        runner = cr.SubprocessPodman(REAL_PODMAN, global_args=("--url", "unix:///private/tmp/cocolo-test-no.sock"))
-        networks = rn.RunNetworks(self.project, self.records, REAL_IMAGE, name_prefix="cocolo-test-", runner=runner)
+        runner = real_probe.runner(REAL_PODMAN, global_args=("--url", "unix:///private/tmp/cocolo-test-no.sock"))
+        networks = rn.RunNetworks(self.project, self.records, REAL_IMAGE, name_prefix="cocolo-test-", runner=runner,
+                                  state_root=self.review["state_root"])
         self.assertEqual("podman_unavailable", networks.prepare_run("run:x", "codex").reason)
         self.assertEqual("refused", networks.release_run("run:x").outcome)
         self.assertEqual("podman_unavailable", networks.sweep_networks(set()).refusal.reason)

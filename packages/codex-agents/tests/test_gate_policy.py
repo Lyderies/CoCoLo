@@ -432,7 +432,7 @@ class K03DenyClasses(TableMixin, unittest.TestCase):
         ("husky", write("/workspace/.husky/pre-commit"), "write_conditional_ungranted"),
         ("pre-commit config", write("/workspace/.pre-commit-config.yaml"), "write_conditional_ungranted"),
         ("vscode tasks", write("/workspace/.vscode/tasks.json"), "write_conditional_ungranted"),
-        (".agents", write("/workspace/.agents/skills/x/SKILL.md"), "write_conditional_ungranted"),
+        (".agents", write("/workspace/.agents/skills/x/SKILL.md"), "write_agent_config"),
         (".lfsconfig", write("/workspace/.lfsconfig"), "write_conditional_ungranted"),
         ("setup.py", write("/workspace/src/setup.py"), "write_conditional_ungranted"),
         ("pytest.ini", write("/workspace/pytest.ini"), "write_conditional_ungranted"),

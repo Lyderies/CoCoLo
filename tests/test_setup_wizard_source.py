@@ -60,6 +60,12 @@ def launches(source: str):
 SUBPROCESS_USERS = {("terminal.py", "Terminal", "run_cmd"), ("terminal.py", "Terminal", "call"),
                     ("effects.py", None, "git_commit"), ("flow.py", "Wizard", "run_foreground")}  # S1: handoff passes its list on
 BUILDERS = {"self.python_argv", "self.git_argv", "effects.owner_git_argv"}
+# S19b-4 (decision 85): the one launch that is not Python or Git is CoCoLo's own machine creation, `podman machine init`.
+# Its list is exactly podman's fixed path (effects.podman_path(), Darwin only) followed by the planned command
+# (steps.vm_plan, a closed argument tuple) and may appear only in Wizard.vm_step, with both names assigned there.
+PODMAN_LAUNCH = ("Wizard", "vm_step", "[podman, *plan.argv]")
+PODMAN_ASSIGNMENTS = {"podman": 'effects.podman_path() if system == "Darwin" else None',
+                      "plan": "steps.vm_plan(question, index, root, base)"}
 LAUNCH_POSITION = {"run": 1, "run_cmd": 1, "call": 0, "handoff": 0}
 GIT_CALLS = {"self.g", "self.git_argv", "install._git_run"}
 PORCELAIN = {"status", "add", "commit", "diff"}
@@ -168,6 +174,16 @@ def launch_problems(source: str, name: str = "flow.py") -> list[str]:
                 if not assigned:
                     forwarded.update(id(inner) for inner in ast.walk(node)
                                      if isinstance(inner, ast.Name) and inner.id == "argv")
+        podman_ids = set()
+        for owner, function, node in _functions(tree):
+            if (owner, function) == PODMAN_LAUNCH[:2]:
+                assigned = {t.id: segment(source, inner.value) for inner in ast.walk(node)
+                            if isinstance(inner, ast.Assign) for t in inner.targets if isinstance(t, ast.Name)
+                            and t.id in PODMAN_ASSIGNMENTS}
+                once = all(sum(isinstance(inner, ast.Name) and inner.id == name and isinstance(inner.ctx, ast.Store)
+                               for inner in ast.walk(node)) == 1 for name in PODMAN_ASSIGNMENTS)
+                if assigned == PODMAN_ASSIGNMENTS and once:
+                    podman_ids.update(id(inner) for inner in ast.walk(node))
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr in LAUNCH_POSITION):
@@ -182,6 +198,8 @@ def launch_problems(source: str, name: str = "flow.py") -> list[str]:
             if argv is None:
                 continue
             if id(argv) in forwarded:
+                continue
+            if id(node) in podman_ids and segment(source, argv) == PODMAN_LAUNCH[2]:
                 continue
             builder = segment(source, argv.func) if isinstance(argv, ast.Call) else ""
             if builder not in BUILDERS or (builder == "effects.owner_git_argv"
@@ -247,6 +265,21 @@ class WizardSourceTests(unittest.TestCase):
                                                        "        subprocess.Popen(argv)\n"),
             "a forwarder changing argv in place": ("class Wizard:\n    def run(self, label, argv):\n"
                                                    "        argv[:] = ['git', 'status']\n        return self.t.run_cmd(label, argv)\n"),
+            "the podman list outside the machine step": ("class Wizard:\n    def f(self):\n"
+                                                         "        self.run('x', [podman, *plan.argv])\n"),
+            "another podman list in the machine step": ("class Wizard:\n    def vm_step(self):\n"
+                                                        "        podman = effects.podman_path() if system == \"Darwin\" else None\n"
+                                                        "        plan = steps.vm_plan(question, index, root, base)\n"
+                                                        "        self.run('x', [podman, 'rm', '-a'])\n"),
+            "the machine step with a plan from elsewhere": ("class Wizard:\n    def vm_step(self):\n"
+                                                            "        podman = effects.podman_path() if system == \"Darwin\" else None\n"
+                                                            "        plan = other(question)\n"
+                                                            "        self.run('x', [podman, *plan.argv])\n"),
+            "the machine step reassigning the plan": ("class Wizard:\n    def vm_step(self):\n"
+                                                      "        podman = effects.podman_path() if system == \"Darwin\" else None\n"
+                                                      "        plan = steps.vm_plan(question, index, root, base)\n"
+                                                      "        plan = other(question)\n"
+                                                      "        self.run('x', [podman, *plan.argv])\n"),
             "os.system imported": "from os import system\nsystem('git status')\n",
             "os aliased": "import os as o\no.system('git status')\n",
             "an annotated alias of argv changed in a wrapper": ("class Terminal:\n    def call(self, argv):\n"

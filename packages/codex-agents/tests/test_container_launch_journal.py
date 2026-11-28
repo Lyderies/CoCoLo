@@ -38,7 +38,8 @@ import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
-from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
+from tests.support import ORCHESTRATION_ROOT, REPOSITORY_ROOT, SHORT_TMP
+from tests import real_probe
 from tests.test_container_runtime import (FakeClock, FakeHostFiles, FakePodman, REAL_IMAGE, REAL_PODMAN,
                                           REAL_SKIP_REASON)
 
@@ -659,7 +660,12 @@ DEADLINE_SERVICE = textwrap.dedent('''
     from codex_agents import container_launch, container_runtime as cr
     from codex_agents.launch_journal import LaunchJournal
     journal = LaunchJournal(Path(sys.argv[2]))
-    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=cr.SubprocessPodman(sys.argv[4]))
+    sys.path.insert(0, sys.argv[9])  # S20: the test-only reviewed recipe, as the test class has it (tests.real_probe)
+    from tests import real_probe
+    review = json.loads(sys.argv[10])
+    real_probe.patch_in_child(review)
+    runtime = cr.ContainerRuntime(sys.argv[3], name_prefix="cocolo-test-", runner=real_probe.runner(sys.argv[4]),
+                                  **real_probe.options(review))
     config = container_launch.ContainerLaunchConfig(image=sys.argv[5], seccomp_profile=sys.argv[6],
                                                     name_prefix="cocolo-test-")
     launcher = container_launch.ContainerLauncher(runtime, journal, config)
@@ -683,6 +689,7 @@ class RealContainerLaunchTests(unittest.TestCase):
         from linux_limits_check import pinned_local_image
         global REAL_IMAGE
         REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
+        cls.review = real_probe.review(cls, cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)  # S20: test-only reviewed recipe
         cls.folder = os.path.realpath(tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP))
         cls.seccomp = os.path.join(cls.folder, 'seccomp.json')
         Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
@@ -712,7 +719,8 @@ class RealContainerLaunchTests(unittest.TestCase):
                 self.podman('rm', '--force', '--time=0', name)
 
     def launcher(self):
-        runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=cr.SubprocessPodman(REAL_PODMAN))
+        runtime = cr.ContainerRuntime(self.project, name_prefix='cocolo-test-', runner=real_probe.runner(REAL_PODMAN),
+                                      **real_probe.options(self.review))
         self.journal = LaunchJournal(self.directory)
         self.addCleanup(self.journal.release)
         config = container_launch.ContainerLaunchConfig(image=REAL_IMAGE, seccomp_profile=self.seccomp,
@@ -766,7 +774,8 @@ class RealContainerLaunchTests(unittest.TestCase):
         seconds = 4
         service = subprocess.Popen(
             [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
-             REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(seconds)],
+             REAL_PODMAN, REAL_IMAGE, self.seccomp, self.workspace, str(seconds), str(REPOSITORY_ROOT),
+             json.dumps(self.review)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         try:
             line = service.stdout.readline().decode()

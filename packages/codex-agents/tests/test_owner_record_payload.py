@@ -45,6 +45,11 @@ class MetadataImportsOnly:
                 or (fullname.startswith('codex_agents.') and fullname not in allowed)):
             raise AssertionError('unexpected persistence/runtime import: ' + fullname)
 sys.meta_path.insert(0, MetadataImportsOnly())
+from pathlib import Path
+from codex_agents.contracts import bind_fixed_provider_view
+# As the sandboxed signature helper does (S17c PP-1): the fixed provider view is read once from the installed
+# configuration before any input and before the I/O guard below; the calculation itself stays I/O free.
+bind_fixed_provider_view(Path(sys.argv[1]) / 'config')
 from codex_agents.owner_record_payload import owner_record_payload
 vectors = json.load(sys.stdin)['vectors']
 def refuse_io(event, arguments):
