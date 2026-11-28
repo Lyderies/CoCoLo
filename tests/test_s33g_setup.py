@@ -31,3 +31,42 @@ class SetupClientRangeTests(unittest.TestCase):
         term = mock.Mock()
         Wizard.client_range_warnings(SimpleNamespace(t=term, owner_tool=lambda *a: SimpleNamespace(returncode=2, stdout=b'')))
         self.assertIn('unknown', term.list_add.call_args.args[1])
+
+    @requirements('S33G-M4')
+    def test_both_wizard_harnesses_intercept_ranges_and_guard_resolution(self):
+        import os
+        import ast
+        # Read the harness definitions without importing its machine preflight
+        # (which intentionally starts trusted Python at import time).
+        root = Path(__file__).parent
+        harness = ast.parse((root / 'wizard_direct_driver.py').read_text())
+        cls = next(n for n in harness.body if isinstance(n, ast.ClassDef) and n.name == 'DirectDriverMixin')
+        wrapper = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == '_wrapper')
+        namespace = {'os': os, 'Path': Path, 'TRUSTED_PY': '/fake/python'}
+        exec(compile(ast.Module(body=[wrapper], type_ignores=[]), '<wizard fake wrapper>', 'exec'), namespace)
+        source = (root / 'test_setup_sh.py').read_text()
+        assignment = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == 'CLIENT_TOOL' for t in n.targets))
+        CLIENT_TOOL = ast.literal_eval(assignment.value)
+        driver = SimpleNamespace()
+        driver.fakes = Path('/fake')
+        driver._log_launch = mock.Mock()
+        driver._process = mock.Mock(return_value=(0, b'{}', b''))
+        driver._real = mock.Mock(side_effect=AssertionError('real provider diagnostic escaped fake routing'))
+        with mock.patch.dict(os.environ, {'FAKE_CLIENT_DIRS': '/fake'}, clear=True):
+            namespace['_wrapper'](driver, ['/scripts/attest.py', 'client-ranges'])
+        self.assertIn('fake_client_tool.py', driver._process.call_args.args[0][4])
+        self.assertIn('attest.py client-ranges', source)
+        self.assertIn('real provider executable', CLIENT_TOOL)
+        # Execute the actual fake-tool guard with an intentionally escaped resolver.
+        import types
+        providers = types.SimpleNamespace(resolve_client=lambda *a, **k: ('/real/claude', 'a'*64))
+        module = types.SimpleNamespace(clone_module=lambda name: providers)
+        module.owner_tool = lambda args: providers.resolve_client('builtin.claude')
+        spec = types.SimpleNamespace(loader=types.SimpleNamespace(exec_module=lambda obj: None))
+        with mock.patch('importlib.util.spec_from_file_location', return_value=spec), \
+             mock.patch('importlib.util.module_from_spec', return_value=module), \
+             mock.patch.dict(os.environ, {'FAKE_CLIENT_DIRS': '/fake'}), \
+             mock.patch('sys.argv', ['fake_client_tool.py', '/scripts/attest.py', 'client-ranges']):
+            with self.assertRaisesRegex(AssertionError, 'real provider executable'):
+                exec(CLIENT_TOOL, {})

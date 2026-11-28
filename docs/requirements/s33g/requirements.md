@@ -14,3 +14,14 @@ Production launch prerequisites are retained: host-private scratch, no API keys 
 configuration, bounded output and production frame fences. Tests replace the process and scratch
 boundaries. A catalogue revision change invalidates recorded check passes. Conformance fixtures
 must enumerate the newly authorized read method while retaining every existing assertion.
+
+## Round 2 review sub-requirements (before regressions/code)
+- S33G-H1: Healthy subscription usage events stay in memory; real refusals and paid usage fail diagnostics.
+- S33G-M1: A schema or frame failure leaves unproved containment unknown and names the failing check.
+- S33G-M2: Owner records bind version, executable fingerprint and date; stale or insecure evidence never says Safe.
+- S33G-M3: Advisory containment is plainly unproved; successful checks can pass without banning a provider.
+- S33G-M4: Every wizard test client diagnostic uses guarded fake executables, including client-ranges.
+- S33G-L1: An exclusive minor boundary does not warn throughout a range confined to that minor.
+- S33G-L2: Unsupported versions require a patch, not an ineffective check-client rerun.
+- S33G-L4: Generic diagnostics use neutral workspace API and exclude the project from executable resolution.
+- S33G-L5: Invalid check-client deadlines produce a fixed error without a traceback.

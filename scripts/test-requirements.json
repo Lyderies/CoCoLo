@@ -7314,6 +7314,73 @@
   "source": "tests/requirements/s33g.json#S33G-CHECK",
   "statement": "Bounded adapter client checks report launch, result schema, containment and frames without guessing safety."
  },
+ "S33G-H1": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_recorded_healthy_subscription_stream_and_real_refusals"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-H1",
+  "statement": "Healthy subscription usage events stay in memory; real refusals and paid usage fail diagnostics."
+ },
+ "S33G-L1": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_single_minor_range_has_no_finite_top_and_bad_version_needs_patch"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L1",
+  "statement": "An exclusive minor boundary does not warn throughout a range confined to that minor."
+ },
+ "S33G-L2": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_single_minor_range_has_no_finite_top_and_bad_version_needs_patch"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L2",
+  "statement": "Unsupported versions require a patch, not an ineffective check-client rerun."
+ },
+ "S33G-L4": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_resolvers_exclude_project_and_workspace_api_is_neutral"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L4",
+  "statement": "Generic diagnostics use neutral workspace API and exclude the project from executable resolution."
+ },
+ "S33G-L5": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_cli_invalid_deadline_is_fixed_error"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L5",
+  "statement": "Invalid check-client deadlines produce a fixed error without a traceback."
+ },
+ "S33G-M1": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_schema_failure_is_not_a_containment_failure",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_valid_frames_are_independent_of_result_schema_failure"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M1",
+  "statement": "A schema or frame failure leaves unproved containment unknown and names the failing check."
+ },
+ "S33G-M2": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_clients_get_flags_bad_owner_proofs_without_running_provider",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_owner_record_directory_is_private_and_never_a_symlink",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_record_binds_binary_date_and_owner_permissions"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M2",
+  "statement": "Owner records bind version, executable fingerprint and date; stale or insecure evidence never says Safe."
+ },
+ "S33G-M3": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_advisory_containment_is_plain_and_can_be_ready",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_missing_containment_is_not_an_advisory_declaration"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M3",
+  "statement": "Advisory containment is plainly unproved; successful checks can pass without banning a provider."
+ },
+ "S33G-M4": {
+  "checks": [
+   "root:test_s33g_setup.SetupClientRangeTests.test_both_wizard_harnesses_intercept_ranges_and_guard_resolution"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M4",
+  "statement": "Every wizard test client diagnostic uses guarded fake executables, including client-ranges."
+ },
  "S33G-OWNER": {
   "checks": [
    "codex:tests.test_s33g_check_client.ClientCheckTests.test_cli_owner_gate_precedes_adapter_execution",

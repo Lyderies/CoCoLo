@@ -198,7 +198,7 @@ class DirectDriverMixin:
             return 2, b'{"ready": false, "error": "the Python interpreter cannot be trusted: x"}\n', b""
         if env.get("FAKE_RULE") and (matches("*cli.py host-command*") or matches("*cli.py install-codex-rule*")):
             return self._process([TRUSTED_PY, str(self.fakes / "fake_rule.py"), *args], env)
-        if env.get("FAKE_CLIENT_DIRS") and matches("*attest.py client-status *"):
+        if env.get("FAKE_CLIENT_DIRS") and (matches("*attest.py client-status *") or matches("*attest.py client-ranges")):
             return self._process([TRUSTED_PY, "-I", "-B", "-S", str(self.fakes / "fake_client_tool.py"), *args], env)
         if env.get('FAKE_TAKEOVER') and matches('*cli.py learning-update-takeover *'):
             self._append(self.base / 'register.log', joined)
