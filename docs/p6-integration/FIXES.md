@@ -301,9 +301,7 @@ test_bridge#5 (C4) remains pending an owner edit.
   transaction read under the same lock (`_texts`) and the journal's encodings (`_parts`, used only for the same data
   object); `_jsonl` keeps the lines a file already holds when the one-call encoding of the whole list equals the kept
   lines plus the new rows' encodings (a JSON array splits into its values in exactly one way), else encodes row by
-  row (a rolled log). Note on exactness: the one-call JSONL read and the kept-lines write are exact for files the
-  store writes (one value per line); a hand-crafted file whose JSON values span lines could be read differently
-  from the per-line read, which adds no capability (whoever can write the file can write any record).
+  row (a rolled log).
 - Seconds (19-unit concurrent native run): test_s36b_goal_log_bounds 13.24 (alone 9.6; was 31.1 in the full run,
   21.9 alone originally), test_orch_16_goal_caps 18.44, test_orch_16_goal_outbox 10.51, test_orch_16_goal 3.14,
   test_s36b_goal_records 4.41. The full-run figure for log_bounds is expected near 16-19 s (load factor ~1.5-2);
@@ -311,3 +309,12 @@ test_bridge#5 (C4) remains pending an owner edit.
 - Runs: test_health_ledger_fix, the five goal modules, s36a/d/e/f, goal_ledger, core_api_goal, s32 runner/records/
   runner_git, lifetime_cap_guard, root metadata: all green, budget_failures [], metadata_errors []. Requirements
   twice identical; ruff clean.
+
+## Decision 686: no change to what the goal store accepts
+
+The one-call JSON Lines read (decision 683) is removed: every line is parsed on its own with the depth-safe guard,
+exactly as on 780adfd2, and kept lines in the write path come only from texts the same transaction read that way.
+The caveat recorded above for 95888b99 no longer applies. Red first: tests.test_s36b_goal_records
+`test_a_json_value_spanning_lines_is_a_malformed_record_as_before` (a hand-written log.jsonl whose lines joined would
+parse: accepted on 95888b99, "ValueError not raised") -> green (load and log both refuse it; the file is untouched).
+Runs (decision 686): test_health_ledger_fix, the five goal modules, s36a/d/e/f, goal_ledger, core_api_goal, lifetime_cap_guard, root metadata (15 units): all green; test_s36b_goal_log_bounds 15.04 s in that run (per-line parse restored). Requirements twice identical; ruff clean.
