@@ -77,5 +77,10 @@
     "checks": [
       "root:test_setup_sh.SetupScriptTests.test_provider_routing_matches_the_router_validator"
     ]
+  },
+  "packages/codex-agents/native-package/.codex/orchestration/codex_agents/gate_hook.py": {
+    "checks": [
+      "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_hook_all_failure_paths_exit_blocking_two"
+    ]
   }
 }

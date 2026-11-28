@@ -15,3 +15,13 @@
 No other pre-existing assertion was changed or removed. The existing policy test
 module gains S18 tests; its `unittest.main()` guard moves below those new tests so
 standalone execution discovers them.
+
+
+## Round 2 (base a25d5ff1)
+
+No existing assertion changed or removed (old -> new: none). Two fixture setups
+were updated: the original Claude tool-list construction test supplies a synthetic
+no-sources validator result, never real-client evidence; the S17c fake write adapter
+now declares enabled readiness and its request helper supplies run/attempt bindings.
+Every original assertion remains byte-identical. The round-1 assertion change above
+is historical and was already committed in a25d5ff1.

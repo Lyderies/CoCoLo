@@ -71,6 +71,12 @@ class WriteAdapter(StubAdapter):
     """Write-capable transport; fake effects are observable, never OS effects."""
 
     modes = ("read-only", "contained-write")
+    write_transport_enabled = True
+
+    def gate_ready(self, *, run_id=None, attempt_id=None):
+        # Fixture-owned authority only: never launches a provider or OS effect.
+        return ((run_id is None or run_id == 'run-1')
+                and (attempt_id is None or attempt_id == 'attempt-1'))
 
     def __init__(self, provider_id):
         super().__init__(provider_id)
@@ -139,8 +145,9 @@ def configuration(providers=("claude", "codex", "stubprov")):
 
 
 def request(provider="stubprov", **changes):
+    binding = {'run_id': 'run-1', 'attempt_id': 'attempt-1'} if changes.get('mode') == 'contained-write' else {}
     return {"provider": provider, "model": MODEL_IDS.get(provider, "unknown-model"),
-            "effort": "high", "mode": "read-only", **changes}
+            "effort": "high", "mode": "read-only", **binding, **changes}
 
 
 def observation(**changes):
