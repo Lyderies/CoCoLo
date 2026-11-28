@@ -1,0 +1,41 @@
+# S24 round 3 green run (named modules, COCOLO_SKIP_REAL_PODMAN=1, 32 s wall):
+# parallel_tests.py --module codex:tests.test_test_receipt --module codex:tests.test_lifetime_cap_guard --module codex:tests.test_container_runtime --module codex:tests.test_patch_out --module root:test_generate_test_metadata
+{
+ "metadata_errors": [],
+ "requirement_failures": [],
+ "over_budget": [],
+ "budget_failures": [],
+ "units": 6,
+ "tests": {
+  "codex": 151,
+  "root": 4
+ },
+ "failed_units": [],
+ "slowest_units": [
+  [
+   "codex:tests.test_test_receipt",
+   20.0
+  ],
+  [
+   "codex:tests.test_patch_out",
+   7.8
+  ],
+  [
+   "root:test_generate_test_metadata",
+   6.6
+  ],
+  [
+   "codex:tests.test_container_runtime#0",
+   5.9
+  ],
+  [
+   "codex:tests.test_container_runtime#1",
+   5.0
+  ],
+  [
+   "codex:tests.test_lifetime_cap_guard",
+   1.0
+  ]
+ ],
+ "job_seconds": 46.253,
+}

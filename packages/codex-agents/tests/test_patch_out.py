@@ -556,7 +556,7 @@ class PatchOutTests(unittest.TestCase):
         raw = json.loads(self.good(self.extract(verifier_inputs=('Checks', 'checks', 'other'))).envelope)
         self.assertEqual('patch-child', raw['child_id'])
         self.assertEqual(list(self.ws.identity), raw['workspace_identity'])
-        self.assertEqual(hashlib.sha256(m._json(['checks', 'other'])).hexdigest(), raw['verifier_inputs_digest'])
+        self.assertEqual(hashlib.sha256(m._json([['checks'], ['other']])).hexdigest(), raw['verifier_inputs_digest'])
         self.assertEqual(hashlib.sha256(m._json([])).hexdigest(), raw['allowlist_digest'])
         with mock.patch.object(m, 'OWNER_EXECUTABLE_ALLOWLIST', frozenset({'z', 'a'})):
             changed = json.loads(self.good(self.extract(verifier_inputs=('other', 'CHECKS'))).envelope)

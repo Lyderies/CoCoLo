@@ -24,3 +24,18 @@ No existing assertion was changed or removed (`git diff -U0` of `tests/test_test
   `test_receipt_not_valid_for_other_candidate_or_command`'s digest assertion holds; `output_sha256` now hashes
   the complete stdout (equal to round 1 for outputs under 1 MiB) and `output_bytes` stays the window size, so
   the round-1 `output_bytes == MAX_OUTPUT_BYTES` assertion holds; full sizes are in `output_size`/`stderr_size`.
+
+## Round 3 (Codex confirm review fixes)
+
+ONE existing assertion changed (S23, required by S24-2c, ordered by the primary in decision 509):
+
+- `tests/test_patch_out.py::PatchOutTests.test_envelope_binds_child_workspace_verifier_and_policy` (S23-8a)
+  old: `self.assertEqual(hashlib.sha256(m._json(['checks', 'other'])).hexdigest(), raw['verifier_inputs_digest'])`
+  new: `self.assertEqual(hashlib.sha256(m._json([['checks'], ['other']])).hexdigest(), raw['verifier_inputs_digest'])`
+  Reason: the digest used joined strings, so `('a／b',)` (U+FF0F, NFKC-folds to '/') and `('a/b',)` hashed alike
+  while excluding different paths; each prefix is now a JSON array of its components. The assertion still pins
+  the exact normalised, sorted, de-duplicated set; only its serialisation changed. Its other assertions are
+  unchanged (same-set-same-digest, empty-set differs).
+
+Fixture-only: `ReceiptPodman` gains `capture(args, timeout, limit)` (raw bytes, cut at limit + 1) because
+`container_logs` now reads raw bytes through the runner's `capture`; `logs_result` may hold bytes.
