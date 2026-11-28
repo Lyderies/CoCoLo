@@ -1,0 +1,39 @@
+# Round 4 red on 0fee8f46 (reviewer's probes, new tests only)
+======================================================================
+ERROR: test_an_answer_outside_the_contract_keeps_the_row (tests.test_s36e_goal_runner.Round4Ledger.test_an_answer_outside_the_contract_keeps_the_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36e/packages/codex-agents/tests/test_s36e_goal_runner.py", line 910, in test_an_answer_outside_the_contract_keeps_the_row
+    r.attach_goal(self.engine, ledger_writer=writer)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Runner.attach_goal() got an unexpected keyword argument 'ledger_writer'
+======================================================================
+ERROR: test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows (tests.test_s36e_goal_runner.Round4Ledger.test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36e/packages/codex-agents/tests/test_s36e_goal_runner.py", line 886, in test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows
+    r.attach_goal(self.engine, ledger_writer=writer)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Runner.attach_goal() got an unexpected keyword argument 'ledger_writer'
+======================================================================
+FAIL: test_approving_a_check_proposal_of_every_check_kind_adds_that_check (tests.test_s36e_goal_runner.Round4Changes.test_approving_a_check_proposal_of_every_check_kind_adds_that_check)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36e/packages/codex-agents/tests/test_s36e_goal_runner.py", line 924, in test_approving_a_check_proposal_of_every_check_kind_adds_that_check
+    self.assertEqual('applied', self.engine.answer(q, 'approve', by='owner'), kind)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'applied' != 'not_applied: no_change_recorded'
+- applied
++ not_applied: no_change_recorded
+ : review
+======================================================================
+FAIL: test_waiting_results_are_delivered_at_the_idle_tick_without_another_event (tests.test_s36e_goal_runner.Round4Delivery.test_waiting_results_are_delivered_at_the_idle_tick_without_another_event)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36e/packages/codex-agents/tests/test_s36e_goal_runner.py", line 948, in test_waiting_results_are_delivered_at_the_idle_tick_without_another_event
+    self.assertIn(u + ' done mechanical', told)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'U-3 done mechanical' not found in 'Goal G-1: 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\nNew results (quoted data from childr
+----------------------------------------------------------------------
+Ran 50 tests in 0.691s
+FAILED (failures=2, errors=2)

@@ -25,6 +25,7 @@ DECIDED_COMMANDS_KEPT = 200      # performed goal command ids remembered, so a r
 MESSAGE_BYTES = 1500             # the one digest message (a UTF-8 byte bound is conservative for 1.5k tokens)
 RESULTS_SHARE = 800              # bytes of the message kept for new results, ahead of the step list
 NEWS_LINES_MAX = 200             # result lines waiting for a message; older ones are summarised as a count
+HEADER_BYTES = 300               # the goal line of a message, so results always keep their share
 CHILD_TEXT_MAX = 64              # characters of one child-controlled value (a commit) quoted in a message
 SAFE_TOKEN = re.compile(r'[0-9A-Za-z._/-]{1,64}')
 CHANGE_TEXT_MAX = 2000           # a proposed check's command or record, as the core bounds it
@@ -219,7 +220,10 @@ class GoalEngine:
         if kind == 'check':
             source = {'text': what, 'check_kind': proposal.get('check_kind', 'check'),
                       **{k: proposal[k] for k in ('command', 'record') if k in proposal}}
-            return {'kind': 'check', 'step': proposal.get('step'), **self._proposed_check(source)}
+            check = self._proposed_check(source)
+            # The change kind and the check kind are separate fields: a review/owner/record check is still a check change.
+            return {'kind': 'check', 'step': proposal.get('step'), 'text': check['text'], 'check_kind': check['kind'],
+                    **{k: check[k] for k in ('command', 'record') if k in check}}
         change = {'kind': 'step', 'title': what.strip()[:300]}
         if 'order' in proposal:
             if type(proposal['order']) is not int or not 0 <= proposal['order'] <= STEPS_MAX:
@@ -323,7 +327,8 @@ class GoalEngine:
         if (len(step['checks']) >= self.store._cap('step_checks', STEP_CHECKS_MAX)
                 or len(data['goal']['checks']) >= self.store._cap('checks', CHECKS_MAX)):
             raise GoalRefused('too_many_checks')
-        step['checks'].append(self._new_check(data, change))
+        step['checks'].append(self._new_check(data, {'text': change['text'], 'kind': change['check_kind'],
+                                                      **{k: change[k] for k in ('command', 'record') if k in change}}))
         if step['state'] == 'DONE':          # a DONE step always has evidence for every check (GL-11)
             step.update(state='TODO', pct=0)
         self.store._log(data, 'approved change: new check for ' + step['id'], step['id'])
@@ -950,7 +955,8 @@ class GoalEngine:
         (child-controlled text under a quoted-data label), what started, a step to split, then the steps that fit."""
         data = self.store.load()
         goal = data['goal']
-        lines = ['Goal %s: %s' % (goal['id'], goal['text'][:300])] if goal else []
+        head = ('Goal %s: %s' % (goal['id'], goal['text'][:300])).encode()[:HEADER_BYTES].decode('utf-8', errors='ignore')
+        lines = [head] if goal else []
         room = MESSAGE_BYTES - sum(len(x.encode()) + 1 for x in lines)
 
         def take(line, limit):
@@ -999,6 +1005,8 @@ class GoalEngine:
         due = any((u.get('state') == 'queued' and u.get('retry_at', 0) and now >= u['retry_at'])
                   for u in snapshot['units'])
         due = due or any(s.get('analysis_retry_at') is not None and now >= s['analysis_retry_at'] for s in snapshot['steps'])
+        # Results a message could not carry yet go out at the next tick, without waiting for another event (S36E-9).
+        due = due or bool(self._news and goal['state'] == 'running')
         busy = (goal.get('stop_requested') or any(u.get('state') in (*ACTIVE, 'queued') for u in snapshot['units'])
                 or any(s['blocks'] for s in snapshot['steps']))
         if not due and busy and now >= self._next_sweep:

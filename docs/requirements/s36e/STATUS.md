@@ -1,4 +1,19 @@
-# S36e round 3 - COMPLETE on feat/s36e-goal-runner (Claude Opus 5.5 high), after round 2 268b1f3a
+# S36e round 4 - COMPLETE on feat/s36e-goal-runner (Claude Opus 5.5 high), after round 3 0fee8f46
+
+2026-11-29, Codex confirm NOT-READY (reviews/040-s36e-build/RESULT-codex-confirm.md) and decision 612. Red: red-round4.txt.
+- HIGH check kind overwrote the change kind -> S36E-5: the change keeps `kind: "check"` and `check_kind`; approving a
+  check, review, owner, record or live check adds it (Round4Changes).
+- HIGH ledger wire mismatch -> S36E-13: `Runner.attach_goal(engine, ledger_writer=...)` wraps an injected writer with
+  S36f's `GoalLedgerWriter.write(record)` contract (`GoalLedgerDelivery(writer)`); no request, authentication or
+  record-id memory in the runner (Round4Ledger x2; two round-2 tests withdrawn, mapped in assertions.md).
+  Production wiring: `attach_goal(engine, ledger_writer=GoalLedgerWriter(CollectorClient(socket), project_root))`.
+- MED results waiting after a message -> S36E-9: a pending result line makes the idle tick due, and the goal line of a
+  message is bounded to 300 bytes so results keep their share (Round4Delivery: the reviewer's 300-emoji case).
+Run: validation-round4.log.
+
+---
+
+# Round 3 - COMPLETE (commit 0fee8f46), after round 2 268b1f3a
 
 2026-11-29, decision 604: (1) GL-22 reading confirmed; Round3Recurring proves one retry cycle -> no GL-6, a second
 cycle with the same code within 14 days -> step 0. (2) GL13 255k flake root-caused and fixed in the fake (fresh

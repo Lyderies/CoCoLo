@@ -1123,7 +1123,8 @@
    "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_message_is_one_bounded_digest_and_names_each_result_once",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_step_to_split_is_named_on_approval_and_session_start",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_child_text_in_the_message_is_labelled_quoted_data_and_bounded",
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_results_keep_their_share_of_the_message_and_wait_until_delivered"
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_results_keep_their_share_of_the_message_and_wait_until_delivered",
+   "codex:tests.test_s36e_goal_runner.Round4Delivery.test_waiting_results_are_delivered_at_the_idle_tick_without_another_event"
   ],
   "source": "tests/requirements/s36a.json#GL-14",
   "statement": "Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."
@@ -1172,7 +1173,8 @@
    "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_step_proposal_adds_the_step_and_declining_changes_nothing",
    "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_the_runner_shows_goal_questions_as_decisions_and_relays_the_owners_answer",
    "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_crash_between_applying_and_closing_the_row_never_duplicates_the_unit",
-   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_proposal_is_applied_once_by_its_id"
+   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_proposal_is_applied_once_by_its_id",
+   "codex:tests.test_s36e_goal_runner.Round4Changes.test_approving_a_check_proposal_of_every_check_kind_adds_that_check"
   ],
   "source": "tests/requirements/s36a.json#GL-17",
   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
@@ -1278,7 +1280,8 @@
  },
  "GL-20": {
   "checks": [
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id"
+   "codex:tests.test_s36e_goal_runner.Round4Ledger.test_an_answer_outside_the_contract_keeps_the_row",
+   "codex:tests.test_s36e_goal_runner.Round4Ledger.test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows"
   ],
   "source": "tests/requirements/s36a.json#GL-20",
   "statement": "Ledger copy without a schema change. Test: goal, goal_evidence, goal_decision ingest into `records` with links; schema stays 15; a ledger refusal goes to the outbox and drains later."
@@ -7803,11 +7806,11 @@
  },
  "S36E-13": {
   "checks": [
-   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_delivered_record_ids_are_remembered_within_a_bound",
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id"
+   "codex:tests.test_s36e_goal_runner.Round4Ledger.test_an_answer_outside_the_contract_keeps_the_row",
+   "codex:tests.test_s36e_goal_runner.Round4Ledger.test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows"
   ],
   "source": "tests/requirements/s36e.json#S36E-13",
-  "statement": "The runner's goal ledger delivery sends each outbox row through the ledger ingestion entry (ingest_goal_record) for its project; stored, duplicate and summary answers are done, rejected is dropped, a raised refusal keeps the row; a record id already delivered is not sent again."
+  "statement": "The runner's goal ledger delivery (decision 612) calls an injected writer with S36f's GoalLedgerWriter contract, write(record) -> {state} or raises, and never builds the request or its authentication: stored, duplicate and summary are done, rejected is dropped with a log line, and a raised refusal or an answer outside the contract keeps the row queued; record_id dedupe stays on the collector side."
  },
  "S36E-14": {
   "checks": [
@@ -7860,7 +7863,8 @@
    "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
    "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_check_proposal_adds_the_executable_check",
    "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_step_proposal_adds_the_step_and_declining_changes_nothing",
-   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_the_runner_shows_goal_questions_as_decisions_and_relays_the_owners_answer"
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_the_runner_shows_goal_questions_as_decisions_and_relays_the_owners_answer",
+   "codex:tests.test_s36e_goal_runner.Round4Changes.test_approving_a_check_proposal_of_every_check_kind_adds_that_check"
   ],
   "source": "tests/requirements/s36e.json#S36E-5",
   "statement": "Approving a goal_change question applies the proposed check or step with its executable parameters (check kind, command, record, order, tags, checks) in the same commit as the answer; declining applies nothing. The runner shows open goal questions as decisions and relays the owner's answer to the engine."
@@ -7896,10 +7900,11 @@
  "S36E-9": {
   "checks": [
    "codex:tests.test_s36e_goal_runner.Round2Bounds.test_waiting_result_lines_are_capped_and_the_rest_counted",
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_results_keep_their_share_of_the_message_and_wait_until_delivered"
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_results_keep_their_share_of_the_message_and_wait_until_delivered",
+   "codex:tests.test_s36e_goal_runner.Round4Delivery.test_waiting_results_are_delivered_at_the_idle_tick_without_another_event"
   ],
   "source": "tests/requirements/s36e.json#S36E-9",
-  "statement": "The digest message gives new results their own share of the 1.5k-token budget, ahead of the step list, and a result line leaves the queue only once a message carrying it was handed to the session."
+  "statement": "The digest message gives new results their own share of the 1.5k-token budget, ahead of the step list, and a result line leaves the queue only once a message carrying it was handed to the session. Result lines a message could not carry go out at the next idle tick without another event."
  },
  "S44A-1": {
   "checks": [

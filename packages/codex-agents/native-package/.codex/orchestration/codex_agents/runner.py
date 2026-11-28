@@ -61,7 +61,6 @@ COMMAND_TRIES = 3                      # a command whose handler keeps failing i
 GOAL_TICK_SECONDS = 60                 # the goal loop's idle heartbeat (GL-14): no session turn of its own
 GOAL_PROPOSALS_PER_PASS = 25           # open proposals applied per loop pass; the rest wait for the next pass
 GOAL_DECISIONS_READ_MAX = 1 << 20      # bytes of decisions.jsonl read per goal pass (the newest part if larger)
-GOAL_LEDGER_SENT_KEPT = 1000           # goal ledger record ids remembered as delivered (the ledger dedupes too)
 GOAL_COMMAND_EVENTS = {"goal.create": "goal_approved", "goal.import": "goal_imported", "goal.approve": "goal_approved", "goal.resume": "goal_resumed", "goal.update": "goal_updated",
                        "goal.pause": "goal_paused", "goal.stop": "goal_stopped"}
 CMD_LINE_MAX = orch_intake.LINE_MAX
@@ -159,31 +158,26 @@ class Session:
 
 
 class GoalLedgerDelivery:
-    """The goal engine's `ledger` (GL-20, decision 599): each outbox row goes to the ledger ingestion entry
-    `ingest_goal_record(project_id, record)` (the learning ledger's, or a collector client carrying it). Its answers
-    `stored`, `duplicate` and `summary` are done and `rejected` is dropped (the engine removes the row either way); a
-    raised refusal, or no usable answer, propagates so the engine keeps the row for the next drain. A record id this
-    process already delivered is not sent again; the ledger dedupes a resend on record_id as well."""
+    """The goal engine's `ledger` (GL-20, decision 612) over an injected writer with S36f's GoalLedgerWriter contract:
+    `write(record)` returns the collector's answer with `state` stored, duplicate, summary or rejected, or raises.
+    The runner never builds the request or its authentication (both live in the writer) and keeps no record ids:
+    the collector dedupes on record_id. stored, duplicate and summary are done and rejected is dropped (the engine
+    removes the row either way); a raised refusal, or an answer outside the contract, propagates so the engine keeps
+    the row queued for a later iteration."""
 
     DONE = ("stored", "duplicate", "summary")
 
-    def __init__(self, ledger, project_id):
-        self.ledger, self.project_id = ledger, project_id
-        self._sent = {}
+    def __init__(self, writer):
+        self.writer = writer
 
     def write(self, record):
-        rid = record.get("record_id") if isinstance(record, dict) else None
-        if isinstance(rid, str) and rid in self._sent:
-            return {"state": "duplicate", "ok": True}
-        receipt = self.ledger.ingest_goal_record(self.project_id, record)
+        receipt = self.writer.write(record)
         state = receipt.get("state") if isinstance(receipt, dict) else None
-        if state not in (*self.DONE, "rejected"):
-            raise ValueError("the ledger gave no usable answer for a goal record")
-        if isinstance(rid, str):
-            self._sent[rid] = state
-            while len(self._sent) > GOAL_LEDGER_SENT_KEPT:
-                del self._sent[next(iter(self._sent))]
-        return {"state": state, "ok": True} if state in self.DONE else {"state": "rejected"}
+        if state in self.DONE:
+            return {"state": state, "ok": True}
+        if state == "rejected":
+            return {"state": "rejected"}
+        raise ValueError("the goal ledger writer gave no usable answer")
 
 
 class Runner:
@@ -684,11 +678,15 @@ class Runner:
                 s.ctx // 1000, p["alert_no_safe_point_s"]))
 
     # ---- goal loop (S36e; GL-13, GL-14, GL-17, GL-23) ----------------------------------------
-    def attach_goal(self, engine):
+    def attach_goal(self, engine, ledger_writer=None):
         """The goal engine's iteration end is a phase boundary: a soft hand-off waits for it (GL-13). The engine is the
-        only writer of the goal records; the runner delivers events to it and its digest to the session."""
+        only writer of the goal records; the runner delivers events to it and its digest to the session. With
+        `ledger_writer` (S36f's GoalLedgerWriter, or any object with its write(record) contract) the engine's ledger
+        outbox drains through it (decision 612)."""
         self.goal = engine
         engine.boundary = self._goal_boundary
+        if ledger_writer is not None:
+            engine.ledger = GoalLedgerDelivery(ledger_writer)
 
     def goal_digest(self):
         if self.goal is None:
