@@ -112,6 +112,36 @@ waits, isolation and one READY handshake (listed in "Test edits").
   descriptor number). Run the module through the spy beside the next full run to capture it. No fix was made
   without a cause.
 
+## F5 codex:tests.test_orch_16_goal GL13Handoff.test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end
+
+Merged int/p6-runahead 660eaeb0 into this branch first (fast-forward).
+
+- Reported (/private/tmp/ptkkybjhp7/4.log): `'Fresh orchestrator session, context was 205k; nothing lost' not found
+  in '!! The goal loop hit a problem (FileNotFoundError) ...'`. The fixer read it as a goal store race between the
+  test thread and the runner thread.
+- Goal store race? No. Every GoalStore read and write (`load`, `transaction`, `recover`) runs under
+  `runner_records.locked(root)`, an flock on a descriptor of its own per call. That excludes threads of one process
+  as well as processes, and nothing writes the store outside that lock. I captured the alert's traceback (spy on
+  Runner.alert): the FileNotFoundError is not in the goal store. It is `Runner._goal_decisions` ->
+  `os.open(self.core.dir)` on `<proj>/.orch/records`, which does not exist yet in this fixture. The fixture puts its
+  GoalStore at `<tmp>/goal`, outside the records folder. In the product the goal folder is `records/goal`
+  (core_api `_goal_directory`, and the S36e RunnerGoalBase fixture), so the records folder exists. The error shows
+  up as an alert in every run, passing or failing, and the runner retries the step. That alert is not the failure,
+  and there is no product defect.
+- Root cause of the failure (TEST, timing): `Runner.start_next` calls `begin_session(...)` and only then prints the
+  hand-off line (`display.on_status("Fresh orchestrator session ...")`). The fake agent logs its `start` event before
+  it logs the new session's first `user` message. The test waited for `len(starts()) == 2` and then immediately read
+  `self.shown` and `users()[-1]`. If the runner thread loses the CPU between those steps (load), the line is not
+  printed yet, and `users()[-1]` may still be the old session's last message.
+- Reproduction: unmodified test, 25 runs under the synthetic load: 6/25 red with the logged assertion. Forced
+  interleaving (begin_session returns, then the runner thread sleeps 0.5 s before printing): 3/3 red with the same
+  assertion.
+- Fix (TEST, waits): after `starts() == 2`, wait until the fake has logged a message after its second start AND the
+  hand-off line is shown. Then the unchanged checks run on the new session's first message (new helper
+  `new_session_users()`: messages logged after the second start) and on `self.shown`.
+- 10x evidence under load: GL13Handoff (2 tests) 10/10 and the forced-interleaving reproduction 10/10 (33 s). The
+  205k test 25/25 under load (before: 6/25 red). Module runs: see the proof table.
+
 ## Runner check (scripts/parallel_tests.py)
 
 - Every unit gets its own TMPDIR (`<base>/<counter>`), HYPOTHESIS_STORAGE_DIRECTORY and COCOLO_E2E_REGISTRY, and its
@@ -121,7 +151,8 @@ waits, isolation and one READY handshake (listed in "Test edits").
   them use mkdtemp or TemporaryDirectory names. No fixed shared name was found that a test writes or binds.
 - No shared runner cause for F1-F3: each is a race inside one test process (F1, F3), or inside one test folder
   with a process the fixture itself started (F2).
-- Seen once during the proof runs: 2 runner invocations ended with `metadata_errors ['runner interrupted:
+- Seen during the proof runs (most likely my own harness: `timeout N` around the runner; the same record shape came
+  back with exit 124 in the F5 runs, where pre-test overhead plus slowed fragments passed the limit under load): 2 runner invocations ended with `metadata_errors ['runner interrupted:
   SystemExit']` (the runner got SIGTERM about 26 s in). No test result was recorded and nothing failed. It did
   not recur in 12 later runs, including 2 runs beside the install fixture, which was running at the time. The
   sender was not identified, so those two runs are excluded from the counts.
@@ -138,6 +169,11 @@ waits, isolation and one READY handshake (listed in "Test edits").
    on, and `status` is that reply. The checks are unchanged: one stop_failed entry, reason cancel_requested,
    attention line, slot held, released after the retried stop.
 3. tests/test_install.py GIT_ENV: adds GIT_CONFIG_COUNT/KEY/VALUE for gc.auto=0 and maintenance.auto=false.
+4. packages/codex-agents/tests/test_orch_16_goal.py GL13 205k: old `first_of_new = users()[-1]` read right after
+   `starts() == 2` -> new: `wait_for(new_session_users() and line in shown)`, then `first_of_new =
+   new_session_users()[0]`, the first message the new session received, which is what "the resume message" names.
+   The assertIn checks (G-1, One, the hand-off line), the request count, the running child and the empty questions
+   are unchanged.
 
 ## Proof runs (after the fix)
 
@@ -151,6 +187,8 @@ All under the synthetic load above. Every runner run reported `metadata_errors: 
 | F3 | `parallel_tests.py --jobs 2 --module codex:tests.test_hold_lifecycle` | 10/10 green, exit 0 (23-36 s each) |
 | F3 | forced-interleaving reproduction | 10/10 green (123 s) (before: 2/2 red) |
 | F4 | `diag_r8b_all` whole module (111 tests) | 5/5 green: not reproduced, no fix |
+| F5 | `$PY -B -m unittest tests.test_orch_16_goal.GL13Handoff` + the forced-interleaving reproduction, 10 rounds | 10/10 + 10/10 green (33 s); the 205k test alone 25/25 (before: 6/25 red) |
+| F5 | `parallel_tests.py --jobs 4 --module codex:tests.test_orch_16_goal` | 4 runs under load (12- and 24-CPU loads): all `failed_units: []`; exit 1 only from the module's 60 s budget (68-123 s under load); 6 more runs green after the load ended (37-41 s, exit 0); 4 runs killed by my own `timeout 120` while a slow, still-running fragment was in progress (exit 124, no result) |
 
 `~/Code/temp/cocolo-lintvenv/bin/ruff check .`: all checks passed. No test module, requirement ID or registry row was
 added, so no registry change was needed.
