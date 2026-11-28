@@ -3422,6 +3422,7 @@
  "codex:tests.test_s32_runner_records": 2.0,
  "codex:tests.test_s32_runner_socket": 5.0,
  "codex:tests.test_s32_runner_usage": 1.0,
+ "codex:tests.test_s34_priority_drift": 1.0,
  "codex:tests.test_s32_round2": 6.0,
  "codex:tests.test_s32_round3": 1.0,
  "codex:tests.test_s32_round4": 1.0

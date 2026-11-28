@@ -572,6 +572,7 @@
  "codex:tests.test_s32_runner_records": "integration",
  "codex:tests.test_s32_runner_socket": "integration",
  "codex:tests.test_s32_runner_usage": "integration",
+ "codex:tests.test_s34_priority_drift": "integration",
  "codex:tests.test_s32_round2": "integration",
  "codex:tests.test_s32_round3": "integration",
  "codex:tests.test_s32_round4": "integration"
