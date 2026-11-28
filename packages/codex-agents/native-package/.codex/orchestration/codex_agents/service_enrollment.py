@@ -181,6 +181,89 @@ def collector_owner_preamble(state, message, subject):
     return enrollment_preamble(_read_key(key_path), 'account', OWNER_CLIENT, 1, message, proofs, subject=subject)
 
 
+# S36F-WIRE-AUTH (S36f round 3): the goal runner's ledger delivery identity, one key per active project, the wake
+# key's pattern (E2a-5) with its own files, registry and proof folder, so no other credential (a host, account, owner
+# or wake key) can stand in for it. The collector issues a fresh key per active project at its start and keeps a valid
+# one at registration; its verifier knows the keys only in memory, each bound to the project id it was issued for, so
+# the project a request acts for is the verifier's, never the request's. Like every enrollment here it needs a proof
+# written in the owner-only proof folder: a sandboxed child that can only READ the state root cannot deliver.
+GOAL_DELIVERY_ROLE = 'project'
+
+
+def goal_capability_path(state, project_root):
+    if type(state) is not CollectorPaths or project_root is None:
+        raise EnrollmentError('enrollment_invalid')
+    try:
+        root = _canonical_project_root(Path(project_root))
+        return state.root / 'client-runtimes' / (keyed_digest(state.digest_key(), str(root)) + '.goal.cap')
+    except (StateError, OSError, ValueError):
+        raise EnrollmentError('enrollment_unavailable') from None
+
+
+def collector_goal_proofs(state):
+    if type(state) is not CollectorPaths:
+        raise EnrollmentError('enrollment_invalid')
+    return state.root / 'collector-goal' / 'proofs'
+
+
+_GOAL_KEYS = {}
+
+
+def goal_keys(state):
+    """The process's goal delivery keys for this state root (in memory; never read back from disk)."""
+    if type(state) is not CollectorPaths:
+        raise EnrollmentError('enrollment_invalid')
+    with _WAKE_KEYS_LOCK:
+        return _GOAL_KEYS.setdefault(str(state.root), WakeKeys())
+
+
+def goal_subject(project_root):
+    """The canonical root string a goal delivery preamble names (and its request carries)."""
+    try:
+        return str(_canonical_project_root(Path(project_root)))
+    except (StateError, OSError, ValueError):
+        raise EnrollmentError('enrollment_unavailable') from None
+
+
+def issue_goal_capability(state, project_root, project_id):
+    """Collector side: a fresh goal delivery key for this project; the verifier learns it bound to project_id."""
+    key = _issue_key(goal_capability_path(state, project_root))
+    goal_keys(state).remember(goal_subject(project_root), project_id, key)
+    return key
+
+
+def keep_goal_capability(state, project_root, project_id):
+    """Collector side at registration: a valid key is kept (no file changes), a missing or invalid one is issued."""
+    try:
+        key = _read_key(goal_capability_path(state, project_root))
+    except EnrollmentError:
+        return issue_goal_capability(state, project_root, project_id)
+    goal_keys(state).remember(goal_subject(project_root), project_id, key)
+    return key
+
+
+def issue_collector_goal_verifier(state):
+    """Collector side: an empty proof folder and the verifier for this collector's life. Its own key is random and
+    never written, so only a project's goal key can sign an accepted preamble."""
+    proofs = collector_goal_proofs(state)
+    try:
+        proofs.parent.mkdir(mode=0o700, exist_ok=True)
+        _assert_no_symlink_components(proofs.parent)
+        _check_owner_mode(proofs.parent, directory=True)
+    except (StateError, OSError):
+        raise EnrollmentError('enrollment_unavailable') from None
+    prepare_proof_directory(proofs)
+    return EnrollmentVerifier(secrets.token_bytes(KEY_BYTES), GOAL_DELIVERY_ROLE, 1, proofs,
+                              subject_keys=goal_keys(state).lookup)
+
+
+def goal_delivery_preamble(state, project_root, host_client, message):
+    """Runner side: the preamble for one `ingest_goal` request (`message`: its canonical bytes) under this project's
+    goal key. Needs write access to the state root (the proof); `host_client` is the runner's host class."""
+    return enrollment_preamble(_read_key(goal_capability_path(state, project_root)), GOAL_DELIVERY_ROLE, host_client,
+                               1, message, collector_goal_proofs(state), subject=goal_subject(project_root))
+
+
 def read_wake_capability(state, project_root):
     return _read_key(wake_capability_path(state, project_root))
 

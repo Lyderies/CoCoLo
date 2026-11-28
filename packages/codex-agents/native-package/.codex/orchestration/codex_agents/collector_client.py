@@ -163,6 +163,25 @@ def empty_ingestion_snapshot(*, registered: bool) -> dict[str, Any]:
 
 
 
+GOAL_RECEIPT_STATES = frozenset({"stored", "duplicate", "summary", "rejected"})
+
+
+class GoalLedgerWriter:
+    """S36F-WIRE: the goal engine's `ledger` adapter (GoalEngine(ledger=...)) over the collector op `ingest_goal`.
+
+    `write(record)` returns the receipt {"state": ...}: stored, duplicate and summary leave the outbox, rejected is
+    dropped with a log line (the engine's _deliver); any CollectorError (collector down, older runtime, project not
+    registered or not active, busy) propagates, so the engine keeps the row and retries at a later iteration."""
+
+    def __init__(self, client: "CollectorClient", project_root: Path, host_client: str) -> None:
+        self.client = client
+        self.project_root = Path(project_root)
+        self.host_client = host_client
+
+    def write(self, record: dict[str, Any]) -> dict[str, Any]:
+        return self.client.ingest_goal(self.project_root, record, self.host_client)
+
+
 class CollectorClient:
     """Bounded, fail-fast client used by hook and App Server adapters."""
 
@@ -228,6 +247,32 @@ class CollectorClient:
                 "record": record,
             }
         )
+
+    def ingest_goal(self, project_root: Path, record: dict[str, Any], host_client: str) -> dict[str, Any]:
+        """S36F-WIRE: deliver one goal ledger record (docs/requirements/s36f/WIRE.md). Returns {"state": stored |
+        duplicate | summary | rejected}; raises CollectorError (or a subclass) for a refusal that may pass.
+
+        S36F-WIRE-AUTH: signed as the project's goal runner (its goal delivery key, a proof in the collector's goal
+        proof folder; `host_client` is the runner's host class). A caller that cannot read the key or write the
+        proof gets CollectorError("operation_rejected") before anything is sent."""
+        from .collector_paths import CollectorPaths, StateError
+        from .service_enrollment import (
+            EnrollmentError, collector_goal_proofs, goal_delivery_preamble, goal_subject, withdraw_proof)
+        try:
+            paths = CollectorPaths(Path(self.socket_path).parent)
+            root = goal_subject(project_root)
+            body = {"op": "ingest_goal", "project_root": root, "record": record}
+            line = goal_delivery_preamble(paths, Path(root), host_client, canonical_json(body))
+        except (EnrollmentError, StateError, OSError, TypeError, ValueError):
+            raise CollectorError("the goal delivery credential is unavailable", code="operation_rejected") from None
+        try:
+            response = self._request({"protocol": COLLECTOR_PROTOCOL_VERSION, **body, "runner": line.decode("ascii")})
+        except CollectorTransportError:
+            withdraw_proof(collector_goal_proofs(paths), line)  # never delivered: leave no spendable proof behind
+            raise
+        if response.get("state") not in GOAL_RECEIPT_STATES:
+            raise CollectorError("collector response is invalid", code="response_invalid")
+        return {"state": response["state"]}
 
     def health(self, project_root: Path | None = None) -> dict[str, Any]:
         request: dict[str, Any] = {
