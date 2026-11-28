@@ -5414,6 +5414,7 @@
  },
  "S20-4a": {
   "checks": [
+   "codex:tests.test_s20_security.SecurityTests.test_agent_socket_prefixes_are_case_insensitive",
    "codex:tests.test_s20_security.SecurityTests.test_allow_roots_and_real_macos_linux_secret_locations",
    "codex:tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded",
    "codex:tests.test_s20_security.SecurityTests.test_missing_allow_root_and_foreign_login_state_refuse"
@@ -5788,6 +5789,77 @@
   ],
   "source": "tests/requirements/s23.json#S23-8a",
   "statement": "LOW-1/d463: canonical envelope binds child id, workspace device/inode, normalized verifier-input set digest and owner executable allow-list digest."
+ },
+ "S24-1": {
+  "checks": [
+   "codex:tests.test_test_receipt.OfflineContainerTests.test_container_is_offline_and_read_back",
+   "codex:tests.test_test_receipt.OfflineContainerTests.test_readback_mismatch_issues_no_receipt",
+   "codex:tests.test_test_receipt.OfflineContainerTests.test_unreviewed_image_refuses_before_podman"
+  ],
+  "source": "tests/requirements/s24.json#S24-1",
+  "statement": "W6: the test container is offline (--network=none read back with init and read-only root through the S20 start builder and reviewed pinned image); a mismatch refuses and issues no receipt."
+ },
+ "S24-2": {
+  "checks": [
+   "codex:tests.test_test_receipt.CandidateTests.test_candidate_mismatch_refused",
+   "codex:tests.test_test_receipt.CandidateTests.test_candidate_rebuilt_from_base_and_patch"
+  ],
+  "source": "tests/requirements/s24.json#S24-2",
+  "statement": "GA-9: the tested tree is rebuilt from the verified patch and trusted base snapshot and must match every sealed manifest entry; a different base refuses."
+ },
+ "S24-3": {
+  "checks": [
+   "codex:tests.test_test_receipt.VerifyFirstTests.test_nothing_runs_before_envelope_verified"
+  ],
+  "source": "tests/requirements/s24.json#S24-3",
+  "statement": "Nothing runs, is written or is stored before the S23 patch envelope is fully verified; any tampering is refused first."
+ },
+ "S24-4": {
+  "checks": [
+   "codex:tests.test_test_receipt.ReceiptBindingTests.test_receipt_not_valid_for_other_candidate_or_command",
+   "codex:tests.test_test_receipt.ReceiptBindingTests.test_tamper_each_field_refused"
+  ],
+  "source": "tests/requirements/s24.json#S24-4",
+  "statement": "The sealed receipt binds base, manifest, patch, envelope, command, image, offline read-back and exit/result digest; tampering with any field or reuse for another candidate or command refuses."
+ },
+ "S24-5": {
+  "checks": [
+   "codex:tests.test_test_receipt.WeakenedTestTests.test_added_tests_are_not_flagged",
+   "codex:tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged"
+  ],
+  "source": "tests/requirements/s24.json#S24-5",
+  "statement": "Weakened tests are flagged: deleted test files, added skips, removed assertions, changed test files, lower per-file or total test counts, no tests run; purely added tests are not flagged."
+ },
+ "S24-6": {
+  "checks": [
+   "codex:tests.test_test_receipt.ChangedBaseTests.test_changed_base_retests",
+   "codex:tests.test_test_receipt.ChangedBaseTests.test_same_inputs_reuse_receipt"
+  ],
+  "source": "tests/requirements/s24.json#S24-6",
+  "statement": "Choice 18 interim: a changed base retests; a receipt is reused only for identical inputs and never across a changed base."
+ },
+ "S24-7": {
+  "checks": [
+   "codex:tests.test_test_receipt.StoreTests.test_lifetime_cap_evicts_oldest_and_new_still_works",
+   "codex:tests.test_test_receipt.StoreTests.test_store_survives_restart_and_disk_tamper_refused",
+   "codex:tests.test_test_receipt.StoreTests.test_unsafe_store_refused"
+  ],
+  "source": "tests/requirements/s24.json#S24-7",
+  "statement": "Receipts are stored durably (atomic, owner-only, sealed, tamper-refused) under a lifetime cap that evicts the oldest so a run past the cap still works."
+ },
+ "S24-8": {
+  "checks": [
+   "codex:tests.test_test_receipt.PolicyTests.test_interim_policy_single_config_point"
+  ],
+  "source": "tests/requirements/s24.json#S24-8",
+  "statement": "Choices 14/18 sit behind one interim POLICY config point (committed tools only, retest on base change); extra mounts or network are refused; containers stay off."
+ },
+ "S24-9": {
+  "checks": [
+   "codex:tests.test_test_receipt.PolicyTests.test_ships_and_import_is_inert"
+  ],
+  "source": "tests/requirements/s24.json#S24-9",
+  "statement": "The module ships in RUNTIME_FILES, is inert at import and never enables container_launch.SETTINGS."
  },
  "S29a-1": {
   "checks": [
