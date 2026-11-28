@@ -2,7 +2,11 @@
 import re
 import shlex
 
-_BARE = re.compile(r"(?:bash |\./)?setup\.sh --update(?! ['\"/~])")
+_WORD = r"""(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"]+)+"""
+# A command that already names a project consumes its whole shell word (so text inside the quotes is never
+# looked at), as does any shell-quoted word; only a bare command is rewritten (SUW-3d).
+_COMMAND = re.compile(r"(?P<quoted>(?<![^\s(])(?:'[^']*'|\"(?:[^\"\\]|\\.)*\")+)"
+                      r"|(?<![\w/.'\"-])(?:bash |\./)?setup\.sh --update(?P<named> (?=['\"/~])" + _WORD + ")?")
 
 
 def update_command(project_root) -> str:
@@ -14,7 +18,7 @@ def qualify(text, project_root):
     if not isinstance(text, str) or project_root is None:
         return text
     command = update_command(project_root)
-    return _BARE.sub(lambda match: command, text)
+    return _COMMAND.sub(lambda match: match.group(0) if match.group('quoted') or match.group('named') else command, text)
 
 
 def qualify_reply(value, project_root):

@@ -6428,6 +6428,13 @@
   "source": "tests/requirements/setup-update-warn.json#SUW-3c",
   "statement": "The status bytecode line (S13H-S9e) names the project path shell-quoted: Run ./setup.sh --update PROJECT_PATH."
  },
+ "SUW-3d": {
+  "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_quoted_project_path_text_is_never_rewritten"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-3d",
+  "statement": "Qualification never rewrites text inside an existing quoted argument; a command that already names the project is left unchanged."
+ },
  "SUW-4": {
   "checks": [
    "root:test_setup_update_suw_stopped.SetupUpdateTests.test_SUW_4_a_stopped_update_command_says_stopped_and_names_the_files",
