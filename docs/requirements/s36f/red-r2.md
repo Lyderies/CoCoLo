@@ -29,3 +29,13 @@ public runtime digest:
 - the same with `answered_by: "agent"` -> `{'ok': True, 'state': 'stored'}`.
 The round-3 tests (`GoalDeliveryAuthentication` x3, S36F-WIRE-AUTH) error on 23001319 with
 `AttributeError: 'CollectorServer' object has no attribute '_start_goal_delivery'` (no authenticated delivery exists).
+
+# Round 4: red on ab5dbd3c (integration regression)
+
+`install.py verify` refused "learning producer matrix does not match enforced authority" (validation.py:440;
+root:test_setup_wizard_direct_f, _j, _m). Cause: S36f added goal, goal_evidence, goal_decision to the lifecycle
+producer's rights in `learning_contracts.PRODUCER_AUTHORITY` but not to the shipped declaration
+`native-package/.codex/orchestration/config/learning-producers.json`, which the installer compares for equality.
+Red: `InstallerProducerMatrix.test_the_shipped_producer_matrix_matches_the_enforced_authority` (S36F-VOCAB) ->
+`[] != ['learning producer matrix does not match enforced authority']`. Fix: the declaration gains the same three
+types for `lifecycle` (additive; every other producer and type unchanged).
