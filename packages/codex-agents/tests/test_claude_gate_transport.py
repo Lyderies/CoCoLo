@@ -9,7 +9,8 @@ from tests.test_gate_server import NOW, edit, server
 from codex_agents.adapters.claude import ClaudeAdapter
 
 def payload(request=None):
-    return dict(request or edit(), hook_event_name='PreToolUse', session_id='session', tool_use_id='e')
+    return dict(request or edit(), hook_event_name='PreToolUse', session_id='session', tool_use_id='e',
+                permission_mode='dontAsk')
 
 class ClaudeGateTests(unittest.TestCase):
     __why_not_scenario__ = "Isolates the gate/transport boundary; admitted container write runs remain disabled pending S26/S28 and live owner proof."
@@ -101,8 +102,8 @@ class ClaudeGateTests(unittest.TestCase):
         script = ORCHESTRATION_ROOT / 'gate_hook.py'
         help_result = subprocess.run([sys.executable, '-I', '-B', '-S', str(script), '--help'],
                                      capture_output=True, timeout=5)
-        self.assertEqual(help_result.returncode, 0, help_result.stderr)
-        self.assertIn(b'usage:', help_result.stdout)
+        self.assertEqual(help_result.returncode, 2, help_result.stderr)
+        self.assertEqual(json.loads(help_result.stdout)['hookSpecificOutput']['permissionDecision'], 'deny')
         command = [sys.executable, '-I', '-B', '-S', str(script), '--socket', '/absent/gate.sock',
                    '--token-file', '/absent/token', '--run-id', 'run-1', '--attempt-id', 'attempt-1']
         result = subprocess.run(command, input=b'{}', capture_output=True, timeout=5)

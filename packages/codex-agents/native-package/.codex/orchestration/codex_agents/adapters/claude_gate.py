@@ -19,12 +19,13 @@ class ClaudeGateTransport:
         try:
             canonical(payload)
             fields = {'hook_event_name', 'session_id', 'tool_use_id', 'tool_name', 'tool_input', 'cwd'}
-            optional = {'transcript_path', 'permission_mode'}
+            optional = {'transcript_path'}
+            fields = fields | {'permission_mode'}
             if (not isinstance(payload, dict) or not fields <= payload.keys() or payload.keys() - fields - optional
                     or payload['hook_event_name'] != 'PreToolUse' or not identifier(payload['session_id'])
                     or not identifier(payload['tool_use_id'])
                     or ('transcript_path' in payload and not isinstance(payload['transcript_path'], str))
-                    or payload.get('permission_mode', 'dontAsk') != 'dontAsk'):
+                    or payload.get('permission_mode') != 'dontAsk'):
                 raise ValueError('invalid Claude pre-effect hook')
             request = {key: payload[key] for key in ('tool_name', 'tool_input', 'cwd')}
             ticket = self.server.authorize(payload['tool_use_id'], request, timeout=timeout)

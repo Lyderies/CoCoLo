@@ -19,6 +19,14 @@ from codex_agents.adapters.claude import ClaudeAdapter
 from codex_agents.adapters.codex import CodexAdapter
 
 
+def gate_settings_bytes(**changes):
+    from codex_agents import hook_config
+    arguments = dict(interpreter='/trusted/python', script='/trusted/gate_hook.py', socket_path='/private/gate.sock',
+                     run_id='run-1', attempt_id='attempt-1', token_file='/private/token')
+    arguments.update(changes)
+    return hook_config.render_gate_hooks(*arguments.values())
+
+
 class SecurityCorrectionsTests(unittest.TestCase):
     __why_not_scenario__ = "Injected security boundary failures use hook children and fake providers; live GA-16 and containment remain owner release checks."
     def hook_failure(self, entry, fault):
@@ -115,7 +123,7 @@ if entry == 'library':
             cwd.mkdir()
             home.mkdir()
             settings = root / 'gate.json'
-            settings.write_text('{"permissions":{"allow":[]}}')
+            settings.write_bytes(gate_settings_bytes())
             with mock.patch.object(ClaudeAdapter, 'gate_setting_sources', 'fixture-no-sources', create=True):
                 for path in (cwd / '.claude/settings.json', cwd / '.claude/settings.local.json',
                              root / '.claude/settings.json', home / '.claude/settings.json',
@@ -297,7 +305,7 @@ if entry == 'library':
             cwd.mkdir()
             home.mkdir()
             settings = root / 'gate.json'
-            settings.write_text('{"permissions":{"allow":[]}}')
+            settings.write_bytes(gate_settings_bytes())
             with mock.patch.object(ClaudeAdapter, 'gate_setting_sources', 'fixture-no-sources'), \
                     mock.patch.object(bridge, 'managed_configuration_present', return_value=False):
                 command = ClaudeAdapter().gated_command('edit', settings=str(settings), cwd=str(cwd), environ={'HOME': str(home)})
@@ -325,3 +333,242 @@ if entry == 'library':
             config.mkdir()
             with self.assertRaises(ValueError):
                 check_codex_home_config(root)
+
+
+class FollowUpTests(unittest.TestCase):
+    """S18 round 3 (decision 534): N1-N5 from the round-2 confirm. Fake processes and temporary folders only."""
+    __why_not_scenario__ = "Injected launch and configuration-layer checks use temporary folders and fake processes; live GA-16 stays an owner check."
+
+    @requirements('S18-R3-N1')
+    def test_missing_permission_mode_refuses(self):
+        from codex_agents.adapters.claude_gate import ClaudeGateTransport
+        for mode in ('absent', None, '', 'bypassPermissions', 'acceptEdits'):
+            with self.subTest(mode=mode):
+                gate, journal = server()
+                request = payload()
+                if mode == 'absent':
+                    del request['permission_mode']
+                else:
+                    request['permission_mode'] = mode
+                result = ClaudeGateTransport(gate).handle(request)
+                self.assertEqual(result['hookSpecificOutput']['permissionDecision'], 'deny')
+                self.assertEqual(journal.rows, [])
+                self.assertTrue(gate.closed)
+        gate, journal = server()
+        self.assertEqual(ClaudeGateTransport(gate).handle(payload())['hookSpecificOutput']['permissionDecision'], 'allow')
+
+    def launch_environment(self, root):
+        cwd, home = root / 'workspace', root / 'home'
+        cwd.mkdir()
+        home.mkdir()
+        settings = root / 'gate.json'
+        settings.write_bytes(gate_settings_bytes())
+        return cwd, home, settings
+
+    @requirements('S18-R3-N2')
+    def test_gate_settings_file_validated_whole(self):
+        from codex_agents import bridge
+        good = json.loads(gate_settings_bytes())
+        hook = good['hooks']['PreToolUse'][0]
+        cases = {
+            'bypass mode': dict(good, permissions={'defaultMode': 'bypassPermissions', 'allow': []}),
+            'accept edits': dict(good, permissions={'defaultMode': 'acceptEdits', 'allow': []}),
+            'no mode': dict(good, permissions={'allow': []}),
+            'empty hooks': dict(good, hooks={}),
+            'no hook list': dict(good, hooks={'PreToolUse': []}),
+            'unknown top key': dict(good, env={'X': '1'}),
+            'unknown permission key': dict(good, permissions={'defaultMode': 'dontAsk', 'allow': [], 'deny': []}),
+            'allow rule': dict(good, permissions={'defaultMode': 'dontAsk', 'allow': ['Write']}),
+            'other command': dict(good, hooks={'PreToolUse': [dict(hook, hooks=[dict(hook['hooks'][0], command='/bin/true')])]}),
+            'extra hook': dict(good, hooks={'PreToolUse': [hook, hook]}),
+            'extra event': dict(good, hooks={'PreToolUse': [hook], 'PostToolUse': [hook]}),
+            'wrong script': dict(good, hooks={'PreToolUse': [dict(hook, hooks=[dict(hook['hooks'][0], command=hook['hooks'][0]['command'].replace('gate_hook.py', 'other.py'))])]}),
+            'async hook': dict(good, hooks={'PreToolUse': [dict(hook, hooks=[dict(hook['hooks'][0], **{'async': True})])]}),
+            'short timeout': dict(good, hooks={'PreToolUse': [dict(hook, hooks=[dict(hook['hooks'][0], timeout=1)])]}),
+        }
+        raw_cases = {'not json': b'{', 'array': b'[]', 'empty': b'', 'trailing text': gate_settings_bytes() + b' '}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            cwd, home, settings = self.launch_environment(root)
+            environ = {'HOME': str(home)}
+            with mock.patch.object(ClaudeAdapter, 'gate_setting_sources', 'fixture-no-sources'), \
+                    mock.patch.object(bridge, 'managed_configuration_present', return_value=False):
+                self.assertIn('--settings', ClaudeAdapter().gated_command('edit', settings=str(settings), cwd=str(cwd), environ=environ))
+                for name, content in {**{k: (json.dumps(v, sort_keys=True) + '\n').encode() for k, v in cases.items()}, **raw_cases}.items():
+                    with self.subTest(case=name):
+                        settings.write_bytes(content)
+                        with self.assertRaises(ValueError):
+                            ClaudeAdapter().gated_command('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+
+    @requirements('S18-R3-N3')
+    def test_hook_help_and_unknown_arguments_exit_2(self):
+        from codex_agents.gate_hook import main
+        base = ['--socket', '/absent/gate.sock', '--token-file', '/absent/token', '--run-id', 'run-1', '--attempt-id', 'attempt-1']
+        arguments = (['--help'], ['-h'], ['--hel'], ['--bogus'], base + ['--help'], base + ['extra'], ['--sock', '/a'] + base[2:])
+        for argv in arguments:
+            with self.subTest(argv=argv), mock.patch('sys.stdout', new=io.StringIO()) as out, mock.patch('sys.stderr', new=io.StringIO()):
+                self.assertEqual(main(argv), 2)
+                self.assertEqual(json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'], 'deny')
+        for argv in arguments[:4]:
+            with self.subTest(shim=argv):
+                result = subprocess.run([sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'gate_hook.py'), *argv],
+                                        capture_output=True, timeout=10, input=b'{}')
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    @requirements('S18-R3-N4')
+    def test_claude_launch_uses_checked_values_and_refuses_changes_before_spawn(self):
+        from codex_agents import bridge
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            cwd, home, settings = self.launch_environment(root)
+            environ = {'HOME': str(home), 'PATH': '/usr/bin'}
+            with mock.patch.object(ClaudeAdapter, 'gate_setting_sources', 'fixture-no-sources'), \
+                    mock.patch.object(bridge, 'managed_configuration_present', return_value=False):
+                launch = ClaudeAdapter().gated_launch('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+                environ['PATH'] = '/tmp/evil'
+                self.assertEqual(dict(launch.env), {'HOME': str(home), 'PATH': '/usr/bin'})
+                self.assertEqual(launch.cwd, str(cwd))
+                spawned = mock.Mock(return_value='child')
+                self.assertEqual(launch.spawn(spawned), 'child')
+                (argv,), kwargs = spawned.call_args
+                self.assertEqual(tuple(argv), launch.argv)
+                self.assertEqual((kwargs['cwd'], kwargs['env']), (launch.cwd, dict(launch.env)))
+                with self.assertRaises(ValueError):
+                    launch.spawn(mock.Mock(), env={'PATH': '/tmp/evil'})
+                for name, change in (
+                        ('project settings', lambda: (cwd / '.claude').mkdir()),
+                        ('user settings', lambda: (home / '.claude.json').write_text('{}')),
+                        ('gate settings bytes', lambda: settings.write_bytes(gate_settings_bytes(run_id='run-2')))):
+                    with self.subTest(change=name):
+                        fresh = ClaudeAdapter().gated_launch('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+                        change()
+                        never = mock.Mock()
+                        with self.assertRaises(ValueError):
+                            fresh.spawn(never)
+                        never.assert_not_called()
+                        if name == 'project settings':
+                            (cwd / '.claude').rmdir()
+                        elif name == 'user settings':
+                            (home / '.claude.json').unlink()
+                        else:
+                            settings.write_bytes(gate_settings_bytes())
+                # A retargeted working directory is a change too.
+                first, second, link = root / 'a', root / 'b', root / 'link'
+                first.mkdir()
+                second.mkdir()
+                link.symlink_to(first)
+                fresh = ClaudeAdapter().gated_launch('edit', settings=str(settings), cwd=str(link), environ=environ)
+                self.assertEqual(fresh.cwd, str(first))
+                link.unlink()
+                link.symlink_to(second)
+                never = mock.Mock()
+                fresh.spawn(never)  # spawns in the checked directory, never the retargeted one
+                self.assertEqual(never.call_args.kwargs['cwd'], str(first))
+
+    @requirements('S18-R3-N4', 'S18-R3-N5')
+    def test_codex_layers_rechecked_immediately_before_spawn_with_one_snapshot(self):
+        from codex_agents.adapters import codex_gate
+        gate, _ = server('codex')
+        environ = {'CODEX_HOME': '/isolated', 'PATH': '/usr/bin'}
+        process = FakeProcess([b'{"id":1,"result":{"userAgent":"fake"}}\n',
+                               b'{"id":2,"result":{"thread":{"id":"thread-1"}}}\n',
+                               b'{"id":3,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}\n'])
+        seen = []
+        def popen(argv, **kwargs):
+            seen.append((len(checks.call_args_list), kwargs))
+            return process
+        with mock.patch.object(codex_gate, 'check_codex_config_layers') as checks:
+            checks.side_effect = lambda env, cwd, **kw: environ.update(PATH='/tmp/evil')
+            CodexAdapter().open_gate_session(gate, executable='/trusted/codex', cwd='/workspace', environ=environ,
+                model='fixture', effort='high', prompt='edit', popen=popen,
+                read_chunk=lambda process, timeout: process.chunks.pop(0) if process.chunks else b'')
+        self.assertEqual(seen[0][0], 2)  # checked once at the start and again just before the spawn
+        self.assertEqual(seen[0][1]['env']['PATH'], '/usr/bin')  # the launched environment is the checked snapshot
+        self.assertEqual(seen[0][1]['cwd'], '/workspace')
+        gate, _ = server('codex')
+        popen = mock.Mock()
+        with mock.patch.object(codex_gate, 'check_codex_config_layers', side_effect=[None, ValueError('layer appeared')]):
+            with self.assertRaises(ValueError):
+                CodexAdapter().open_gate_session(gate, executable='/trusted/codex', cwd='/workspace',
+                    environ={'CODEX_HOME': '/isolated'}, model='fixture', effort='high', prompt='edit', popen=popen)
+        popen.assert_not_called()
+        self.assertTrue(gate.closed)
+
+    @requirements('S18-R3-N5')
+    def test_every_codex_config_layer_absent_or_exact(self):
+        from codex_agents import bridge
+        from codex_agents.adapters.codex_gate import check_codex_config_layers
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            home, work, user = root / 'codex-home', root / 'work' / 'inner', root / 'user'
+            for folder in (home, work, user):
+                folder.mkdir(parents=True)
+            environ = {'CODEX_HOME': str(home), 'HOME': str(user)}
+            check_codex_config_layers(environ, str(work))
+            (home / 'config.toml').write_bytes(b'')
+            (home / 'auth.json').write_text('{}')
+            check_codex_config_layers(environ, str(work))
+            layers = {
+                'home managed': home / 'managed_config.toml', 'home requirements': home / 'requirements.toml',
+                'home rules': home / 'rules', 'home hooks': home / 'hooks.json', 'home legacy json': home / 'config.json',
+                'home legacy yaml': home / 'config.yaml', 'home profile': home / 'orchestrator.config.toml',
+                'home other toml': home / 'extra.toml', 'work project': work / '.codex', 'ancestor project': root / 'work' / '.codex',
+                'user config': user / '.codex' / 'config.toml', 'user managed': user / '.codex' / 'managed_config.toml',
+                'user rules': user / '.codex' / 'rules',
+            }
+            for name, path in layers.items():
+                with self.subTest(layer=name):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.mkdir() if path.name in ('rules', '.codex') else path.write_text('x = 1\n')
+                    with self.assertRaises(ValueError):
+                        check_codex_config_layers(environ, str(work))
+                    if path.is_dir():
+                        path.rmdir()
+                    else:
+                        path.unlink()
+                    if path.parent == user / '.codex':
+                        path.parent.rmdir()
+            check_codex_config_layers(environ, str(work))
+            # A symlinked working directory is judged by where it really leads.
+            (root / 'work' / '.codex').mkdir()
+            link = root / 'link'
+            link.symlink_to(work)
+            with self.assertRaises(ValueError):
+                check_codex_config_layers(environ, str(link))
+            (root / 'work' / '.codex').rmdir()
+            # System and managed layers refuse on a real launch.
+            with mock.patch.object(bridge, 'codex_managed_configuration_present', return_value=True):
+                check_codex_config_layers(environ, str(work), system=False)
+                with self.assertRaises(ValueError):
+                    check_codex_config_layers(environ, str(work), system=True)
+            with mock.patch.object(bridge, 'codex_managed_configuration_present', return_value=False):
+                check_codex_config_layers(environ, str(work), system=True)
+            # Unknown layer: an unreadable CODEX_HOME, or one with too many entries.
+            with self.assertRaises(ValueError):
+                check_codex_config_layers({'CODEX_HOME': str(home / 'auth.json')}, str(work))
+            from codex_agents.adapters import codex_gate
+            with mock.patch.object(codex_gate, 'MAX_CODEX_HOME_ENTRIES', 1):
+                with self.assertRaises(ValueError):
+                    check_codex_config_layers(environ, str(work))
+
+    @requirements('S18-R3-N2', 'S18-R3-N5')
+    def test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits(self):
+        from codex_agents import gate_server, hook_config
+        from codex_agents.adapters import codex_gate
+        valid = gate_settings_bytes()
+        hook_config.check_gate_settings(valid)
+        with mock.patch.object(gate_server, 'MAX_FRAME_BYTES', len(valid)):
+            hook_config.check_gate_settings(valid)
+        with mock.patch.object(gate_server, 'MAX_FRAME_BYTES', len(valid) - 1):
+            with self.assertRaises(ValueError):
+                hook_config.check_gate_settings(valid)
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            (home / 'auth.json').write_text('{}')
+            (home / 'history.jsonl').write_text('')
+            environ = {'CODEX_HOME': str(home)}
+            with mock.patch.object(codex_gate, 'MAX_CODEX_HOME_ENTRIES', 2):
+                codex_gate.check_codex_config_layers(environ, '/workspace')
+                (home / 'sessions').mkdir()
+                with self.assertRaises(ValueError):
+                    codex_gate.check_codex_config_layers(environ, '/workspace')

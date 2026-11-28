@@ -503,6 +503,45 @@ def check_codex_home_config(home):
         os.close(fd)
 
 
+# Every file or folder a Codex client of the reviewed range reads as configuration, besides config.toml.
+CODEX_LAYER_NAMES = ('config.toml', 'managed_config.toml', 'requirements.toml', 'rules', 'hooks.json',
+                     'config.json', 'config.yaml', 'config.yml')
+MAX_CODEX_HOME_ENTRIES = 4096
+
+
+def check_codex_config_layers(environ, cwd, *, system=False):
+    """S18-R3-N5: every configuration layer is absent or exact; an unknown layer refuses.
+
+    Layers: system/managed (bridge check, real launches), project `.codex` in the working directory and
+    each ancestor, the account's `~/.codex` when it is not CODEX_HOME, and CODEX_HOME itself (exact-empty
+    config.toml, no managed/requirements/rules/hooks/legacy files, no profile or other TOML file)."""
+    home = environ['CODEX_HOME']
+    if system:
+        from .. import bridge
+        if bridge.codex_managed_configuration_present():
+            raise ValueError('Codex system or managed configuration applies')
+    workspace = Path(cwd)
+    for folder in {workspace, Path(os.path.realpath(cwd))}:
+        if any(os.path.lexists(parent / '.codex') for parent in (folder, *folder.parents)):
+            raise ValueError('a project Codex configuration layer is reachable')
+    user = environ.get('HOME')
+    if isinstance(user, str) and user.startswith('/') and os.path.realpath(Path(user) / '.codex') != os.path.realpath(home):
+        if any(os.path.lexists(Path(user) / '.codex' / name) for name in CODEX_LAYER_NAMES):
+            raise ValueError('a user Codex configuration layer is reachable')
+    try:
+        with os.scandir(home) as entries:
+            for count, entry in enumerate(entries, 1):
+                name = entry.name.lower()
+                if (count > MAX_CODEX_HOME_ENTRIES or (name in CODEX_LAYER_NAMES and name != 'config.toml')
+                        or (name.endswith('.toml') and name != 'config.toml')):
+                    raise ValueError('unknown or unexpected CODEX_HOME configuration layer')
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise ValueError('CODEX_HOME cannot be inspected') from exc
+    check_codex_home_config(home)
+
+
 def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen=None, read_chunk=None):
     if (gate.provider != 'codex' or gate.closed or not isinstance(executable, str) or not executable.startswith('/')
             or cwd != gate.policy.workspace or not isinstance(environ, dict)
@@ -515,14 +554,16 @@ def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen
         raise ValueError('isolated CoCoLo CODEX_HOME required')
     injected = popen is not None
     process = None
+    environ = dict(environ)  # one snapshot: the checked values are the launched values
     try:
-        check_codex_home_config(environ['CODEX_HOME'])
+        check_codex_config_layers(environ, cwd, system=not injected)
         if not injected:
             from .. import providers
             providers._require_no_api_keys(environ)
             resolved, _ = providers.resolve_client('codex', untrusted=[Path(cwd)])
             if executable != resolved:
                 raise ValueError('app-server executable differs from trusted adapter client')
+        check_codex_config_layers(environ, cwd, system=not injected)  # again, immediately before the spawn
         process = (popen or subprocess.Popen)([executable, 'app-server', '--listen', 'stdio://'], cwd=cwd,
                     env=dict(environ), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     start_new_session=True, bufsize=0, close_fds=True)
