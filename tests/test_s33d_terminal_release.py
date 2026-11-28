@@ -122,18 +122,24 @@ class TerminalReleaseTests(unittest.TestCase):
             binary = root / 'cocolo-terminal-darwin-arm64'
             binary.write_bytes(b'checked bytes')
             release = {'schema': 1, 'source_commit': 'a' * 40, 'binaries': {'darwin-arm64': {'file': binary.name, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest()}}}
-            def execute(path, argv, env):
+            # Decision 664: the verified private copy is started as a supervised child (never os.execve); the
+            # property checked is what is started: the private copy, with the checked bytes and catalogue digest.
+            def execute(argv, **kwargs):
+                path = argv[0]
                 binary.rename(root / 'old')
                 binary.write_bytes(b'evil replacement')
                 self.assertNotEqual(Path(path), binary)
+                self.assertFalse(Path(path).is_symlink())
                 self.assertEqual(Path(path).read_bytes(), b'checked bytes')
+                self.assertEqual(hashlib.sha256(Path(path).read_bytes()).hexdigest(), release['binaries']['darwin-arm64']['sha256'])
                 self.assertEqual(Path(path).parent.stat().st_mode & 0o777, 0o700)
                 self.assertEqual(Path(path).parent.stat().st_uid, os.getuid())
-                self.assertEqual(argv[1:], ['--project', '/fake'])
+                self.assertEqual(argv[-2:], ['--project', '/fake'])
                 raise InterruptedError('fake exec stopped')
-            with patch.object(terminal_release.os, 'execve', side_effect=execute):
+            with patch('subprocess.run', side_effect=execute) as started, patch.object(terminal_release.os, 'execve', side_effect=AssertionError('execve')):
                 with self.assertRaises(InterruptedError):
                     terminal_release.execute(binary, release, 'darwin-arm64', ['--project', '/fake'])
+            started.assert_called_once()
 
     @requirements('TERM-39.MED-2')
     def test_release_folder_owner_and_permissions_checked(self):

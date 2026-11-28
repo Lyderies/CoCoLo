@@ -1,0 +1,33 @@
+EF...
+======================================================================
+ERROR: test_next_start_removes_abandoned_but_keeps_active_unrelated_and_links (tests.test_s33e_wizard.LaunchCleanupTests.test_next_start_removes_abandoned_but_keeps_active_unrelated_and_links)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 93, in test_next_start_removes_abandoned_but_keeps_active_unrelated_and_links
+    from setup_wizard import terminal_launch_cleanup as cleanup
+ImportError: cannot import name 'terminal_launch_cleanup' from 'setup_wizard' (~/Code/temp/cocolo-s33e-pkg/scripts/setup_wizard/__init__.py)
+
+======================================================================
+FAIL: test_verified_copy_supervisor_cleans_on_exit_and_failure (tests.test_s33e_wizard.LaunchCleanupTests.test_verified_copy_supervisor_cleans_on_exit_and_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 83, in test_verified_copy_supervisor_cleans_on_exit_and_failure
+    self.assertEqual(130, terminal_release.execute(binary, release, 'darwin-arm64', []))
+                          ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s33e-pkg/scripts/setup_wizard/terminal_release.py", line 110, in execute
+    os.execve(str(destination), [str(destination), *arguments], os.environ)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+AssertionError: exec loses cleanup
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.004s
+
+FAILED (failures=1, errors=1)
