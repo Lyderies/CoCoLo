@@ -59,3 +59,18 @@ Merged with `git merge --no-ff`; git reported no textual conflicts. Checked by h
 - Checks: ruff clean; root test_generate_test_metadata, test_test_framework_guards, test_s20_test_safety; codex test_s20_security/image/logins,
   container_runtime, run_network, container_launch_journal, container_recovery, container_stop, hold_lifecycle, s17c_stored_records,
   verified_bytecode, container_machine(+wiring), health_containers: all pass, `metadata_errors: []`.
+
+## Owner-after-update fix merge (fix/0875-owner-after-update 9fc9e5b3, RS-B-B4t-2.1)
+`git merge --no-ff`: no textual conflicts. The branch refreshed the 0.8.75 digest in place (dd10d8b3...) after its rebase onto
+8ce8968e; the merge carried that value into `runtime-releases.json`, which is wrong once 0.8.76 exists (0.8.75 stays the
+released digest 04cb4fb4...). The bump commit restores 0.8.75 to 04cb4fb4 and gives 0.8.76 the new digest. No product-code conflict
+touched S17c's adapter routing or S20's container paths (the fix changes history_service, project_history, project_takeover,
+project_result_contexts, reply_shapes, result_persistence, result_read_service and service_host). No assertion changed to make the
+merge pass (the fix's own two edits, test_b2_service_outcome and test_reply_shape_live, came with its reviewed branch).
+
+## Bump to 0.8.76
+VERSION 0.8.76; runtime-releases 0.8.75 stays 04cb4fb4 (restored), 0.8.76 = new digest (see runtime-releases.json); claude-agents
+previous-releases gets 0.8.75 (source 8ce8968e, same bundle eb34209d; Claude package unchanged since 0cfa25cd) with the
+packaging.py pin comment and the catalogue count 35 -> 36 (test_previous_release_catalogue, two assertions, bookkeeping only);
+takeover floor 0.8.76 (test_b4t_takeover_store floor test now also lists 0.8.75 as refused, renamed ..._0874_and_0875;
+test_b4t_native_p69 floor 0.8.75 -> 0.8.76; fixtures README); CHANGELOG entry; catalogue regenerated twice (byte-identical).
