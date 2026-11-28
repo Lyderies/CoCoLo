@@ -205,7 +205,7 @@ class CodexTransport(Adapter):
             try:
                 info = json.loads(line)["payload"]["info"]
                 tokens = info["last_token_usage"]["input_tokens"]
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if isinstance(tokens, int) and not isinstance(tokens, bool):
                 return tokens, info.get("model_context_window"), info.get("total_token_usage")
@@ -270,7 +270,7 @@ class CodexTransport(Adapter):
             for line in lines:
                 try:
                     ev = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if not isinstance(ev, dict):
                     continue

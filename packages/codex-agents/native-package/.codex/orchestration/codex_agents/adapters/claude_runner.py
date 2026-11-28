@@ -46,7 +46,7 @@ class ClaudeTransport(Adapter):
                     continue
                 try:
                     ev = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(ev, dict):
                     q.put(ev)
