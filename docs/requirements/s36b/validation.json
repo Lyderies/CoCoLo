@@ -1,0 +1,231 @@
+{
+ "base": "168a793443756ee24267c016b2f7e4ef5d583331",
+ "uncommitted": true,
+ "assertion_fingerprints": {
+  "original": 80,
+  "unchanged": 80
+ },
+ "graduated_tests": [
+  "tests.test_orch_16_goal.GL1GoalRecords.test_GL1_one_active_goal_and_agents_cannot_create",
+  "tests.test_orch_16_goal.GL1GoalRecords.test_GL1_kill_between_writes_reload_equals_a_complete_write",
+  "tests.test_orch_16_goal.GL19Caps.test_GL19_step_check_block_and_text_caps"
+ ],
+ "catalogue_twice_byte_identical": true,
+ "catalogue_sha256": "1c8fe4ca78842a027fbb8920bfc3c3bbf6fc158c8543c87008b980622410eb1f",
+ "ruff": "passed",
+ "diff_check": "passed",
+ "inert_import_and_constructor": "passed: patched file/database/socket/process entry points",
+ "runs": {
+  "affected": {
+   "elapsed_seconds": 83.099,
+   "outcomes": {
+    "passed": 194,
+    "expected_failure": 77,
+    "failed": 1
+   },
+   "metadata_errors": [
+    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_byte_cap_pauses_the_previous_state_and_oversized_reads_refuse: GL-19 does not list its check",
+    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_decision_cap_keeps_the_question_and_all_prior_answers: GL-19 does not list its check",
+    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_failure_counts_do_not_saturate_and_expire_at_the_14_day_boundary: GL-19 does not list its check",
+    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_generated_exports_expire_with_their_record_summaries: GL-19 does not list its check",
+    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_generated_exports_expire_with_their_record_summaries: GL-26 does not list its check",
+    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_open_question_cap_refuses_without_dropping_existing_questions: GL-19 does not list its check"
+   ],
+   "budget_failures": [],
+   "over_budget": [],
+   "modules": {
+    "codex:tests.test_bytecode_update": {
+     "seconds": 16.875,
+     "outcomes": {
+      "passed": 21
+     }
+    },
+    "codex:tests.test_core_api_goal": {
+     "seconds": 0.227,
+     "outcomes": {
+      "expected_failure": 26
+     }
+    },
+    "codex:tests.test_goal_ledger": {
+     "seconds": 0.622,
+     "outcomes": {
+      "expected_failure": 6
+     }
+    },
+    "codex:tests.test_lifetime_cap_guard": {
+     "seconds": 0.913,
+     "outcomes": {
+      "passed": 7
+     }
+    },
+    "codex:tests.test_orch_16_goal": {
+     "seconds": 0.226,
+     "outcomes": {
+      "expected_failure": 45,
+      "passed": 3
+     }
+    },
+    "codex:tests.test_project_host_start_cost": {
+     "seconds": 4.766,
+     "outcomes": {
+      "passed": 2
+     }
+    },
+    "codex:tests.test_runtime_release": {
+     "seconds": 0.432,
+     "outcomes": {
+      "failed": 1,
+      "passed": 2
+     }
+    },
+    "codex:tests.test_s17c_installed_catalogue": {
+     "seconds": 0.666,
+     "outcomes": {
+      "passed": 29
+     }
+    },
+    "codex:tests.test_s32_round2": {
+     "seconds": 5.202,
+     "outcomes": {
+      "passed": 22
+     }
+    },
+    "codex:tests.test_s32_round3": {
+     "seconds": 0.172,
+     "outcomes": {
+      "passed": 1
+     }
+    },
+    "codex:tests.test_s32_round4": {
+     "seconds": 0.666,
+     "outcomes": {
+      "passed": 6
+     }
+    },
+    "codex:tests.test_s32_runner": {
+     "seconds": 1.587,
+     "outcomes": {
+      "passed": 13
+     }
+    },
+    "codex:tests.test_s32_runner_lifetime": {
+     "seconds": 2.553,
+     "outcomes": {
+      "passed": 11
+     }
+    },
+    "codex:tests.test_s32_runner_records": {
+     "seconds": 0.918,
+     "outcomes": {
+      "passed": 8
+     }
+    },
+    "codex:tests.test_s32_runner_usage": {
+     "seconds": 0.502,
+     "outcomes": {
+      "passed": 1
+     }
+    },
+    "codex:tests.test_s36a_pending": {
+     "seconds": 0.786,
+     "outcomes": {
+      "passed": 1
+     }
+    },
+    "codex:tests.test_s36b_goal_records": {
+     "seconds": 25.09,
+     "outcomes": {
+      "passed": 16
+     }
+    },
+    "codex:tests.test_verified_bytecode": {
+     "seconds": 14.235,
+     "outcomes": {
+      "passed": 47
+     }
+    },
+    "root:test_generate_test_metadata": {
+     "seconds": 6.608,
+     "outcomes": {
+      "passed": 4
+     }
+    }
+   },
+   "failed_workers": [
+    {
+     "unit": "tests.test_runtime_release",
+     "log_tail": "F..\n======================================================================\nFAIL: test_current_runtime_is_recorded_for_the_current_version (tests.test_runtime_release.RuntimeReleaseTests.test_current_runtime_is_recorded_for_the_current_version)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s36b/packages/codex-agents/tests/test_runtime_release.py\", line 35, in test_current_runtime_is_recorded_for_the_current_version\n    self.assertEqual(\n    ~~~~~~~~~~~~~~~~^\n        releases[version], COLLECTOR_RUNTIME_DIGEST,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        \"the collector runtime changed: bump VERSION and record the new digest\",\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n    )\n    ^\nAssertionError: '8bd8f1d5f7a099a5ffe49133ce3070728c37f09546bd07c70e2f48f87691f26e' != '5e2efb44f6af4c7d522c01b394136743cd7ee3160eb8b2ff691305f3797deaf2'\n- 8bd8f1d5f7a099a5ffe49133ce3070728c37f09546bd07c70e2f48f87691f26e\n+ 5e2efb44f6af4c7d522c01b394136743cd7ee3160eb8b2ff691305f3797deaf2\n : the collector runtime changed: bump VERSION and record the new digest\n\n----------------------------------------------------------------------\nRan 3 tests in 0.013s\n\nFAILED (failures=1)"
+    }
+   ],
+   "goal_requirements": {
+    "GL-1": "passed",
+    "GL-19": "passed",
+    "GL-26": "passed",
+    "S36A-REGISTRY": "passed"
+   },
+   "metadata_note": "The first harness preflight raced catalogue regeneration and saw six stale links. The final run after generation has metadata_errors: []; no test source changed between these two runs."
+  },
+  "final": {
+   "elapsed_seconds": 32.72,
+   "outcomes": {
+    "passed": 31,
+    "expected_failure": 77
+   },
+   "metadata_errors": [],
+   "budget_failures": [],
+   "over_budget": [],
+   "modules": {
+    "codex:tests.test_core_api_goal": {
+     "seconds": 0.225,
+     "outcomes": {
+      "expected_failure": 26
+     }
+    },
+    "codex:tests.test_goal_ledger": {
+     "seconds": 0.613,
+     "outcomes": {
+      "expected_failure": 6
+     }
+    },
+    "codex:tests.test_lifetime_cap_guard": {
+     "seconds": 0.862,
+     "outcomes": {
+      "passed": 7
+     }
+    },
+    "codex:tests.test_orch_16_goal": {
+     "seconds": 0.233,
+     "outcomes": {
+      "expected_failure": 45,
+      "passed": 3
+     }
+    },
+    "codex:tests.test_s36a_pending": {
+     "seconds": 0.753,
+     "outcomes": {
+      "passed": 1
+     }
+    },
+    "codex:tests.test_s36b_goal_records": {
+     "seconds": 23.541,
+     "outcomes": {
+      "passed": 16
+     }
+    },
+    "root:test_generate_test_metadata": {
+     "seconds": 6.472,
+     "outcomes": {
+      "passed": 4
+     }
+    }
+   },
+   "failed_workers": [],
+   "goal_requirements": {
+    "GL-1": "passed",
+    "GL-19": "passed",
+    "GL-26": "passed",
+    "S36A-REGISTRY": "passed"
+   }
+  }
+ }
+}

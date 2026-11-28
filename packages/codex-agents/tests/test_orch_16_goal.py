@@ -19,13 +19,15 @@ from tests.goal_support import GoalBase, FakeLauncher, FakeSession, step
 from tests.goal_runner_support import Env, base_policy
 from tests import goal_core_contract as core_contract
 from codex_agents.runner_core_records import CoreRecords
+from test_framework import requirements
 
 DAY = 86400
 FIX = Path(__file__).resolve().parent / "fixtures"
 
 
 class GL1GoalRecords(GoalBase):
-    @unittest.expectedFailure
+    __why_not_scenario__ = 'Atomic record faults need no engine or session.'
+    @requirements('GL-1')
     def test_GL1_one_active_goal_and_agents_cannot_create(self):
         """GL-1 Goal records. One active goal; (owner decision 2026-11-21) only the owner's request creates a goal."""
         self.prepare_goal(engine=False)
@@ -34,7 +36,7 @@ class GL1GoalRecords(GoalBase):
         self.assertEqual("goal_active", self.refused(self.store.create, "Another", [step("x")], origin="owner"))
         self.assertEqual("agent_cannot_create", self.refused(self.store.create, "Sneaky", [step("x")], origin="agent"))
 
-    @unittest.expectedFailure
+    @requirements('GL-1')
     def test_GL1_kill_between_writes_reload_equals_a_complete_write(self):
         """GL-1: atomic writes; restart reads the same state. Test: kill between writes at each point; reload equals the
         last complete write."""
@@ -580,6 +582,7 @@ class GL17Proposals(GoalBase):
 
 
 class GL19Caps(GoalBase):
+    __why_not_scenario__ = 'Record cap boundaries use isolated files and a fake clock.'
     @unittest.expectedFailure
     def test_GL19_every_file_stays_bounded_at_3x_its_cap(self):
         """GL-19 Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries;
@@ -604,7 +607,7 @@ class GL19Caps(GoalBase):
         self.assertEqual(400, len(self.data()["evidence"]))              # none dropped, none beyond the cap
         self.assertEqual([f"ref{i}" for i in range(400)], [e["ref"] for e in self.data()["evidence"]])
 
-    @unittest.expectedFailure
+    @requirements('GL-19')
     def test_GL19_step_check_block_and_text_caps(self):
         """GL-19: 40 steps per goal, 10 checks per step, 5 blocks per step, 300 chars of step text."""
         self.prepare_goal(engine=False)

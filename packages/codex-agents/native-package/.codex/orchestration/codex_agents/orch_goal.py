@@ -1,0 +1,589 @@
+"""Runner-owned goal records (G1); no engine, session, collector or core dispatch.
+
+The flat files are the §2/G4 contract. A single durable transaction.json rename
+commits a complete mutation before publishing those files. Until publication is
+complete, readers of this store use the journal; recover() repairs flat readers
+after a crash. The runner must recover before serving/iterating. Markdown is only
+an export. All I/O is explicit, and all read/modify/write operations share a lock.
+"""
+from contextlib import contextmanager
+import copy
+import json
+import os
+from pathlib import Path
+import re
+import time
+
+from .runner_records import atomic_write, locked
+
+SCHEMA_VERSION = 1
+STEPS_MAX = 40
+CHECKS_MAX = 40
+STEP_CHECKS_MAX = 10
+BLOCKS_MAX = 5
+EVIDENCE_MAX = 400
+DECISIONS_MAX = 200
+QUESTIONS_MAX = 10
+FAILURES_MAX = 50
+LOG_MAX = 2000
+UNITS_MAX = 200
+UNIT_ROWS_MAX = 2000
+ENDED_FULL_MAX = 5
+ENDED_ROWS_MAX = 128
+RETENTION_SECONDS = 90 * 86400
+IMPORT_BYTES_MAX = 128 * 1024
+STORE_BYTES_MAX = 8 * 1024 * 1024
+TEXT_MAX = 4000
+FIELD_MAX = 500
+WINDOW_SECONDS = 14 * 86400
+PUBLIC = ('goal', 'steps', 'units', 'evidence', 'failures', 'questions', 'decisions')
+JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended')
+
+
+class GoalRefused(Exception):
+    def __init__(self, code):
+        self.code = code
+        super().__init__(code)
+
+
+def _empty():
+    return {'goal': None, 'steps': [], 'units': [], 'evidence': [], 'failures': {},
+            'questions': [], 'decisions': [], 'log': [], 'ended': [],
+            'meta': {'schema_version': SCHEMA_VERSION, 'ids': {}, 'ended_at': {}}}
+
+
+def _encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
+def _read(path, default):
+    try:
+        with path.open(encoding='utf-8') as handle:
+            raw = handle.read(STORE_BYTES_MAX + 1)
+    except FileNotFoundError:
+        return copy.deepcopy(default)
+    if len(raw.encode('utf-8')) > STORE_BYTES_MAX:
+        raise ValueError('goal record exceeds byte bound')
+    if path.suffix == '.jsonl':
+        return [json.loads(line) for line in raw.splitlines() if line.strip()]
+    return json.loads(raw)
+
+
+def _version(meta):
+    version = meta.get('schema_version', 0)
+    if type(version) is not int or version not in (0, SCHEMA_VERSION):
+        raise ValueError('unsupported goal record version')
+    return version
+
+
+class GoalStore:
+    def __init__(self, root, clock=time.time, caps=None):
+        self.root = Path(root)
+        self.clock = clock
+        # Overrides can lower caps for a test/project, never raise accepted bounds.
+        self.caps = dict(caps or {})
+
+    def _cap(self, key, maximum):
+        value = self.caps.get(key, maximum)
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise ValueError('invalid goal cap: ' + key)
+        return value
+
+    def _read(self):
+        journal = _read(self.root / 'transaction.json', None)
+        if journal is not None:
+            if (not isinstance(journal, dict) or journal.get('schema_version') != SCHEMA_VERSION
+                    or set(journal) != {'schema_version', 'data'}):
+                raise ValueError('unsupported goal transaction')
+            data = journal['data']
+        else:
+            data = _empty()
+            data['meta'] = _read(self.root / 'meta.json', data['meta'])
+            data['goal'] = _read(self.root / 'goal.json', None)
+            data['steps'] = _read(self.root / 'steps.json', {'steps': []})['steps']
+            data['failures'] = _read(self.root / 'failures.json', {})
+            for key in JSONL:
+                data[key] = _read(self.root / (key + '.jsonl'), [])
+        _version(data['meta'])
+        return data
+
+    def load(self):
+        """Detached, complete state. Never writes, including during crash recovery."""
+        data = self._snapshot()
+        return {key: data[key] for key in PUBLIC}
+
+    def _snapshot(self):
+        # The lock file may be created, but no record is repaired or migrated by
+        # a read. It also serializes readers against journal removal/publication.
+        with locked(self.root):
+            return self._read()
+
+    def _flat(self, data):
+        result = {'goal.json': _encode(data['goal']) + '\n',
+                  'steps.json': _encode({'steps': data['steps']}) + '\n',
+                  'failures.json': _encode(data['failures']) + '\n',
+                  'meta.json': _encode(data['meta']) + '\n'}
+        for key in JSONL:
+            result[key + '.jsonl'] = ''.join(_encode(row) + '\n' for row in data[key])
+        return result
+
+    def _publish(self, data):
+        for name, text in self._flat(data).items():
+            path = self.root / name
+            try:
+                same = path.read_text(encoding='utf-8') == text
+            except FileNotFoundError:
+                same = False
+            if not same:
+                atomic_write(path, text, durable=True)
+        (self.root / 'transaction.json').unlink(missing_ok=True)
+        fd = os.open(self.root, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _save(self, data):
+        self._bounds(data)
+        envelope = {'schema_version': SCHEMA_VERSION, 'data': data}
+        text = _encode(envelope)
+        if len(text.encode()) > STORE_BYTES_MAX:
+            previous = self._read()
+            self._pause(previous, 'record_bytes_cap')
+            atomic_write(self.root / 'transaction.json', _encode({'schema_version': SCHEMA_VERSION, 'data': previous}), durable=True)
+            self._publish(previous)
+            raise GoalRefused('record_bytes_cap')
+        atomic_write(self.root / 'transaction.json', text, durable=True)
+        self._publish(data)
+
+    @contextmanager
+    def transaction(self):
+        """Engine integration boundary: mutate detached records under the shared lock.
+
+        No nested store calls inside this context. Exceptions roll back. Engine
+        policy (routing, rechecks, launch/review gates) belongs to G2/G3.
+        """
+        with locked(self.root):
+            data = self._read()
+            if (self.root / 'transaction.json').exists():
+                self._publish(data)
+            yield data
+            self._save(data)
+
+    def recover(self):
+        with locked(self.root):
+            data = self._read()
+            if (self.root / 'transaction.json').exists():
+                self._publish(data)
+
+    def _id(self, data, prefix):
+        ids = data['meta']['ids']
+        ids[prefix] = ids.get(prefix, 0) + 1
+        return '%s-%d' % (prefix, ids[prefix])
+
+    def _pause(self, data, code):
+        if data['goal'] and data['goal']['state'] not in ('done', 'stopped'):
+            data['goal'].update(state='paused', pause_reason=code)
+
+    def _bounds(self, data):
+        if len(data['steps']) > self._cap('steps', STEPS_MAX):
+            raise GoalRefused('too_many_steps')
+        goal = data['goal']
+        if goal:
+            self._ceiling(goal['ceiling'])
+            if len(goal['checks']) > self._cap('checks', CHECKS_MAX):
+                raise GoalRefused('too_many_checks')
+        for row in data['steps']:
+            row['title'] = str(row['title'])[:300]
+            if len(row['checks']) > self._cap('step_checks', STEP_CHECKS_MAX):
+                raise GoalRefused('too_many_checks')
+            if len(row['blocks']) > self._cap('blocks', BLOCKS_MAX):
+                raise GoalRefused('too_many_blocks')
+        if len(data['evidence']) > self._cap('evidence', EVIDENCE_MAX):
+            raise GoalRefused('evidence_cap')
+        if len(data['decisions']) > self._cap('decisions', DECISIONS_MAX):
+            raise GoalRefused('decision_cap')
+        if sum(q.get('state', 'open') == 'open' for q in data['questions']) > QUESTIONS_MAX:
+            raise GoalRefused('too_many_open_questions')
+        # Answered questions are kept in decisions, which retain their question.
+        data['questions'] = [q for q in data['questions'] if q.get('state', 'open') == 'open']
+        data['failures'] = dict(sorted(data['failures'].items(), key=lambda kv: kv[1]['last'])[-FAILURES_MAX:])
+        self._roll_log(data)
+        self._compact_units(data)
+        self._retain(data)
+
+    def _roll_log(self, data):
+        rows = data['log']
+        maximum = self._cap('log', LOG_MAX)
+        while len(rows) > maximum:
+            n = max(maximum // 4, len(rows) - maximum + 1)
+            old, rows = rows[:n], rows[n:]
+            counts = {}
+            for row in old:
+                key = row.get('step')
+                counts[key] = counts.get(key, 0) + row.get('count', 1)
+            summaries = [{'ts': old[-1]['ts'], 'n': old[-1].get('n', 0), 'step': key,
+                          'text': 'summary: %d earlier log rows' % count, 'summary': True, 'count': count}
+                         for key, count in counts.items()]
+            if len(summaries) >= len(old):
+                summaries = [{'ts': old[-1]['ts'], 'n': old[-1].get('n', 0), 'text': 'summary: earlier log rows',
+                              'summary': True, 'count': sum(counts.values())}]
+            rows = summaries + rows
+        data['log'] = rows
+
+    def _compact_units(self, data):
+        units = data['units']
+        full = [u for u in units if not u.get('summary')]
+        excess = max(0, len(full) - self._cap('units', UNITS_MAX))
+        for i, unit in enumerate(units):
+            if excess and not unit.get('summary') and unit.get('state') in ('done', 'failed', 'lost', 'cancelled'):
+                units[i] = {key: unit.get(key) for key in ('id', 'step', 'task_kind', 'state', 'result', 'failure_class')}
+                units[i]['summary'] = True
+                excess -= 1
+        if excess:
+            raise GoalRefused('unit_cap')
+        # Fixed lifetime bound: older one-line summaries coalesce with counts;
+        # active/full units and evidence/source ids remain untouched.
+        if len(units) > UNIT_ROWS_MAX:
+            n = len(units) - UNIT_ROWS_MAX + 1
+            protected = {e['source'] for e in data['evidence'] if e.get('source')}
+            selected = [u for u in units if u.get('summary') and u.get('id') not in protected][:n]
+            if len(selected) < n:
+                raise GoalRefused('unit_cap')
+            selected_ids = {id(u) for u in selected}
+            aggregate = {'summary': True, 'count': sum(u.get('count', 1) for u in selected),
+                         'text': 'Earlier finished units', 'first': selected[0].get('first', selected[0].get('id')),
+                         'last': selected[-1].get('last', selected[-1].get('id'))}
+            data['units'] = [aggregate] + [u for u in units if id(u) not in selected_ids]
+
+    def _retain(self, data):
+        ended = data['ended']
+        full = [g for g in ended if 'steps' in g]
+        old_full = {g['id'] for g in full[:-ENDED_FULL_MAX]}
+        times = data['meta']['ended_at']
+        for i, rec in enumerate(ended):
+            if rec['id'] in old_full:
+                ended[i] = {k: rec[k] for k in ('id', 'text', 'state', 'summary')}
+        data['ended'] = [g for g in ended if 'steps' in g or self.clock() - times.get(g['id'], self.clock()) <= RETENTION_SECONDS][-ENDED_ROWS_MAX:]
+        retained = {g['id'] for g in data['ended']}
+        data['meta']['ended_at'] = {k: v for k, v in times.items() if k in retained}
+        if data['goal']:
+            retained.add(data['goal']['id'])
+        exports = data['meta'].get('exports', [])
+        # Only remove generated exports this store recorded creating. They are
+        # disposable even if a later canonical write fails; records regenerate them.
+        for gid in exports:
+            if gid not in retained and re.fullmatch(r'G-\d+', gid):
+                (self.root.parent / ('GOAL-' + gid + '.md')).unlink(missing_ok=True)
+        data['meta']['exports'] = [gid for gid in exports if gid in retained]
+
+    @staticmethod
+    def _ceiling(ceiling):
+        if type(ceiling) is not int or ceiling < 1:
+            raise GoalRefused('invalid_ceiling')
+        if ceiling > 6:
+            raise GoalRefused('ceiling_over_6')
+
+    @staticmethod
+    def _owner(by):
+        if by != 'owner':
+            raise GoalRefused('owner_required')
+
+    def _steps(self, steps):
+        if len(steps) > self._cap('steps', STEPS_MAX):
+            raise GoalRefused('too_many_steps')
+        rows, checks = [], []
+        for n, source in enumerate(steps, 1):
+            title = str(source['title'])[:300]
+            cs = source.get('checks', [])
+            if len(cs) > self._cap('step_checks', STEP_CHECKS_MAX):
+                raise GoalRefused('too_many_checks')
+            ids = []
+            for source_check in cs:
+                check = dict(source_check) if isinstance(source_check, dict) else {'text': str(source_check), 'kind': 'check'}
+                cid = 'C-%d' % (len(checks) + 1)
+                kind = check.get('kind', 'check')
+                if kind not in ('check', 'review', 'owner', 'record', 'live'):
+                    raise GoalRefused('invalid_check_kind')
+                checks.append({'id': cid, 'text': str(check.get('text', ''))[:FIELD_MAX], 'kind': kind,
+                               'status': 'open', 'evidence': [],
+                               **{k: str(check[k])[:TEXT_MAX] for k in ('command', 'record') if k in check}})
+                ids.append(cid)
+            rows.append({'id': 'S-%d' % n, 'order': n, 'title': title, 'state': 'TODO', 'pct': 0,
+                         'checks': ids, 'blocks': [], 'tags': [str(t)[:80] for t in source.get('tags', [])[:10]],
+                         'recurring': bool(source.get('recurring', False))})
+        if len(checks) > self._cap('checks', CHECKS_MAX):
+            raise GoalRefused('too_many_checks')
+        return rows, checks
+
+    def create(self, text, steps, ask_list=None, ceiling=6, origin='owner', draft=False):
+        if origin != 'owner':
+            raise GoalRefused('agent_cannot_create')
+        self._ceiling(ceiling)
+        rows, checks = self._steps(steps)
+        with self.transaction() as data:
+            if data['goal'] and data['goal']['state'] not in ('stopped', 'done'):
+                raise GoalRefused('goal_active')
+            # Ending is explicit; a goal can never disappear merely by creating another.
+            if data['goal'] and data['goal']['id'] not in {g['id'] for g in data['ended']}:
+                raise GoalRefused('goal_not_archived')
+            gid = self._id(data, 'G')
+            goal = {'id': gid, 'text': str(text)[:TEXT_MAX], 'state': 'draft' if draft else 'running',
+                    'created': self.clock(), 'approved_by': None if draft else 'owner',
+                    'ask_list': list(dict.fromkeys(str(k)[:80] for k in (ask_list or [])[:20])),
+                    'ceiling': ceiling, 'reserve_pct': 80, 'iteration': 0, 'checks': checks}
+            data.update(goal=goal, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
+            # Step/check/unit ids are local to the goal; goal ids never reset.
+            data['meta']['ids'] = {'G': data['meta']['ids']['G'], 'S': len(rows), 'C': len(checks)}
+        return copy.deepcopy(goal)
+
+    def approve(self, goal_id, by='owner'):
+        self._owner(by)
+        with self.transaction() as data:
+            goal = data['goal']
+            if not goal or goal['id'] != goal_id:
+                raise GoalRefused('goal_not_found')
+            if goal['state'] != 'draft':
+                raise GoalRefused('not_draft')
+            goal.update(state='running', approved_by=by)
+
+    def update(self, change, by='owner'):
+        self._owner(by)
+        if set(change) - {'text', 'ask_list', 'ceiling'}:
+            raise GoalRefused('invalid_change')
+        if 'ceiling' in change:
+            self._ceiling(change['ceiling'])
+        with self.transaction() as data:
+            if not data['goal']:
+                raise GoalRefused('goal_not_found')
+            goal = data['goal']
+            for key, value in change.items():
+                goal[key] = (str(value)[:TEXT_MAX] if key == 'text' else
+                             list(dict.fromkeys(str(k)[:80] for k in value[:20])) if key == 'ask_list' else value)
+
+    @staticmethod
+    def _step(data, step_id):
+        row = next((s for s in data['steps'] if s['id'] == step_id), None)
+        if row is None:
+            raise GoalRefused('step_not_found')
+        return row
+
+    def set_step_state(self, step_id, state):
+        if state not in ('TODO', 'RUNNING', 'BLOCKED', 'DONE'):
+            raise GoalRefused('invalid_step_state')
+        with self.transaction() as data:
+            row = self._step(data, step_id)
+            if state == 'DONE' and any(not next(c for c in data['goal']['checks'] if c['id'] == cid)['evidence'] for cid in row['checks']):
+                raise GoalRefused('no_evidence')
+            row['state'] = state
+            row['pct'] = 100 if state == 'DONE' else 0
+
+    def add_block(self, step_id, kind, ref):
+        if kind not in ('owner', 'step', 'external', 'recurring'):
+            raise GoalRefused('invalid_block_kind')
+        with self.transaction() as data:
+            row = self._step(data, step_id)
+            if len(row['blocks']) >= self._cap('blocks', BLOCKS_MAX):
+                raise GoalRefused('too_many_blocks')
+            bid = self._id(data, 'B')
+            row['blocks'].append({'id': bid, 'kind': kind, 'ref': str(ref)[:FIELD_MAX], 'since': self.clock()})
+            row['state'] = 'BLOCKED'
+        return bid
+
+    def add_evidence(self, check_id, kind, ref, source=None, provider=None, commit=None, verdict=None):
+        refused = False
+        with self.transaction() as data:
+            check = next((c for c in (data['goal'] or {}).get('checks', []) if c['id'] == check_id), None)
+            if check is None:
+                raise GoalRefused('check_not_found')
+            if len(data['evidence']) >= self._cap('evidence', EVIDENCE_MAX):
+                self._pause(data, 'evidence_cap')
+                refused = True
+            else:
+                eid = self._id(data, 'E')
+                record = {'id': eid, 'check': check_id, 'kind': str(kind)[:80], 'ref': str(ref)[:FIELD_MAX],
+                          'source': None if source is None else str(source)[:FIELD_MAX], 'ts': self.clock()}
+                for key, value in (('provider', provider), ('commit', commit), ('verdict', verdict)):
+                    if value is not None:
+                        record[key] = str(value)[:FIELD_MAX]
+                data['evidence'].append(record)
+                check['evidence'].append(eid)
+                check['status'] = 'evidence'
+        if refused:
+            raise GoalRefused('evidence_cap')
+        return eid
+
+    def answer(self, question_id, choice, by='owner'):
+        self._owner(by)
+        refused = False
+        with self.transaction() as data:
+            question = next((q for q in data['questions'] if q['id'] == question_id), None)
+            if not question:
+                raise GoalRefused('question_not_found')
+            if len(data['decisions']) >= self._cap('decisions', DECISIONS_MAX):
+                self._pause(data, 'decision_cap')
+                refused = True
+            else:
+                data['decisions'].append({'id': question_id, 'question': question, 'answer': str(choice)[:FIELD_MAX],
+                                          'by': by, 'ts': self.clock(), 'effect': 'recheck_block'})
+                question['state'] = 'answered'
+                self._log(data, 'answered ' + question_id, question.get('step'))
+        if refused:
+            raise GoalRefused('decision_cap')
+
+    def _log(self, data, text, step=None):
+        row = {'ts': self.clock(), 'n': (data['goal'] or {}).get('iteration', 0), 'text': str(text).split('\n')[0][:FIELD_MAX]}
+        if step is not None:
+            row['step'] = str(step)[:80]
+        data['log'].append(row)
+
+    def log(self, text, step=None):
+        with self.transaction() as data:
+            self._log(data, text, step)
+
+    def log_rows(self):
+        return self._snapshot()['log']
+
+    def record_failure(self, code, step=None):
+        with self.transaction() as data:
+            code = str(code)[:80]
+            rec = data['failures'].setdefault(code, {'first': self.clock(), 'last': self.clock(), 'count': 0, 'steps': [], 'seen': []})
+            rec['seen'] = [entry for entry in rec['seen'] if self.clock() - entry['ts'] <= WINDOW_SECONDS]
+            if rec['seen'] and rec['seen'][-1]['ts'] == self.clock():
+                rec['seen'][-1]['count'] += 1
+            else:
+                rec['seen'].append({'ts': self.clock(), 'count': 1})
+            # Equal timestamps coalesce without saturating the 14-day count.
+            # The whole committed state also has an enforced byte ceiling.
+            rec.update(first=rec['seen'][0]['ts'], last=self.clock(), count=sum(e['count'] for e in rec['seen']))
+            if step and step not in rec['steps']:
+                rec['steps'] = (rec['steps'] + [str(step)[:80]])[-STEPS_MAX:]
+
+    def finish(self, state='done'):
+        if state not in ('done', 'stopped'):
+            raise GoalRefused('invalid_goal_state')
+        with self.transaction() as data:
+            goal = data['goal']
+            if not goal:
+                raise GoalRefused('goal_not_found')
+            if any(u.get('state') in ('running', 'opening') for u in data['units']):
+                raise GoalRefused('units_running')
+            goal['state'] = state
+            if goal['id'] not in {g['id'] for g in data['ended']}:
+                data['ended'].append({**copy.deepcopy(goal), **{k: copy.deepcopy(data[k]) for k in PUBLIC if k != 'goal'},
+                                      'summary': ('%s %s: %s' % (goal['id'], state, goal['text']))[:FIELD_MAX]})
+                data['meta']['ended_at'][goal['id']] = self.clock()
+
+    def ended(self):
+        return self._snapshot()['ended']
+
+    def retain(self):
+        with self.transaction():
+            pass
+
+    def files(self):
+        """Logical row counts, including empty files; stray temps/locks excluded."""
+        data = self._snapshot()
+        return {name: (len(text.splitlines()) if name.endswith('.jsonl') else 1)
+                for name, text in self._flat(data).items()}
+
+    def import_markdown(self, text):
+        if len(text.encode('utf-8')) > IMPORT_BYTES_MAX:
+            raise GoalRefused('too_large')
+        match = re.search(r'^## Goal[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+        goal_text = match[1].strip() if match else text.split('\n', 1)[0].lstrip('# ')
+        table = re.search(r'^## Steps[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+        sources, states = [], []
+        for line in (table[1] if table else '').splitlines():
+            cells = re.split(r'(?<!\\)\|', line.strip())
+            if len(cells) < 6 or not cells[1].strip().isdigit():
+                continue
+            _, number, title, status, done, *_ = cells
+            state = re.match(r'(TODO|RUNNING|BLOCKED|DONE)\b', status.strip())
+            if not state:
+                raise GoalRefused('invalid_import_status')
+            sources.append({'title': title.strip(), 'recurring': 'RECURRING' in title,
+                            'checks': [{'text': done.strip(), 'kind': 'record'}]})
+            states.append(state[1])
+        if not sources:
+            raise GoalRefused('invalid_import')
+        # One transaction, including imported historical statuses. DONE here is
+        # a draft claim, never engine-verified evidence or permission to launch.
+        self._steps(sources)
+        with locked(self.root):
+            # create() has its own lock; use a separate store transaction below
+            # via the internal helper so import remains one atomic operation.
+            return self._import(goal_text, sources, states)
+
+    def _import(self, text, sources, states):
+        data = self._read()
+        if data['goal'] and data['goal']['state'] not in ('done', 'stopped'):
+            raise GoalRefused('goal_active')
+        rows, checks = self._steps(sources)
+        gid = self._id(data, 'G')
+        for row, state in zip(rows, states):
+            row.update(state=state, pct=100 if state == 'DONE' else 0)
+        data.update(goal={'id': gid, 'text': text[:TEXT_MAX], 'state': 'draft', 'created': self.clock(),
+                          'approved_by': None, 'ask_list': [], 'ceiling': 6, 'reserve_pct': 80, 'iteration': 0,
+                          'checks': checks}, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
+        data['meta']['ids'] = {'G': data['meta']['ids']['G'], 'S': len(rows), 'C': len(checks)}
+        self._save(data)
+        return gid
+
+    def export(self):
+        with self.transaction() as data:
+            goal = data['goal']
+            if not goal:
+                raise GoalRefused('goal_not_found')
+            gid = goal['id']
+            if not re.fullmatch(r'G-\d+', gid):
+                raise GoalRefused('invalid_goal_id')
+            exports = data['meta'].setdefault('exports', [])
+            if gid not in exports:
+                exports.append(gid)
+        goal = data['goal']
+        def cell(value):
+            return str(value).replace('\n', ' ').replace('|', '\\|')
+        lines = ['# Goal ' + goal['id'], '', goal['text'], '', 'State: ' + goal['state'], '',
+                 '| Step | Title | State | Done when |', '|---|---|---|---|']
+        checks = {c['id']: c for c in goal['checks']}
+        for row in data['steps']:
+            lines.append('| %s | %s | %s | %s |' % (row['id'], cell(row['title']), row['state'],
+                         cell('; '.join(checks[c]['text'] for c in row['checks']))))
+        lines.extend(['', '## Log', ''] + [cell(row['text']) for row in data['log'][-20:]])
+        path = self.root.parent / ('GOAL-' + goal['id'] + '.md')
+        atomic_write(path, '\n'.join(lines) + '\n', durable=True)
+        return path
+
+    def upgrade(self):
+        """Explicit legacy flat-layout adoption; one immutable backup, no downgrade.
+
+        The runner archive already captures all regular files recursively. Call
+        this on a stopped runner (and recover before exposing flat-file readers).
+        """
+        with locked(self.root):
+            meta_path = self.root / 'meta.json'
+            meta = _read(meta_path, {})
+            version = _version(meta)
+            data = self._read()
+            if version == SCHEMA_VERSION:
+                if (self.root / 'transaction.json').exists():
+                    self._publish(data)
+                return
+            from .runner_archive import _write_backup
+            backup = self.root.with_name(self.root.name + '-before-s36b.json')
+            if not backup.exists():
+                _write_backup(self.root, backup)
+            ids = data['meta'].setdefault('ids', {})
+            records = ([data['goal']] if data['goal'] else []) + data['ended'] + data['steps']
+            records += (data['goal'] or {}).get('checks', [])
+            records += data['units'] + data['evidence'] + data['questions'] + data['decisions']
+            records += [b for s in data['steps'] for b in s['blocks']]
+            for row in records:
+                match = re.fullmatch(r'([GSCUBEQ])-(\d+)', row.get('id', ''))
+                if match:
+                    prefix, number = match.groups()
+                    ids[prefix] = max(ids.get(prefix, 0), int(number))
+            data['meta'].update(schema_version=SCHEMA_VERSION)
+            data['meta'].setdefault('ended_at', {})
+            self._save(data)

@@ -75,7 +75,7 @@ def backup(directory, target):
         _write_backup(Path(directory), Path(target))
 
 
-def _upgrade(directory):
+def _upgrade_runner_state(directory):
     path = directory / 'state.json'
     if not path.exists():
         return
@@ -92,6 +92,16 @@ def _upgrade(directory):
     atomic_write(path, state, durable=True)
 
 
+def _upgrade(directory):
+    # Goal records travel in the same bounded recursive archive. Validate future
+    # versions and recover a committed journal before publishing a restore.
+    from .orch_goal import GoalStore
+    for root in (directory / 'goal', directory / 'records/goal'):
+        if root.is_dir():
+            GoalStore(root).upgrade()
+    _upgrade_runner_state(directory)
+
+
 def upgrade(directory):
     directory = Path(directory)
     with stopped(directory):
@@ -100,11 +110,10 @@ def upgrade(directory):
             version = json.loads(path.read_text()).get('runner_schema_version', 0)
             if type(version) is not int or version not in (0, 1):
                 raise ValueError('unsupported runner record version')
-            if version == 1:
-                return
-            target = directory.parent / (directory.name + '-before-s32.json')
-            if not target.exists():
-                _write_backup(directory, target)
+            if version == 0:
+                target = directory.parent / (directory.name + '-before-s32.json')
+                if not target.exists():
+                    _write_backup(directory, target)
         _upgrade(directory)
 
 
