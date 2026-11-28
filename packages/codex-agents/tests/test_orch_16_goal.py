@@ -117,10 +117,10 @@ class GL3PickOrder(GoalBase):
     @unittest.expectedFailure
     def test_GL3_pick_order_table(self):
         """GL-3 Pick order. The first step not DONE and not BLOCKED; recurring steps first. Test: table-driven step sets."""
-        self.prepare_goal()
         for name, states, recurring, want in self.CASES:
             with self.subTest(name):
                 self.setUp()
+                self.prepare_goal()
                 steps = [step("S%d" % i, recurring=(recurring == "S-%d" % i)) for i in (1, 2, 3)]
                 self.new_goal(*steps)
                 for i, s in enumerate(states, 1):
