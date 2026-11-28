@@ -97,7 +97,7 @@ def read_operational_qa(history, context, worker_digest, verifier_digest, receip
             raise ValueError()
         value = dict(row)
         raw = history._stored_blob(value['qa'], maximum=MAX_RECORD_BYTES)
-        qa = checked_operational_qa(parse_bounded_json(raw))
+        qa = checked_operational_qa(parse_bounded_json(raw), allow_legacy=True)
         value['qa'] = qa
         if (raw != canonical_json(qa) or value['project_id'] != history.project_id
                 or value['worker_outcome_digest'] != worker_digest or value['verifier_outcome_digest'] != verifier_digest

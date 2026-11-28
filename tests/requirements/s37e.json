@@ -1,0 +1,4 @@
+{
+ "authority": "PLAN-0.4.0.md R5; reviews/040-s37a/INVENTORY.md section 4",
+ "requirements": [{"id": "S37-R5a", "source": "tests/requirements/s37e.json#S37-R5a", "statement": "Operational QA records fixed names for each incomplete side and each disagreement condition, without private text; status and close reports explain rejection in plain words. New records are strict; legacy records without reasons remain readable and transferable without rewriting their hashes."}]
+}

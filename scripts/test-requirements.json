@@ -6771,6 +6771,21 @@
   "source": "tests/requirements/s29a.json#S29a-8",
   "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
  },
+ "S37-R5a": {
+  "checks": [
+   "codex:tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_old_record_without_reasons_keeps_hashes_and_known_read",
+   "codex:tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_reasons_survive_commit_details_retry_status_and_close",
+   "codex:tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_status_and_close_client_show_plain_qa_reason",
+   "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_contract_rejects_unknown_duplicate_missing_and_inconsistent_reasons",
+   "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_disagreement_conditions_are_individually_named",
+   "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_each_side_names_each_incomplete_condition",
+   "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_review_exceptions_and_success_have_no_spurious_reason",
+   "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_stored_vocabulary_never_shrinks",
+   "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_worker_risk_is_named_without_copying_private_text"
+  ],
+  "source": "tests/requirements/s37e.json#S37-R5a",
+  "statement": "Operational QA records fixed names for each incomplete side and each disagreement condition, without private text; status and close reports explain rejection in plain words. New records are strict; legacy records without reasons remain readable and transferable without rewriting their hashes."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

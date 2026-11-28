@@ -1467,6 +1467,18 @@ def orchestration_lifetime_client(state_root, project_root, *, host_client, orch
                                        expected_sequence=expected_sequence) from None
 
 
+def _orchestration_qa(endpoint, scope, snapshot):
+    """Advisory QA after a successful lifecycle call; never turn a committed close into failure."""
+    try:
+        report = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=10).orchestration_report(
+            snapshot['orchestration_id'])
+        if type(report) is dict and type(report.get('qa')) is dict:
+            return {'qa': report['qa']}
+    except (HistoryError, DispatchError, StateError, OSError):
+        pass
+    return {}
+
+
 def orchestration_client(state_root, project_root, operation, *, host_client, orchestration_handle=None,
                          request_id=None, expected_sequence=None, goal_tokens_used=None, goal_time_used_seconds=None,
                          status=None):
@@ -1498,7 +1510,8 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
             if snapshot['client_version'] != host_client:
                 raise HostClientMismatch('host_client_mismatch')
             if operation == 'orchestration.status':
-                return {'ready': True, **snapshot, **current, 'usage': _goal_usage(snapshot), 'request_id': identity}
+                return {'ready': True, **snapshot, **current, 'usage': _goal_usage(snapshot), 'request_id': identity,
+                        **_orchestration_qa(endpoint, scope, snapshot)}
             payload['expected_sequence'] = snapshot['sequence'] if expected_sequence is None else expected_sequence
             if operation in {'orchestration.checkpoint', 'orchestration.close'}:
                 payload.update(goal_tokens_used=goal_tokens_used, goal_time_used_seconds=goal_time_used_seconds)
@@ -1516,6 +1529,7 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
         raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
                                        expected_sequence=captured_sequence) from None
     return {'ready': True, **snapshot, **result, 'usage': _goal_usage(snapshot), 'request_id': identity,
+            **(_orchestration_qa(endpoint, scope, snapshot) if operation == 'orchestration.close' else {}),
             **({'expected_sequence': captured_sequence} if captured_sequence is not None else {})}
 
 

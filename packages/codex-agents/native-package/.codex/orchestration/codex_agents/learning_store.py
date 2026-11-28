@@ -6074,7 +6074,7 @@ class LearningLedger:
                 (project_id,),
             ).fetchall()
             qa_rows = self._connection.execute(
-                "SELECT host_outcome_digest,accepted FROM operational_qa "
+                "SELECT host_outcome_digest,accepted,content FROM operational_qa "
                 "WHERE project_id=?",
                 (project_id,),
             ).fetchall()
@@ -6159,6 +6159,18 @@ class LearningLedger:
                 elif usage_totals[field] is not None:
                     usage_totals[field] = int(usage_totals[field]) + int(value)
         ended = orchestration["ended_at_ms"]
+        from .operational_qa_contracts import checked_operational_qa, qa_reasons, QA_REASON_TEXT
+        not_accepted_reasons = {}
+        run_ids = {str(binding['run_id']) for binding in bindings}
+        for row in qa_rows:
+            if bool(row['accepted']):
+                continue
+            matching = [run_id for run_id, (_, digest) in outcomes.items()
+                        if run_id in run_ids and digest == row['host_outcome_digest']]
+            if matching:
+                record = checked_operational_qa(json.loads(bytes(row['content'])), allow_legacy=True)
+                for run_id in matching:
+                    not_accepted_reasons[run_id] = qa_reasons(record)
         return {
             "orchestration_id": orchestration_id,
             "status": str(orchestration["status"]),
@@ -6215,6 +6227,10 @@ class LearningLedger:
                 "failed": qa_failed,
                 "pending": qa_pending,
                 "attention_required": qa_failed > 0 or qa_pending > 0,
+                **({"not_accepted_reasons": dict(sorted(not_accepted_reasons.items())),
+                    "lines": [run_id + ': ' + QA_REASON_TEXT[reason]
+                              for run_id, reasons in sorted(not_accepted_reasons.items()) for reason in reasons]}
+                   if not_accepted_reasons else {}),
             },
             "run_duration_ms": {
                 "total": sum(durations),
