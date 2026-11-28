@@ -30,3 +30,12 @@ logical id-window retirement, and registers reply truncation; no test assertion 
 - tests/test_e2e_core_api.py DEFERRED: OLD {API-1, API-3, API-16, API-17, API-26, API-27, TERM-5, TERM-6, TERM-7, TERM-17}; NEW {API-3, API-26, API-27, TERM-5,
   TERM-17}. S32's requirement is exactly to move API-1/16/17 and TERM-6/7 from deferred to real checks (PLAN-0.4.0-v2 S32 "RQ API-1/16/17 and TERM-6/7 move
   from deferred to checks"); the remaining five stay deferred and the test still requires each to carry a reason.
+
+
+## Round 4
+
+No assertion present at `5d49869c` was changed or removed. Six additive tests
+cover S32-R4-1 and S32-R4-2. Before the baseline red run, new-fixture setup was
+corrected to create its PHASE_DONE directory and generate exactly 320/630 bytes;
+no assertion was edited. The original core assertions and R3 in-process harness
+remain unchanged. Socket-specific cases remain deferred, never counted as passes.

@@ -6985,6 +6985,24 @@
   "source": "tests/requirements/s32-r3.json#S32-R3-1",
   "statement": "Every allowed query.reply appends its canonical answer record, including idempotent replays, while retaining reply bounds and append-only locked auditing."
  },
+ "S32-R4-1": {
+  "checks": [
+   "codex:tests.test_s32_round4.QueryReplay.test_320_byte_query_replays_after_refusal",
+   "codex:tests.test_s32_round4.QueryReplay.test_320_byte_query_replays_after_restart",
+   "codex:tests.test_s32_round4.QueryReplay.test_630_byte_query_replays_after_refusal",
+   "codex:tests.test_s32_round4.QueryReplay.test_630_byte_query_replays_after_restart"
+  ],
+  "source": "tests/requirements/s32-r4.json#S32-R4-1",
+  "statement": "Delivered unanswered multipart queries replay from byte zero after refusal or restart, with each full query delivered once per recovery."
+ },
+ "S32-R4-2": {
+  "checks": [
+   "codex:tests.test_s32_round4.PendingHandoff.test_false_handoff_backoff_is_bounded_and_evaluates_every_retry",
+   "codex:tests.test_s32_round4.PendingHandoff.test_pending_handoff_still_evaluates_unreadable_usage_cap"
+  ],
+  "source": "tests/requirements/s32-r4.json#S32-R4-2",
+  "statement": "Pending handoffs back off on non-committed results and evaluate phase markers and caps on each retry."
+ },
  "S32-RECORDS": {
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_consumed_owner_inbox_is_retired_and_restart_keeps_held_text",

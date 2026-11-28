@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/s32/R4.md",
+ "requirements": [
+  {
+   "id": "S32-R4-1",
+   "statement": "Delivered unanswered multipart queries replay from byte zero after refusal or restart, with each full query delivered once per recovery.",
+   "checks": []
+  },
+  {
+   "id": "S32-R4-2",
+   "statement": "Pending handoffs back off on non-committed results and evaluate phase markers and caps on each retry.",
+   "checks": []
+  }
+ ]
+}

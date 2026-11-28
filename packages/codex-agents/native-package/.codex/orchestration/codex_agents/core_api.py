@@ -2446,10 +2446,15 @@ class CoreService:
                 for i in r[key] if isinstance(i, str)}
 
     def _delivered_parts(self):
-        """How many UTF-8 bytes of each partly delivered message have been delivered so far."""
+        """UTF-8 progress since each message's last completed delivery."""
         rows, _ = _read_jsonl(self.records / "deliveries.jsonl")
         parts = {}
         for row in rows or []:
+            # A completed query may replay after refusal/restart. Its next
+            # delivery starts at zero, then advances using only that replay's parts.
+            for key in row.get("ids", []) if isinstance(row.get("ids"), list) else ():
+                if isinstance(key, str):
+                    parts.pop(key, None)
             for key, offset in (row.get("parts") or {}).items() if isinstance(row.get("parts"), dict) else ():
                 if isinstance(offset, int) and not isinstance(offset, bool):
                     parts[key] = max(parts.get(key, 0), offset)

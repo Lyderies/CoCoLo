@@ -1,3 +1,29 @@
+# S32 round 4 — final capped corrections complete, uncommitted
+
+Base/head `5d49869c846b010dde5c4654ca175704d28c68a6` remains unchanged.
+Read builder rules 0.4.0 and the entire `RESULT-confirm-r3.md`; accepted only
+**S32-R4-1** and **S32-R4-2**. All six new tests failed against the unchanged
+baseline runtime before code edits ([red output](R4-red.txt)); all six now pass.
+Existing assertions changed: **none**. Requirements and evidence: [R4.md](R4.md).
+
+Whole-query recovery is tested at 320 and 630 bytes after both refusal and
+restart. Pending hand-offs use bounded 1/2/4/8/16/30-second retry delays, with
+phase-marker, trigger/cap and blocked-usage evaluation before retries.
+[Registered verification](R4-verification.txt): **73 tests, nine modules, 6.5s
+worker elapsed / 19.891s combined worker time**, empty metadata, requirement,
+budget and unit failures. All seven socket-free `test_s32_*` modules ran, plus
+`test_lifetime_cap_guard` and root `test_generate_test_metadata`.
+[Core verification](R4-core-green.txt): **224 original tests, 14.346s**, using
+[R3's unchanged fixture-only in-process harness](R3-core-inprocess.py).
+
+Ruff and diff whitespace checks pass. Catalogue regenerated twice byte-identically,
+SHA-256 `5ac04f3ca23822e9f988ebe2cd3476764d5589c366f8c7424aa7c137dbae7c1f`.
+No test remains in flight. No sockets, provider CLIs, Podman, network, installs,
+commits or live services were used. Primary retains `test_s32_runner_socket` and
+45 wire-specific core cases. Other LOW findings remain recorded residuals.
+
+---
+
 # S32 round 3 — allowed reply record restored; primary socket reruns pending
 
 Base/head `5e3c4d24`; changes deliberately uncommitted. **S32-R3-1** restores the
