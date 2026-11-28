@@ -3425,5 +3425,9 @@
  "codex:tests.test_s34_priority_drift": 1.0,
  "codex:tests.test_s32_round2": 6.0,
  "codex:tests.test_s32_round3": 1.0,
- "codex:tests.test_s32_round4": 1.0
+ "codex:tests.test_s32_round4": 1.0,
+ "codex:tests.test_orch_16_goal": 0.16,
+ "codex:tests.test_core_api_goal": 0.22,
+ "codex:tests.test_goal_ledger": 0.62,
+ "codex:tests.test_s36a_pending": 0.44
 }

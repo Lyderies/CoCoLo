@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Run S36a's pending tests WITHOUT expectedFailure; reject unrelated failures/passes.
+
+Run only these named modules, in a separate process from ordinary tests. The default
+output is stdout; --output writes durable per-test raw-red evidence. No import-time I/O.
+"""
+import argparse
+import json
+from pathlib import Path
+import sys
+import time
+import unittest
+
+
+def reason_matches(row, error):
+    reason = row['red_reason']
+    if reason == 'missing_packaged_goal_module':
+        missing = error.__context__
+        return (isinstance(error, AssertionError) and
+                str(error).startswith('missing behaviour (goal loop G1/G2 not built):') and
+                isinstance(missing, ModuleNotFoundError) and missing.name in {
+                    'codex_agents.orch_goal', 'codex_agents.orch_goal_engine'})
+    if reason == 'missing_goal_api_method':
+        from codex_agents.core_api import ApiError
+        return ((isinstance(error, ApiError) and error.code == 'method_not_found') or
+                (isinstance(error, AssertionError) and "'method_not_found'" in str(error)))
+    if reason == 'missing_goal_event_kinds':
+        from codex_agents.core_api import EVENT_KINDS
+        return (isinstance(error, AssertionError) and 'goal.' in str(error) and
+                not any(kind.startswith('goal.') for kind in EVENT_KINDS) and
+                ('unknown' in str(error) or 'not found' in str(error)))
+    if reason == 'missing_goal_stop_method':
+        from codex_agents.core_api import SCOPE_METHODS
+        return (isinstance(error, AssertionError) and str(error).startswith("'goal.stop' not found") and
+                'goal.stop' not in SCOPE_METHODS['owner'])
+    if reason == 'unsupported_goal_record_type':
+        from codex_agents.learning_contracts import ContractError, RECORD_TYPES
+        from codex_agents.learning_store import LedgerError
+        if any(kind in RECORD_TYPES for kind in ('goal', 'goal_evidence', 'goal_decision')):
+            return False
+        return ((isinstance(error, ContractError) and str(error) == 'unsupported learning record type') or
+                (isinstance(error, LedgerError) and isinstance(error.__cause__, ContractError) and
+                 str(error.__cause__) == 'unsupported learning record type') or
+                (isinstance(error, AssertionError) and str(error).startswith("'goal' not found")))
+    return False
+
+
+class RedResult(unittest.TestResult):
+    def __init__(self, pending, root):
+        super().__init__()
+        self.pending, self.root = pending, root
+        self.rows, self.module_seconds = [], {}
+
+    def startTest(self, test):
+        self.started = time.monotonic()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        module = type(test).__module__
+        self.module_seconds[module] = self.module_seconds.get(module, 0) + time.monotonic() - self.started
+        super().stopTest(test)
+
+    def record(self, test, err, outcome):
+        kind, error, tb = err
+        frames = []
+        while tb:
+            frames.append((Path(tb.tb_frame.f_code.co_filename), tb.tb_frame.f_code.co_name, tb.tb_lineno))
+            tb = tb.tb_next
+        row = self.pending[test.id()]
+        # setUp/tearDown/cleanup failures cannot qualify as a red behavior proof.
+        in_body = any(name == test._testMethodName for _, name, _ in frames)
+        leaf, function, line = frames[-1]
+        self.rows.append({'test': test.id(), 'raw_outcome': outcome, 'exception': kind.__name__,
+                          'reason': row['red_reason'], 'verified': in_body and reason_matches(row, error),
+                          'api_code': getattr(error, 'code', None), 'missing_module': getattr(error, 'name', None) or getattr(error.__context__, 'name', None),
+                          'failure_site': f'{leaf.relative_to(self.root)}:{line}' if leaf.is_relative_to(self.root) else leaf.name,
+                          'failure_function': function})
+
+    def addError(self, test, err):
+        self.record(test, err, 'error')
+        super().addError(test, err)
+
+    def addFailure(self, test, err):
+        self.record(test, err, 'failure')
+        super().addFailure(test, err)
+
+    def addSuccess(self, test):
+        self.rows.append({'test': test.id(), 'raw_outcome': 'unexpected_pass', 'verified': False})
+        super().addSuccess(test)
+
+    def addSkip(self, test, reason):
+        self.rows.append({'test': test.id(), 'raw_outcome': 'skip', 'verified': False})
+        super().addSkip(test, reason)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / 'packages/codex-agents'))
+    from tests.goal_pending_support import cases, read_registry, validate_registry
+    registry = read_registry(root)
+    errors = validate_registry(root, registry)
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    pending = {row['test']: row for row in registry['pending_tests']}
+    selected = [case for case in cases() if case.id() in pending]
+    marked = [getattr(type(case), case._testMethodName) for case in selected]
+    for method in marked:
+        method.__unittest_expecting_failure__ = False
+    result = RedResult(pending, root)
+    start = time.monotonic()
+    try:
+        unittest.TestSuite(selected).run(result)
+    finally:
+        for method in marked:
+            method.__unittest_expecting_failure__ = True
+    verified = (len(result.rows) == len(pending) == result.testsRun and
+                {row['test'] for row in result.rows} == set(pending) and
+                all(row['verified'] for row in result.rows))
+    report = {'base': 'a6d5a41a', 'tests': result.testsRun, 'all_genuinely_red': verified,
+              'seconds': round(time.monotonic() - start, 3),
+              'module_seconds': {key: round(value, 3) for key, value in result.module_seconds.items()},
+              'results': result.rows}
+    encoded = json.dumps(report, indent=1) + '\n'
+    if args.output:
+        args.output.write_text(encoded)
+        print(json.dumps({key: value for key, value in report.items() if key != 'results'}))
+    else:
+        print(encoded, end='')
+    return 0 if verified else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
