@@ -3701,10 +3701,10 @@
    "test": "test_GL6_outside_14_days_or_with_a_recurring_step_open_inserts_nothing"
   },
   "orch_goal_engine.py::_launch": {
-   "checks": 1,
+   "checks": 2,
    "kind": "count",
-   "ends": "Unreadable usage caps a provider at two active children; finished children free slots on the next event. Claude is serial and all children/native agents share the goal ceiling of six.",
-   "test": "test_GL7_nine_runnable_units_six_start_then_one_more"
+   "ends": "Unreadable usage caps a provider at two active children; optional catalogue children_per_account bounds active children for that provider. Finished children free slots on the next event. All children/native agents share the goal ceiling of six.",
+   "test": "test_third_provider_policy_limits_children_and_releases_slots_on_completion"
   },
   "orch_goal.py::_record_failure": {
    "checks": 1,

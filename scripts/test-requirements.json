@@ -1070,7 +1070,8 @@
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_review_cannot_authorize_a_merge",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_ready_review_queues_one_merge",
-   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge"
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot"
   ],
   "source": "tests/requirements/s36a.json#GL-10",
   "statement": "Review by another provider before merge. Test: a merge unit without a review of the exact commit by a different provider is refused; a review by the same provider does not count; findings create a fix unit."
@@ -1091,7 +1092,12 @@
    "codex:tests.test_orch_16_goal.GL12Serial.test_GL12_no_heavy_check_runs_while_a_review_is_running",
    "codex:tests.test_orch_16_goal.GL12Serial.test_GL12_one_claude_child_per_account",
    "codex:tests.test_orch_16_goal.GL12Serial.test_GL12_opens_are_serialised_in_order",
-   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_queued_review_blocks_heavy_check_before_it_launches"
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_catalogue_preserves_current_serial_policy",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_queued_review_blocks_heavy_check_before_it_launches",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_historical_serial_provider_has_no_limit_when_catalogue_omits_it",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_can_request_the_serial_policy",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_policy_limits_children_and_releases_slots_on_completion",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_without_policy_limit_can_fill_all_slots"
   ],
   "source": "tests/requirements/s36a.json#GL-12",
   "statement": "Serial rules. One CoCoLo open at a time, one Claude child per account, no heavy test while a review runs. Test: concurrent launch requests are serialised in order."
@@ -2950,6 +2956,7 @@
  },
  "PP-7.1": {
   "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_children_per_account_policy_requires_positive_integer_or_absence",
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_cross_provider_client_model_alias_is_rejected_before_effects",
    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
    "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low6_probe_route_requires_declared_probe_model",
@@ -7680,6 +7687,19 @@
   ],
   "source": "tests/requirements/s36d-round3.json#S36D-R3-MED1",
   "statement": "A reserve-blocked cross-provider review alerts and logs once until its launch succeeds or all providers recover below 80 percent."
+ },
+ "S36D-R4-PLUGGABLE": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_children_per_account_policy_requires_positive_integer_or_absence",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_catalogue_preserves_current_serial_policy",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_historical_serial_provider_has_no_limit_when_catalogue_omits_it",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_can_request_the_serial_policy",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_policy_limits_children_and_releases_slots_on_completion",
+   "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_without_policy_limit_can_fill_all_slots"
+  ],
+  "source": "tests/requirements/s36d-round4.json#S36D-R4-PLUGGABLE",
+  "statement": "Goal reviews accept every installed catalogue provider except commit authors, and per-account child limits come only from optional positive-integer provider policy."
  },
  "S44A-1": {
   "checks": [

@@ -247,6 +247,7 @@
     },
     "claude": {
       "label": "Claude",
+      "children_per_account": 1,
       "egress": [
         "api.anthropic.com"
       ],

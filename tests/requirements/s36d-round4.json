@@ -1,0 +1,8 @@
+{
+ "requirements": [
+  {
+   "id": "S36D-R4-PLUGGABLE",
+   "statement": "Goal reviews accept every installed catalogue provider except commit authors, and per-account child limits come only from optional positive-integer provider policy."
+  }
+ ]
+}
