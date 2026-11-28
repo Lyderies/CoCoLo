@@ -1,6 +1,6 @@
 {
  "authority": "docs/requirements/s36a/STATUS.md",
- "convention": "Per-method unittest.expectedFailure. GL IDs have no executable coverage links while pending (TF-5); owner removes marker and pending row, then adds normal requirement metadata.",
+ "convention": "Per-method unittest.expectedFailure. GL IDs have no executable coverage links while pending (TF-5); owner removes marker and pending row, then adds normal requirement metadata. Record-only G1 proofs use scoped GL-19.G1/GL-26.G1 IDs; full GL-19/26 remain unchecked until their pending engine tests graduate.",
  "requirements": [
   {
    "id": "GL-1",
@@ -113,6 +113,14 @@
   {
    "id": "S36A-REGISTRY",
    "statement": "Every pending S36a test has one expectedFailure marker, GL IDs, an owning implementation step, and unchanged source assertions except the two documented schema pins."
+  },
+  {
+   "id": "GL-19.G1",
+   "statement": "G1 record-level bounds and retention proofs; engine-wide GL-19 remains pending S36d."
+  },
+  {
+   "id": "GL-26.G1",
+   "statement": "G1 draft import and generated export proofs; engine GL-26 adapters remain pending S36d."
   }
  ],
  "pending_tests": [

@@ -1,0 +1,32 @@
+{
+ "requirements": [
+  {
+   "id": "S36B-MED1",
+   "statement": "Moving-clock failure history is windowed and capped at 100 bins per class."
+  },
+  {
+   "id": "S36B-MED2",
+   "statement": "Every over-cap write pauses the prior goal with a readable reason and preserves existing records."
+  },
+  {
+   "id": "S36B-LOW1",
+   "statement": "Step completion requires known checks with evidence and an active running goal."
+  },
+  {
+   "id": "S36B-LOW2",
+   "statement": "Malformed or active-goal imports refuse atomically; escaped pipes round-trip."
+  },
+  {
+   "id": "S36B-LOW3",
+   "statement": "File imports use a bounded no-symlink regular-file read."
+  },
+  {
+   "id": "S36B-LOW4",
+   "statement": "S36d owns the decision and implementation for ended-goal evidence expiry versus retaining five full goals."
+  },
+  {
+   "id": "S36B-LOW5",
+   "statement": "Full GL-19/26 cannot report passed on record-only proofs while engine tests remain pending."
+  }
+ ]
+}

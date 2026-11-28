@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import time
 
 from .runner_records import atomic_write, locked
@@ -36,6 +37,10 @@ STORE_BYTES_MAX = 8 * 1024 * 1024
 TEXT_MAX = 4000
 FIELD_MAX = 500
 WINDOW_SECONDS = 14 * 86400
+FAILURE_BINS_MAX = 100
+FAILURE_BIN_SECONDS = WINDOW_SECONDS / (FAILURE_BINS_MAX - 1)
+CAP_REFUSALS = frozenset(('too_many_steps', 'too_many_checks', 'too_many_blocks', 'evidence_cap',
+                          'decision_cap', 'too_many_open_questions', 'unit_cap', 'ceiling_over_6', 'record_bytes_cap'))
 PUBLIC = ('goal', 'steps', 'units', 'evidence', 'failures', 'questions', 'decisions')
 JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended')
 
@@ -43,7 +48,7 @@ JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended')
 class GoalRefused(Exception):
     def __init__(self, code):
         self.code = code
-        super().__init__(code)
+        super().__init__(code.replace('_', ' '))
 
 
 def _empty():
@@ -144,30 +149,42 @@ class GoalStore:
             os.close(fd)
 
     def _save(self, data):
-        self._bounds(data)
-        envelope = {'schema_version': SCHEMA_VERSION, 'data': data}
-        text = _encode(envelope)
-        if len(text.encode()) > STORE_BYTES_MAX:
-            previous = self._read()
-            self._pause(previous, 'record_bytes_cap')
-            atomic_write(self.root / 'transaction.json', _encode({'schema_version': SCHEMA_VERSION, 'data': previous}), durable=True)
-            self._publish(previous)
-            raise GoalRefused('record_bytes_cap')
+        try:
+            self._bounds(data)
+            text = _encode({'schema_version': SCHEMA_VERSION, 'data': data})
+            if len(text.encode()) > STORE_BYTES_MAX:
+                raise GoalRefused('record_bytes_cap')
+        except GoalRefused as exc:
+            self._save_pause(exc.code)
+            raise
         atomic_write(self.root / 'transaction.json', text, durable=True)
         self._publish(data)
+
+    def _save_pause(self, code):
+        """Persist only a pause of the last committed records, under the writer lock."""
+        previous = self._read()
+        self._pause(previous, code)
+        atomic_write(self.root / 'transaction.json', _encode({'schema_version': SCHEMA_VERSION, 'data': previous}), durable=True)
+        self._publish(previous)
 
     @contextmanager
     def transaction(self):
         """Engine integration boundary: mutate detached records under the shared lock.
 
-        No nested store calls inside this context. Exceptions roll back. Engine
+        No nested store calls inside this context. Cap refusals preserve the
+        previous records and pause the goal; other exceptions roll back. Engine
         policy (routing, rechecks, launch/review gates) belongs to G2/G3.
         """
         with locked(self.root):
             data = self._read()
             if (self.root / 'transaction.json').exists():
                 self._publish(data)
-            yield data
+            try:
+                yield data
+            except GoalRefused as exc:
+                if exc.code in CAP_REFUSALS:
+                    self._save_pause(exc.code)
+                raise
             self._save(data)
 
     def recover(self):
@@ -183,7 +200,7 @@ class GoalStore:
 
     def _pause(self, data, code):
         if data['goal'] and data['goal']['state'] not in ('done', 'stopped'):
-            data['goal'].update(state='paused', pause_reason=code)
+            data['goal'].update(state='paused', pause_reason='Goal paused: ' + code.replace('_', ' ') + '.')
 
     def _bounds(self, data):
         if len(data['steps']) > self._cap('steps', STEPS_MAX):
@@ -372,9 +389,18 @@ class GoalStore:
         if state not in ('TODO', 'RUNNING', 'BLOCKED', 'DONE'):
             raise GoalRefused('invalid_step_state')
         with self.transaction() as data:
+            if not data['goal'] or data['goal']['state'] != 'running':
+                raise GoalRefused('goal_not_running')
             row = self._step(data, step_id)
-            if state == 'DONE' and any(not next(c for c in data['goal']['checks'] if c['id'] == cid)['evidence'] for cid in row['checks']):
-                raise GoalRefused('no_evidence')
+            if state == 'DONE':
+                if not row['checks']:
+                    raise GoalRefused('no_checks')
+                checks = {c['id']: c for c in data['goal']['checks']}
+                for cid in row['checks']:
+                    if cid not in checks:
+                        raise GoalRefused('check_not_found')
+                    if not checks[cid]['evidence']:
+                        raise GoalRefused('no_evidence')
             row['state'] = state
             row['pct'] = 100 if state == 'DONE' else 0
 
@@ -446,16 +472,22 @@ class GoalStore:
 
     def record_failure(self, code, step=None):
         with self.transaction() as data:
+            now = self.clock()
             code = str(code)[:80]
-            rec = data['failures'].setdefault(code, {'first': self.clock(), 'last': self.clock(), 'count': 0, 'steps': [], 'seen': []})
-            rec['seen'] = [entry for entry in rec['seen'] if self.clock() - entry['ts'] <= WINDOW_SECONDS]
-            if rec['seen'] and rec['seen'][-1]['ts'] == self.clock():
-                rec['seen'][-1]['count'] += 1
-            else:
-                rec['seen'].append({'ts': self.clock(), 'count': 1})
-            # Equal timestamps coalesce without saturating the 14-day count.
-            # The whole committed state also has an enforced byte ceiling.
-            rec.update(first=rec['seen'][0]['ts'], last=self.clock(), count=sum(e['count'] for e in rec['seen']))
+            rec = data['failures'].setdefault(code, {'first': now, 'last': now, 'count': 0, 'steps': [], 'seen': []})
+            bins = {}
+            # At most 100 fixed time bins intersect a 14-day window. A bin's
+            # timestamp is its earliest event: expiry is conservative by at
+            # most one bin (about 3h24m), never extending the accepted window.
+            # Also coalesces legacy per-timestamp histories on their next write.
+            for entry in rec['seen'] + [{'ts': now, 'count': 1}]:
+                if now - entry['ts'] <= WINDOW_SECONDS:
+                    key = int(entry['ts'] // FAILURE_BIN_SECONDS)
+                    bucket = bins.setdefault(key, {'ts': entry['ts'], 'count': 0})
+                    bucket['ts'] = min(bucket['ts'], entry['ts'])
+                    bucket['count'] += entry['count']
+            rec['seen'] = [bins[key] for key in sorted(bins)][-FAILURE_BINS_MAX:]
+            rec.update(first=rec['seen'][0]['ts'], last=now, count=sum(e['count'] for e in rec['seen']))
             if step and step not in rec['steps']:
                 rec['steps'] = (rec['steps'] + [str(step)[:80]])[-STEPS_MAX:]
 
@@ -502,8 +534,8 @@ class GoalStore:
             state = re.match(r'(TODO|RUNNING|BLOCKED|DONE)\b', status.strip())
             if not state:
                 raise GoalRefused('invalid_import_status')
-            sources.append({'title': title.strip(), 'recurring': 'RECURRING' in title,
-                            'checks': [{'text': done.strip(), 'kind': 'record'}]})
+            sources.append({'title': title.strip().replace(r'\|', '|'), 'recurring': 'RECURRING' in title,
+                            'checks': [{'text': done.strip().replace(r'\|', '|'), 'kind': 'record'}]})
             states.append(state[1])
         if not sources:
             raise GoalRefused('invalid_import')
@@ -514,6 +546,36 @@ class GoalStore:
             # create() has its own lock; use a separate store transaction below
             # via the internal helper so import remains one atomic operation.
             return self._import(goal_text, sources, states)
+
+    def import_file(self, path):
+        """Bounded UTF-8 file import; reject symlinks in every path component.
+
+        Descriptor-relative opens prevent a path swap from bypassing the check;
+        O_NONBLOCK and fstat refuse FIFOs/devices without waiting for a writer.
+        """
+        path = Path(path).absolute()
+        descriptor = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in path.parts[1:-1]:
+                child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
+                os.close(descriptor)
+                descriptor = child
+            handle = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
+            with os.fdopen(handle, 'rb') as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise GoalRefused('invalid_import_file')
+                raw = stream.read(IMPORT_BYTES_MAX + 1)
+        except OSError as exc:
+            raise GoalRefused('invalid_import_file') from exc
+        finally:
+            os.close(descriptor)
+        if len(raw) > IMPORT_BYTES_MAX:
+            raise GoalRefused('too_large')
+        try:
+            text = raw.decode('utf-8')
+        except UnicodeDecodeError as exc:
+            raise GoalRefused('invalid_import_file') from exc
+        return self.import_markdown(text)
 
     def _import(self, text, sources, states):
         data = self._read()
