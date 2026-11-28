@@ -167,6 +167,8 @@
         "setsockopt",
         "shutdown",
         "sigaltstack",
+        "signalfd",
+        "signalfd4",
         "socket",
         "socketpair",
         "splice",

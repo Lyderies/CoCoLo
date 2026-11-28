@@ -82,6 +82,11 @@
    "statement": "Child and egress proxy creates share one reviewed-image/seccomp/init/proxy-inheritance builder, and both refuse an unreviewed image before effects."
   },
   {
+   "id": "S20-3b",
+   "source": "tests/requirements/s20.json#S20-3b",
+   "statement": "The bundled interim child seccomp profile (S20 Choice 6) allows exactly signalfd and signalfd4 beyond its earlier set, because podman --init (catatonit) needs signalfd and exits 1 without it; both are in the common default profiles. An --init real start passes under the bundled profile."
+  },
+  {
    "id": "S20-4b",
    "source": "tests/requirements/s20.json#S20-4b",
    "statement": "Resolve owner home through pwd.getpwuid(os.getuid()).pw_dir; HOME environment overrides never redefine protected owner locations."

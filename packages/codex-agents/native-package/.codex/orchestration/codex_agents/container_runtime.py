@@ -143,7 +143,9 @@ MIN_TIMEOUT_PODMAN_VERSION = (4, 0)
 GUARD_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
 CPU_PERIOD_US = 100_000
 CLONE_NEWUSER = 0x10000000
-BUNDLED_SECCOMP_SHA256 = "2ad7b8ba6d45e8760d10a208a84ff5437d008d846a97ba0fa4c041b5cfab99a5"
+# Review source (S20 Choice 6, interim, S20-3b): the bundled default-deny profile plus signalfd and signalfd4, which
+# podman --init (catatonit) needs ("failed to create signalfd") and the common default profiles allow. No other change.
+BUNDLED_SECCOMP_SHA256 = "22047ee988bbd0db3a36e66d954cec520d6d52de4b92980f4eaabdb1eb880346"
 BUNDLED_SECCOMP_PATH = str(Path(__file__).with_name("child-seccomp.json"))
 DEFAULT_SECCOMP_PATH = "/usr/share/containers/seccomp.json"
 # Fixed paths, never a search path (the same rule as process_tree's ps).
@@ -1652,7 +1654,7 @@ class ContainerRuntime:
                 found = (f"{value[0]} {value[1]}" if isinstance(value, list) and len(value) == 2
                          and isinstance(value[0], str) and type(value[1]) is int else None)
                 expect("tmpfs " + target, found, f"tmpfs {limits.tmpfs_bytes}")
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             problems.append("the tmpfs mount type and capacity could not be read")
         # Nested user namespaces must be denied by the kernel, inside the container.
         result = self._podman(["exec", identity.name, "unshare", "-Ur", "true"])

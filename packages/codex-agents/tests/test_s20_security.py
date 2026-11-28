@@ -196,6 +196,31 @@ class SecurityTests(RuntimeCase):
         self.assertTrue(hasattr(cr, 'effective_start_problems'))
         self.assertTrue(cr.effective_start_problems({'HostConfig': {'Init': False}}, {}))
 
+    @requirements('S20-3b')
+    def test_bundled_profile_allows_the_signalfd_calls_podman_init_needs(self):
+        profile = json.loads((Path(cr.__file__).parent / 'child-seccomp.json').read_text())
+        self.assertEqual('SCMP_ACT_ERRNO', profile['defaultAction'])
+        allowed = {name for rule in profile['syscalls'] if rule['action'] == 'SCMP_ACT_ALLOW' and 'args' not in rule
+                   for name in rule['names']}
+        self.assertLessEqual({'signalfd', 'signalfd4'}, allowed)
+        self.assertEqual(hashlib.sha256((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes()).hexdigest(),
+                         cr.BUNDLED_SECCOMP_SHA256)
+
+    @requirements('S9-HM4-4')
+    def test_deeply_nested_tmpfs_probe_output_is_refused_plainly(self):
+        deep = '[' * 1_000_000 + ']' * 1_000_000
+        class DeepProbe(type(self.podman)):
+            def __call__(self, args, timeout):
+                result = super().__call__(args, timeout)
+                if tuple(args)[:1] == ('exec',) and '/proc/self/mountinfo' in tuple(args)[-1]:
+                    return cr.PodmanResult(0, deep, '')
+                return result
+        self.podman = DeepProbe(self.host)
+        runtime = self.make_runtime()
+        result = runtime.launch(self.spec(), self.record)
+        self.assert_refused(result, 'start_check_failed')
+        self.assertIn('tmpfs mount type and capacity could not be read', result.message)
+
     @requirements('S20-4b')
     def test_owner_home_uses_pwd_even_when_home_is_forged(self):
         fake_home = Path(self.root) / 'forged'
