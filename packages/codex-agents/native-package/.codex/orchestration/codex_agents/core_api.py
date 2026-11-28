@@ -1055,8 +1055,10 @@ class CoreService:
                  max_connections=64, max_subscriptions=16, event_buffer=1000, method_seconds=10.0,
                  idle_seconds=300.0, write_seconds=5.0, lock_seconds=5.0, audit_max_bytes=AUDIT_MAX_BYTES,
                  max_subscriptions_per_token=MAX_SUBSCRIPTIONS_PER_TOKEN, monotonic=time.monotonic,
-                 handshake_seconds=None):
+                 handshake_seconds=None, project_root=None, state_root=None):
         self.records = Path(records_dir)
+        # Trusted startup binding; API callers cannot select another project or state.
+        self.project_root, self.state_root = project_root, state_root
         self.socket_path = str(socket_path)
         self.clock = clock
         self._mono = monotonic  # confirmations expire on this clock as well as the wall clock
@@ -1816,7 +1818,13 @@ class CoreService:
 
         @reading("health.get")
         def health_get(session, params, deadline):
-            return {"findings": self._findings()}
+            result = {"findings": self._findings()}
+            if "include_capacity" in params:
+                if type(params["include_capacity"]) is not bool:
+                    raise ApiError("invalid_params", "include_capacity must be true or false")
+                if params["include_capacity"]:
+                    result.update(self._capacity())
+            return result
 
         @reading("events.subscribe")
         def subscribe(session, params, deadline):
@@ -2491,6 +2499,35 @@ class CoreService:
             if "id" in row:
                 merged.setdefault(row["id"], {}).update({k: _clean(v) for k, v in row.items() if k in NEUTRAL_DECISION_KEYS})
         return list(merged.values())
+
+    def _capacity(self):
+        unknown = {"capacity": "unknown", "bottlenecks": "unknown", "warnings": []}
+        if self.project_root is None:
+            return unknown
+        from .client_runtime import capacity_report_client
+        from .hosts import OWNER_CLIENT
+        raw = capacity_report_client(self.state_root, self.project_root, host_client=OWNER_CLIENT)
+        if not isinstance(raw, dict):
+            return unknown
+        bottlenecks, warnings = [], []
+        for name, row in raw.items():
+            if not isinstance(row, dict):
+                continue
+            live, limit = row.get("live"), row.get("limit")
+            if type(live) is int and type(limit) is int and live >= limit:
+                bottlenecks.append("The %s limit is full (%d of %d)." % (name.replace("_", " "), live, limit))
+        slots = raw.get("run_slots") or {}
+        if slots.get("stuck", 0) > 0:
+            bottlenecks.append("Some run slots are held until the service can confirm that their runs ended.")
+        if slots.get("cleanup_pending", 0) > 0:
+            warnings.append({"code": "preparation_cleanup_pending", "text":
+                "A preparation folder could not be removed. The project service keeps retrying in the "
+                "background and holds its slot until removal is confirmed."})
+        if slots.get("cleanup_unlocated", 0) > 0:
+            warnings.append({"code": "preparation_cleanup_unlocated", "text":
+                "A preparation folder has no known location. Its slot stays held until the project service "
+                "restarts; the folder may need to be removed by hand from the CoCoLo scratch area."})
+        return {"capacity": raw, "bottlenecks": bottlenecks, "warnings": warnings}
 
     def _findings(self):
         findings = []
@@ -3468,6 +3505,7 @@ def main(argv=None):
     parser.add_argument("--records", required=True)
     parser.add_argument("--socket", help="default: COCOLO_CORE_SOCKET, else <project>/.codex/orchestration/core.sock")
     parser.add_argument("--project")
+    parser.add_argument("--state-root", type=Path, help="learning state for project capacity reads")
     parser.add_argument("--mint", choices=SCOPES, help="mint a token at your own terminal and print it once")
     parser.add_argument("--label", default="")
     args = parser.parse_args(argv)
@@ -3482,7 +3520,7 @@ def main(argv=None):
         socket_path = resolve_socket(args.socket, None, args.project)
     except ValueError as error:
         parser.error(str(error))
-    service = CoreService(args.records, socket_path)
+    service = CoreService(args.records, socket_path, project_root=args.project, state_root=args.state_root)
     service.start()
     done = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):

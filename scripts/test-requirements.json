@@ -7909,6 +7909,22 @@
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Usage through the API matches `learning-usage-report --since --until` and is 'unknown' when unreadable."
  },
+ "TERM-8": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_pending_preparation_warning_persists_then_clears"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-8",
+  "statement": "Health reports plain reasons; pending preparation removal stays in the terminal warnings list while the service retries with bounded backoff (d309)."
+ },
+ "TERM-9": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_all_read_scopes_and_plain_bottleneck",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_pending_preparation_warning_persists_then_clears",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_unavailable_or_unbound_is_unknown"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9",
+  "statement": "The terminal reports core-owned capacity counts and limits, plain bottleneck reasons, and unknown for unavailable capacity."
+ },
  "TESTSPEED-1": {
   "checks": [
    "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_both_primary_hosts_use_account_api_and_preserve_launched_projection_and_redaction",
