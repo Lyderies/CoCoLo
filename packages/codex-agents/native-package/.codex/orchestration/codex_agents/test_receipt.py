@@ -63,6 +63,8 @@ MAX_CAPTURE_BYTES = 16_777_216  # per stream: more than this is not captured com
 MAX_TAIL_BYTES = 4096
 MAX_COMMAND_ARGS = 64
 MAX_FLAGS = 50
+MAX_HELPER_DEPTH = 16   # S24-5b: import levels followed from the test files
+MAX_HELPER_FILES = 4096  # S24-5b: files parsed for imports in one weakness check
 MAX_ARGUMENT_BYTES = 4096
 TEST_SECONDS = 600
 COUNT_WINDOW = 65_536
@@ -339,10 +341,10 @@ def _verifier_prefixes(verified, verifier_inputs):
     if type(verifier_inputs) is not tuple or len(verifier_inputs) > po.MAX_FILES:
         return refusal
     try:
-        excluded = tuple(sorted({tuple(po._key(part) for part in po._parts(path)) for path in verifier_inputs}))
+        excluded = po._verifier_keys(verifier_inputs)
     except (po._Stop, TypeError, AttributeError):
         return refusal
-    if hashlib.sha256(_json(['/'.join(prefix) for prefix in excluded])).hexdigest() != verified.verifier_inputs_digest:
+    if po._verifier_digest(excluded) != verified.verifier_inputs_digest:  # S24-2c: per-component arrays
         return refusal
     return excluded
 
@@ -548,9 +550,34 @@ def _test_sections(path, data):
         return None
 
 
-def _helpers(sources, paths):
-    """Paths of the Python modules the given test files import (absolute imports matched on any folder suffix,
-    relative imports from the file's own package). Parsed with `ast`, never imported or run."""
+def _imports(path, data):
+    """The dotted module names a Python file imports (relative ones resolved from its own package). Parsed with
+    `ast`, never imported or run; a file that does not parse imports nothing."""
+    try:
+        tree = ast.parse(data)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    package, names = path.split('/')[:-1], []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                if node.level - 1 > len(package):
+                    continue
+                prefix = '.'.join(package[:len(package) - (node.level - 1)] + ([node.module] if node.module else []))
+            else:
+                prefix = node.module or ''
+            names.append(prefix)
+            names.extend(prefix + '.' + alias.name if prefix else alias.name for alias in node.names)
+    return names
+
+
+def _helpers(sources, trees, paths):
+    """(helper paths, complete). S24-5b: the Python modules the test files import, followed RECURSIVELY through
+    the helpers' own imports (both the base and the candidate version), each file once, so cycles end. The walk
+    is bounded by MAX_HELPER_DEPTH levels and MAX_HELPER_FILES parsed files; hitting a bound returns
+    complete=False, which the caller flags (fail closed). Absolute imports match on any folder suffix."""
     index = {}
     for path in paths:
         if path.endswith('.py'):
@@ -559,31 +586,25 @@ def _helpers(sources, paths):
                 parts = parts[:-1]
             for start in range(len(parts)):
                 index.setdefault('.'.join(parts[start:]), set()).add(path)
-    found = set()
-    for path, data in sources:
-        try:
-            tree = ast.parse(data)
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
-            continue
-        package = path.split('/')[:-1]
-        for node in ast.walk(tree):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                if node.level:
-                    if node.level - 1 > len(package):
-                        continue
-                    stem = package[:len(package) - (node.level - 1)] + ([node.module] if node.module else [])
-                    prefix = '.'.join(stem)
-                else:
-                    prefix = node.module or ''
-                names = [prefix] + [prefix + '.' + alias.name if prefix else alias.name for alias in node.names]
-            for name in names:
+    found, visited, parsed, frontier, depth = set(), {path for path, _ in sources}, 0, list(sources), 0
+    while frontier:
+        if depth >= MAX_HELPER_DEPTH:
+            return found, False
+        reached = set()
+        for path, data in frontier:
+            parsed += 1
+            if parsed > MAX_HELPER_FILES:
+                return found, False
+            for name in _imports(path, data):
                 pieces = [piece for piece in name.split('.') if piece]
-                for depth in range(1, len(pieces) + 1):
-                    found |= index.get('.'.join(pieces[:depth]), set())
-    return found
+                for size in range(1, len(pieces) + 1):
+                    reached |= index.get('.'.join(pieces[:size]), set())
+        new = sorted(reached - visited, key=lambda s: s.encode())
+        visited.update(new)
+        found.update(new)
+        frontier = [(path, tree[path][1]) for path in new for tree in trees if path in tree]
+        depth += 1
+    return found, True
 
 
 def _controls(path, kind, old, new, scope, relevant):
@@ -615,7 +636,7 @@ def weakness_flags(changes, base, *, tests_run, base_test_count, candidate=None,
     scope = _command_scope(command, paths)
     sources = [(path, value[1]) for tree in (base_files, candidate) for path, value in tree.items()
                if path.endswith('.py') and _is_test(path, scope)]
-    helpers = _helpers(sources, paths)
+    helpers, complete = _helpers(sources, (base_files, candidate), paths)
     found = []
 
     def flag(code, path):
@@ -648,6 +669,8 @@ def weakness_flags(changes, base, *, tests_run, base_test_count, candidate=None,
                 flag('assertions_removed', path)
             if _count(_DEFINITIONS, new) < _count(_DEFINITIONS, old):
                 flag('test_count_lower', path)
+    if not complete:
+        found.append({'code': 'helper_scan_incomplete', 'path': ''})
     if tests_run == 0:
         found.append({'code': 'no_tests_run', 'path': ''})
     if tests_run is None:
@@ -819,19 +842,19 @@ class ContainerTestRunner:
         for directory, names, _ in os.walk(stage):
             os.chmod(directory, 0o755)
 
-    def _observe(self, name, request):
-        """The run's outcome, or a Refusal: the container must report the requested image, an exit status and
-        both complete output streams; anything less is not a result."""
-        info = self.runtime.inspect_container(name)
+    def _observe(self, name, request, labels):
+        """The run's outcome, or a Refusal: the container must carry this run's labels (S24-1c), report the
+        requested image, an exit status and both complete raw output streams; anything less is not a result."""
+        info = self.runtime.inspect_container(name, labels=labels)
         if not isinstance(info, dict):
             return cr.Refusal('test_run_failed', 'podman could not read the test container back.')
         image = info.get('ImageName')
         if image != request.image:
             return cr.Refusal('image_mismatch', 'The test container does not report the requested image.')
-        code = self.runtime.wait_container(name, timeout=request.seconds + 30)
+        code = self.runtime.wait_container(name, timeout=request.seconds + 30, labels=labels)
         if type(code) is not int:
             return cr.Refusal('test_run_failed', 'podman could not report the test exit status.')
-        streams = self.runtime.container_logs(name, timeout=60, limit=MAX_CAPTURE_BYTES)
+        streams = self.runtime.container_logs(name, timeout=60, limit=MAX_CAPTURE_BYTES, labels=labels)
         if (not isinstance(streams, tuple) or len(streams) != 2
                 or any(type(stream) is not bytes for stream in streams)):
             return cr.Refusal('test_output_unavailable', 'The test output could not be captured completely, '
@@ -839,13 +862,13 @@ class ContainerTestRunner:
         return RunOutcome(code, streams[0], info, streams[1], image)
 
     def _finish(self, spec, launched, request):
-        name = launched.identity.name
+        name, labels = launched.identity.name, self.runtime.identity(spec.run_id).labels
         try:
-            outcome = self._observe(name, request)
+            outcome = self._observe(name, request, labels)
         except Exception:  # Any runtime fault: the run is not a result.
             outcome = cr.Refusal('test_run_failed', 'podman could not run or read the test container.')
         stopped = self.runtime.stop(name, grace_seconds=0, cgroup_path=launched.cgroup_path or None,
-                                    labels=self.runtime.identity(spec.run_id).labels)
+                                    labels=labels)
         if not stopped.gone:
             return cr.Refusal('test_container_not_gone', 'The test container was not proven gone; hold it.')
         return outcome

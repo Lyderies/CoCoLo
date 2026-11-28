@@ -3346,6 +3346,12 @@
    "kind": "validation",
    "ends": "S24: the test command is checked for argument count and byte size per call; nothing is retained."
   },
+  "test_receipt.py::_helpers": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "S24-5b: per-call walk only: at most MAX_HELPER_DEPTH import levels and MAX_HELPER_FILES parsed files; the visited set and frontier are released on return. Hitting either bound returns complete=False and the receipt is flagged helper_scan_incomplete (fail closed); nothing is retained.",
+   "test": "test_helper_walk_is_bounded_and_fails_closed"
+  },
   "test_receipt.py::ensure_receipt": {
    "checks": 3,
    "kind": "bytes",

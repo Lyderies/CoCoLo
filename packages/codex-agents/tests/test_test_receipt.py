@@ -221,6 +221,17 @@ class ReceiptPodman(FakePodman):
             return cr.PodmanResult(*self.logs_result)
         return super().__call__(args, timeout)
 
+    def capture(self, args, timeout, limit):
+        """Round 3 (S24-4c): podman's raw output bytes, cut at `limit` + 1 as the real capture is."""
+        from codex_agents import container_runtime as cr
+        args = tuple(args)
+        if args[0] != 'logs':
+            raise OSError('only logs are captured raw')
+        self.calls.append(args)
+        code, out, err = self.logs_result
+        out, err = (value.encode() if isinstance(value, str) else value for value in (out, err))
+        return cr.PodmanCapture(code, out[:limit + 1], err[:limit + 1], len(out) > limit or len(err) > limit)
+
 
 class RunnerCase(RuntimeCase):
     """The container runner over the S20 start builder and a fake podman (OfflineContainerTests' fixture)."""
@@ -1294,6 +1305,130 @@ class ControlFileTests(Candidate):
                                                  b'[tool.pytest.ini_options]\naddopts = "-q -k nothing"\n'},
                               command=COMMAND + ('-q',))
         self.assertIn({'code': 'test_control_changed', 'path': 'pyproject.toml'}, result.body['flags'])
+
+
+# -- round 3: the Codex confirm review's findings -------------------------------------------------------------------
+
+class RecursiveHelperTests(Candidate):
+    def commit_chain(self):
+        (self.project / 'src' / 'helper.py').write_bytes(
+            b'from src.guard import check\n\n\ndef run(case):\n    check(case)\n')
+        (self.project / 'src' / 'guard.py').write_bytes(
+            b'from src import helper  # a cycle back to the helper\n\n\ndef check(case):\n'
+            b'    case.assertTrue(True)\n    assert case is not None\n')
+        (self.project / 'tests' / 'test_a.py').write_bytes(
+            b'import unittest\n\nfrom src.helper import run\n\n\nclass A(unittest.TestCase):\n'
+            b'    def test_a(self):\n        run(self)\n')
+        fixture_git(self.project, 'add', '.')
+        fixture_git(self.project, 'commit', '-qm', 'helper chain')
+        self.base_commit = fixture_git(self.project, 'rev-parse', 'HEAD').stdout.decode().strip()
+        self.ws = self.new_workspace()
+        self.edit('src/guard.py', b'from src import helper\n\n\ndef check(case):\n    pass\n')
+
+    @requirements('S24-5b')
+    def test_helpers_are_followed_recursively(self):
+        # The review's probe: tests/test_a.py -> src/helper.py -> src/guard.py, guard assertions removed.
+        self.commit_chain()
+        result = self.good(self.ensure())
+        self.assertIn('assertions_removed', codes(result, 'src/guard.py'))
+        self.assertTrue(result.weakened)
+        self.assertEqual(set(), codes(result, 'src/app.py'))
+        self.assertNotIn('helper_scan_incomplete', codes(result))
+
+    @requirements('S24-5b')
+    def test_helper_walk_is_bounded_and_fails_closed(self):
+        module = receipt()
+        self.commit_chain()
+        with mock.patch.object(module, 'MAX_HELPER_DEPTH', 1):
+            result = self.good(self.ensure())
+        self.assertIn({'code': 'helper_scan_incomplete', 'path': ''}, result.body['flags'])
+        self.assertTrue(result.weakened)
+        with mock.patch.object(module, 'MAX_HELPER_FILES', 2):
+            result = self.good(self.ensure(command=COMMAND + ('-q',)))
+        self.assertIn({'code': 'helper_scan_incomplete', 'path': ''}, result.body['flags'])
+
+
+class VerifierDigestTests(Candidate):
+    @requirements('S24-2c')
+    def test_verifier_input_digest_is_per_component(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        digests = {}
+        for inputs in (('a/b',), ('a／b',)):
+            found = patch_out().extract_patch(self.ws, project_root=self.project, base_commit=self.base_commit,
+                                              stopped=True, verifier_inputs=inputs, executable=REAL_GIT)
+            self.assertTrue(found.ok, repr(found))
+            digests[inputs] = (found, json.loads(found.envelope)['verifier_inputs_digest'])
+        # The review's probe: a full-width solidus folds to '/', and must not hash like a real separator.
+        self.assertNotEqual(digests[('a/b',)][1], digests[('a／b',)][1])
+        self.assertEqual(patch_out().verifier_inputs_digest(('a/b',)), digests[('a/b',)][1])
+        envelope = digests[('a/b',)][0]
+        self.refused(self.ensure(envelope, verifier_inputs=('a／b',)), 'verifier_inputs_mismatch')
+        self.assertEqual([], self.runner.requests)
+        self.good(self.ensure(envelope, verifier_inputs=('a/b',)))
+
+
+class RawCaptureTests(RunnerCase):
+    @requirements('S24-4c')
+    def test_capture_keeps_raw_bytes(self):
+        from codex_agents import container_runtime as cr
+        launched = self.runtime.launch(self.spec(), self.record)
+        self.assertTrue(launched.ok, repr(launched))
+        found = {}
+        for raw in (b'\xff', b'\xfe'):
+            self.podman.logs_result = (0, raw, raw + b'!')
+            found[raw] = self.runtime.container_logs(launched.identity.name, timeout=5, limit=100)
+        self.assertEqual({b'\xff': (b'\xff', b'\xff!'), b'\xfe': (b'\xfe', b'\xfe!')}, found)
+        self.assertTrue(self.runtime.stop(launched.identity.name, grace_seconds=0).gone)
+        # Through the runner: the outcome carries the container's bytes unchanged.
+        self.podman.logs_result = (0, b'\xff\nRan 1 test in 0.0s\n', b'')
+        outcome = self.adapter.run(self.request())
+        self.assertTrue(outcome.ok, repr(outcome))
+        self.assertEqual(b'\xff\nRan 1 test in 0.0s\n', outcome.output)
+        # A runner that cannot capture raw bytes is refused, never decoded.
+        self.assertIsInstance(cr._call_podman_capture(lambda args, timeout: None, ['logs', 'x'], 5, 10), cr.Refusal)
+
+    @requirements('S24-4c')
+    def test_capture_bound_is_enforced_while_reading(self):
+        from codex_agents import container_runtime as cr
+        script = ('import sys; sys.stdout.buffer.write(b"\\xff" * 200000); sys.stderr.buffer.write(b"\\xfe\\x00")')
+        result = cr.run_guarded([sys.executable, '-I', '-S', '-c', script], 30, capture_limit=1000)
+        self.assertEqual(0, result.returncode)
+        self.assertTrue(result.truncated)
+        self.assertLessEqual(len(result.stdout), 1001)
+        self.assertEqual(b'\xff' * len(result.stdout), result.stdout)
+        self.assertEqual(b'\xfe\x00', result.stderr)
+        whole = cr.SubprocessPodman(sys.executable).capture(['-I', '-S', '-c', script], 30, 300000)
+        self.assertFalse(whole.truncated)
+        self.assertEqual((b'\xff' * 200000, b'\xfe\x00'), (whole.stdout, whole.stderr))
+        # The runtime refuses a capture past the bound instead of returning part of it.
+        launched = self.runtime.launch(self.spec(), self.record)
+        self.podman.logs_result = (0, b'x' * 50, b'')
+        refused = self.runtime.container_logs(launched.identity.name, timeout=5, limit=10)
+        self.assertEqual('output_too_large', refused.reason)
+        self.assertTrue(self.runtime.stop(launched.identity.name, grace_seconds=0).gone)
+
+
+class OwnershipTests(RunnerCase):
+    @requirements('S24-1c')
+    def test_public_methods_only_touch_this_projects_containers(self):
+        from codex_agents import container_runtime as cr
+        self.podman.add_container('foreign-container', {'org.example.other': 'x'})
+        for call in (lambda: self.runtime.inspect_container('foreign-container'),
+                     lambda: self.runtime.wait_container('foreign-container', timeout=5),
+                     lambda: self.runtime.container_logs('foreign-container', timeout=5, limit=100)):
+            refused = call()
+            self.assertIsInstance(refused, cr.Refusal)
+            self.assertEqual('not_owned', refused.reason)
+        self.assertEqual([], self.podman.commands('wait') + self.podman.commands('logs'))
+        # This project's container, and with its run labels, is served; another run's labels are refused.
+        launched = self.runtime.launch(self.spec(), self.record)
+        name, labels = launched.identity.name, launched.identity.labels
+        self.assertEqual(name, self.runtime.inspect_container(name)['Name'])
+        self.assertEqual(name, self.runtime.inspect_container(name, labels=labels)['Name'])
+        other = dict(labels, **{cr.RUN_LABEL: 'run:' + 'f' * 64})
+        self.assertEqual('not_owned', self.runtime.inspect_container(name, labels=other).reason)
+        self.assertEqual('not_owned', self.runtime.wait_container(name, timeout=5, labels=other).reason)
+        self.assertTrue(self.runtime.stop(name, grace_seconds=0).gone)
 
 
 if __name__ == '__main__':

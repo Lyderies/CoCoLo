@@ -1,4 +1,27 @@
-# S24 offline test container and receipt: round 2 committed, fakes only
+# S24 offline test container and receipt: round 3 (final, decision 509) committed, fakes only
+
+Round 3 (Codex confirm review `reviews/040-s24/RESULT-codex-confirm.md`): S24-1c, 2c, 4c, 5b; 6 new tests (44 in
+the module, ~20 s); red `red-r3.txt` (6 new tests red on 007d73fd, the 38 earlier ones green), green `green-r3.txt`.
+- S24-5b: `_helpers` walks imports recursively (base and candidate versions, visited set ends cycles), bounded by
+  MAX_HELPER_DEPTH=16 / MAX_HELPER_FILES=4096 (lifetime_caps.json `test_receipt.py::_helpers`); a bound hit flags
+  `helper_scan_incomplete`.
+- S24-2c: verifier-input digest = sha256 of JSON arrays of components. S23 PORT for batch23 (patch_out.py only):
+  new `_verifier_keys`, `_verifier_digest`, `verifier_inputs_digest`; `extract_patch` uses `_verifier_keys` for
+  `excluded` and `_verifier_digest(excluded)` for the envelope field; one S23-8a assertion updated (assertions.md).
+  No refusal of U+FF0F-style components was added: S23's path rules do not refuse them and the array form
+  already keeps them distinct.
+- S24-4c: `PodmanCapture`, `run_guarded(capture_limit=)` (chunked reads up to limit + 1 from the spool file),
+  `SubprocessPodman.capture`, `_MachineBoundRunner.capture`, `_call_podman_capture`; `container_logs` returns
+  raw bytes or refuses (`output_too_large`, `podman_failed`, no raw capture).
+- S24-1c: `inspect_container/wait_container/container_logs(..., labels=)` require this project's CoCoLo labels
+  plus the given labels (`not_owned`); the runner passes its run's identity labels.
+
+Owner residuals (not closed by design in this unit): podman's own output still spools to a temporary file whose
+size is bounded only by the test timeout (memory is bounded, disk is not); confirm on the real machine that
+podman reports `ImageName` as the exact pinned reference and keeps stdout/stderr apart in `podman logs`;
+weakening detection remains a text/import tripwire (S25 review is the gate); S28 supplies the durable journal.
+
+## Round 2
 
 Round 2 (fix of the Codex review NOT-READY, `reviews/040-s24/RESULT-codex-review.md` in the control project):
 requirement sub-IDs S24-1a, 1b, 2a, 2b, 4a, 4b, 5a, 6a, 7a in `docs/requirements/s24.md` and

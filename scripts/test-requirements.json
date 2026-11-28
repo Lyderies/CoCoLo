@@ -5817,6 +5817,13 @@
   "source": "tests/requirements/s24.json#S24-1b",
   "statement": "S28 seam: ContainerTestRunner needs an injected durable journal (no no-op default) recorded before create, and uses only the public ContainerRuntime lifecycle interface."
  },
+ "S24-1c": {
+  "checks": [
+   "codex:tests.test_test_receipt.OwnershipTests.test_public_methods_only_touch_this_projects_containers"
+  ],
+  "source": "tests/requirements/s24.json#S24-1c",
+  "statement": "The public runtime lifecycle methods serve only this project's (and the given run's) labelled containers; others are refused as not_owned."
+ },
  "S24-2": {
   "checks": [
    "codex:tests.test_test_receipt.CandidateTests.test_candidate_mismatch_refused",
@@ -5840,6 +5847,13 @@
   ],
   "source": "tests/requirements/s24.json#S24-2b",
   "statement": "Case/Unicode-folded path collisions refuse before running; the staged tree is re-read and must equal the candidate exactly; empty directories are not represented and refuse on re-read."
+ },
+ "S24-2c": {
+  "checks": [
+   "codex:tests.test_test_receipt.VerifierDigestTests.test_verifier_input_digest_is_per_component"
+  ],
+  "source": "tests/requirements/s24.json#S24-2c",
+  "statement": "The verifier-input digest hashes each prefix as a JSON array of components in S23 and S24, so a folded U+FF0F cannot collide with a real separator."
  },
  "S24-3": {
   "checks": [
@@ -5873,6 +5887,14 @@
   "source": "tests/requirements/s24.json#S24-4b",
   "statement": "Both streams are captured; any capture failure issues no receipt; an unknown test count is flagged and never passing."
  },
+ "S24-4c": {
+  "checks": [
+   "codex:tests.test_test_receipt.RawCaptureTests.test_capture_bound_is_enforced_while_reading",
+   "codex:tests.test_test_receipt.RawCaptureTests.test_capture_keeps_raw_bytes"
+  ],
+  "source": "tests/requirements/s24.json#S24-4c",
+  "statement": "Container output is captured as raw bytes, bounded while read; past the bound it is refused without reading the rest; a runner without raw capture is refused."
+ },
  "S24-5": {
   "checks": [
    "codex:tests.test_test_receipt.WeakenedTestTests.test_added_tests_are_not_flagged",
@@ -5889,6 +5911,14 @@
   ],
   "source": "tests/requirements/s24.json#S24-5a",
   "statement": "Added or changed files that control test collection or execution, unknown files under test paths and helpers imported by tests are flagged; plain added tests stay unflagged."
+ },
+ "S24-5b": {
+  "checks": [
+   "codex:tests.test_test_receipt.RecursiveHelperTests.test_helper_walk_is_bounded_and_fails_closed",
+   "codex:tests.test_test_receipt.RecursiveHelperTests.test_helpers_are_followed_recursively"
+  ],
+  "source": "tests/requirements/s24.json#S24-5b",
+  "statement": "Helper imports are followed recursively (bounded depth and file count, cycles handled); hitting a bound flags helper_scan_incomplete."
  },
  "S24-6": {
   "checks": [
