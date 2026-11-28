@@ -83,3 +83,30 @@ it fails the same way on the S38 tip 610e205b. No code change can satisfy both w
   `contract_validation_failed` for usage_exhausted (the reason bridge.py `_unrecordable` gives today). Optionally a
   fixed reason of its own (e.g. `child_set_usage_cutoff`, like `child_set_timeout`) - that is a NEW validated reason
   code (vocabulary + learning-host-observation schema + record-compatibility modules), so it needs its own decision.
+
+## C5. codex:tests.test_git_plumbing vs the S32 runner's git change sync (TRUE CONFLICT, not fixed)
+
+Found by the P6 fix step (FIXES.md, group C). Failing since the S32 runner base (introduced by c64317c4 "S32 runner
+into the package", in a74238da and every later S32/S33/S36 base); passes on 9451a734.
+
+- Existing assertion: packages/codex-agents/tests/test_git_plumbing.py `RepositoryLayoutTests.test_every_call_disables_repository_helpers`
+  (locate by method name): every git call in codex_agents/*.py except hardened_git.py and write_merge.py is read-only
+  plumbing, `assertLessEqual(set(calls), {"rev-parse", "ls-tree", "cat-file", "config"})` (the M3 rule: plumbing
+  only, repository helpers disabled through git_plumbing's GIT_OPTIONS/GIT_ENVIRONMENT).
+- S32 (accepted, SW-11/RUN-PKG: the runner packaged as built in orch-rt19) runs plain `git` (no GIT_OPTIONS, the
+  user's own config, so a repository's core.fsmonitor or pager settings apply) for the change view the terminal
+  shows: runner_core_records.py `_worktrees` (`worktree list --porcelain`), `_files` (`status --porcelain -z`),
+  `sync_changes` (`log -n`, `diff HEAD -- path`), and `rev-parse` through raw `orch_proc.run(["git", ...])` in
+  runner.py `_git_dir` and runner_records.py `snapshot_git` (the scan reads those as subcommand "git").
+  Found set: {worktree, status, log, diff, git} beyond the allowed four.
+- Why not fixed here: `status` (staged/unstaged/untracked with ignore rules) has no equivalent in the four allowed
+  plumbing commands; rebuilding it from ls-tree + hashing the working tree would change S32's change view (no
+  ignore rules, no index state). Hardening the runner's calls alone would not make the test green and changes S32's
+  output environment (global config ignored), so it is a behaviour change too.
+- Options (primary/owner decision):
+  (a) keep S32's view, harden every runner git call (git_plumbing's executable, GIT_OPTIONS, GIT_ENVIRONMENT) and
+      list the runner modules as a third confined exception with their own allow-list
+      {rev-parse, worktree, status, log, diff}: an assertion change to map;
+  (b) keep the assertion, rebuild the runner's change sync on plumbing only (worktrees from `rev-parse
+      --git-common-dir` + the worktrees folder, log from `cat-file commit` walks, diff from `cat-file blob` +
+      difflib, status from `ls-tree -r` + blob hashing): S32 behaviour change (untracked/ignored and staged state lost).

@@ -218,7 +218,7 @@ def read_recorded_clients(records, *, check_deadline=lambda: None):
             os.close(directory)
     except FileNotFoundError:
         pass
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         integrity = 'invalid'
     check_deadline()
     return recorded_clients(record, integrity=integrity, check_deadline=check_deadline)

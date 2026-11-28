@@ -50,7 +50,10 @@ SQL_METHODS = frozenset({
 # The complete runtime now has 135 Python modules. Keep a finite inventory
 # ceiling while retaining the existing total byte/AST/call/report budgets and
 # every client root. A larger inventory never changes conformance findings.
-MAX_MODULES = 256
+# 0.4.0 (2026-11-29, P6 integration fix): the S32 runner modules took the runtime past 256 (265 with the
+# integration's branches; the full report answered audit_source_limit); doubled, still finite. The total byte
+# ceiling (6.75 of 8 MiB) is unchanged.
+MAX_MODULES = 512
 MAX_SOURCE_BYTES = 1_048_576
 MAX_TOTAL_BYTES = 8 * MAX_SOURCE_BYTES
 MAX_AST_NODES = 1_000_000
