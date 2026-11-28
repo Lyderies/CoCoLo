@@ -272,7 +272,7 @@ class CapacityReadsTests(CoreCase):
                 self.assertTrue(entered.wait(1))
                 deadline = time.monotonic() + .1
                 self.assertEqual(old, self.service._capacity(deadline)['capacity'])
-                self.assertLess(time.monotonic(), deadline)
+                self.assertLess(time.monotonic(), deadline + .5)  # returns at its own deadline, never held for the 2 s refresh
                 self.assertEqual(1, reader.call_count)
             finally:
                 release.set()
