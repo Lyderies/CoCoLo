@@ -3618,7 +3618,7 @@
    "checks": 1,
    "kind": "count",
    "test": "test_open_question_cap_refuses_without_dropping_existing_questions",
-   "ends": "Ten open questions; answered questions live in the capped decisions, and an eleventh open question rolls back."
+   "ends": "Ten open questions; answered questions live in capped decisions. All over-cap writes roll back and pause the prior goal with a readable reason."
   },
   "orch_goal.py::_roll_log": {
    "checks": 1,
@@ -3659,14 +3659,20 @@
   "orch_goal.py::record_failure": {
    "checks": 1,
    "kind": "time",
-   "test": "test_failure_counts_do_not_saturate_and_expire_at_the_14_day_boundary",
-   "ends": "50 failure classes; exact timestamp/count bins expire outside 14 days. Whole-record byte ceiling bounds distinct bins."
+   "test": "test_moving_clock_failure_history_has_a_window_and_a_bin_cap",
+   "ends": "50 classes, each with at most 100 fixed time bins spanning 14 days. Counts coalesce without saturation; bins expire at their earliest event, conservatively by at most one bin. Step references cap at 40 and the store at 8 MiB."
   },
   "orch_goal.py::import_markdown": {
    "checks": 1,
    "kind": "bytes",
    "test": "test_oversized_input_and_global_check_cap_leave_no_partial_goal",
    "ends": "128 KiB per import; buffers end after parsing or refusal without creating partial goals."
+  },
+  "orch_goal.py::import_file": {
+   "checks": 1,
+   "kind": "bytes",
+   "test": "test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files",
+   "ends": "Read at most 128 KiB plus one byte from a regular file using no-symlink descriptor opens; reject overflow before decoding or mutating records. Close all descriptors on return/refusal."
   }
  }
 }

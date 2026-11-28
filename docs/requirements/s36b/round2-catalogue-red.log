@@ -1,0 +1,39 @@
+FF
+======================================================================
+FAIL: test_record_proofs_do_not_pass_requirements_with_pending_engine_tests (test_generate_test_metadata.GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests) (requirement='GL-19')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36b/tests/test_generate_test_metadata.py", line 42, in test_record_proofs_do_not_pass_requirements_with_pending_engine_tests
+    self.assertEqual([], catalogue[requirement]['checks'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['codex:tests.test_orch_16_goal.GL19Caps.t[1290 chars]und']
+
+Second list contains 12 additional elements.
+First extra element 0:
+'codex:tests.test_orch_16_goal.GL19Caps.test_GL19_step_check_block_and_text_caps'
+
+Diff is 1378 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_record_proofs_do_not_pass_requirements_with_pending_engine_tests (test_generate_test_metadata.GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests) (requirement='GL-26')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36b/tests/test_generate_test_metadata.py", line 42, in test_record_proofs_do_not_pass_requirements_with_pending_engine_tests
+    self.assertEqual([], catalogue[requirement]['checks'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['codex:tests.test_s36b_goal_records.GoalR[415 chars]oal']
+
+Second list contains 4 additional elements.
+First extra element 0:
+'codex:tests.test_s36b_goal_records.GoalRecordsTests.test_export_is_generated_and_tampering_does_not_change_records'
+
+- []
++ ['codex:tests.test_s36b_goal_records.GoalRecordsTests.test_export_is_generated_and_tampering_does_not_change_records',
++  'codex:tests.test_s36b_goal_records.GoalRecordsTests.test_generated_exports_expire_with_their_record_summaries',
++  'codex:tests.test_s36b_goal_records.GoalRecordsTests.test_import_preserves_17_step_statuses_as_an_inert_draft',
++  'codex:tests.test_s36b_goal_records.GoalRecordsTests.test_oversized_input_and_global_check_cap_leave_no_partial_goal']
+
+----------------------------------------------------------------------
+Ran 1 test in 6.391s
+
+FAILED (failures=2)

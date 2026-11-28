@@ -1,5 +1,38 @@
 # S36b G1 runner goal records
 
+2026-11-29 round 2: COMPLETE, uncommitted on e52c5a04. See
+[round2.md](round2.md) for accepted sub-IDs and
+[round2-validation.json](round2-validation.json) for the final results.
+
+- S36B-MED1: moving-clock 1500-failure proof red → green; 100 bins per class,
+  bounded bytes, counts unsaturated and expiry within 14 days. Fixed bins expire
+  conservatively by at most about 3h24m; see records.md.
+- S36B-MED2: all transaction count/byte overflow cases and public block,
+  evidence, answer, update/import write paths pass. Refusals pause the last
+  committed active goal with a readable reason, preserving prior records.
+- S36B-LOW1: empty/unknown/unevidenced DONE checks and draft/paused transitions
+  red → green. S36B-LOW2: escaped pipes red → green; malformed status, missing
+  table, >40 rows and active-goal import refusals passed before and after.
+- S36B-LOW3: file import absent → bounded, regular-file, descriptor-relative,
+  no-symlink import green. S36B-LOW4: S36d explicitly owns resolution and
+  implementation of ended-evidence expiry versus retaining the last five full
+  goals. Existing retention assertions are preserved.
+- S36B-LOW5: catalogue regression red → green; G1 links use GL-19.G1/GL-26.G1.
+  Full GL-19/26 remain unchecked while engine tests are pending. Catalogue
+  inputs changed; no requirement gate or pending-test guard changed.
+- Requested five modules: 85 tests, 40 passed, 45 expected failures; 24.841 s
+  worker elapsed, 34.009 job seconds, 9.093 s preflight. All worker exits zero;
+  `metadata_errors: []`, `budget_failures: []`, `over_budget: []`.
+- Generator ran twice byte-identical, SHA-256
+  `56c4549f6b57b8f06f6183546425c36c64ada07319e951df8deb657d2694dbdd`.
+  Ruff and diff checks pass. No full suite started; no test remains in flight.
+- No existing assertion changed or removed: AST audit against HEAD in
+  [round2-assertions.json](round2-assertions.json). Red evidence is in
+  [round2-red.log](round2-red.log) and
+  [round2-catalogue-red.log](round2-catalogue-red.log).
+
+## Round 1 historical verification
+
 2026-11-29: IMPLEMENTED, named checks complete; Phase 6 run-ahead, not merged
 past the gate. Base 168a7934 (0.8.77).
 Work is uncommitted as requested; no .git writes, provider CLIs, sockets, Podman,
@@ -31,8 +64,8 @@ or questioned; see [assertions.md](assertions.md). The other 77 tests remain
 pending for their assigned parts. GL-19's engine caps and GL-26's engine adapters
 remain those later parts' work, even though the direct G1 proofs now pass.
 
-The new `tests.test_s36b_goal_records` has 16 direct tests. GL-1, GL-19 and GL-26
-(3 IDs, G1 scope) report passed in the generated catalogue. The module is
+At round 1, `tests.test_s36b_goal_records` had 16 direct tests. GL-1, GL-19 and
+GL-26 reported passed; round 2 corrected the latter two to scoped G1 IDs. The module is
 registered in layers/stages/timings; all 11 new cap sites are audited in
 `tests/lifetime_caps.json`.
 

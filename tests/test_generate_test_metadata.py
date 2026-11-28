@@ -32,6 +32,16 @@ class GeneratorTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
+    @requirements('S36B-LOW5')
+    def test_record_proofs_do_not_pass_requirements_with_pending_engine_tests(self):
+        catalogue = json.loads(self.first)
+        pending = json.loads((ROOT / 'tests/requirements/s36a.json').read_text())['pending_tests']
+        for requirement in ('GL-19', 'GL-26'):
+            with self.subTest(requirement=requirement):
+                self.assertTrue(any(requirement in row['gl_ids'] for row in pending))
+                self.assertEqual([], catalogue[requirement]['checks'])
+                self.assertTrue(catalogue[requirement + '.G1']['checks'])
+
     @requirements('GEN-1')
     def test_regenerating_is_a_noop_and_keeps_hand_registered_checks(self):
         self.assertEqual(COMMITTED.read_bytes(), self.first)

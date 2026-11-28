@@ -607,7 +607,7 @@ class GL19Caps(GoalBase):
         self.assertEqual(400, len(self.data()["evidence"]))              # none dropped, none beyond the cap
         self.assertEqual([f"ref{i}" for i in range(400)], [e["ref"] for e in self.data()["evidence"]])
 
-    @requirements('GL-19')
+    @requirements('GL-19.G1')
     def test_GL19_step_check_block_and_text_caps(self):
         """GL-19: 40 steps per goal, 10 checks per step, 5 blocks per step, 300 chars of step text."""
         self.prepare_goal(engine=False)

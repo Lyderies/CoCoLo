@@ -1,5 +1,13 @@
 # Assertions
 
+Round 2: no existing assertion changed or removed. AST comparison of all existing
+methods in the three edited test files against e52c5a04 is recorded in
+[round2-assertions.json](round2-assertions.json). Only GL-19/26 proof decorators
+moved to scoped G1 IDs; pending engine test bodies and fingerprints are intact.
+Eight new record tests and one new generator test carry the round-2 sub-IDs.
+The new file-import fixture uses a canonical path to exercise the no-symlink
+boundary even on macOS; none of its assertions was changed.
+
 No existing assertion was changed, removed or questioned. The three G0 tests
 assigned to S36b retain their bodies; only their expectedFailure decorators were
 replaced with GL requirement decorators. Their three pending registry rows were

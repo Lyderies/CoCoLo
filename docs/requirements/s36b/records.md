@@ -50,10 +50,15 @@ this unit adds no ledger tables, columns, types or operations).
 
 Design caps: 40 steps, 40 checks total, 10 checks per step, 300-character titles,
 5 blocks per step, 400 evidence, 200 decisions, 10 open questions, 50 failure
-classes, 200 full units and 2000 log rows. Evidence/decision overflow pauses with
-the previous records intact. Answered questions remain in decisions; callers
-must consult both for ask-once policy. Failure counts use exact timestamp/count
-bins over 14 days, coalescing equal timestamps without saturating counts.
+classes, 200 full units and 2000 log rows. Every record count/byte overflow,
+including through `transaction()` or `add_block()`, pauses the previous goal
+with a readable reason and keeps its committed records intact. Answered questions
+remain in decisions; callers must consult both for ask-once policy. Failure counts
+use at most 100 fixed time bins per class over 14 days, without saturating counts.
+Bins expire at their earliest event: conservative expiry can remove counts up to
+one bin (about 3h24m) early but never retain counts beyond 14 days. A moving clock
+therefore cannot grow the history without bound. Legacy timestamp histories
+coalesce on the next failure write; the flat record shape/version is unchanged.
 
 Log overflow rolls the oldest quarter to count summaries per step. Finished
 units become one-line rows beyond 200 full records. Additional lifetime bounds:
@@ -64,12 +69,37 @@ is bounded to 8 MiB, including nested text and retained goals. Cap overrides may
 lower accepted caps but cannot raise them. New count/byte/time sites are audited
 in `tests/lifetime_caps.json`.
 
+S36d owns the ended-goal evidence retention decision and implementation. The
+design's §2 goal row retains the last five full goals, while its evidence row
+says evidence ends with the goal summary at 90 days. The five full records still
+survive age expiry here, as the existing tests require; S36d must resolve those
+two statements and implement the chosen ended-evidence expiry without changing
+live-goal evidence retention. This is an explicit later-step handoff, not a claim
+that full ended evidence already expires.
+
 Imports are bounded to 128 KiB, parse the LOOP goal/step table, retain historical
 statuses and done-when text, and create only a draft without fabricated evidence.
 G2 must validate historical DONE claims against evidence before running an
-approved imported goal. Markdown exports are generated beside the goal directory,
+approved imported goal. `set_step_state()` requires a running goal; DONE requires
+at least one known check and evidence for every check. Empty check sets are not
+an evidence-complete step under §3.6/§5. Unknown check IDs refuse plainly.
+
+File callers must use `import_file(path)` rather than an unbounded `read_text()`:
+it opens every path component with `O_NOFOLLOW`, pins directory descriptors,
+requires a regular file, reads only 128 KiB plus one byte, and closes descriptors
+on every exit. Use a canonical path (for example `/private/tmp` rather than the
+macOS `/tmp` symlink). Text callers can still use `import_markdown(text)`.
+Canonical store `_read` remains inside the trusted runner-directory boundary;
+the file importer is the stricter external-input boundary.
+
+Markdown exports are generated beside the goal directory,
 tracked for retention, and never read back. Only tracked generated exports are
 deleted when their summaries expire or exceed the lifetime bound.
+
+Catalogue proofs use GL-19.G1 and GL-26.G1 for this record-only scope. Full GL-19
+and GL-26 have no executable proof links while S36d engine tests remain pending;
+they report unchecked rather than passing. This changes the catalogue inputs,
+not the requirement gate or pending-test assertions.
 
 ## Gate handoff
 
