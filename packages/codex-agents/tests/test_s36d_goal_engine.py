@@ -253,6 +253,200 @@ class EngineBoundaries(GoalBase):
         self.assertEqual('stopped', self.data()['goal']['state'])
 
 
+class RoundTwo(GoalBase):
+    __why_not_scenario__ = 'Reviewer probes use fake result delivery, clocks and ledger failures.'
+
+    @requirements('S36D-MED1')
+    def test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        self.engine.report_failure('same')
+        self.engine.report_failure('same')
+        self.engine.iterate()
+        analysis = next(u for u in self.data()['units'] if u['task_kind'] == 'recurring_bug')
+        other = self.queue('S-1', 'code')[0]
+        self.launcher.finish(analysis['id'], ok=False, failure_class='analysis_failed')
+        self.engine.iterate()
+        self.assertEqual('running', self.unit(other)['state'])
+        for _ in range(5):
+            self.engine.iterate()
+        self.assertEqual(1, sum(u['task_kind'] == 'recurring_bug' for u in self.data()['units']))
+        for delay in (60, 120, 240):
+            self.clock.advance(delay)
+            self.engine = self.make_engine()
+            self.engine.iterate()
+            retry = [u for u in self.data()['units'] if u['task_kind'] == 'recurring_bug'][-1]
+            self.assertEqual('running', retry['state'])
+            self.launcher.finish(retry['id'], ok=False)
+            self.engine.iterate()
+        self.clock.advance(86400)
+        self.engine.iterate()
+        self.assertEqual(4, sum(u['task_kind'] == 'recurring_bug' for u in self.data()['units']))
+
+    @requirements('S36D-MED2')
+    def test_check_runs_once_per_evidence_even_across_restart_and_fix(self):
+        self.prepare_goal()
+        self.new_goal(step('S', {'text': 'passes', 'kind': 'check', 'command': 'cmd'}))
+        self.queue('S-1', 'code')
+        self.engine.iterate()
+        self.checker.results['cmd'] = False
+        self.engine.record_evidence('C-1', 'test_green', 'same-commit')
+        for _ in range(5):
+            self.engine.iterate()
+            self.engine = self.make_engine()
+        self.assertEqual([('cmd', 300)], self.checker.calls)
+        check = self.data()['goal']['checks'][0]
+        self.assertFalse(check['rerun']['ok'])
+        self.assertEqual('E-1', check['rerun']['evidence'])
+        self.engine.record_evidence('C-1', 'test_green', 'same-commit')
+        self.checker.results['cmd'] = True
+        self.engine.iterate()
+        self.assertEqual([('cmd', 300), ('cmd', 300)], self.checker.calls)
+        self.assertEqual('DONE', self.step_state('S-1'))
+
+    @requirements('S36D-MED3')
+    def test_done_outbox_survives_outage_refusal_and_postcommit_crash(self):
+        self.prepare_goal()
+        for failure in (ConnectionError('down'), self.goal_mod.GoalRefused('collector_old'), SystemExit('crash')):
+            with self.subTest(failure=type(failure).__name__):
+                self.tmp = self.tmp / type(failure).__name__
+                self.tmp.mkdir()
+                self.prepare_goal()
+                self.new_goal(step('S'))
+                self.queue('S-1', 'code')
+                self.engine.iterate()
+                self.engine.record_evidence('C-1', 'test_green', 'c1')
+                with mock.patch.object(self.ledger, 'write', side_effect=failure):
+                    if isinstance(failure, SystemExit):
+                        with self.assertRaises(SystemExit):
+                            self.engine.iterate()
+                    else:
+                        self.engine.iterate()
+                self.assertEqual('DONE', self.step_state('S-1'))
+                outbox = self.root / 'ledger-outbox.jsonl'
+                self.assertIn('goal_evidence', outbox.read_text())
+                self.engine = self.make_engine()
+                self.engine.iterate()
+                self.assertEqual(['goal_evidence'], self.ledger.types())
+                self.assertEqual('', outbox.read_text())
+                self.engine.iterate()
+                self.assertEqual(1, len(self.ledger.records))
+
+    @requirements('S36D-MED3')
+    def test_failure_report_is_in_result_commit_even_if_postcommit_crashes(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        uid = self.queue('S-1', 'code')[0]
+        self.engine.iterate()
+        self.launcher.finish(uid, ok=False, failure_class='failed_check')
+        publish = self.store._publish
+        def commit_then_crash(data):
+            publish(data)
+            raise SystemExit('after commit')
+        with mock.patch.object(self.store, '_publish', side_effect=commit_then_crash):
+            with self.assertRaises(SystemExit):
+                self.engine.iterate()
+        self.assertEqual('failed', self.unit(uid)['state'])
+        self.assertEqual(1, self.data()['failures']['failed_check']['count'])
+        self.engine = self.make_engine()
+        self.engine.iterate()
+        self.assertEqual(1, self.data()['failures']['failed_check']['count'])
+
+    @requirements('S36D-MED3')
+    def test_pending_outbox_survives_backup_restore_upgrade(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        self.queue('S-1', 'code')
+        self.engine.iterate()
+        self.engine.record_evidence('C-1', 'test_green', 'c1')
+        self.ledger.accept = False
+        self.engine.iterate()
+        archive = importlib.import_module('codex_agents.runner_archive')
+        backup = self.tmp / 'backup.json'
+        archive.backup(self.root.parent, backup)
+        restored = self.tmp / 'restored'
+        archive.restore(backup, restored)
+        store = self.goal_mod.GoalStore(restored / 'goal', self.clock)
+        store.upgrade()
+        self.ledger.accept = True
+        self.make_engine(store=store).iterate()
+        self.assertEqual(['goal_evidence'], self.ledger.types())
+        self.assertEqual('', (store.root / 'ledger-outbox.jsonl').read_text())
+
+    @requirements('S36D-MED3')
+    def test_outbox_past_500_summarises_then_drains_without_evidence_growth(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        self.ledger.accept = False
+        with self.store.transaction() as data:
+            data['ledger-outbox'].extend({'record_type': 'goal_evidence', 'record_id': str(i)} for i in range(1500))
+        self.engine.iterate()
+        outbox = self.store._snapshot()['ledger-outbox']
+        self.assertEqual(500, len(outbox))
+        self.assertTrue(outbox[0]['summary'])
+        self.assertEqual(1500, sum(r.get('count', 1) for r in outbox))
+        self.assertEqual([], self.data()['evidence'])
+        self.ledger.accept = True
+        self.engine.iterate()
+        self.assertEqual(500, len(self.ledger.records))
+        self.assertEqual([], self.store._snapshot()['ledger-outbox'])
+
+    @requirements('S36D-LOW6')
+    def test_reserve_alert_resets_after_window_recovery_without_a_launch(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        self.queue('S-1', 'code')
+        for provider in ('codex', 'claude'):
+            self.windows.set(provider, 80)
+        self.engine.iterate()
+        self.engine.iterate()
+        self.assertEqual(1, len(self.alerts))
+        self.windows.set('codex', 79)
+        self.launcher.native_extra = 6
+        self.engine.iterate()
+        self.windows.set('codex', 80)
+        self.launcher.native_extra = 0
+        self.engine = self.make_engine()
+        self.engine.iterate()
+        self.assertEqual(2, len(self.alerts))
+        self.assertEqual(2, sum('provider reserve reached' in r['text'] for r in self.store.log_rows()))
+
+    @requirements('S36D-LOW7')
+    def test_heavy_proposal_waits_until_review_finishes(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        review = self.queue('S-1', 'review')[0]
+        self.engine.iterate()
+        heavy = self.engine.propose({'kind': 'unit', 'step': 'S-1', 'task_kind': 'code', 'heavy': True})['id']
+        self.engine.iterate()
+        self.assertEqual('queued', self.unit(heavy)['state'])
+        self.launcher.finish(review, ok=False)
+        self.engine.iterate()
+        self.assertEqual('running', self.unit(heavy)['state'])
+
+    @requirements('S36D-LOW8')
+    def test_silent_review_dead_ends_alert_once_and_request_judgement(self):
+        for index, result in enumerate(({'ok': False}, {'verdict': None, 'commit': 'c1'}, {'verdict': 'ready', 'commit': 'other'})):
+            with self.subTest(result=result):
+                self.tmp = self.tmp / str(index)
+                self.tmp.mkdir()
+                self.prepare_goal()
+                self.new_goal(step('S'))
+                uid = self.queue('S-1', 'code')[0]
+                self.engine.iterate()
+                self.launcher.finish(uid, commit='c1', provider='codex')
+                self.engine.iterate()
+                review = next(u for u in self.data()['units'] if u['task_kind'] == 'review')
+                self.launcher.finish(review['id'], **result)
+                outcome = self.engine.iterate()
+                self.assertTrue(outcome['messaged'])
+                self.assertEqual(1, len(self.alerts))
+                self.assertIn('Review needs attention', self.alerts[0])
+                self.engine = self.make_engine()
+                self.assertFalse(self.engine.iterate()['messaged'])
+                self.assertEqual(1, len(self.alerts))
+
+
 from tests.test_core_api_goal import GoalCase  # noqa: E402
 
 

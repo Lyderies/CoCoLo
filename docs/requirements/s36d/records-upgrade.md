@@ -40,3 +40,37 @@ outbox delivery and stale-collector checks. Their remaining test fingerprints
 are unchanged. After the engine appeared, the pending audit was advanced from
 missing import to exact observed exception type/message for each remaining
 runner test; no arbitrary failure qualifies. Ledger missing-type guards remain.
+
+## Round 2 additions (supersedes the earlier no-new-file statement)
+
+Schema remains 1; `ledger-outbox.jsonl` is the design's existing G5 destination,
+now published by GoalStore in the same transaction journal as DONE. Its internal
+key is `ledger-outbox`, defaulting to [] for legacy flat records and old journals.
+It survives new-goal creation and is not public `load()`/core reply data. Each
+DONE record has record_type, goal_id, step_id and stable record_id
+`<goal>:<step>:done`. Delivery follows commit, retains exception/false/refused
+outcomes, and acknowledges accepted IDs in a later transaction. A crash after
+acceptance can replay that ID; S36f must supply its idempotent ingestion/envelope
+adapter. Above 500 rows, oldest rows become counted summary records; total
+transaction bytes remain bounded to 8 MiB. S36f must preserve this shared path
+and transaction boundary, and format summary records for the collector.
+
+Collected failure reports now use `_record_failure(data, ...)` inside the unit
+result transaction; the public API delegates to the same helper. No post-commit
+failure report can be lost or double-counted on restart.
+
+Checks optionally store `rerun: {evidence, ok, ts}`. An absent marker requires a
+rerun; a new evidence ID (even at the same commit/ref) requires another. Existing
+`escalated` keeps its once-per-check meaning. Recurring steps optionally store
+`analysis_retry_at` and `analysis_retries`: 60/120/240 second backoff, three
+retries, then remain unresolved for judgement without blocking other steps.
+Missing fields mean no pending retry and zero retries. Proposals preserve the
+optional `heavy` flag and gate it on active reviews. `meta.pending_alerts` holds
+plain alerts with their durable log until post-commit delivery; delivery is at
+least once across a crash in the delivery/ack gap. Reserve recovery below 80%
+resets the episode flag even if capacity prevents a launch.
+
+Recursive backup/restore/upgrade probes now include an undelivered DONE outbox;
+S36b/S32 record suites remain the scoped record enumerator/upgrade regression
+lane. No SQLite schema, collector operation, public reply key or reason enum
+changes. No installed-service or socket tests are run by this builder.

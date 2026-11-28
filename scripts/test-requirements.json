@@ -7613,6 +7613,58 @@
   "source": "tests/requirements/s36c-r3.json#S36C-R3-9",
   "statement": "Goal list summaries are single-line, clipped and bounded with incomplete when cut."
  },
+ "S36D-LOW5": {
+  "checks": [
+   "codex:tests.test_s36a_pending.PendingLocationTests.test_same_message_at_a_different_line_is_rejected"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-LOW5",
+  "statement": "Pending red observations pin the failing source location as well as exception and message."
+ },
+ "S36D-LOW6": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_reserve_alert_resets_after_window_recovery_without_a_launch"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-LOW6",
+  "statement": "Reserve recovery resets the once-per-episode alert and records the alert durably."
+ },
+ "S36D-LOW7": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_heavy_proposal_waits_until_review_finishes"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-LOW7",
+  "statement": "Heavy unit proposals remain queued while a review child runs."
+ },
+ "S36D-LOW8": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_silent_review_dead_ends_alert_once_and_request_judgement"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-LOW8",
+  "statement": "New review results request judgement and silent review dead ends give one plain alert."
+ },
+ "S36D-MED1": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-MED1",
+  "statement": "Failed recurring analysis releases other steps and retries independently with bounded backoff."
+ },
+ "S36D-MED2": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_check_runs_once_per_evidence_even_across_restart_and_fix"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-MED2",
+  "statement": "Executable checks persist one bounded rerun outcome per evidence submission and defer during reviews."
+ },
+ "S36D-MED3": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash",
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_failure_report_is_in_result_commit_even_if_postcommit_crashes",
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_outbox_past_500_summarises_then_drains_without_evidence_growth",
+   "codex:tests.test_s36d_goal_engine.RoundTwo.test_pending_outbox_survives_backup_restore_upgrade"
+  ],
+  "source": "tests/requirements/s36d-round2.json#S36D-MED3",
+  "statement": "DONE ledger work and collected failures commit atomically with their originating state; ledger refusal or outage drains through the bounded ledger outbox."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

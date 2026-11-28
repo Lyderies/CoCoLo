@@ -98,3 +98,44 @@ metadata. It changes no assertion. 33 markers graduate (29 S36d plus four
 already-green downstream tests); remaining G3/G5 raw-red reasons advance from
 missing import to exact observed behavior failures, independently guarded by the
 original assertion fingerprints. `graduated.json` lists each test.
+
+## Round 2 LOW4 — primary decision pending; not applied
+
+`GL20Outbox.test_GL20_the_outbox_is_capped_at_500_oldest_summarised`,
+`packages/codex-agents/tests/test_orch_16_goal.py:679–688`:
+
+- Old fixture: submit 1500 `test_green` evidence rows to one check with
+  `engine.record_evidence(...)`. At submission 401, the accepted evidence cap
+  refuses with `GoalRefused('evidence_cap')`; this never exercises outbox capacity.
+- Proposed fixture: queue 1500 ledger delivery records through the shared
+  GoalStore transaction's `ledger-outbox` list while the ledger refuses, then
+  iterate. Keep both existing assertions exactly: `assertLessEqual(len(rows),
+  500)` and `assertTrue(any(r.get("summary") for r in rows))`. Use stable unique
+  record IDs and valid G5 envelopes when S36f supplies them. No evidence-cap
+  override and no assertion change.
+- Authority: design line 171 explicitly specifies `goal/ledger-outbox.jsonl`,
+  “cap 500, oldest summarised”; line 56 separately caps evidence at 400.
+- Status: **DECISION PENDING**. Original fixture, assertions, expectedFailure
+  marker and pending registry row remain unchanged. The registry/audit now labels
+  this as a known wrong-reason fixture, rather than outbox-cap proof.
+  A separate S36D-MED3 probe tests 1500 outbox records directly; it does not
+  graduate or replace the original GL-20 test.
+
+Round 2 changes no existing assertion. New assertions live only in new test
+methods. Pending observation locations are pinned; the refusal/drain test still
+fails at its original assertion line 671, now with `'' is not true` instead of
+`False is not true` because the journal publishes the empty outbox file. This
+is an observation update, not an assertion edit or graduation. All 18 original
+pending assertion fingerprints remain unchanged.
+
+## Round 2 MED2 — new evidence fixture, assertions unchanged
+
+`GL11EvidenceOnlyDone.test_GL11_no_evidence_never_done_and_a_failing_rerun_keeps_running`:
+old fixture -> new fixture: after setting `checker.results["pytest-x"] = True`,
+add `engine.record_evidence("C-1", "test_green", "fixed-check", source="U-1")`
+before the next iteration. All six assertions are unchanged. The round-2 user
+requirement explicitly requires rerunning only on new evidence; design lines
+88–89 say “re-run once”. Merely flipping the fake command result cannot trigger
+another runner check. The first complete run demonstrated the old fixture's
+conflict (expected DONE, remained RUNNING); `round2-validation.log` retains that
+red. LOW4 remains untouched and pending.

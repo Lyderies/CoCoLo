@@ -417,6 +417,7 @@ class GL11EvidenceOnlyDone(GoalBase):
         self.assertEqual("RUNNING", self.step_state("S-1"))
         self.assertNotIn("goal_evidence", self.ledger.types())
         self.checker.results["pytest-x"] = True
+        self.engine.record_evidence("C-1", "test_green", "fixed-check", source="U-1")
         self.engine.iterate()
         self.assertEqual("DONE", self.step_state("S-1"))
         self.assertIn("goal_evidence", self.ledger.types())

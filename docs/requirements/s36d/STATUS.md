@@ -1,3 +1,95 @@
+# S36d round 2 — ready for primary review, uncommitted
+
+2026-11-29, review base 83a143c4. This section supersedes the historical round-1
+status below. All work stayed in cocolo-s36d; no .git writes, network, provider
+CLIs, real Podman, sockets, install, merge or commit. No checks remain running.
+
+## Accepted round-2 requirements and evidence
+
+Sub-IDs were registered before adding the reviewer probes and observing them
+red in [round2-red.log](round2-red.log). All are now green:
+
+- S36D-MED1 / GL-6.G2: failed recurring analysis counts as started and releases
+  the first unblocked step. Retries belong to that recurring step: 60/120/240
+  seconds, three retries maximum, durable across restart, without renewing the
+  global hold. The failed-analysis probe exercises all retries and exhaustion.
+- S36D-MED2 / GL-11: rerun outcome persists per check and submitted evidence ID;
+  five iterations and restarts give one command run. Only new evidence permits
+  another, even if its commit/ref is unchanged. Review deferral and 300-second
+  bound remain. The GL-11 fixture now submits fresh evidence after changing the
+  fake result to green; every existing assertion is unchanged.
+- S36D-MED3 / GL-11, GL-20.G2 boundary: DONE and its ledger record share the
+  GoalStore transaction journal. Refusal/outage retains the record in the design's
+  `ledger-outbox.jsonl`, drained later. Collected failures update their existing
+  bins within the result commit, eliminating the post-commit report gap.
+  Probes cover refusal, outage, crash before delivery, result-commit crash,
+  restart, backup/restore/upgrade and 1500 outbox rows with counted compaction.
+- S36D-LOW5: pending observations pin nearest worktree failure location, including
+  the actual test assertion rather than unittest's shared helper. The new probe
+  rejects the same exception/message at another line. All 18 pending rows retain
+  their original assertion fingerprints and now carry source locations.
+- S36D-LOW6: reserve alert resets on window recovery below 80%, including recovery
+  with no free slots, and on successful launch. Alerts have a committed log and
+  pending delivery queue so restart before delivery cannot discard them.
+- S36D-LOW7: heavy survives unit proposal intake and waits during an active review;
+  the probe then finishes the review and proves the unit launches.
+- S36D-LOW8: every collected new result requests judgement. Failed review, missing
+  verdict or wrong-commit review gives one plain attention alert, without
+  accepting review evidence or silently claiming a merge gate passed.
+
+No additional expectedFailure markers or pending rows were removed. Inherited
+round-1 items remain green. The lifetime-cap registry now covers the outbox bound,
+retry exhaustion and the shared failure-record helper. Stored shape changed:
+**yes**, additive optional JSON fields plus the design's ledger-outbox file;
+schema 1 and public reply keys are unchanged. See [records-upgrade.md](records-upgrade.md).
+
+## Primary decisions and downstream work
+
+LOW4 stays pending: its 1500 evidence submissions hit EVIDENCE_MAX=400 before
+outbox capacity. The fixture and both assertions are untouched. The exact old
+-> proposed fixture, design lines 56/171, and pending decision are in
+[assertions.md](assertions.md). The raw-red audit explicitly lists this known
+fixture defect; it is not evidence that the outbox-cap behavior is missing.
+
+**S36e / GL-23 / LOW9:** launch, checker and core.stop effects still occur inside
+the open transaction. A crash after launch but before commit can double-start;
+locks can be held for command bounds. Do not graduate GL-23 until S36e owns the
+idempotent launch intent/reattachment and durable result-poll contract. No GL-23
+implementation was added. Routing's effort-ladder/unknown-effort observation is
+also handed to the primary; routing was not changed in this round.
+
+**S36f:** use this shared outbox path and DONE transaction boundary; provide
+collector envelopes, summary formatting and idempotent ingestion by record_id.
+Delivery is at least once if acceptance precedes a lost acknowledgement. Preserve
+pending records across new goals. The separate original GL-20 evidence-submission
+refusal/drain test stays red at its original assertion (now an empty outbox file
+exists); S36f still owns evidence-level envelopes. Resolve LOW4 before graduating
+its original capacity test. Details: [ROUND2-HANDOFF.md](ROUND2-HANDOFF.md).
+
+## Round-2 validation
+
+Eleven modules (the nine round-1 modules plus routing_risk and routing_judgment),
+282 tests, 270 passed and 12 expected failures; 27.619 seconds wall time. Every
+worker returned zero; metadata_errors=[], budget_failures=[], over_budget=[].
+The first complete run caught the cap registration and original GL-11 fixture
+conflict; its log is retained. Final evidence and module seconds:
+[round2-validation.json](round2-validation.json),
+[round2-final-validation.log](round2-final-validation.log).
+
+The standalone pending audit verifies all 18 pinned raw failures while explicitly
+flagging LOW4's fixture decision. Ruff and git diff --check pass. Requirement
+catalogue regenerated twice byte-identically after final edits; SHA-256
+`16d39563f976421bfd34710d7f2ce44b16df778d8273753bc3a1e7bce4b5171e`.
+[round2-assertion-audit.json](round2-assertion-audit.json) proves all existing
+assertions in the three edited test modules are unchanged. The exact authorized
+GL-11 fixture addition and unapplied LOW4 proposal are in assertions.md.
+
+Runtime VERSION/digest pins remain the primary's combined-batch gate. The socket
+modules listed in the historical Primary socket gate below remain for the
+primary; no socket-dependent run was attempted here.
+
+---
+
 # S36d G2 engine iteration — complete for primary review
 
 2026-11-29. Base 5c972da6, phase-6 run-ahead, uncommitted as instructed.
