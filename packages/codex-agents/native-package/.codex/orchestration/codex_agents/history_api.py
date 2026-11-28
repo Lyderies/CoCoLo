@@ -50,11 +50,14 @@ HISTORY_OPERATIONS = frozenset({
     "history.run_usage",
     # D1: a published attempt's terminal reference, found in the store from its run handle, attempt and inputs.
     "history.result_reference",
+    # RS-B-B4t-2.1: the route a published attempt was opened with, from its stored context, so its record is judged
+    # against the route it ran under (a successor's installed package never changes it).
+    "history.stored_route",
 })
 # Replies that may carry more than the ordinary metadata reply.
 LARGE_REPLY_OPERATIONS = frozenset({"history.read_record", "history.qa_details", "history.worker_input",
                                     "history.orchestration_report",
-                                    "history.learning_report"})
+                                    "history.learning_report", "history.stored_route"})
 LEARNING_CYCLE_STATES = frozenset({"pending", "ready", "failed"})
 HISTORY_RECORD_TYPES = frozenset({*_RECORD_OPERATIONS.values(), "host_result_admission",
                                   "provider_usage", "observation_unavailable", "execution_provenance", "host_open_provenance"})
@@ -235,6 +238,10 @@ def _validate_request(request: HistoryRequest) -> None:
         if (not _closed(payload, {"run_handle", "attempt", "inputs_digest"}) or not matches(payload["run_handle"], _RUN)
                 or not valid_integer(payload["attempt"], minimum=1) or not matches(payload["inputs_digest"], _DIGEST)
                 or request.request_id != payload["run_handle"]):
+            raise HistoryError("history_invalid_request")
+    elif operation == "history.stored_route":
+        if (not _closed(payload, {"run_handle", "attempt"}) or not matches(payload["run_handle"], _RUN)
+                or not valid_integer(payload["attempt"], minimum=1) or request.request_id != payload["run_handle"]):
             raise HistoryError("history_invalid_request")
     elif operation == "history.pending_terminals":
         if (
@@ -474,9 +481,15 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
                 or not all(matches(result['delivery'][n], _DIGEST) for n in ('record_content_digest', 'result_digest'))):
             raise HistoryError('history_invalid_response')
         binding = AttemptBinding(**result['binding'])
-        if (binding.project_id != request.project_id or binding.runtime_digest != request.runtime_digest
+        # RS-B-B4t-2.1: the stored binding names the runtime that dispatched the attempt, which after an update is
+        # the predecessor's (as `history.admit_host_result` already accepts); the service's stored context and the
+        # writer's takeover authority decide whether it may be read and recorded, never this envelope.
+        if (binding.project_id != request.project_id
                 or binding.run_handle != request.payload['run_handle'] or binding.attempt != request.payload['attempt']
                 or binding.as_data() != result['binding']):
+            raise HistoryError('history_invalid_response')
+    elif operation == 'history.stored_route':
+        if not _closed(result, {'route'}) or type(result['route']) is not dict or not result['route']:
             raise HistoryError('history_invalid_response')
     elif operation == 'history.worker_reference':
         _validate_host_reference(result, request.payload['binding'], request.payload['host_outcome_digest'], verification=False)
@@ -716,6 +729,10 @@ class HistoryClient:
         whether or not the service that ran it still holds it."""
         return self._call('history.result_reference', run_handle,
                           {'run_handle': run_handle, 'attempt': attempt, 'inputs_digest': inputs_digest})
+
+    def stored_route(self, run_handle: str, attempt: int) -> dict:
+        """RS-B-B4t-2.1: the route this host class's published attempt was opened with, from the project store."""
+        return self._call('history.stored_route', run_handle, {'run_handle': run_handle, 'attempt': attempt})['route']
 
     def worker_input(self, host_outcome_digest: str) -> dict:
         """A run this host recorded: its exact originals and where its terminal and result are."""

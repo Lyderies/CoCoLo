@@ -210,6 +210,69 @@ finally:owner.close()
             self.assertIn('70 runs ended by the update (6 of them not listed one by one)',
                           '\n'.join(takeover_lines(takeover_report(self.store))))
 
+    def successor_read(self, binding, *, adapter_checks_custody=True):
+        """A result read as the successor's service serves it (its own runtime digest). The adapter stands in for the
+        service host's: it proves the takeover chain in the store, as `ResultPersistenceLane.predecessor_custody` does."""
+        from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+        from codex_agents.result_read_api import (decode_result_read_response, encode_result_read_request,
+                                                  result_read_request, result_read_request_digest)
+        from codex_agents.result_read_service import ResultReadAuthorization, ResultReadService
+        from codex_agents.runtime_lineage import successor_custody
+        reservation = self.store.result_reservation(self.finished)
+        request = result_read_request(binding, reservation.result_digest)
+
+        def adapter(offered, _):
+            adopted = adapter_checks_custody and successor_custody(
+                self.store._connection, offered.binding.runtime_digest, self.store._fence.digest, project=True)
+            return ResultReadAuthorization(offered.binding, offered.result_digest, result_read_request_digest(offered),
+                                           predecessor_custody=adopted)
+        service = ResultReadService(self.data['project'], COLLECTOR_RUNTIME_DIGEST, lambda: self.store, close_history=False,
+                                    authorizer=adapter)
+        return decode_result_read_response(service.handle(encode_result_read_request(request)), request)
+
+    @requirements('RS-B-B4t-2.1')
+    def test_B4t_2_1_the_successor_reads_the_result_of_an_adopted_predecessor_attempt(self):
+        # Decision 485: records written by an older runtime stay readable. The 0.8.66 attempt's binding names the
+        # 0.8.66 runtime; the successor's result read serves it along the store's takeover chain only.
+        from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+        from codex_agents.history_contracts import HistoryError
+        self.open()
+        self.assertNotEqual(COLLECTOR_RUNTIME_DIGEST, self.finished.runtime_digest)
+        chunk = self.successor_read(self.finished)  # was: history_not_authorized
+        self.assertEqual(self.store.read_result(self.finished)[:len(chunk.data)], chunk.data)
+        # A runtime this store never took over is still refused, and so is any earlier runtime's binding
+        # unless the trusted adapter proved the takeover.
+        for binding, checked in ((replace(self.finished, runtime_digest='e' * 64), True), (self.finished, False)):
+            with self.subTest(checked=checked), self.assertRaises(HistoryError) as refused:
+                self.successor_read(binding, adapter_checks_custody=checked)
+            self.assertEqual('history_not_authorized', refused.exception.reason_code)
+
+    @requirements('RS-B-B4t-2.1')
+    def test_B4t_2_1_the_stored_route_and_reference_of_a_predecessor_attempt_reach_the_successor_client(self):
+        from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
+        from codex_agents.history_api import HistoryRequest, _validate_result
+        from codex_agents.history_contracts import HistoryError
+        from codex_agents.hosts import CLAUDE_HOST_CLIENT, CODEX_HOST_CLIENT
+        self.open()
+        original = self.store.stored_result_context(self.finished, host_class=CODEX_HOST_CLIENT)
+        stored = self.store.stored_attempt_route(self.finished.run_handle, self.finished.attempt, host_class=CODEX_HOST_CLIENT)
+        self.assertEqual(original.route, stored.route)  # the route the 0.8.66 attempt was opened with
+        with self.assertRaises(HistoryError) as refused:
+            self.store.stored_attempt_route(self.finished.run_handle, self.finished.attempt, host_class=CLAUDE_HOST_CLIENT)
+        self.assertEqual('history_not_authorized', refused.exception.reason_code)
+        # The successor's client (its own runtime digest in the envelope) accepts the stored predecessor binding.
+        payload = {'run_handle': self.finished.run_handle, 'attempt': self.finished.attempt}
+        reference = self.store.committed_result_reference(self.finished)
+        _validate_result(HistoryRequest(1, 'history.result_reference', self.finished.run_handle, self.data['project'],
+                                        COLLECTOR_RUNTIME_DIGEST, {**payload, 'inputs_digest': 'a' * 64}),
+                         reference)  # was: history_invalid_response
+        _validate_result(HistoryRequest(1, 'history.stored_route', self.finished.run_handle, self.data['project'],
+                                        COLLECTOR_RUNTIME_DIGEST, payload), {'route': stored.route})
+        for bad in ({}, {'route': {}}, {'route': stored.route, 'NEW_FIELD': None}):
+            with self.assertRaises(HistoryError):
+                _validate_result(HistoryRequest(1, 'history.stored_route', self.finished.run_handle, self.data['project'],
+                                                COLLECTOR_RUNTIME_DIGEST, payload), bad)
+
     @requirements('RS-B-B4t-2', 'RS-B-B4t-5')
     def test_B4t_2_committed_results_stay_recordable(self):
         from codex_agents.service_record import ServiceRecordAuthority

@@ -2882,12 +2882,16 @@
    "codex:tests.test_b4t_record_after_handover.ClaudeChildRecordAfterHandOverTests.test_B4t_2_1_a_finished_result_is_recorded_and_rechecked_by_the_successor_service",
    "codex:tests.test_b4t_record_after_handover.ClaudeChildRecordAfterHandOverTests.test_B4t_2_1_a_run_the_store_never_held_is_still_refused_after_the_hand_over",
    "codex:tests.test_b4t_record_after_handover.ClaudeChildRecordAfterHandOverTests.test_B4t_2_1_another_host_class_is_still_refused_after_the_hand_over",
+   "codex:tests.test_b4t_record_after_handover.ClaudeChildRecordAfterHandOverTests.test_B4t_2_1_the_record_binds_the_route_the_run_was_opened_with_not_the_one_installed_since",
    "codex:tests.test_b4t_record_after_handover.CodexChildRecordAfterHandOverTests.test_B4t_2_1_a_finished_result_is_recorded_and_rechecked_by_the_successor_service",
    "codex:tests.test_b4t_record_after_handover.CodexChildRecordAfterHandOverTests.test_B4t_2_1_a_run_the_store_never_held_is_still_refused_after_the_hand_over",
-   "codex:tests.test_b4t_record_after_handover.CodexChildRecordAfterHandOverTests.test_B4t_2_1_another_host_class_is_still_refused_after_the_hand_over"
+   "codex:tests.test_b4t_record_after_handover.CodexChildRecordAfterHandOverTests.test_B4t_2_1_another_host_class_is_still_refused_after_the_hand_over",
+   "codex:tests.test_b4t_record_after_handover.CodexChildRecordAfterHandOverTests.test_B4t_2_1_the_record_binds_the_route_the_run_was_opened_with_not_the_one_installed_since",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_1_the_stored_route_and_reference_of_a_predecessor_attempt_reach_the_successor_client",
+   "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_1_the_successor_reads_the_result_of_an_adopted_predecessor_attempt"
   ],
   "source": "tests/requirements/b4t.json#RS-B-B4t-2.1",
-  "statement": "After a service hand-over (an update's takeover or any restart of the project service), a result committed before it is recorded and rechecked on the successor as the primary records it (no route given), with the same admission and never a second; its owner is proven from the project store's durable records, so another host class and a run the store never held are still refused."
+  "statement": "After a service hand-over (an update's takeover or any restart of the project service), a result committed before it is recorded and rechecked on the successor as the primary records it (no route given), with the same admission and never a second; its owner is proven from the project store's durable records, so another host class and a run the store never held are still refused; the result is judged against the route the run was opened with, kept in the project store, never one derived from the package installed since (decision 485 a); and the records an older runtime wrote stay readable by its successor along the store's own takeover chain only."
  },
  "RS-B-B4t-3": {
   "checks": [

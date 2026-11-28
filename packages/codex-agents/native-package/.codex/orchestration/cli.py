@@ -147,9 +147,8 @@ from codex_agents.client_runtime import (  # noqa: E402
     billing_probe_client, observe_provider_client, open_codex_client, orchestration_client, record_codex_result_client, status_client,
     HostOutcomeUnknown, _host_pair, operational_checks_client, record_operational_qa_client, learning_cycle_client,
     provider_state_snapshot_client, routing_evidence_client, owner_learning_client, orchestration_report_client, orchestration_counts_client, run_usage_client, capacity_report_client, holds_report_client, runtime_hint_path,
-    run_control_client, bridged_run_owner, abandon_bridged_run, stored_run_owner,
+    run_control_client, bridged_run_owner, abandon_bridged_run, stored_run_route,
 )
-from codex_agents.open_scope_contracts import open_inputs_digest  # noqa: E402
 from codex_agents.dispatch_api import DispatchError  # noqa: E402
 from codex_agents.history_contracts import HistoryError  # noqa: E402
 from codex_agents.project_host_client import (  # noqa: E402
@@ -1880,26 +1879,6 @@ def _installed_route(args: argparse.Namespace, task: dict) -> dict:
         return _trusted_host_route(ledger, project_id, args.project_root, task)[0]
     finally:
         _close_ledger(ledger)
-
-
-def _stored_run_owner(args: argparse.Namespace, task: dict, assignment: dict, run_handle, host: str):
-    """RS-B-B4t-2.1: (owner, route) of a host-driven run from the project store, or (None, None).
-
-    Asked only when the running service does not hold the run (it finished before a hand-over or restart).
-    The store's stored context, not this caller, names the owner (`stored_run_owner`); anything that cannot
-    be asked leaves the command as before.
-    """
-    try:
-        route = _installed_route(args, task)
-        if not _host_driven(route):
-            return None, None
-        parent_grant = _json_input(args.parent_grant)
-        validated = validate_assignment(assignment, task=task, route=route, parent_grant=parent_grant)
-        inputs = open_inputs_digest(validated, task, route, parent_grant)
-    except Exception:
-        return None, None
-    return stored_run_owner(args.state_root, args.project_root, run_handle, validated.get('attempt'), inputs,
-                            host_client=host), route
 
 
 def _trusted_host_route(
@@ -3700,10 +3679,15 @@ def main() -> int:
                     and args.evaluation_assignment_digest is None):
                 owner = bridged_run_owner(args.state_root, args.project_root, observation.get('run_handle'),
                                           host_client=host)
-                if owner is None:
-                    # RS-B-B4t-2.1: a run that finished before this service started is known to the project store.
-                    owner, stored_route = _stored_run_owner(args, task, assignment, observation.get('run_handle'), host)
-                    if owner == 'owned':
+                if owner != 'other':
+                    # RS-B-B4t-2.1: the project store names the owner of a run that finished before this service
+                    # started, and keeps the route the run was opened with: its result is judged against that route,
+                    # never one derived from the package installed since.
+                    stored_owner, stored_route = stored_run_route(
+                        args.state_root, args.project_root, observation.get('run_handle'), assignment.get('attempt'),
+                        host_client=host)
+                    owner = owner or stored_owner
+                    if owner == 'owned' and stored_owner == 'owned' and _host_driven(stored_route):
                         supplied_route, derived_route = stored_route, True
                 if owner == 'other':
                     raise HostClientMismatch("host_client_mismatch")
