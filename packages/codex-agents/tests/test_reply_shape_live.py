@@ -32,7 +32,7 @@ from test_framework import requirements  # noqa: E402
 # Existing modules that drive the real services; together they produce every operation.
 DRIVERS = (
     ('account/history', (
-        'test_account_api', 'test_history_api', 'test_billing_probe_api', 'test_capacity_status_api',
+        'test_s39a_project_evaluation', 'test_account_api', 'test_history_api', 'test_billing_probe_api', 'test_capacity_status_api',
         'test_open_withdrawal', 'test_account_open_schema', 'test_project_worker_result',
         'test_project_qa_check_receipts', 'test_project_qa_commit', 'test_project_history',
         'test_result_read_api', 'test_account_terminal_delivery', 'test_account_cleanup_release',

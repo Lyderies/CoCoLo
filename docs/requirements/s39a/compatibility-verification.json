@@ -1,0 +1,122 @@
+{
+ "elapsed_seconds": 3.3163207499310374,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_cli_ledger_boundary": 0.222023457987234,
+  "codex:tests.test_evaluation": 0.21965116600040346,
+  "codex:tests.test_learning_cycle_core": 3.3099705000640824,
+  "codex:tests.test_lifetime_cap_guard": 1.0761312079848722,
+  "codex:tests.test_project_learning_live": 0.7387804170139134,
+  "codex:tests.test_reply_shape_compatibility": 0.23473999998532236,
+  "codex:tests.test_s39a_project_evaluation": 2.3507437909720466,
+  "codex:tests.test_validation_cli_client_boundary": 1.249386209063232
+ },
+ "budget_failures": [],
+ "workers": [
+  {
+   "names": [
+    "tests.test_reply_shape_compatibility"
+   ],
+   "returncode": 0,
+   "seconds": 0.23473999998532236,
+   "suite": "codex",
+   "summary": "",
+   "tests": 3,
+   "timed_out": false,
+   "unit": "tests.test_reply_shape_compatibility",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_cli_ledger_boundary"
+   ],
+   "returncode": 0,
+   "seconds": 0.222023457987234,
+   "suite": "codex",
+   "summary": "",
+   "tests": 3,
+   "timed_out": false,
+   "unit": "tests.test_cli_ledger_boundary",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 0.21965116600040346,
+   "suite": "codex",
+   "summary": "",
+   "tests": 4,
+   "timed_out": false,
+   "unit": "tests.test_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_learning_live"
+   ],
+   "returncode": 0,
+   "seconds": 0.7387804170139134,
+   "suite": "codex",
+   "summary": "",
+   "tests": 18,
+   "timed_out": false,
+   "unit": "tests.test_project_learning_live",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_lifetime_cap_guard"
+   ],
+   "returncode": 0,
+   "seconds": 1.0761312079848722,
+   "suite": "codex",
+   "summary": "",
+   "tests": 7,
+   "timed_out": false,
+   "unit": "tests.test_lifetime_cap_guard",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_validation_cli_client_boundary"
+   ],
+   "returncode": 1,
+   "seconds": 1.249386209063232,
+   "suite": "codex",
+   "summary": "errors=1",
+   "tests": 2,
+   "timed_out": false,
+   "unit": "tests.test_validation_cli_client_boundary",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_validation_cli_client_boundary.txt"
+  },
+  {
+   "names": [
+    "tests.test_s39a_project_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 2.3507437909720466,
+   "suite": "codex",
+   "summary": "",
+   "tests": 13,
+   "timed_out": false,
+   "unit": "tests.test_s39a_project_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_learning_cycle_core"
+   ],
+   "returncode": 0,
+   "seconds": 3.3099705000640824,
+   "suite": "codex",
+   "summary": "",
+   "tests": 15,
+   "timed_out": false,
+   "unit": "tests.test_learning_cycle_core",
+   "violations": []
+  }
+ ]
+}

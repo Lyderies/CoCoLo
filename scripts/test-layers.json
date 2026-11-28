@@ -600,5 +600,6 @@
  "codex:tests.test_s32_runner_git": "scenario",
  "codex:tests.test_orch_16_goal_caps": "scenario",
  "codex:tests.test_orch_16_goal_outbox": "scenario",
- "codex:tests.test_s36b_goal_log_bounds": "component"
+ "codex:tests.test_s36b_goal_log_bounds": "component",
+ "codex:tests.test_s39a_project_evaluation": "scenario"
 }

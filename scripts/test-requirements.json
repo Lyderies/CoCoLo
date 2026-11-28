@@ -8704,6 +8704,48 @@
   "source": "tests/requirements/s38.json#S38-9",
   "statement": "One long resent run does not hold up another request's resend or reset read."
  },
+ "S39A-1": {
+  "checks": [
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_activated_import_supplies_cases_and_candidate_for_live_assignment",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_evaluate_assignment_records_in_project_and_shared_still_refuses",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_evaluate_candidate_records_decision_in_project",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_evaluation_decision_keeps_lifecycle_provenance"
+  ],
+  "source": "tests/requirements/s39a.json#S39A-1",
+  "statement": "Evaluation assignments run against the project store, consume its activated import and live corpus, and record their result there while the shared ledger still refuses moved learning."
+ },
+ "S39A-2": {
+  "checks": [
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_live_result_binding_requires_exact_assigned_configuration_and_fixture",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_project_result_owner_passes_evaluation_binding_to_original_outcome",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_trial_records_in_project_and_shared_still_refuses"
+  ],
+  "source": "tests/requirements/s39a.json#S39A-2",
+  "statement": "A trial derived from a durable project assignment and outcome records its result in that project store while the shared ledger still refuses moved learning."
+ },
+ "S39A-3": {
+  "checks": [
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_comparison_reads_existing_attested_ready_calibration",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_comparison_records_complete_population_in_project_and_shared_still_refuses",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_durable_qa_and_records_verified_project_review"
+  ],
+  "source": "tests/requirements/s39a.json#S39A-3",
+  "statement": "A comparison over the complete assigned population and a subsequent durable evidence review records its result in the project store while the shared ledger still refuses moved learning."
+ },
+ "S39A-4": {
+  "checks": [
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_activated_import_supplies_cases_and_candidate_for_live_assignment",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_assignment_refuses_unfrozen_case_without_writes",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_candidate_feedback_and_incomplete_population_refuse_without_writes",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_in_process_history_wire_authorizes_and_records_project_trial",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_missing_outcome_fails_without_writes",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_moved_cli_routes_each_p1_command_to_project_owner",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_durable_qa_and_records_verified_project_review",
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_snapshot_capacity_refuses_without_writes_and_releases_after_request"
+  ],
+  "source": "tests/requirements/s39a.json#S39A-4",
+  "statement": "The owner CLI routes moved-project evaluation, trial, evidence review and comparison to the enrolled project service and fails closed on missing or invalid evidence without launching providers or paid usage."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

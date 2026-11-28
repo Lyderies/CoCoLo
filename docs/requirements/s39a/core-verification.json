@@ -1,0 +1,405 @@
+{
+ "elapsed_seconds": 116.95435866597109,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_dispatch_client_runtime": 116.93736208393238,
+  "codex:tests.test_evaluation": 0.21952329110354185,
+  "codex:tests.test_history_api": 1.9715016660047695,
+  "codex:tests.test_history_service_upgrade": 1.285129874944687,
+  "codex:tests.test_learning_cli": 16.391526708030142,
+  "codex:tests.test_learning_cli_records": 21.372046542004682,
+  "codex:tests.test_learning_cycle_core": 4.406727249966934,
+  "codex:tests.test_learning_engine": 2.8120539999799803,
+  "codex:tests.test_learning_migration": 26.475602166028693,
+  "codex:tests.test_learning_store": 16.17392345808912,
+  "codex:tests.test_lifetime_cap_guard": 1.2992555829696357,
+  "codex:tests.test_project_history": 1.8556828750297427,
+  "codex:tests.test_project_learning_live": 0.8848972499836236,
+  "codex:tests.test_reply_shape_compatibility": 0.24875358410645276,
+  "codex:tests.test_s39a_project_evaluation": 2.8575680839130655,
+  "codex:tests.test_service_host": 4.692554916953668,
+  "root:test_generate_test_metadata": 8.77173366700299
+ },
+ "budget_failures": [
+  {
+   "budget": 60.0,
+   "fragments": 1,
+   "layer": "scenario",
+   "module": "codex:tests.test_dispatch_client_runtime",
+   "seconds": 116.93736208393238,
+   "stage": "integration"
+  }
+ ],
+ "workers": [
+  {
+   "names": [
+    "tests.test_reply_shape_compatibility"
+   ],
+   "returncode": 0,
+   "seconds": 0.24875358410645276,
+   "suite": "codex",
+   "summary": "",
+   "tests": 3,
+   "timed_out": false,
+   "unit": "tests.test_reply_shape_compatibility",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_lifetime_cap_guard"
+   ],
+   "returncode": 0,
+   "seconds": 1.2992555829696357,
+   "suite": "codex",
+   "summary": "",
+   "tests": 7,
+   "timed_out": false,
+   "unit": "tests.test_lifetime_cap_guard",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_history_service_upgrade"
+   ],
+   "returncode": 0,
+   "seconds": 1.285129874944687,
+   "suite": "codex",
+   "summary": "",
+   "tests": 30,
+   "timed_out": false,
+   "unit": "tests.test_history_service_upgrade",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 0.21952329110354185,
+   "suite": "codex",
+   "summary": "",
+   "tests": 4,
+   "timed_out": false,
+   "unit": "tests.test_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_history"
+   ],
+   "returncode": 0,
+   "seconds": 1.8556828750297427,
+   "suite": "codex",
+   "summary": "",
+   "tests": 35,
+   "timed_out": false,
+   "unit": "tests.test_project_history",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_history_api"
+   ],
+   "returncode": 1,
+   "seconds": 1.9715016660047695,
+   "suite": "codex",
+   "summary": "failures=4",
+   "tests": 31,
+   "timed_out": false,
+   "unit": "tests.test_history_api",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_history_api.txt"
+  },
+  {
+   "names": [
+    "tests.test_project_learning_live"
+   ],
+   "returncode": 0,
+   "seconds": 0.8848972499836236,
+   "suite": "codex",
+   "summary": "",
+   "tests": 18,
+   "timed_out": false,
+   "unit": "tests.test_project_learning_live",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_learning_engine"
+   ],
+   "returncode": 1,
+   "seconds": 2.8120539999799803,
+   "suite": "codex",
+   "summary": "failures=1, errors=6",
+   "tests": 70,
+   "timed_out": false,
+   "unit": "tests.test_learning_engine",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_engine.txt"
+  },
+  {
+   "names": [
+    "tests.test_s39a_project_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 2.8575680839130655,
+   "suite": "codex",
+   "summary": "",
+   "tests": 12,
+   "timed_out": false,
+   "unit": "tests.test_s39a_project_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_learning_cycle_core"
+   ],
+   "returncode": 0,
+   "seconds": 4.406727249966934,
+   "suite": "codex",
+   "summary": "",
+   "tests": 15,
+   "timed_out": false,
+   "unit": "tests.test_learning_cycle_core",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_service_host"
+   ],
+   "returncode": 1,
+   "seconds": 4.692554916953668,
+   "suite": "codex",
+   "summary": "failures=19, errors=3",
+   "tests": 17,
+   "timed_out": false,
+   "unit": "tests.test_service_host",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_service_host.txt"
+  },
+  {
+   "names": [
+    "tests.test_learning_store.LearningStoreTests.test_P11_an_oversized_file_from_an_older_build_is_read_and_repaired_by_the_next_write",
+    "tests.test_learning_store.LearningStoreTests.test_PC4_schema_15_upgrade_preserves_legacy_bytes_and_null_probe_id",
+    "tests.test_learning_store.LearningStoreTests.test_a_collector_that_outlives_the_wait_for_its_stop_is_reported_as_it_is",
+    "tests.test_learning_store.LearningStoreTests.test_a_collector_that_takes_seconds_to_start_is_waited_for_except_by_a_hook",
+    "tests.test_learning_store.LearningStoreTests.test_allowed_signers_must_name_exactly_one_owner_key",
+    "tests.test_learning_store.LearningStoreTests.test_app_server_cli_normalizes_and_ingests_through_collector",
+    "tests.test_learning_store.LearningStoreTests.test_backup_roundtrips_complete_project_authority_and_lifecycle_rows",
+    "tests.test_learning_store.LearningStoreTests.test_billing_probe_backup_expiry_and_restart_preserve_all_sealed_cells",
+    "tests.test_learning_store.LearningStoreTests.test_billing_probe_backup_rejects_missing_or_changed_original_coverage",
+    "tests.test_learning_store.LearningStoreTests.test_candidate_champion_must_match_durable_outcome_configuration",
+    "tests.test_learning_store.LearningStoreTests.test_candidate_common_persistence_gate_requires_accepted_qa",
+    "tests.test_learning_store.LearningStoreTests.test_client_health_is_content_free_and_project_partitioned",
+    "tests.test_learning_store.LearningStoreTests.test_client_rejects_older_or_newer_schema_with_matching_runtime",
+    "tests.test_learning_store.LearningStoreTests.test_collector_authorization_is_owner_only_and_exact",
+    "tests.test_learning_store.LearningStoreTests.test_collector_serializes_concurrent_clients",
+    "tests.test_learning_store.LearningStoreTests.test_exact_duplicate_is_idempotent_and_conflict_is_rejected",
+    "tests.test_learning_store.LearningStoreTests.test_existing_state_root_with_shared_mode_is_rejected",
+    "tests.test_learning_store.LearningStoreTests.test_expiry_follows_automatically_recorded_derivation_lineage",
+    "tests.test_learning_store.LearningStoreTests.test_expiry_preserves_promoted_route_and_connected_audit",
+    "tests.test_learning_store.LearningStoreTests.test_forward_database_schema_is_rejected",
+    "tests.test_learning_store.LearningStoreTests.test_goal_statistics_and_original_open_use_schema_ten",
+    "tests.test_learning_store.LearningStoreTests.test_hook_ingestion_aggregate_reconciles_after_expiry",
+    "tests.test_learning_store.LearningStoreTests.test_host_observation_rejection_names_rule_without_values",
+    "tests.test_learning_store.LearningStoreTests.test_incomplete_hook_aggregate_migration_is_reconciled_atomically",
+    "tests.test_learning_store.LearningStoreTests.test_late_event_is_preserved_and_marked",
+    "tests.test_learning_store.LearningStoreTests.test_learning_cycle_excludes_frozen_case_lineage_from_proposals",
+    "tests.test_learning_store.LearningStoreTests.test_legacy_host_timeout_requires_reconciled_timeout_stop_reason",
+    "tests.test_learning_store.LearningStoreTests.test_legacy_schema_one_refuses_automatic_upgrade_before_any_schema_changes",
+    "tests.test_learning_store.LearningStoreTests.test_missing_or_spoofed_authorization_cannot_start_collector",
+    "tests.test_learning_store.LearningStoreTests.test_only_owner_registration_maintenance_may_replace_older_runtime",
+    "tests.test_learning_store.LearningStoreTests.test_or1_ledger_insertion_helper_validates_strictly",
+    "tests.test_learning_store.LearningStoreTests.test_orchestration_checkpoint_time_cannot_move_backward",
+    "tests.test_learning_store.LearningStoreTests.test_orchestration_close_preserves_latest_goal_checkpoint",
+    "tests.test_learning_store.LearningStoreTests.test_outcome_requires_exact_host_assignment_provenance",
+    "tests.test_learning_store.LearningStoreTests.test_owner_public_key_cannot_be_silently_replaced",
+    "tests.test_learning_store.LearningStoreTests.test_project_delete_requires_closed_readers_and_leaves_only_tombstone",
+    "tests.test_learning_store.LearningStoreTests.test_record_expiry_removes_partition_backup_that_retains_content",
+    "tests.test_learning_store.LearningStoreTests.test_registration_rejects_modified_installed_package",
+    "tests.test_learning_store.LearningStoreTests.test_restart_removes_registration_for_a_missing_managed_file",
+    "tests.test_learning_store.LearningStoreTests.test_reviewer_similarity_group_cannot_cross_corpus_boundaries",
+    "tests.test_learning_store.LearningStoreTests.test_schema_five_launch_migration_interruption_rolls_back_the_whole_upgrade",
+    "tests.test_learning_store.LearningStoreTests.test_schema_five_migration_rolls_back_an_injected_schema_failure",
+    "tests.test_learning_store.LearningStoreTests.test_schema_five_rejects_stale_or_nonmatching_backup",
+    "tests.test_learning_store.LearningStoreTests.test_schema_twelve_client_refuses_schema_thirteen_probe_state",
+    "tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector",
+    "tests.test_learning_store.LearningStoreTests.test_symlinked_managed_subdirectory_is_rejected",
+    "tests.test_learning_store.LearningStoreTests.test_symlinked_state_component_is_rejected",
+    "tests.test_learning_store.LearningStoreTests.test_unobserved_candidate_target_cannot_enter_evaluation",
+    "tests.test_learning_store.LearningStoreTests.test_upgrade_reconciliation_rejects_changed_boundary_and_other_pending",
+    "tests.test_learning_store.LearningStoreTests.test_upgrade_reconciliation_rejects_existing_host_outcome"
+   ],
+   "returncode": 1,
+   "seconds": 7.278680582996458,
+   "suite": "codex",
+   "summary": "errors=3",
+   "tests": 50,
+   "timed_out": false,
+   "unit": "tests.test_learning_store#1",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_store-1.txt"
+  },
+  {
+   "names": [
+    "tests.test_learning_migration.DrainedRuleTests.test_a_run_abandoned_for_another_reason_still_blocks_while_it_may_run",
+    "tests.test_learning_migration.DrainedRuleTests.test_settled_and_long_crashed_runs_do_not_block",
+    "tests.test_learning_migration.LearningMigrationTests.test_cutover_needs_the_offline_owners",
+    "tests.test_learning_migration.LearningMigrationTests.test_migration_copies_signed_bytes_retires_the_ledger_and_is_repeatable",
+    "tests.test_learning_migration.LearningMigrationTests.test_rollback_restores_the_ledger_until_new_learning_is_written",
+    "tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself"
+   ],
+   "returncode": 1,
+   "seconds": 7.494136541034095,
+   "suite": "codex",
+   "summary": "failures=1",
+   "tests": 6,
+   "timed_out": false,
+   "unit": "tests.test_learning_migration#0",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_migration-0.txt"
+  },
+  {
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "returncode": 0,
+   "seconds": 8.77173366700299,
+   "suite": "root",
+   "summary": "",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "test_generate_test_metadata",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_learning_store.LearningStoreTests.test_030_project_deletion_trigger_cleans_031_additive_state",
+    "tests.test_learning_store.LearningStoreTests.test_030_record_writes_keep_031_hook_aggregates_exact",
+    "tests.test_learning_store.LearningStoreTests.test_P11_client_health_never_fills_and_drops_the_oldest_project",
+    "tests.test_learning_store.LearningStoreTests.test_additive_hook_ingestion_migration_backfills_existing_events",
+    "tests.test_learning_store.LearningStoreTests.test_admitted_billing_probe_refuses_project_deletion_after_deadline",
+    "tests.test_learning_store.LearningStoreTests.test_authorized_lifecycle_actions_cannot_bypass_grant_consumption",
+    "tests.test_learning_store.LearningStoreTests.test_backup_relational_verifier_rejects_constraint_corruption",
+    "tests.test_learning_store.LearningStoreTests.test_billing_probe_active_indexes_are_strictly_checked",
+    "tests.test_learning_store.LearningStoreTests.test_billing_probe_restart_refuses_changed_origin_coverage_without_repair",
+    "tests.test_learning_store.LearningStoreTests.test_bulk_hook_expiry_has_bounded_database_work",
+    "tests.test_learning_store.LearningStoreTests.test_candidate_retry_predecessor_must_be_earlier_and_task_bound",
+    "tests.test_learning_store.LearningStoreTests.test_client_orders_collector_versions_without_downgrade",
+    "tests.test_learning_store.LearningStoreTests.test_client_rejects_a_conflicting_build_without_replacement",
+    "tests.test_learning_store.LearningStoreTests.test_collector_rejects_forged_binding_and_unavailability_is_bounded",
+    "tests.test_learning_store.LearningStoreTests.test_database_symlink_is_rejected_before_sqlite_opens_it",
+    "tests.test_learning_store.LearningStoreTests.test_detached_collector_receives_no_inherited_environment",
+    "tests.test_learning_store.LearningStoreTests.test_expiry_deletes_linked_lineage",
+    "tests.test_learning_store.LearningStoreTests.test_expiry_fails_before_deletion_while_external_reader_is_open",
+    "tests.test_learning_store.LearningStoreTests.test_expiry_removes_unused_result_repair_receipts",
+    "tests.test_learning_store.LearningStoreTests.test_forged_project_field_and_cross_project_link_are_rejected",
+    "tests.test_learning_store.LearningStoreTests.test_grant_consumption_is_durable_and_atomic",
+    "tests.test_learning_store.LearningStoreTests.test_hook_rejection_reason_is_closed_and_does_not_double_count",
+    "tests.test_learning_store.LearningStoreTests.test_host_event_expiry_retains_lifecycle_binding_history",
+    "tests.test_learning_store.LearningStoreTests.test_ingestion_snapshot_is_exact_project_aggregate_only",
+    "tests.test_learning_store.LearningStoreTests.test_interrupted_sqlite_transaction_recovers_without_partial_row",
+    "tests.test_learning_store.LearningStoreTests.test_learning_cycle_mines_cases_and_generates_only_inert_dominant_proposal",
+    "tests.test_learning_store.LearningStoreTests.test_legacy_result_without_session_admission_is_refused",
+    "tests.test_learning_store.LearningStoreTests.test_maintenance_never_stops_a_collector_from_under_a_run",
+    "tests.test_learning_store.LearningStoreTests.test_mined_and_reviewed_case_versions_persist_as_immutable_rows",
+    "tests.test_learning_store.LearningStoreTests.test_newer_collector_is_never_replaced",
+    "tests.test_learning_store.LearningStoreTests.test_operational_qa_supersedes_unverified_run_and_surfaces_no_owner_review",
+    "tests.test_learning_store.LearningStoreTests.test_or1_ledger_append_refuses_repair_codes_no_new_outcome_may_carry",
+    "tests.test_learning_store.LearningStoreTests.test_or3_installer_path_schema15_ledger_with_legacy_stored_records_upgrades_unchanged",
+    "tests.test_learning_store.LearningStoreTests.test_orchestration_report_counts_each_host_run_once_and_keeps_usage_unknown",
+    "tests.test_learning_store.LearningStoreTests.test_orchestration_report_retains_terminal_total_without_outcome_content",
+    "tests.test_learning_store.LearningStoreTests.test_owner_feedback_requires_an_admitted_run",
+    "tests.test_learning_store.LearningStoreTests.test_producer_authority_is_enforced",
+    "tests.test_learning_store.LearningStoreTests.test_project_deletion_scrubs_inactive_probe_origins_requests_and_backup",
+    "tests.test_learning_store.LearningStoreTests.test_registration_and_scoped_reads_are_partitioned",
+    "tests.test_learning_store.LearningStoreTests.test_restart_removes_crash_orphaned_managed_file",
+    "tests.test_learning_store.LearningStoreTests.test_runtime_ledger_has_no_prebuilt_outcome_admission",
+    "tests.test_learning_store.LearningStoreTests.test_schema_five_absent_checkpoint_table_cannot_verify_phantom_rows",
+    "tests.test_learning_store.LearningStoreTests.test_schema_five_migration_uses_exact_backup_and_seeds_history",
+    "tests.test_learning_store.LearningStoreTests.test_schema_five_refuses_migration_without_current_verified_backups",
+    "tests.test_learning_store.LearningStoreTests.test_second_collector_cannot_replace_the_active_socket",
+    "tests.test_learning_store.LearningStoreTests.test_signed_upgrade_reconciliation_is_exact_and_single_use",
+    "tests.test_learning_store.LearningStoreTests.test_state_root_is_owner_only_and_outside_git",
+    "tests.test_learning_store.LearningStoreTests.test_trusted_host_run_binds_exact_route_and_keeps_usage_unknown",
+    "tests.test_learning_store.LearningStoreTests.test_typed_artifact_export_and_backup_are_partitioned_and_deleted",
+    "tests.test_learning_store.LearningStoreTests.test_upgrade_quiescence_blocks_restart_until_owner_registration"
+   ],
+   "returncode": 1,
+   "seconds": 8.895242875092663,
+   "suite": "codex",
+   "summary": "errors=2",
+   "tests": 50,
+   "timed_out": false,
+   "unit": "tests.test_learning_store#0",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_store-0.txt"
+  },
+  {
+   "names": [
+    "tests.test_learning_cli"
+   ],
+   "returncode": 1,
+   "seconds": 16.391526708030142,
+   "suite": "codex",
+   "summary": "failures=4, errors=2",
+   "tests": 9,
+   "timed_out": false,
+   "unit": "tests.test_learning_cli",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_cli.txt"
+  },
+  {
+   "names": [
+    "tests.test_learning_migration.ActivationSchemaTests.test_schema15_store_gains_the_cutover_table_only_by_explicit_upgrade",
+    "tests.test_learning_migration.DrainedRuleTests.test_running_recent_and_unaccounted_runs_block",
+    "tests.test_learning_migration.EmptyRetirementTests.test_a_run_an_earlier_version_opened_keeps_the_ledger_until_it_settles",
+    "tests.test_learning_migration.LearningMigrationTests.test_failure_after_retirement_is_finished_without_copying_again",
+    "tests.test_learning_migration.LearningMigrationTests.test_failure_after_staging_changes_nothing_and_the_next_run_finishes",
+    "tests.test_learning_migration.LearningMigrationTests.test_live_cycle_reads_the_imported_history_with_the_live_records",
+    "tests.test_learning_migration.LearningMigrationTests.test_owner_feedback_and_case_review_reach_the_imported_history",
+    "tests.test_learning_migration.LearningMigrationTests.test_project_without_learning_history_only_retires_the_ledger",
+    "tests.test_learning_migration.LearningMigrationTests.test_retired_ledger_refuses_learning_records_but_not_other_work",
+    "tests.test_learning_migration.LearningMigrationTests.test_undrained_ledger_is_refused_and_left_as_it_was",
+    "tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back"
+   ],
+   "returncode": 1,
+   "seconds": 18.9814656249946,
+   "suite": "codex",
+   "summary": "failures=1",
+   "tests": 11,
+   "timed_out": false,
+   "unit": "tests.test_learning_migration#1",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_migration-1.txt"
+  },
+  {
+   "names": [
+    "tests.test_learning_cli_records"
+   ],
+   "returncode": 1,
+   "seconds": 21.372046542004682,
+   "suite": "codex",
+   "summary": "failures=2",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "tests.test_learning_cli_records",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_learning_cli_records.txt"
+  },
+  {
+   "names": [
+    "tests.test_dispatch_client_runtime"
+   ],
+   "returncode": 1,
+   "seconds": 116.93736208393238,
+   "suite": "codex",
+   "summary": "failures=5",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "tests.test_dispatch_client_runtime",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_dispatch_client_runtime.txt"
+  }
+ ]
+}

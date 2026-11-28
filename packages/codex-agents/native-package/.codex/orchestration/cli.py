@@ -907,7 +907,8 @@ def _start_project_host(args):
 
 _MOVED_LEARNING_COMMANDS = frozenset({
     "learning-run-cycle", "learning-analyze", "learning-record-feedback", "learning-review-case",
-    "learning-mine-case",
+    "learning-mine-case", "learning-create-evaluation-assignment", "learning-record-trial",
+    "learning-record-evidence-review", "learning-record-comparison", "learning-evaluate-candidate",
 })
 
 
@@ -954,6 +955,24 @@ def _moved_learning_command(args):
         return {"ready": False, "reason_code": reason, "error": "the project's learning service did not answer"}
 
     try:
+        actions = {
+            'learning-evaluate-candidate': 'evaluate',
+            'learning-create-evaluation-assignment': 'assignment',
+            'learning-record-trial': 'trial', 'learning-record-comparison': 'comparison',
+            'learning-record-evidence-review': 'review',
+        }
+        if args.command in actions:
+            from codex_agents.evaluation import EVALUATION_ARGUMENTS
+            action = actions[args.command]
+            arguments = {name: getattr(args, name) for name in EVALUATION_ARGUMENTS[action]}
+            for name in ('case_ids', 'subject_digests'):
+                if name in arguments:
+                    arguments[name] = _json_input(arguments[name])
+            answer = owner_learning_client(args.state_root, args.project_root, 'evaluation',
+                                           action=action, arguments=arguments)
+            return {'ready': True, **answer,
+                    **({'decision_ready': answer['record']['decision'] == 'promote'}
+                       if action == 'comparison' else {})}
         if args.command in {"learning-run-cycle", "learning-analyze"}:
             if args.max_age_ms < 1:
                 raise ContractError("max age must be positive")

@@ -1,0 +1,107 @@
+{
+ "elapsed_seconds": 7.967945791897364,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_evaluation": 0.17167633399367332,
+  "codex:tests.test_learning_cycle_core": 3.584118709084578,
+  "codex:tests.test_lifetime_cap_guard": 1.0800418339204043,
+  "codex:tests.test_project_learning_live": 0.7302155840443447,
+  "codex:tests.test_reply_shape_compatibility": 0.2434361670166254,
+  "codex:tests.test_s39a_project_evaluation": 3.527578332927078,
+  "root:test_generate_test_metadata": 7.964136875001714
+ },
+ "budget_failures": [],
+ "workers": [
+  {
+   "names": [
+    "tests.test_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 0.17167633399367332,
+   "suite": "codex",
+   "summary": "",
+   "tests": 4,
+   "timed_out": false,
+   "unit": "tests.test_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_reply_shape_compatibility"
+   ],
+   "returncode": 0,
+   "seconds": 0.2434361670166254,
+   "suite": "codex",
+   "summary": "",
+   "tests": 3,
+   "timed_out": false,
+   "unit": "tests.test_reply_shape_compatibility",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_learning_live"
+   ],
+   "returncode": 0,
+   "seconds": 0.7302155840443447,
+   "suite": "codex",
+   "summary": "",
+   "tests": 18,
+   "timed_out": false,
+   "unit": "tests.test_project_learning_live",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_lifetime_cap_guard"
+   ],
+   "returncode": 0,
+   "seconds": 1.0800418339204043,
+   "suite": "codex",
+   "summary": "",
+   "tests": 7,
+   "timed_out": false,
+   "unit": "tests.test_lifetime_cap_guard",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_s39a_project_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 3.527578332927078,
+   "suite": "codex",
+   "summary": "",
+   "tests": 16,
+   "timed_out": false,
+   "unit": "tests.test_s39a_project_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_learning_cycle_core"
+   ],
+   "returncode": 0,
+   "seconds": 3.584118709084578,
+   "suite": "codex",
+   "summary": "",
+   "tests": 15,
+   "timed_out": false,
+   "unit": "tests.test_learning_cycle_core",
+   "violations": []
+  },
+  {
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "returncode": 0,
+   "seconds": 7.964136875001714,
+   "suite": "root",
+   "summary": "",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "test_generate_test_metadata",
+   "violations": []
+  }
+ ]
+}
