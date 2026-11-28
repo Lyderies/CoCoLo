@@ -3488,6 +3488,12 @@
    "checks": 1,
    "kind": "validation",
    "ends": "S18 (merge 0.8.77): one request frame is read in chunks and refused past MAX_FRAME_BYTES; the buffer is released when the connection ends."
+  },
+  "review_binding.py::publish_review": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "The single private result body is capped at the existing RS-D 1 MiB limit before publication. RS-D live capacity and original retention retire the whole bundle; freed capacity serves later work.",
+   "test": "test_body_cap_and_retention_allow_later_work"
   }
  }
 }

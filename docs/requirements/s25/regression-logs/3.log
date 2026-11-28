@@ -1,0 +1,100 @@
+FFFFF
+======================================================================
+FAIL: test_034_R1g_a_pass_goes_past_a_row_that_does_not_verify_to_the_next (tests.test_result_lifetime.ResultLifetimeTests.test_034_R1g_a_pass_goes_past_a_row_that_does_not_verify_to_the_next)
+R1g (re-review 034-security-2): a changed row is kept, and a valid row after it still goes.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_result_lifetime.py", line 25, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_project_driver.py", line 80, in setUp
+    self.start_services()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+======================================================================
+FAIL: test_034_R1g_rows_that_cannot_go_yet_never_hold_back_ones_that_can (tests.test_result_lifetime.ResultLifetimeTests.test_034_R1g_rows_that_cannot_go_yet_never_hold_back_ones_that_can)
+R1g (review 034-security): the purge took the oldest rows first and only then checked them, so
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_result_lifetime.py", line 25, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_project_driver.py", line 80, in setUp
+    self.start_services()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+======================================================================
+FAIL: test_034_R2_the_service_retires_a_closed_orchestrations_result_by_itself (tests.test_result_lifetime.ResultLifetimeTests.test_034_R2_the_service_retires_a_closed_orchestrations_result_by_itself)
+R2: once its orchestration closes, the service retires the result without any read; in
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_result_lifetime.py", line 25, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_project_driver.py", line 80, in setUp
+    self.start_services()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+======================================================================
+FAIL: test_034_R9_status_shows_each_account_limit_with_its_live_count (tests.test_result_lifetime.ResultLifetimeTests.test_034_R9_status_shows_each_account_limit_with_its_live_count)
+R9, account part: observations and unreleased cleanup receipts, with their limits.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_result_lifetime.py", line 25, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_project_driver.py", line 80, in setUp
+    self.start_services()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+======================================================================
+FAIL: test_034_R8_more_lifecycles_than_every_limit_never_fail_on_history (tests.test_result_lifetime.ResultLimitTests.test_034_R8_more_lifecycles_than_every_limit_never_fail_on_history)
+R8: with the result and orchestration limits set to 2, four complete lifecycles in a row
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_result_lifetime.py", line 230, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_project_driver.py", line 80, in setUp
+    self.start_services()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+----------------------------------------------------------------------
+Ran 5 tests in 1.767s
+
+FAILED (failures=5)

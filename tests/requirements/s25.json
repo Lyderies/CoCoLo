@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/s25.md",
+ "requirements": [
+  {
+   "id": "S25-1",
+   "source": "tests/requirements/s25.json#S25-1",
+   "statement": "Review binds exact S23 patch, envelope, manifest, base and sealed S24 receipt/test-result digests; every mismatch refuses."
+  },
+  {
+   "id": "S25-2",
+   "source": "tests/requirements/s25.json#S25-2",
+   "statement": "S17c catalogue/adapter provider identities must differ; same provider is not independent, no other available provider holds work."
+  },
+  {
+   "id": "S25-3",
+   "source": "tests/requirements/s25.json#S25-3",
+   "statement": "Patch, receipt, review and base-bound exact reverse undo survive restart in atomic immutable RS-D custody; crashes expose no partial bundle."
+  },
+  {
+   "id": "S25-4",
+   "source": "tests/requirements/s25.json#S25-4",
+   "statement": "Existing RS-D private-copy/restore, consented upgrade, older readability and bounded body/live capacity/retention rules cover review custody without a ledger shape change."
+  },
+  {
+   "id": "S25-5",
+   "source": "tests/requirements/s25.json#S25-5",
+   "statement": "S25 only records and checks; ships inertly, never lands or enables write children."
+  }
+ ]
+}
