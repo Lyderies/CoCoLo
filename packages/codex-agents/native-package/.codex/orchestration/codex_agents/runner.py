@@ -62,7 +62,7 @@ GOAL_TICK_SECONDS = 60                 # the goal loop's idle heartbeat (GL-14):
 GOAL_PROPOSALS_PER_PASS = 25           # open proposals applied per loop pass; the rest wait for the next pass
 GOAL_DECISIONS_READ_MAX = 1 << 20      # bytes of decisions.jsonl read per goal pass (the newest part if larger)
 GOAL_LEDGER_SENT_KEPT = 1000           # goal ledger record ids remembered as delivered (the ledger dedupes too)
-GOAL_COMMAND_EVENTS = {"goal.approve": "goal_approved", "goal.resume": "goal_resumed", "goal.update": "goal_updated",
+GOAL_COMMAND_EVENTS = {"goal.create": "goal_approved", "goal.import": "goal_imported", "goal.approve": "goal_approved", "goal.resume": "goal_resumed", "goal.update": "goal_updated",
                        "goal.pause": "goal_paused", "goal.stop": "goal_stopped"}
 CMD_LINE_MAX = orch_intake.LINE_MAX
 ID_MAX = orch_intake.ID_MAX

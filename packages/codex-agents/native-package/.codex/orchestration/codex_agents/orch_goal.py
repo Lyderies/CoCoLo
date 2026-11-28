@@ -370,21 +370,26 @@ class GoalStore:
         self._ceiling(ceiling)
         rows, checks = self._steps(steps)
         with self.transaction() as data:
-            if data['goal'] and data['goal']['state'] not in ('stopped', 'done'):
-                raise GoalRefused('goal_active')
-            # Ending is explicit; a goal can never disappear merely by creating another.
-            if data['goal'] and data['goal']['id'] not in {g['id'] for g in data['ended']}:
-                raise GoalRefused('goal_not_archived')
-            gid = self._id(data, 'G')
-            goal = {'id': gid, 'text': str(text)[:TEXT_MAX], 'state': 'draft' if draft else 'running',
-                    'created': self.clock(), 'approved_by': None if draft else 'owner',
-                    'ask_list': list(dict.fromkeys(str(k)[:80] for k in (ask_list or [])[:20])),
-                    'ceiling': ceiling, 'reserve_pct': 80, 'iteration': 0, 'checks': checks}
-            data.update(goal=goal, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
-            # Step/check/unit ids are local to the goal; goal and question ids never reset (an owner question is
-            # shown to the owner as a core decision under its id, so a later goal must not reuse one).
-            data['meta']['ids'] = self._fresh_ids(data, rows, checks)
+            goal = self._create_into(data, text, rows, checks, ask_list, ceiling, draft)
         return copy.deepcopy(goal)
+
+    def _create_into(self, data, text, rows, checks, ask_list, ceiling, draft):
+        """Inside the caller's transaction, with validated rows and checks (the engine's goal.create command)."""
+        if data['goal'] and data['goal']['state'] not in ('stopped', 'done'):
+            raise GoalRefused('goal_active')
+        # Ending is explicit; a goal can never disappear merely by creating another.
+        if data['goal'] and data['goal']['id'] not in {g['id'] for g in data['ended']}:
+            raise GoalRefused('goal_not_archived')
+        gid = self._id(data, 'G')
+        goal = {'id': gid, 'text': str(text)[:TEXT_MAX], 'state': 'draft' if draft else 'running',
+                'created': self.clock(), 'approved_by': None if draft else 'owner',
+                'ask_list': list(dict.fromkeys(str(k)[:80] for k in (ask_list or [])[:20])),
+                'ceiling': ceiling, 'reserve_pct': 80, 'iteration': 0, 'checks': checks}
+        data.update(goal=goal, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
+        # Step/check/unit ids are local to the goal; goal and question ids never reset (an owner question is
+        # shown to the owner as a core decision under its id, so a later goal must not reuse one).
+        data['meta']['ids'] = self._fresh_ids(data, rows, checks)
+        return goal
 
     @staticmethod
     def _fresh_ids(data, rows, checks):
@@ -594,6 +599,16 @@ class GoalStore:
                 for name, text in self._flat(data).items()}
 
     def import_markdown(self, text):
+        goal_text, sources, states = self._parse_import(text)
+        with locked(self.root):
+            # create() has its own lock; use a separate store transaction below
+            # via the internal helper so import remains one atomic operation.
+            return self._import(goal_text, sources, states)
+
+    def _parse_import(self, text):
+        """(goal text, step sources, imported states), validated; nothing is written."""
+        if not isinstance(text, str):
+            raise GoalRefused('invalid_import')
         if len(text.encode('utf-8')) > IMPORT_BYTES_MAX:
             raise GoalRefused('too_large')
         match = re.search(r'^## Goal[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
@@ -616,10 +631,7 @@ class GoalStore:
         # One transaction, including imported historical statuses. DONE here is
         # a draft claim, never engine-verified evidence or permission to launch.
         self._steps(sources)
-        with locked(self.root):
-            # create() has its own lock; use a separate store transaction below
-            # via the internal helper so import remains one atomic operation.
-            return self._import(goal_text, sources, states)
+        return goal_text, sources, states
 
     def import_file(self, path):
         """Bounded UTF-8 file import; reject symlinks in every path component.
@@ -653,6 +665,12 @@ class GoalStore:
 
     def _import(self, text, sources, states):
         data = self._read()
+        gid = self._import_into(data, text, sources, states)
+        self._save(data)
+        return gid
+
+    def _import_into(self, data, text, sources, states):
+        """Inside the caller's transaction (the engine's goal.import command): the imported goal, always a draft."""
         if data['goal'] and data['goal']['state'] not in ('done', 'stopped'):
             raise GoalRefused('goal_active')
         rows, checks = self._steps(sources)
@@ -663,7 +681,6 @@ class GoalStore:
                           'approved_by': None, 'ask_list': [], 'ceiling': 6, 'reserve_pct': 80, 'iteration': 0,
                           'checks': checks}, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
         data['meta']['ids'] = self._fresh_ids(data, rows, checks)
-        self._save(data)
         return gid
 
     def export(self):

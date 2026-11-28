@@ -34,3 +34,7 @@ restore, upgrade), test_s36b_goal_records (upgrade, restore refusal), test_goal_
 test_s32_runner_lifetime.
 
 Round-1 known edge (crash between deciding a proposal and closing its row) is closed by S36E-6.
+
+Round 3: no new stored field. goal.create / goal.import commands write the same goal records `GoalStore.create` and
+`import_markdown` write (now through `_create_into` / `_import_into` in the command's commit) and the same
+`meta.commands` entry as the other goal commands.

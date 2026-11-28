@@ -38,8 +38,14 @@ PLAIN_REFUSALS = {
     'check_not_found': 'The change names a check this goal does not have.',
     'ceiling_over_6': 'The ceiling is at most 6.', 'invalid_ceiling': 'The ceiling must be a whole number from 1 to 6.',
     'invalid_check_kind': 'A check kind is not one CoCoLo knows.', 'too_many_checks': 'The goal would have too many checks.',
+    'goal_active': 'Another goal is still active; stop it or let it finish first.',
+    'goal_not_archived': 'The last goal has not ended yet.', 'agent_cannot_create': 'Only the owner can start a goal.',
+    'invalid_import': 'The import has no goal steps table CoCoLo can read.',
+    'invalid_import_status': 'A step in the import has a status other than TODO, RUNNING, BLOCKED or DONE.',
+    'too_large': 'The import is too large.', 'too_many_steps': 'The goal would have too many steps.',
+    'invalid_goal': 'The goal request is not one CoCoLo can read.',
 }
-GOAL_COMMANDS = ('goal.pause', 'goal.resume', 'goal.approve', 'goal.update', 'goal.stop')
+GOAL_COMMANDS = ('goal.create', 'goal.import', 'goal.pause', 'goal.resume', 'goal.approve', 'goal.update', 'goal.stop')
 SPLIT_TRIGGERS = ('goal_approved', 'session_start')
 
 
@@ -405,6 +411,13 @@ class GoalEngine:
         return tuple(out)
 
     def _command(self, data, action, params, by):
+        if action == 'goal.create':
+            return self._create(data, params, by)
+        if action == 'goal.import':
+            self.store._owner(by)
+            gid = self.store._import_into(data, *self.store._parse_import(params.get('markdown')))
+            self.store._log(data, 'goal imported by the owner as a draft')
+            return 'Goal %s imported as a draft; approve it to start.' % gid
         goal = self._goal(data, params.get('id'))
         if action == 'goal.pause':
             if goal['state'] != 'running':
@@ -441,6 +454,38 @@ class GoalEngine:
         if self.core:
             self.core.stop('goal_stopped', reason, by, None)
         return 'Stopping: nothing new starts; the goal ends once running work is recorded.'
+
+    def _create(self, data, params, by):
+        """goal.create (core shape: text, draft, steps [{title, order, checks: [check ids], tags, recurring}], checks
+        [{id, text, kind, command, record}], ask_list, ceiling). An owner's goal starts at once unless it is a draft
+        (GL-2). A check no step names stays a goal-level check."""
+        if by != 'owner':
+            raise GoalRefused('agent_cannot_create')
+        text, steps, checks = params.get('text'), params.get('steps', []), params.get('checks', [])
+        if (not isinstance(text, str) or not text.strip() or not isinstance(steps, list) or not isinstance(checks, list)
+                or not all(isinstance(x, dict) for x in [*steps, *checks])):
+            raise GoalRefused('invalid_goal')
+        ceiling = params.get('ceiling', 6)
+        self.store._ceiling(ceiling)
+        named = {c['id']: c for c in checks if 'id' in c}
+        sources, used = [], set()
+        for _, row in sorted(enumerate(steps), key=lambda pair: (pair[1].get('order', pair[0] + 1), pair[0])):
+            ids = row.get('checks', [])
+            if not isinstance(ids, list) or any(cid not in named for cid in ids):
+                raise GoalRefused('check_not_found')
+            used.update(ids)
+            sources.append({'title': str(row.get('title', ''))[:300], 'tags': list(row.get('tags', []))[:10],
+                            'recurring': row.get('recurring') is True,
+                            'checks': [self._proposed_check(named[cid]) for cid in ids]})
+        rows, made = self.store._steps(sources)
+        for check in [c for c in checks if c.get('id') not in used]:
+            if len(made) >= self.store._cap('checks', CHECKS_MAX):
+                raise GoalRefused('too_many_checks')
+            made.append({'id': 'C-%d' % (len(made) + 1), **self._proposed_check(check), 'status': 'open', 'evidence': []})
+        goal = self.store._create_into(data, text, rows, made, params.get('ask_list', []), ceiling,
+                                       params.get('draft') is True)
+        self.store._log(data, 'goal created by the owner')
+        return ('Goal %s is a draft; approve it to start.' if goal['state'] == 'draft' else 'Goal %s started.') % goal['id']
 
     def _update(self, data, change, by):
         """goal.update (design section 4): text, ask-list and ceiling as the store updates them, the checks' text,

@@ -43,6 +43,9 @@ class Env(unittest.TestCase):
             if key.startswith('FAKE_'):
                 os.environ.pop(key)
         os.environ['FAKE_LOG'] = str(self.log)
+        # Decision 604 (fixture only): a session started by a hand-off begins with a fresh, small context, as a real
+        # new session does, so a hand-off settles after one request instead of racing a second one.
+        os.environ['FAKE_FRESH_BASE'] = '20000'
         os.environ['FAKE_NEXT_MODEL'] = 'claude-sonnet-5-5'
         os.environ['CLAUDE_CODE_EFFORT_LEVEL'] = 'max'
 

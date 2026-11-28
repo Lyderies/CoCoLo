@@ -4,6 +4,8 @@
 Behaviour comes from environment variables so tests can vary it per run:
   FAKE_LOG           jsonl file; one line per start (argv, env) and per user message received
   FAKE_BASE/GROW     context of response n is BASE + GROW*n tokens (reported as cache_read)
+  FAKE_FRESH_BASE    BASE of every session after the first one in FAKE_LOG (a session a hand-off or a crash
+                     replacement started begins small, as a real new session does); unset = BASE for all
   FAKE_COST          cumulative total_cost_usd grows by this much per response
   FAKE_HANDOFF       good | none | bad | bad_then_good | opus_reasonless   (what to write on a hand-off request)
   FAKE_HANDOFF_DELAY seconds to wait before answering a hand-off request
@@ -65,7 +67,17 @@ def spawn_holder():
     log({"child": c.pid})
 
 
+def earlier_starts():
+    path = os.environ.get("FAKE_LOG")
+    try:
+        with open(path) as fh:
+            return sum(1 for line in fh if '"start": true' in line)
+    except (OSError, TypeError):
+        return 0
+
+
 def main():
+    later = earlier_starts() > 0
     log({"start": True, "argv": sys.argv[1:], "effort_env": os.environ.get("CLAUDE_CODE_EFFORT_LEVEL"),
          "pid": os.getpid()})
     if os.environ.get("FAKE_EXIT"):
@@ -78,6 +90,8 @@ def main():
     n = 0
     requests = 0
     base, grow = int(env("FAKE_BASE", "20000")), int(env("FAKE_GROW", "1000"))
+    if later and env("FAKE_FRESH_BASE", ""):
+        base = int(env("FAKE_FRESH_BASE", ""))
     cost = 0.0
     for line in sys.stdin:
         line = line.strip()

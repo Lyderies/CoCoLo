@@ -778,3 +778,134 @@ class Round2Bounds(RunnerGoalBase):
         ledger.ingest_goal_record.return_value = {'nothing': True}
         with self.assertRaises(ValueError):
             delivery.write({'record_id': 'r-9'})
+
+
+# ---- round 3 (decision 604) -------------------------------------------------------------------------------------------
+
+class Round3Recurring(GoalBase):
+    __why_not_scenario__ = 'Fake clock, launcher, routing and records isolate deterministic goal policy.'
+
+    def refuse_cycle(self, code, times):
+        """One unit's retry cycle: `times` coded refusals an hour, two hours ... apart."""
+        u = self.queue('S-1', 'code')[0]
+        self.launcher.refuse_next(code, times=times)
+        self.engine.iterate()
+        for n in range(1, times):
+            self.clock.advance(3600 * 2 ** (n - 1))
+            self.engine.iterate()
+        return u
+
+    @requirements('S36E-8', 'GL-22', 'GL-6')
+    def test_one_retry_cycle_is_one_occurrence_and_a_second_cycle_inserts_step_0(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        first = self.refuse_cycle('capacity', 3)                     # three refusals, the unit fails: one cycle
+        self.engine.iterate()
+        self.assertEqual('failed', self.unit(first)['state'])
+        self.assertEqual(3, self.data()['failures']['capacity']['count'])
+        self.assertFalse(any(s['recurring'] for s in self.data()['steps']))
+        self.clock.advance(5 * 86400)                               # within 14 days, the same code again
+        self.refuse_cycle('capacity', 1)
+        self.engine.iterate()
+        steps = self.data()['steps']
+        self.assertTrue(steps[0]['recurring'])
+        self.assertEqual(('RECURRING capacity', 0), (steps[0]['title'], steps[0]['order']))
+
+    @requirements('S36E-8', 'GL-22', 'GL-6')
+    def test_a_cycle_that_ended_in_success_still_counts_once(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        self.refuse_cycle('capacity', 2)
+        self.clock.advance(7200)
+        self.engine.iterate()                                       # the third try starts: the cycle succeeded
+        self.assertFalse(any(s['recurring'] for s in self.data()['steps']))
+        self.clock.advance(15 * 86400)                              # outside 14 days: no second occurrence
+        self.refuse_cycle('capacity', 1)
+        self.engine.iterate()
+        self.assertFalse(any(s['recurring'] for s in self.data()['steps']))
+
+
+class Round3CreateImport(RunnerGoalBase):
+    """S36c: the runner is the only canonical goal writer, so goal.create and goal.import are its commands too."""
+
+    command = Round2Commands.command
+    acks = Round2Commands.acks
+
+    CHECKS = [{'id': 'C-1', 'text': 'built', 'kind': 'check', 'command': 'make'}]
+    STEPS = [{'title': 'Build', 'checks': ['C-1'], 'tags': ['b']}, {'title': 'Ship', 'order': 2}]
+
+    @requirements('S36E-14', 'GL-2')
+    def test_goal_create_starts_at_once_and_is_applied_once_per_command_id(self):
+        r = self.build()
+        self.store.finish('stopped')
+        self.command('C-1', 'goal.create', text='Next goal', steps=self.STEPS, checks=self.CHECKS,
+                     ask_list=['install'], ceiling=4)
+        r.drain_inbox()
+        goal = self.store.load()['goal']
+        self.assertEqual(('G-2', 'running', 'owner', 4), (goal['id'], goal['state'], goal['approved_by'], goal['ceiling']))
+        steps = self.store.load()['steps']
+        self.assertEqual(['Build', 'Ship'], [s['title'] for s in steps])
+        check = next(c for c in goal['checks'] if c['id'] == steps[0]['checks'][0])
+        self.assertEqual(('built', 'make'), (check['text'], check['command']))
+        self.assertEqual({'C-1': 'done'}, self.acks())
+        self.assertIn('goal_approved', r._goal_triggers)            # GL-2: an owner's goal runs at once
+        self.assertEqual(('done', self.engine.command('C-1', 'goal.create', {'text': 'again'}, by='owner')[1]),
+                         self.engine.command('C-1', 'goal.create', {'text': 'again'}, by='owner'))
+        self.assertEqual('G-2', self.store.load()['goal']['id'])     # replayed: no second goal
+
+    @requirements('S36E-14', 'GL-2', 'GL-26')
+    def test_goal_import_makes_a_draft_and_owner_only_and_active_goal_refusals(self):
+        r = self.build()
+        self.command('C-1', 'goal.create', text='While G-1 runs')
+        r.drain_inbox()
+        self.store.finish('stopped')
+        self.command('C-2', 'goal.import', caller='agent:0123abcd',
+                     markdown='## Goal\nNext\n## Steps\n| # | Step | Status | Done when |  |\n| 1 | First | TODO | ok |  |\n')
+        self.command('C-3', 'goal.import',
+                     markdown='## Goal\nNext\n## Steps\n| # | Step | Status | Done when |  |\n| 1 | First | DONE | ok |  |\n')
+        self.command('C-4', 'goal.create', caller='orchestrator:0123abcd', text='Not yours')
+        r.drain_inbox()
+        self.assertEqual({'C-1': 'refused', 'C-2': 'refused', 'C-3': 'done', 'C-4': 'refused'}, self.acks())
+        goal = self.store.load()['goal']
+        self.assertEqual(('G-2', 'draft', None), (goal['id'], goal['state'], goal['approved_by']))
+        self.assertEqual([('First', 'DONE')], [(s['title'], s['state']) for s in self.store.load()['steps']])
+
+
+    @requirements('S36E-14', 'GL-19')
+    def test_goal_create_past_the_check_cap_is_refused_and_creates_nothing(self):
+        from codex_agents import orch_goal
+        self.build()
+        self.store.finish('stopped')
+        checks = [{'text': 'c%d' % n, 'kind': 'check'} for n in range(orch_goal.CHECKS_MAX + 1)]
+        self.assertEqual('refused', self.engine.command('C-1', 'goal.create', {'text': 'Too much', 'checks': checks},
+                                                        by='owner')[0])
+        self.assertEqual(('G-1', 'stopped'), (self.store.load()['goal']['id'], self.store.load()['goal']['state']))
+        out = self.engine.command('C-2', 'goal.create', {'text': 'Fits', 'checks': checks[:orch_goal.CHECKS_MAX]},
+                                  by='owner')
+        self.assertEqual('done', out[0])
+        self.assertEqual(orch_goal.CHECKS_MAX, len(self.store.load()['goal']['checks']))
+
+class Round3Fake(Env):
+    __why_not_scenario__ = 'Drives the S32 fake agent main() in-process with patched streams; no process is started.'
+
+    @requirements('S36E-15')
+    def test_a_session_after_the_first_starts_with_the_fresh_context_of_a_new_session(self):
+        import importlib.util
+        import io
+        import sys
+        from pathlib import Path
+        spec = importlib.util.spec_from_file_location('s36e_fake_agent', Path(__file__).parent / 'fixtures/s32/fake_agent.py')
+        fake = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fake)
+        self.fake(base=255000, grow=0)
+        line = json.dumps({'type': 'user', 'message': {'role': 'user', 'content': 'hi'}}) + '\n'
+
+        def context():
+            out = io.StringIO()
+            with mock.patch.object(sys, 'stdin', io.StringIO(line)), mock.patch.object(sys, 'stdout', out), \
+                    mock.patch.object(sys, 'argv', ['fake_agent.py']):
+                fake.main()
+            usage = [json.loads(x) for x in out.getvalue().splitlines() if '"result"' in x][0]['usage']
+            return usage['cache_read_input_tokens'] + usage['input_tokens']
+        self.assertEqual(255000, context())                       # the first session: as configured
+        self.assertLess(context(), 50000)                         # a later one (after a hand-off): fresh and small
