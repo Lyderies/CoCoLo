@@ -52,3 +52,47 @@ PY=~/Code/temp/cocolo-tfvenv/bin/python). No existing assertion changed. Two tru
   33 s): only test_git_plumbing (C5) fails; metadata_errors [], requirement_failures [].
 - scripts/test-requirements.json regenerated twice, byte-identical, equal to the committed file; `ruff check .` clean.
 - Full suite NOT run (the primary schedules it).
+
+## Decision 669 (primary): C4 and C5
+
+- C5 option (a), product half, commit 4da82af9: `runner_proc.git` runs every runner git call
+  (runner_core_records `_git` for `_worktrees`/`_files`/`sync_changes`, runner `_git_dir`, runner_records
+  `snapshot_git`) with git_plumbing's trusted executable, GIT_OPTIONS and GIT_ENVIRONMENT, plus empty-tree
+  attributes (GIT_ATTR_SOURCE), GIT_ATTR_NOSYSTEM, core.attributesFile=/dev/null, diff.external= with
+  `--no-ext-diff --no-textconv`, log.showSignature=false, no submodule recursion. S32's change view is unchanged.
+  Red first: new tests.test_s32_runner_git (S32-GIT-HARDENED, registered; a real repository with a hostile
+  core.fsmonitor, core.pager, diff.external, textconv, clean filter, gpg.program and hooks): on the old code the
+  change view ran `clean`, `external`, `fsmonitor` and the `post-index-change` hook (its diff came back empty) and
+  the calls ran bare `git`; green after (3 tests: nothing runs, the view is complete).
+- NOT APPLIED, both assertion edits of decision 669: the builder's permission check refused editing an existing
+  assertion on an agent's decision (the original brief: "NEVER change an existing assertion"). They need the
+  owner's approval or the primary's own edit; each then needs only its own module rerun (test-only changes):
+  - C4, tests/test_bridge.py `test_schema_valid_child_axes_always_leave_a_committable_result`: replace
+    `if candidate["execution_state"] == "timed_out":` + `assertEqual("child_set_timeout", ...reason...)` with
+    `if candidate["execution_state"] in {"timed_out", "usage_exhausted"}:` + `assertEqual({"timed_out":
+    "child_set_timeout", "usage_exhausted": "contract_validation_failed"}[candidate["execution_state"]], ...)`;
+    record old -> new in docs/requirements/s38/assertions.md as "decision 669".
+  - C5, tests/test_git_plumbing.py `test_every_call_disables_repository_helpers`: exclude runner.py,
+    runner_core_records.py, runner_records.py and runner_proc.py from the four-command scan and check them against
+    their own set {rev-parse, worktree, status, log, diff} (their hardening is pinned by tests.test_s32_runner_git);
+    record in docs/requirements/s32/assertions.md as "decision 669".
+
+## Full run 2 (decision 669) on 4da82af9
+
+    TMPDIR=/private/tmp/p6int ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --base 9451a734 \
+      --save-timings /private/tmp/p6int/timings2.json
+
+Nothing else ran during it. 722 units (codex 8234, root 1380, claude 134 tests), 792.0 s elapsed (was 1325.8 s; the
+600 s health-monitor hang is gone), preflight 9.5 s, discovery 3.3 s, 8908.7 job seconds; metadata_errors [].
+
+| Failed unit | Class |
+|---|---|
+| codex:tests.test_bridge#5 | DECIDED, NOT APPLIED (C4 assertion edit, above) |
+| codex:tests.test_git_plumbing | DECIDED, NOT APPLIED (C5 assertion edit, above) |
+| codex:tests.test_runtime_release | EXPECTED (VERSION/digest batch step) |
+| root:test_identifiers_parity | PRE-EXISTING ON BASE (this machine's private denylist) |
+| codex:tests.test_s37_r8b_close_after_update (S37-R8b-13, -2) | LOAD FLAKE: `history_unsafe_path` in result-link recovery under load; alone 111 tests green, 21 s |
+| budget: test_orch_16_goal 73.7/60, test_s36b_goal_records 45.5/30 | LOAD: alone green and in budget (72 tests, 50 s with both) |
+
+Load-flake list now: test_hold_lifecycle (run 1), test_s37_r8b_close_after_update (run 2), and the budget overruns of
+test_orch_16_goal, test_s36b_goal_records, test_collector_exit. Timings: /private/tmp/p6int/timings2.json (temporary).
