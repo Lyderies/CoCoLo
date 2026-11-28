@@ -1817,7 +1817,7 @@ class CoreService:
         @reading("clients.get")
         def clients_get(session, params, deadline):
             from .client_check import read_recorded_clients
-            return read_recorded_clients(self.records)
+            return read_recorded_clients(self.records, check_deadline=lambda: self._check(deadline))
 
         @reading("health.get")
         def health_get(session, params, deadline):
