@@ -34,7 +34,7 @@
   },
   {
    "id": "S36E-9",
-   "statement": "The digest message gives new results their own share of the 1.5k-token budget, ahead of the step list, and a result line leaves the queue only once a message carrying it was handed to the session."
+   "statement": "The digest message gives new results their own share of the 1.5k-token budget, ahead of the step list, and a result line leaves the queue only once a message carrying it was handed to the session. Result lines a message could not carry go out at the next idle tick without another event."
   },
   {
    "id": "S36E-10",
@@ -50,7 +50,7 @@
   },
   {
    "id": "S36E-13",
-   "statement": "The runner's goal ledger delivery sends each outbox row through the ledger ingestion entry (ingest_goal_record) for its project; stored, duplicate and summary answers are done, rejected is dropped, a raised refusal keeps the row; a record id already delivered is not sent again."
+   "statement": "The runner's goal ledger delivery (decision 612) calls an injected writer with S36f's GoalLedgerWriter contract, write(record) -> {state} or raises, and never builds the request or its authentication: stored, duplicate and summary are done, rejected is dropped with a log line, and a raised refusal or an answer outside the contract keeps the row queued; record_id dedupe stays on the collector side."
   },
   {
    "id": "S36E-14",

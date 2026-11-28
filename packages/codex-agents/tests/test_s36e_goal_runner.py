@@ -604,49 +604,6 @@ class Round2Engine(GoalBase):
         line = next(x for x in text.splitlines() if x.startswith(u))
         self.assertLessEqual(len(line), 150)
 
-    @requirements('S36E-13', 'GL-20')
-    def test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id(self):
-        from codex_agents import runner
-
-        class Ingest:
-            def __init__(self):
-                self.calls, self.fail, self.stored = [], False, set()
-
-            def ingest_goal_record(self, project_id, record):
-                self.calls.append((project_id, record['record_id']))
-                if self.fail:
-                    raise RuntimeError('project binding is not active')
-                if record.get('bad'):
-                    return {'state': 'rejected'}
-                if record.get('summary'):
-                    return {'state': 'summary'}
-                if record['record_id'] in self.stored:
-                    return {'state': 'duplicate'}
-                self.stored.add(record['record_id'])
-                return {'state': 'stored'}
-        self.prepare_goal()
-        ingest = Ingest()
-        delivery = runner.GoalLedgerDelivery(ingest, 'project-1')
-        self.engine = self.make_engine(ledger=delivery)
-        self.new_goal(step('S', {'text': 't', 'kind': 'check', 'command': 'c'}))
-        with self.store.transaction() as data:
-            data['ledger-outbox'] = [{'record_type': 'goal_evidence', 'record_id': 'r-1'},
-                                     {'record_type': 'goal_evidence', 'record_id': 'r-2'}]
-        ingest.fail = True
-        self.engine.iterate()
-        self.assertEqual(2, len(self.store._snapshot()['ledger-outbox']))     # a refusal that may pass keeps the rows
-        ingest.fail = False
-        self.engine.iterate()
-        self.assertEqual([], self.store._snapshot()['ledger-outbox'])
-        self.assertEqual(['r-1', 'r-1', 'r-2'], [rid for _, rid in ingest.calls])
-        self.assertEqual({'project-1'}, {pid for pid, _ in ingest.calls})
-        self.assertEqual({'state': 'duplicate', 'ok': True},
-                         delivery.write({'record_type': 'goal_evidence', 'record_id': 'r-2'}))
-        self.assertEqual(3, len(ingest.calls))                                 # a delivered record_id is not sent again
-        self.assertEqual('rejected', delivery.write({'record_type': 'goal', 'record_id': 'r-3', 'bad': True})['state'])
-        self.assertEqual({'state': 'summary', 'ok': True},
-                         delivery.write({'record_type': 'goal_evidence', 'record_id': 'r-4', 'summary': True, 'count': 3}))
-
 
 class Round2Archive(GoalBase):
     __why_not_scenario__ = 'Isolated record files, the runner archive and a fake clock; nothing is started.'
@@ -762,22 +719,6 @@ class Round2Bounds(RunnerGoalBase):
             rows = r._decision_rows(path)
         self.assertIn('D-2', [row['id'] for row in rows])
         self.assertLessEqual(len(rows), 2)
-
-    @requirements('S36E-13')
-    def test_delivered_record_ids_are_remembered_within_a_bound(self):
-        from codex_agents import runner
-        ledger = mock.Mock()
-        ledger.ingest_goal_record.return_value = {'state': 'stored'}
-        delivery = runner.GoalLedgerDelivery(ledger, 'p')
-        with mock.patch.object(runner, 'GOAL_LEDGER_SENT_KEPT', 2):
-            for n in range(4):
-                delivery.write({'record_id': 'r-%d' % n})
-            self.assertEqual(['r-2', 'r-3'], list(delivery._sent))
-            delivery.write({'record_id': 'r-0'})                 # forgotten: sent again, and the ledger dedupes it
-        self.assertEqual(5, ledger.ingest_goal_record.call_count)
-        ledger.ingest_goal_record.return_value = {'nothing': True}
-        with self.assertRaises(ValueError):
-            delivery.write({'record_id': 'r-9'})
 
 
 # ---- round 3 (decision 604) -------------------------------------------------------------------------------------------
@@ -909,3 +850,106 @@ class Round3Fake(Env):
             return usage['cache_read_input_tokens'] + usage['input_tokens']
         self.assertEqual(255000, context())                       # the first session: as configured
         self.assertLess(context(), 50000)                         # a later one (after a hand-off): fresh and small
+
+
+
+# ---- round 4 (Codex confirm NOT-READY, decision 612) -----------------------------------------------------------------
+
+class FakeGoalLedgerWriter:
+    """Mirrors S36f's GoalLedgerWriter(client, root).write(record): the client's answer {"ok": true, "state": ...} or a
+    raised CollectorError (collector down, older runtime, project not registered or not active, busy). The collector
+    dedupes on record_id, so a resend is answered duplicate."""
+
+    def __init__(self):
+        self.calls, self.fail, self.stored = [], None, {}
+
+    def write(self, record):
+        self.calls.append(record['record_id'])
+        if self.fail is not None:
+            raise self.fail
+        if record.get('bad'):
+            return {'ok': True, 'state': 'rejected'}
+        if record.get('summary'):
+            return {'ok': True, 'state': 'summary'}
+        if record['record_id'] in self.stored:
+            return {'ok': True, 'state': 'duplicate'}
+        self.stored[record['record_id']] = record
+        return {'ok': True, 'state': 'stored'}
+
+
+class Round4Ledger(RunnerGoalBase):
+    @requirements('S36E-13', 'GL-20')
+    def test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows(self):
+        from codex_agents.collector_contracts import CollectorError, CollectorTransportError
+        r = self.build()
+        writer = FakeGoalLedgerWriter()
+        r.attach_goal(self.engine, ledger_writer=writer)
+        with self.store.transaction() as data:
+            data['ledger-outbox'] = [{'record_type': 'goal_evidence', 'record_id': 'r-1'},
+                                     {'record_type': 'goal_evidence', 'record_id': 'r-2'},
+                                     {'record_type': 'goal', 'record_id': 'r-3', 'bad': True},
+                                     {'record_type': 'goal_evidence', 'record_id': 'r-4', 'summary': True, 'count': 3}]
+        for error in (CollectorTransportError('collector is unavailable', code='transport_unavailable'),
+                      CollectorError('collector rejected request: operation_rejected', code='operation_rejected')):
+            writer.fail = error
+            self.engine.iterate()
+            self.assertEqual(4, len(self.store._snapshot()['ledger-outbox']))   # kept, retried at a later iteration
+        writer.fail = None
+        self.engine.iterate()
+        self.assertEqual([], self.store._snapshot()['ledger-outbox'])
+        self.assertEqual(['r-1', 'r-1', 'r-1', 'r-2', 'r-3', 'r-4'], writer.calls)
+        self.assertIn('ledger copy rejected, dropped: r-3', [row['text'] for row in self.store.log_rows()])
+        self.assertEqual('duplicate', r.goal.ledger.write({'record_type': 'goal_evidence', 'record_id': 'r-1'})['state'])
+        self.assertEqual(7, len(writer.calls))                  # no runner-side dedupe: the collector answers it
+
+    @requirements('S36E-13', 'GL-20')
+    def test_an_answer_outside_the_contract_keeps_the_row(self):
+        r = self.build()
+        writer = FakeGoalLedgerWriter()
+        writer.write = lambda record: {'ok': True}
+        r.attach_goal(self.engine, ledger_writer=writer)
+        with self.store.transaction() as data:
+            data['ledger-outbox'] = [{'record_type': 'goal_evidence', 'record_id': 'r-1'}]
+        self.engine.iterate()
+        self.assertEqual(1, len(self.store._snapshot()['ledger-outbox']))
+
+
+class Round4Changes(RunnerGoalBase):
+    @requirements('S36E-5', 'GL-17')
+    def test_approving_a_check_proposal_of_every_check_kind_adds_that_check(self):
+        self.build()
+        for kind in ('check', 'review', 'owner', 'record', 'live'):
+            q = self.engine.propose({'kind': 'check', 'step': 'S-1', 'text': kind + ' proof', 'check_kind': kind,
+                                     'command': 'run ' + kind})['id']
+            self.assertEqual('applied', self.engine.answer(q, 'approve', by='owner'), kind)
+            check = next(c for c in self.store.load()['goal']['checks'] if c['text'] == kind + ' proof')
+            self.assertEqual((kind, 'run ' + kind), (check['kind'], check['command']))
+            self.assertIn(check['id'], self.store.load()['steps'][0]['checks'])
+
+
+class Round4Delivery(GoalBase):
+    __why_not_scenario__ = 'Fake clock, launcher, routing and records isolate deterministic goal policy.'
+
+    @requirements('S36E-9', 'GL-14')
+    def test_waiting_results_are_delivered_at_the_idle_tick_without_another_event(self):
+        self.prepare_goal()
+        self.store.create('\U0001F600' * 300, [step('S')], ask_list=self.ask_list, origin='owner')
+        ids = self.queue('S-1', 'mechanical', n=6)
+        self.engine.iterate()
+        for n, u in enumerate(ids):
+            self.launcher.finish(u, provider='codex', commit='c%063d' % n)     # a 64-character commit name each
+        self.session.messages.clear()
+        self.engine.iterate('unit_finished')
+        for _ in range(120):                                    # two idle hours
+            self.clock.advance(60)
+            self.engine.tick()
+        told = '\n'.join(self.session.messages)
+        for u in ids:
+            self.assertIn(u + ' done mechanical', told)
+        self.assertTrue(all(len(m.encode()) <= 1500 for m in self.session.messages))
+        self.assertLessEqual(len(self.session.messages), 3)
+        n = len(self.session.messages)
+        for _ in range(30):
+            self.clock.advance(60)
+            self.engine.tick()
+        self.assertEqual(n, len(self.session.messages))         # nothing waiting: idle again (GL-14)

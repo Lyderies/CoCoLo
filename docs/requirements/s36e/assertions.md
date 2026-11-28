@@ -65,3 +65,90 @@ Decision 604 (1): the GL-22 reading of round 2 stands (one unit's retry cycle is
 the same code within 14 days is the second and inserts step 0). Proof tests Round3Recurring x2 (green already on
 268b1f3a, as the reading was built in round 2). The pending-registry pin for GL20 moved again: orch_goal.py:491 -> :496
 (same raise in add_evidence, shifted by the create/import helpers).
+
+## Round 4 (2026-11-29, Codex confirm NOT-READY, decision 612)
+
+G0 tests unchanged. Two round-2 tests of S36E-13 are REMOVED because decision 612 withdrew the contract they pinned
+(a runner-built `ingest_goal_record(project_id, record)` call and a runner-side set of delivered record ids). Each
+removed assertion and its replacement (Round4Ledger, against a fake mirroring S36f's GoalLedgerWriter):
+
+| Removed (test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id) | Replacement |
+|---|---|
+| outbox keeps 2 rows while the ingest raises | outbox keeps all 4 rows while the writer raises CollectorTransportError, then CollectorError (test_the_outbox_drains_through_the_injected_writer_and_a_refusal_keeps_the_rows) |
+| outbox empty after recovery | same, after the writer answers again |
+| calls == [r-1, r-1, r-2] | writer calls == [r-1, r-1, r-1, r-2, r-3, r-4] (one per refusal, then each row once) |
+| every call carried project-1 | withdrawn: the writer owns the project binding (S36f), the runner passes only the record |
+| write(r-2) again -> {state: duplicate, ok: True} without a call (runner dedupe) | write(r-1) again -> duplicate answered by the writer, the call IS made (7 calls): dedupe stays on the collector side |
+| rejected record -> state rejected | rejected row dropped from the outbox with the log line `ledger copy rejected, dropped: r-3` |
+| summary row -> {state: summary, ok: True} | summary row leaves the outbox (part of the 4-row drain) |
+
+| Removed (test_delivered_record_ids_are_remembered_within_a_bound) | Replacement |
+|---|---|
+| remembered ids capped at GOAL_LEDGER_SENT_KEPT | withdrawn with the id memory itself (no runner-side dedupe; its lifetime_caps.json entry runner.py::write removed) |
+| a forgotten id is sent again (5 calls) | covered: every write reaches the writer (7 calls above) |
+| an answer with no state raises ValueError | test_an_answer_outside_the_contract_keeps_the_row: {ok: true} without a state keeps the row queued |
+
+Removed source, for the record:
+
+```python
+    @requirements('S36E-13', 'GL-20')
+    def test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id(self):
+        from codex_agents import runner
+
+        class Ingest:
+            def __init__(self):
+                self.calls, self.fail, self.stored = [], False, set()
+
+            def ingest_goal_record(self, project_id, record):
+                self.calls.append((project_id, record['record_id']))
+                if self.fail:
+                    raise RuntimeError('project binding is not active')
+                if record.get('bad'):
+                    return {'state': 'rejected'}
+                if record.get('summary'):
+                    return {'state': 'summary'}
+                if record['record_id'] in self.stored:
+                    return {'state': 'duplicate'}
+                self.stored.add(record['record_id'])
+                return {'state': 'stored'}
+        self.prepare_goal()
+        ingest = Ingest()
+        delivery = runner.GoalLedgerDelivery(ingest, 'project-1')
+        self.engine = self.make_engine(ledger=delivery)
+        self.new_goal(step('S', {'text': 't', 'kind': 'check', 'command': 'c'}))
+        with self.store.transaction() as data:
+            data['ledger-outbox'] = [{'record_type': 'goal_evidence', 'record_id': 'r-1'},
+                                     {'record_type': 'goal_evidence', 'record_id': 'r-2'}]
+        ingest.fail = True
+        self.engine.iterate()
+        self.assertEqual(2, len(self.store._snapshot()['ledger-outbox']))     # a refusal that may pass keeps the rows
+        ingest.fail = False
+        self.engine.iterate()
+        self.assertEqual([], self.store._snapshot()['ledger-outbox'])
+        self.assertEqual(['r-1', 'r-1', 'r-2'], [rid for _, rid in ingest.calls])
+        self.assertEqual({'project-1'}, {pid for pid, _ in ingest.calls})
+        self.assertEqual({'state': 'duplicate', 'ok': True},
+                         delivery.write({'record_type': 'goal_evidence', 'record_id': 'r-2'}))
+        self.assertEqual(3, len(ingest.calls))                                 # a delivered record_id is not sent again
+        self.assertEqual('rejected', delivery.write({'record_type': 'goal', 'record_id': 'r-3', 'bad': True})['state'])
+        self.assertEqual({'state': 'summary', 'ok': True},
+                         delivery.write({'record_type': 'goal_evidence', 'record_id': 'r-4', 'summary': True, 'count': 3}))
+
+
+    @requirements('S36E-13')
+    def test_delivered_record_ids_are_remembered_within_a_bound(self):
+        from codex_agents import runner
+        ledger = mock.Mock()
+        ledger.ingest_goal_record.return_value = {'state': 'stored'}
+        delivery = runner.GoalLedgerDelivery(ledger, 'p')
+        with mock.patch.object(runner, 'GOAL_LEDGER_SENT_KEPT', 2):
+            for n in range(4):
+                delivery.write({'record_id': 'r-%d' % n})
+            self.assertEqual(['r-2', 'r-3'], list(delivery._sent))
+            delivery.write({'record_id': 'r-0'})                 # forgotten: sent again, and the ledger dedupes it
+        self.assertEqual(5, ledger.ingest_goal_record.call_count)
+        ledger.ingest_goal_record.return_value = {'nothing': True}
+        with self.assertRaises(ValueError):
+            delivery.write({'record_id': 'r-9'})
+
+```
