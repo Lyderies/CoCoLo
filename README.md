@@ -138,3 +138,17 @@ changed in each release lives in the [CHANGELOG](CHANGELOG.md).
   independent security review.
 - [SECURITY.md](SECURITY.md): found a vulnerability? Please report it privately, not in an issue.
 - [Apache License 2.0](LICENSE), see [NOTICE](NOTICE).
+
+The terminal release needs Python for its stdlib entry and no Go toolchain. With the reviewed
+release's four binaries and `catalogue.json` in `terminal-release/`, run:
+
+```sh
+python3 -I -B -S scripts/cocolo-terminal.py --project /path/to/project
+python3 -I -B -S scripts/cocolo-terminal.py --plain --project /path/to/project
+```
+
+The entry checks the platform binary's digest before starting it. `--plain` prints a read-only
+installation snapshot even without a binary, catalogue or Go. To copy the verified binary to an
+explicit destination, add `--install-binary /path/to/cocolo-terminal`; a missing or changed digest
+refuses the copy before changing the destination. Release preparation is documented in
+[the S33d handoff](docs/requirements/s33d/STATUS.md).

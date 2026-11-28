@@ -579,5 +579,6 @@
  "codex:tests.test_orch_16_goal": "scenario",
  "codex:tests.test_core_api_goal": "component",
  "codex:tests.test_goal_ledger": "component",
- "codex:tests.test_s36a_pending": "unit"
+ "codex:tests.test_s36a_pending": "unit",
+ "root:test_s33d_terminal_release": "component"
 }

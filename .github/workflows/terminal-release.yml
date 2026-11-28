@@ -1,0 +1,61 @@
+name: terminal-release
+# Run only after the owner selects the reviewed terminal commit. No floating source branch.
+on:
+  workflow_dispatch:
+    inputs:
+      terminal_repository:
+        description: Reviewed terminal source repository (owner/repository)
+        required: true
+      terminal_commit:
+        description: Reviewed full 40-character terminal commit
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Validate source pin
+        env:
+          SOURCE_COMMIT: ${{ inputs.terminal_commit }}
+          SOURCE_REPOSITORY: ${{ inputs.terminal_repository }}
+        run: |
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$SOURCE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: ${{ inputs.terminal_repository }}
+          ref: ${{ inputs.terminal_commit }}
+          path: terminal-source
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: terminal-source/go.sum
+      - name: Build static binaries from pinned modules
+        working-directory: terminal-source
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '0'
+          SOURCE_COMMIT: ${{ inputs.terminal_commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          go mod verify
+          mkdir -p ../terminal-release
+          for os in darwin linux; do
+            for arch in amd64 arm64; do
+              GOOS="$os" GOARCH="$arch" go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o "../terminal-release/cocolo-terminal-$os-$arch" .
+            done
+          done
+          git diff --exit-code -- go.mod go.sum
+      - name: Record release catalogue
+        env:
+          SOURCE_COMMIT: ${{ inputs.terminal_commit }}
+        run: python3 -I -B -S scripts/build_terminal_catalogue.py terminal-release "$SOURCE_COMMIT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, same pin as ci.yml
+        with:
+          name: terminal-release
+          path: terminal-release/
+          if-no-files-found: error

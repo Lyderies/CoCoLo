@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/s33d/STATUS.md",
+ "requirements": [
+  {
+   "id": "TERM-1",
+   "statement": "Terminal entry with a stdlib --plain fallback requiring no Go.",
+   "checks": []
+  },
+  {
+   "id": "TERM-39",
+   "statement": "Static macOS and Linux terminal binaries built from pinned modules, digest-recorded and checked by the installer.",
+   "checks": []
+  },
+  {
+   "id": "SW-12",
+   "statement": "Release CI builds static binaries; installer refuses unlisted or changed digests; users need no Go and --plain remains stdlib.",
+   "checks": []
+  }
+ ]
+}
