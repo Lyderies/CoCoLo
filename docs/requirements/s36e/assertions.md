@@ -48,3 +48,20 @@ triggers GL-6") and section 6 "Refusals" ("the code is a failure class, so a rep
   carry `retries`); `failures[code].count` still counts every refusal (3 in that test). A second occurrence
   (another unit, a reported failure, a later series) triggers GL-6, also after the first unit's retries succeeded
   (test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds).
+
+## Round 3 (2026-11-29, decision 604)
+
+No assertion changed, added to or removed from an existing test (tests/test_orch_16_goal.py untouched; round 1/2
+tests in test_s36e_goal_runner.py untouched; round 3 only appends classes Round3*).
+
+Decision 604, fixture only (GL13 255k flake root cause: the fake started every session at FAKE_BASE):
+- tests/fixtures/s32/fake_agent.py, old: `base = FAKE_BASE` for every session ->
+  new: `base = FAKE_FRESH_BASE` for a session after the first one logged in FAKE_LOG, when FAKE_FRESH_BASE is set
+  (unset keeps the old behaviour for every other user of the fake, e.g. the S32 modules).
+- tests/goal_runner_support.py `Env.setUp`, old: no FAKE_FRESH_BASE -> new: `FAKE_FRESH_BASE=20000`.
+- Proof: gl13-flake.txt, 20 of 20 consecutive GL13 runs green; S36E-15 test pins the fake's behaviour.
+
+Decision 604 (1): the GL-22 reading of round 2 stands (one unit's retry cycle is one occurrence; a later repeat with
+the same code within 14 days is the second and inserts step 0). Proof tests Round3Recurring x2 (green already on
+268b1f3a, as the reading was built in round 2). The pending-registry pin for GL20 moved again: orch_goal.py:491 -> :496
+(same raise in add_evidence, shifted by the create/import helpers).

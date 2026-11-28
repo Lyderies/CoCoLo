@@ -51,6 +51,14 @@
   {
    "id": "S36E-13",
    "statement": "The runner's goal ledger delivery sends each outbox row through the ledger ingestion entry (ingest_goal_record) for its project; stored, duplicate and summary answers are done, rejected is dropped, a raised refusal keeps the row; a record id already delivered is not sent again."
+  },
+  {
+   "id": "S36E-14",
+   "statement": "The runner consumes and acknowledges goal.create (an owner's goal starts at once unless it is a draft; the core's steps, check ids and checks become the goal's steps and checks) and goal.import (always a draft, imported statuses kept) through the engine, once per command id; other callers and a second active goal are refused plainly."
+  },
+  {
+   "id": "S36E-15",
+   "statement": "Test fixture (decision 604): in the goal runner tests the fake agent starts every session after the first with a fresh, small context, as a real session started by a hand-off does, so a hand-off settles after one request."
   }
  ]
 }

@@ -1215,7 +1215,8 @@
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain",
    "codex:tests.test_s36e_goal_runner.Round2Archive.test_the_round_two_fields_survive_backup_restore_and_upgrade",
-   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs"
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_create_past_the_check_cap_is_refused_and_creates_nothing"
   ],
   "source": "tests/requirements/s36a.json#GL-19",
   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
@@ -1259,7 +1260,9 @@
   "checks": [
    "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_a_draft_runs_nothing_until_approved",
    "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_an_owner_request_starts_a_goal_at_once",
-   "codex:tests.test_s36e_goal_runner.Round2Commands.test_goal_approve_runs_a_draft_and_owner_only_controls_refuse_other_callers"
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_goal_approve_runs_a_draft_and_owner_only_controls_refuse_other_callers",
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_create_starts_at_once_and_is_applied_once_per_command_id",
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_import_makes_a_draft_and_owner_only_and_active_goal_refusals"
   ],
   "source": "tests/requirements/s36a.json#GL-2",
   "statement": "Owner-only start (owner decision 2026-11-21, below). A goal created at the owner's request starts at once, with no extra confirm; an imported or drafted goal runs only after `goal.approve`, owner + confirm. Only the owner's request can start a goal. Test: agent and orchestrator tokens get forbidden on create and approve; owner create starts at once; a draft/import without confirm gets confirm_required and nothing runs before approval."
@@ -1293,7 +1296,9 @@
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_refusal_holds_only_its_own_route",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff",
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_backoff_ends_with_the_terminal_failure"
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_backoff_ends_with_the_terminal_failure",
+   "codex:tests.test_s36e_goal_runner.Round3Recurring.test_a_cycle_that_ended_in_success_still_counts_once",
+   "codex:tests.test_s36e_goal_runner.Round3Recurring.test_one_retry_cycle_is_one_occurrence_and_a_second_cycle_inserts_step_0"
   ],
   "source": "tests/requirements/s36a.json#GL-22",
   "statement": "Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code becomes `silent_refusal`."
@@ -1334,7 +1339,8 @@
  "GL-26": {
   "checks": [
    "codex:tests.test_orch_16_goal.GL26ImportExport.test_GL26_loop_file_imports_into_a_draft_goal_with_17_steps",
-   "codex:tests.test_orch_16_goal.GL26ImportExport.test_GL26_the_readable_export_is_regenerated_and_never_read_back"
+   "codex:tests.test_orch_16_goal.GL26ImportExport.test_GL26_the_readable_export_is_regenerated_and_never_read_back",
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_import_makes_a_draft_and_owner_only_and_active_goal_refusals"
   ],
   "source": "tests/requirements/s36a.json#GL-26",
   "statement": "Import and export. Test: LOOP-0.4.0-run.md imports into a draft goal with 17 steps and their statuses; GOAL-<id>.md regenerates from records and is never read back as the source."
@@ -1420,7 +1426,9 @@
    "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_recurring_unit_is_committed_before_its_launch",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds",
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff"
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff",
+   "codex:tests.test_s36e_goal_runner.Round3Recurring.test_a_cycle_that_ended_in_success_still_counts_once",
+   "codex:tests.test_s36e_goal_runner.Round3Recurring.test_one_retry_cycle_is_one_occurrence_and_a_second_cycle_inserts_step_0"
   ],
   "source": "tests/requirements/s36a.json#GL-6",
   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
@@ -7801,6 +7809,22 @@
   "source": "tests/requirements/s36e.json#S36E-13",
   "statement": "The runner's goal ledger delivery sends each outbox row through the ledger ingestion entry (ingest_goal_record) for its project; stored, duplicate and summary answers are done, rejected is dropped, a raised refusal keeps the row; a record id already delivered is not sent again."
  },
+ "S36E-14": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_create_past_the_check_cap_is_refused_and_creates_nothing",
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_create_starts_at_once_and_is_applied_once_per_command_id",
+   "codex:tests.test_s36e_goal_runner.Round3CreateImport.test_goal_import_makes_a_draft_and_owner_only_and_active_goal_refusals"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-14",
+  "statement": "The runner consumes and acknowledges goal.create (an owner's goal starts at once unless it is a draft; the core's steps, check ids and checks become the goal's steps and checks) and goal.import (always a draft, imported statuses kept) through the engine, once per command id; other callers and a second active goal are refused plainly."
+ },
+ "S36E-15": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round3Fake.test_a_session_after_the_first_starts_with_the_fresh_context_of_a_new_session"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-15",
+  "statement": "Test fixture (decision 604): in the goal runner tests the fake agent starts every session after the first with a fresh, small context, as a real session started by a hand-off does, so a hand-off settles after one request."
+ },
  "S36E-2": {
   "checks": [
    "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_child_that_finished_before_the_restart_is_recorded_not_started_again",
@@ -7862,7 +7886,9 @@
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_refusal_holds_only_its_own_route",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds",
    "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff",
-   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_backoff_ends_with_the_terminal_failure"
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_backoff_ends_with_the_terminal_failure",
+   "codex:tests.test_s36e_goal_runner.Round3Recurring.test_a_cycle_that_ended_in_success_still_counts_once",
+   "codex:tests.test_s36e_goal_runner.Round3Recurring.test_one_retry_cycle_is_one_occurrence_and_a_second_cycle_inserts_step_0"
   ],
   "source": "tests/requirements/s36e.json#S36E-8",
   "statement": "Every coded launch refusal is recorded in the failure history at once (also when a later try succeeds); a unit's retries of one refusal count as one occurrence for the recurring rule; the backoff holds only that unit and other units on the same route, never other routes or recurring analysis, and ends with the terminal failure."

@@ -1,4 +1,27 @@
-# S36e round 2 - COMPLETE on feat/s36e-goal-runner (Claude Opus 5.5 high), base 3e08a6c4
+# S36e round 3 - COMPLETE on feat/s36e-goal-runner (Claude Opus 5.5 high), after round 2 268b1f3a
+
+2026-11-29, decision 604: (1) GL-22 reading confirmed; Round3Recurring proves one retry cycle -> no GL-6, a second
+cycle with the same code within 14 days -> step 0. (2) GL13 255k flake root-caused and fixed in the fake (fresh
+context for a session after the first; assertions.md, gl13-flake.txt: 20/20 green). (3) goal.create (starts at once,
+GL-2; draft when asked) and goal.import (draft, GL-26) are consumed and acked through `GoalEngine.command`, once per
+command id (S36E-14, Round3CreateImport x3). Red: red-round3.txt. Run: validation-round3.log.
+
+Merge note for the S36e + S36f integration merge (decision 604 (4)):
+- S36f's `_copy_goal(data)` belongs in `GoalStore._approve` (the data-level approve every approve path uses, including
+  the engine's goal.approve command) and in `GoalStore.finish`; its `_copy_decision(data, decision)` belongs in
+  `GoalStore.answer`, right after the decision row is appended (the engine's `answer` goes through it with `apply=`).
+- Functions both branches edit. orch_goal_engine.py: the import line and constants, `_blocks` (S36f stale-collector
+  argument), `_launch` (S36f adds the picked fallback at its end; S36e the per-route holds), `_done` (S36f's evidence
+  copy at DONE), `_deliver` (take S36f's batched version; S36e's `rejected` handling matches it), `iterate` (S36f
+  moves `_launch` before `_done` and adds the digests; S36e splits it into a pre-launch commit and the launch commit:
+  keep the split, with S36f's order inside it). orch_goal.py: constants, `approve` (now `_approve`), `answer` (now
+  with `apply=`), `finish`; S36f's new `_line`/`_ledger_copy`/`_copy_*` helpers sit beside S36e's `_create_into`,
+  `_fresh_ids`, `_update`. Also both: tests/requirements/s36a.json (S36f removes the GL20/21 rows whose pin S36e moved),
+  scripts/test-requirements.json, test-layers/stages/timings, tests/lifetime_caps.json (regenerate after merging).
+
+---
+
+# Round 2 - COMPLETE (commit 268b1f3a), base 3e08a6c4
 
 2026-11-29. Fixes the Codex review NOT-READY (control project reviews/040-s36e-build/RESULT-codex-review.md) and
 decision 599. Red on 3e08a6c4: red-round2.txt (19 new tests red, the 18 round-1 tests green). Green and named module
@@ -17,12 +40,7 @@ run: validation-round2.log. Exact readings and the one G0 conflict: assertions.m
 | LOW archive fixtures | S36E-12 | Round2Archive | backup, restore, upgrade and legacy upgrade keep every round-2 field |
 | decision 599 ledger delivery | S36E-13 | test_the_outbox_drains_through..., test_delivered_record_ids... | `runner.GoalLedgerDelivery(ledger, project_id)`: the engine's `ledger`, calling `ingest_goal_record(project_id, record)` (S36f interface; fake in tests) |
 
-Open for the primary: (1) G0 GL22 reading (assertions.md): one unit's retries count as one occurrence for GL-6, because
-the G0 test pins exactly three launches; the per-refusal alternative needs that assertion changed. (2) G0
-test_GL13_at_255k is flaky on 3e08a6c4 itself (4 of 8 runs failed; 2 of 8 with round 2): the fake starts every
-session at 255k, so the new session may request a second hand-off before the test reads the count (gl13-flake.txt).
-(3) goal.create and goal.import commands are still refused by the runner with a plain reason (the brief named five).
-(4) Integration merge with S36f: both edit orch_goal_engine.py `_deliver`/`iterate` and orch_goal.py; S36f's
+Round 2 open items (1)-(3) were decided in decision 604 and closed in round 3 (above). (4) Integration merge with S36f: both edit orch_goal_engine.py `_deliver`/`iterate` and orch_goal.py; S36f's
 `_copy_goal` belongs in `GoalStore._approve` and `_copy_decision` in `GoalStore.answer` (both kept as the store paths
 the engine commands use); take S36f's batched `_deliver` (it handles `rejected` the same way). The S36a pending pin
 for GL20 moved from orch_goal.py:470 to :491 (S36f removes that row).
