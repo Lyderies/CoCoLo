@@ -1,0 +1,35 @@
+{
+  "elapsed_seconds": 7.1,
+  "jobs": 1,
+  "metadata_errors": [],
+  "requirement_failures": [],
+  "failed_units": [],
+  "units": 5,
+  "tests": {
+    "codex": 19,
+    "root": 61
+  },
+  "slowest_units": [
+    [
+      "root:test_generate_test_metadata",
+      6.0
+    ],
+    [
+      "codex:tests.test_s20_image",
+      0.5
+    ],
+    [
+      "codex:tests.test_s20_logins",
+      0.3
+    ],
+    [
+      "root:test_linux_limits_check",
+      0.2
+    ],
+    [
+      "root:test_s20_test_safety",
+      0.2
+    ]
+  ],
+  "command": "COCOLO_SKIP_REAL_PODMAN=1 $PY -B scripts/parallel_tests.py --module codex:tests.test_s20_image --module codex:tests.test_s20_logins --module root:test_s20_test_safety --module root:test_linux_limits_check --module root:test_generate_test_metadata --jobs 1"
+}

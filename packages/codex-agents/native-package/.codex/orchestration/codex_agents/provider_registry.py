@@ -33,6 +33,16 @@ class ProviderAdapter(Protocol):
     def capture(self, raw: Any) -> dict: ...
 
 
+class ContainerProviderAdapter(ProviderAdapter, Protocol):
+    """S20 optional contained-login/command interface on installed adapter objects.
+
+    Host read-only adapters keep the base interface. Container callers require
+    these command builders; they never resolve a host client or owner login.
+    """
+    def container_login_command(self) -> tuple[str, ...]: ...
+    def container_command(self, request: dict) -> tuple[str, ...]: ...
+
+
 def fail(code, field, value):
     raise ConfigurationError(code, f'{field}: {value!r}')
 

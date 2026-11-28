@@ -1,0 +1,246 @@
+New security tests run on unchanged product head cde5406d after requirements, before implementation.
+test_allow_roots_and_real_macos_linux_secret_locations (tests.test_s20_security.SecurityTests.test_allow_roots_and_real_macos_linux_secret_locations) ... FAIL
+test_effective_environment_injection_duplicates_missing_and_malformed_refuse (tests.test_s20_security.SecurityTests.test_effective_environment_injection_duplicates_missing_and_malformed_refuse) ... FAIL
+test_effective_init_missing_false_and_malformed_refuse_before_gate (tests.test_s20_security.SecurityTests.test_effective_init_missing_false_and_malformed_refuse_before_gate) ... FAIL
+test_engine_consumes_exact_hashed_private_profile_copy (tests.test_s20_security.SecurityTests.test_engine_consumes_exact_hashed_private_profile_copy) ... FAIL
+test_overlap_uses_device_inode_ancestry_as_well_as_realpath (tests.test_s20_security.SecurityTests.test_overlap_uses_device_inode_ancestry_as_well_as_realpath) ... FAIL
+test_owner_home_uses_pwd_even_when_home_is_forged (tests.test_s20_security.SecurityTests.test_owner_home_uses_pwd_even_when_home_is_forged) ... FAIL
+test_proxy_shares_reviewed_builder_and_refuses_null_before_effects (tests.test_s20_security.SecurityTests.test_proxy_shares_reviewed_builder_and_refuses_null_before_effects) ... FAIL
+test_recipe_null_wrong_image_and_forged_profile_digest_refuse (tests.test_s20_security.SecurityTests.test_recipe_null_wrong_image_and_forged_profile_digest_refuse) ... FAIL
+test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) ... 
+  test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state'), login=False) ... FAIL
+  test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state'), login=True) ... FAIL
+  test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6'), login=False) ... FAIL
+  test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state/logins/codex/primary'), login=False) ... FAIL
+  test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state/login-locks'), login=False) ... FAIL
+test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) ... FAIL
+
+======================================================================
+FAIL: test_allow_roots_and_real_macos_linux_secret_locations (tests.test_s20_security.SecurityTests.test_allow_roots_and_real_macos_linux_secret_locations)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 35, in test_allow_roots_and_real_macos_linux_secret_locations
+    self.assertTrue(hasattr(ls, 'paths_overlap'), 'allow-root boundary check missing')
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : allow-root boundary check missing
+
+======================================================================
+FAIL: test_effective_environment_injection_duplicates_missing_and_malformed_refuse (tests.test_s20_security.SecurityTests.test_effective_environment_injection_duplicates_missing_and_malformed_refuse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 143, in test_effective_environment_injection_duplicates_missing_and_malformed_refuse
+    self.assert_refused(result, 'start_check_failed')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 348, in assert_refused
+    self.assertIsInstance(result, cr.Refusal, result)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied'))) is not an instance of <class 'codex_agents.container_runtime.Refusal'> : Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied')))
+
+======================================================================
+FAIL: test_effective_init_missing_false_and_malformed_refuse_before_gate (tests.test_s20_security.SecurityTests.test_effective_init_missing_false_and_malformed_refuse_before_gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 128, in test_effective_init_missing_false_and_malformed_refuse_before_gate
+    self.assert_refused(result, 'start_check_failed')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 348, in assert_refused
+    self.assertIsInstance(result, cr.Refusal, result)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied'))) is not an instance of <class 'codex_agents.container_runtime.Refusal'> : Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied')))
+
+======================================================================
+FAIL: test_engine_consumes_exact_hashed_private_profile_copy (tests.test_s20_security.SecurityTests.test_engine_consumes_exact_hashed_private_profile_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 113, in test_engine_consumes_exact_hashed_private_profile_copy
+    self.launch()
+    ~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 345, in launch
+    return (runtime or self.runtime).launch(spec or self.spec(), self.record)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_runtime.py", line 1359, in launch
+    created = self._podman(arguments)
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_runtime.py", line 1216, in _podman
+    return _call_podman(self.runner, args, limit)
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_runtime.py", line 644, in _call_podman
+    result = runner(list(args), timeout)
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 228, in __call__
+    self.on_create(args)
+    ~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 109, in swap
+    self.assertNotEqual(Path(self.seccomp), passed, 'engine still reads mutable source')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PosixPath('/private/tmp/tmp62x_i5r4/seccomp.json') == PosixPath('/private/tmp/tmp62x_i5r4/seccomp.json') : engine still reads mutable source
+
+======================================================================
+FAIL: test_overlap_uses_device_inode_ancestry_as_well_as_realpath (tests.test_s20_security.SecurityTests.test_overlap_uses_device_inode_ancestry_as_well_as_realpath)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 77, in test_overlap_uses_device_inode_ancestry_as_well_as_realpath
+    self.assertTrue(hasattr(ls, 'paths_overlap'), 'device/inode overlap check missing')
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : device/inode overlap check missing
+
+======================================================================
+FAIL: test_owner_home_uses_pwd_even_when_home_is_forged (tests.test_s20_security.SecurityTests.test_owner_home_uses_pwd_even_when_home_is_forged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 185, in test_owner_home_uses_pwd_even_when_home_is_forged
+    self.assertEqual(self.owner, store.owner_home)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: PosixPath('/private/tmp/tmph1dtoeal/owner') != PosixPath('/private/tmp/tmph1dtoeal/forged')
+
+======================================================================
+FAIL: test_proxy_shares_reviewed_builder_and_refuses_null_before_effects (tests.test_s20_security.SecurityTests.test_proxy_shares_reviewed_builder_and_refuses_null_before_effects)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 163, in test_proxy_shares_reviewed_builder_and_refuses_null_before_effects
+    self.assertIn('image not reviewed yet', result.message)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'image not reviewed yet' not found in 'the proxy image python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa is not present (it is never pulled automatically)'
+
+======================================================================
+FAIL: test_recipe_null_wrong_image_and_forged_profile_digest_refuse (tests.test_s20_security.SecurityTests.test_recipe_null_wrong_image_and_forged_profile_digest_refuse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 94, in test_recipe_null_wrong_image_and_forged_profile_digest_refuse
+    self.assert_refused(result, 'invalid_spec')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 348, in assert_refused
+    self.assertIsInstance(result, cr.Refusal, result)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied'))) is not an instance of <class 'codex_agents.container_runtime.Refusal'> : Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied')))
+
+======================================================================
+FAIL: test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state'), login=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 70, in test_workspace_cannot_bypass_codex_lock_with_or_without_login
+    self.assert_refused(self.launch(self.spec(workspace=str(workspace), login=selected)), 'invalid_spec')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 348, in assert_refused
+    self.assertIsInstance(result, cr.Refusal, result)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied'))) is not an instance of <class 'codex_agents.container_runtime.Refusal'> : Launched(identity=ContainerIdentity(name='cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', run_id='run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', project_id='cocolo-test-project'), container_id='0000000000000000000000000000000000000000000000000000000000000001', cgroup_path='/machine.slice/libpod-0000000000000000000000000000000000000000000000000000000000000001.scope', checks=(('pids.max', '128'), ('memory.max', '536870912'), ('memory.swap.max', '0'), ('cpu.max', '100000 100000'), ('CapPrm', '0000000000000000'), ('CapEff', '0000000000000000'), ('CapBnd', '0000000000000000'), ('NoNewPrivs', '1'), ('Seccomp', '2'), ('tmpfs /tmp', 'tmpfs 67108864'), ('tmpfs /var/cocolo-home', 'tmpfs 67108864'), ('nested user namespace', 'denied')))
+
+======================================================================
+FAIL: test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state'), login=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 70, in test_workspace_cannot_bypass_codex_lock_with_or_without_login
+    self.assert_refused(self.launch(self.spec(workspace=str(workspace), login=selected)), 'invalid_spec')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 350, in assert_refused
+    self.assertEqual(reason, result.reason, result.message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_spec' != 'name_in_use'
+- invalid_spec
++ name_in_use
+ : a container named cocolo-run-913a8fd61116ff1874b293d3c15fc9bd already exists; it was left alone
+
+======================================================================
+FAIL: test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6'), login=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 70, in test_workspace_cannot_bypass_codex_lock_with_or_without_login
+    self.assert_refused(self.launch(self.spec(workspace=str(workspace), login=selected)), 'invalid_spec')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 350, in assert_refused
+    self.assertEqual(reason, result.reason, result.message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_spec' != 'name_in_use'
+- invalid_spec
++ name_in_use
+ : a container named cocolo-run-913a8fd61116ff1874b293d3c15fc9bd already exists; it was left alone
+
+======================================================================
+FAIL: test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state/logins/codex/primary'), login=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 70, in test_workspace_cannot_bypass_codex_lock_with_or_without_login
+    self.assert_refused(self.launch(self.spec(workspace=str(workspace), login=selected)), 'invalid_spec')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 350, in assert_refused
+    self.assertEqual(reason, result.reason, result.message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_spec' != 'name_in_use'
+- invalid_spec
++ name_in_use
+ : a container named cocolo-run-913a8fd61116ff1874b293d3c15fc9bd already exists; it was left alone
+
+======================================================================
+FAIL: test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login) (workspace=PosixPath('/private/tmp/tmp3ozmopl6/state/login-locks'), login=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 70, in test_workspace_cannot_bypass_codex_lock_with_or_without_login
+    self.assert_refused(self.launch(self.spec(workspace=str(workspace), login=selected)), 'invalid_spec')
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 350, in assert_refused
+    self.assertEqual(reason, result.reason, result.message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_spec' != 'name_in_use'
+- invalid_spec
++ name_in_use
+ : a container named cocolo-run-913a8fd61116ff1874b293d3c15fc9bd already exists; it was left alone
+
+======================================================================
+FAIL: test_workspace_cannot_bypass_codex_lock_with_or_without_login (tests.test_s20_security.SecurityTests.test_workspace_cannot_bypass_codex_lock_with_or_without_login)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 73, in test_workspace_cannot_bypass_codex_lock_with_or_without_login
+    self.assertFalse(self.podman.commands('create'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [('create', '--name=cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', '--label=cocolo.run=run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--label=cocolo.project=cocolo-test-project', '--label=cocolo.kind=run', '--pull=never', '--read-only', '--init', '--tmpfs=/tmp:size=67108864', '--tmpfs=/var/cocolo-home:size=67108864,mode=0700,U', '--env=HOME=/var/cocolo-home', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt=seccomp=/private/tmp/tmp3ozmopl6/seccomp.json', '--userns=keep-id:uid=1000,gid=1000', '--pids-limit=128', '--memory=536870912', '--memory-swap=536870912', '--cpu-period=100000', '--cpu-quota=100000', '--network=none', '--volume=/private/tmp/tmp3ozmopl6/state:/workspace:ro', '--stop-signal=SIGTERM', '--env=GIT_CONFIG_NOSYSTEM=1', '--env=GIT_CONFIG_GLOBAL=/dev/null', '--env=GIT_CONFIG_SYSTEM=/dev/null', '--env=GIT_TERMINAL_PROMPT=0', '--env=GIT_ALLOW_PROTOCOL=file', '--env=GIT_CONFIG_COUNT=5', '--env=GIT_ASKPASS=/bin/false', '--env=SSH_ASKPASS=/bin/false', '--env=XDG_CONFIG_HOME=/var/cocolo-home/.config', '--env=XDG_CACHE_HOME=/var/cocolo-home/.cache', '--env=CODEX_HOME=/var/cocolo-home/.codex', '--env=CLAUDE_CONFIG_DIR=/var/cocolo-home/.claude', '--env=GIT_CONFIG_KEY_0=credential.helper', '--env=GIT_CONFIG_VALUE_0=', '--env=GIT_CONFIG_KEY_1=credential.interactive', '--env=GIT_CONFIG_VALUE_1=false', '--env=GIT_CONFIG_KEY_2=protocol.allow', '--env=GIT_CONFIG_VALUE_2=never', '--env=GIT_CONFIG_KEY_3=protocol.file.allow', '--env=GIT_CONFIG_VALUE_3=always', '--env=GIT_CONFIG_KEY_4=core.hooksPath', '--env=GIT_CONFIG_VALUE_4=/dev/null', '--entrypoint=["/bin/sh", "-c", "while [ ! -e /tmp/.cocolo-start ]; do sleep 0.1; done; rm -f /tmp/.cocolo-start; exec \\"$@\\"", "cocolo-gate"]', 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'python3', '-c', 'print(1)'), ('create', '--name=cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', '--label=cocolo.run=run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--label=cocolo.project=cocolo-test-project', '--label=cocolo.kind=run', '--pull=never', '--read-only', '--init', '--tmpfs=/tmp:size=67108864', '--tmpfs=/var/cocolo-home:size=67108864,mode=0700,U', '--env=HOME=/var/cocolo-home', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt=seccomp=/private/tmp/tmp3ozmopl6/seccomp.json', '--userns=keep-id:uid=1000,gid=1000', '--pids-limit=128', '--memory=536870912', '--memory-swap=536870912', '--cpu-period=100000', '--cpu-quota=100000', '--network=none', '--volume=/private/tmp/tmp3ozmopl6/state:/workspace:ro', '--stop-signal=SIGTERM', '--volume=/private/tmp/tmp3ozmopl6/state/logins/codex/primary:/var/cocolo-home/.codex:rw', '--env=GIT_CONFIG_NOSYSTEM=1', '--env=GIT_CONFIG_GLOBAL=/dev/null', '--env=GIT_CONFIG_SYSTEM=/dev/null', '--env=GIT_TERMINAL_PROMPT=0', '--env=GIT_ALLOW_PROTOCOL=file', '--env=GIT_CONFIG_COUNT=5', '--env=GIT_ASKPASS=/bin/false', '--env=SSH_ASKPASS=/bin/false', '--env=XDG_CONFIG_HOME=/var/cocolo-home/.config', '--env=XDG_CACHE_HOME=/var/cocolo-home/.cache', '--env=CODEX_HOME=/var/cocolo-home/.codex', '--env=CLAUDE_CONFIG_DIR=/var/cocolo-home/.claude', '--env=GIT_CONFIG_KEY_0=credential.helper', '--env=GIT_CONFIG_VALUE_0=', '--env=GIT_CONFIG_KEY_1=credential.interactive', '--env=GIT_CONFIG_VALUE_1=false', '--env=GIT_CONFIG_KEY_2=protocol.allow', '--env=GIT_CONFIG_VALUE_2=never', '--env=GIT_CONFIG_KEY_3=protocol.file.allow', '--env=GIT_CONFIG_VALUE_3=always', '--env=GIT_CONFIG_KEY_4=core.hooksPath', '--env=GIT_CONFIG_VALUE_4=/dev/null', '--entrypoint=["/bin/sh", "-c", "while [ ! -e /tmp/.cocolo-start ]; do sleep 0.1; done; rm -f /tmp/.cocolo-start; exec \\"$@\\"", "cocolo-gate"]', 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'python3', '-c', 'print(1)'), ('create', '--name=cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', '--label=cocolo.run=run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--label=cocolo.project=cocolo-test-project', '--label=cocolo.kind=run', '--pull=never', '--read-only', '--init', '--tmpfs=/tmp:size=67108864', '--tmpfs=/var/cocolo-home:size=67108864,mode=0700,U', '--env=HOME=/var/cocolo-home', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt=seccomp=/private/tmp/tmp3ozmopl6/seccomp.json', '--userns=keep-id:uid=1000,gid=1000', '--pids-limit=128', '--memory=536870912', '--memory-swap=536870912', '--cpu-period=100000', '--cpu-quota=100000', '--network=none', '--volume=/private/tmp/tmp3ozmopl6:/workspace:ro', '--stop-signal=SIGTERM', '--env=GIT_CONFIG_NOSYSTEM=1', '--env=GIT_CONFIG_GLOBAL=/dev/null', '--env=GIT_CONFIG_SYSTEM=/dev/null', '--env=GIT_TERMINAL_PROMPT=0', '--env=GIT_ALLOW_PROTOCOL=file', '--env=GIT_CONFIG_COUNT=5', '--env=GIT_ASKPASS=/bin/false', '--env=SSH_ASKPASS=/bin/false', '--env=XDG_CONFIG_HOME=/var/cocolo-home/.config', '--env=XDG_CACHE_HOME=/var/cocolo-home/.cache', '--env=CODEX_HOME=/var/cocolo-home/.codex', '--env=CLAUDE_CONFIG_DIR=/var/cocolo-home/.claude', '--env=GIT_CONFIG_KEY_0=credential.helper', '--env=GIT_CONFIG_VALUE_0=', '--env=GIT_CONFIG_KEY_1=credential.interactive', '--env=GIT_CONFIG_VALUE_1=false', '--env=GIT_CONFIG_KEY_2=protocol.allow', '--env=GIT_CONFIG_VALUE_2=never', '--env=GIT_CONFIG_KEY_3=protocol.file.allow', '--env=GIT_CONFIG_VALUE_3=always', '--env=GIT_CONFIG_KEY_4=core.hooksPath', '--env=GIT_CONFIG_VALUE_4=/dev/null', '--entrypoint=["/bin/sh", "-c", "while [ ! -e /tmp/.cocolo-start ]; do sleep 0.1; done; rm -f /tmp/.cocolo-start; exec \\"$@\\"", "cocolo-gate"]', 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'python3', '-c', 'print(1)'), ('create', '--name=cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', '--label=cocolo.run=run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--label=cocolo.project=cocolo-test-project', '--label=cocolo.kind=run', '--pull=never', '--read-only', '--init', '--tmpfs=/tmp:size=67108864', '--tmpfs=/var/cocolo-home:size=67108864,mode=0700,U', '--env=HOME=/var/cocolo-home', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt=seccomp=/private/tmp/tmp3ozmopl6/seccomp.json', '--userns=keep-id:uid=1000,gid=1000', '--pids-limit=128', '--memory=536870912', '--memory-swap=536870912', '--cpu-period=100000', '--cpu-quota=100000', '--network=none', '--volume=/private/tmp/tmp3ozmopl6/state/logins/codex/primary:/workspace:ro', '--stop-signal=SIGTERM', '--env=GIT_CONFIG_NOSYSTEM=1', '--env=GIT_CONFIG_GLOBAL=/dev/null', '--env=GIT_CONFIG_SYSTEM=/dev/null', '--env=GIT_TERMINAL_PROMPT=0', '--env=GIT_ALLOW_PROTOCOL=file', '--env=GIT_CONFIG_COUNT=5', '--env=GIT_ASKPASS=/bin/false', '--env=SSH_ASKPASS=/bin/false', '--env=XDG_CONFIG_HOME=/var/cocolo-home/.config', '--env=XDG_CACHE_HOME=/var/cocolo-home/.cache', '--env=CODEX_HOME=/var/cocolo-home/.codex', '--env=CLAUDE_CONFIG_DIR=/var/cocolo-home/.claude', '--env=GIT_CONFIG_KEY_0=credential.helper', '--env=GIT_CONFIG_VALUE_0=', '--env=GIT_CONFIG_KEY_1=credential.interactive', '--env=GIT_CONFIG_VALUE_1=false', '--env=GIT_CONFIG_KEY_2=protocol.allow', '--env=GIT_CONFIG_VALUE_2=never', '--env=GIT_CONFIG_KEY_3=protocol.file.allow', '--env=GIT_CONFIG_VALUE_3=always', '--env=GIT_CONFIG_KEY_4=core.hooksPath', '--env=GIT_CONFIG_VALUE_4=/dev/null', '--entrypoint=["/bin/sh", "-c", "while [ ! -e /tmp/.cocolo-start ]; do sleep 0.1; done; rm -f /tmp/.cocolo-start; exec \\"$@\\"", "cocolo-gate"]', 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'python3', '-c', 'print(1)'), ('create', '--name=cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', '--label=cocolo.run=run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--label=cocolo.project=cocolo-test-project', '--label=cocolo.kind=run', '--pull=never', '--read-only', '--init', '--tmpfs=/tmp:size=67108864', '--tmpfs=/var/cocolo-home:size=67108864,mode=0700,U', '--env=HOME=/var/cocolo-home', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt=seccomp=/private/tmp/tmp3ozmopl6/seccomp.json', '--userns=keep-id:uid=1000,gid=1000', '--pids-limit=128', '--memory=536870912', '--memory-swap=536870912', '--cpu-period=100000', '--cpu-quota=100000', '--network=none', '--volume=/private/tmp/tmp3ozmopl6/state/login-locks:/workspace:ro', '--stop-signal=SIGTERM', '--env=GIT_CONFIG_NOSYSTEM=1', '--env=GIT_CONFIG_GLOBAL=/dev/null', '--env=GIT_CONFIG_SYSTEM=/dev/null', '--env=GIT_TERMINAL_PROMPT=0', '--env=GIT_ALLOW_PROTOCOL=file', '--env=GIT_CONFIG_COUNT=5', '--env=GIT_ASKPASS=/bin/false', '--env=SSH_ASKPASS=/bin/false', '--env=XDG_CONFIG_HOME=/var/cocolo-home/.config', '--env=XDG_CACHE_HOME=/var/cocolo-home/.cache', '--env=CODEX_HOME=/var/cocolo-home/.codex', '--env=CLAUDE_CONFIG_DIR=/var/cocolo-home/.claude', '--env=GIT_CONFIG_KEY_0=credential.helper', '--env=GIT_CONFIG_VALUE_0=', '--env=GIT_CONFIG_KEY_1=credential.interactive', '--env=GIT_CONFIG_VALUE_1=false', '--env=GIT_CONFIG_KEY_2=protocol.allow', '--env=GIT_CONFIG_VALUE_2=never', '--env=GIT_CONFIG_KEY_3=protocol.file.allow', '--env=GIT_CONFIG_VALUE_3=always', '--env=GIT_CONFIG_KEY_4=core.hooksPath', '--env=GIT_CONFIG_VALUE_4=/dev/null', '--entrypoint=["/bin/sh", "-c", "while [ ! -e /tmp/.cocolo-start ]; do sleep 0.1; done; rm -f /tmp/.cocolo-start; exec \\"$@\\"", "cocolo-gate"]', 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'python3', '-c', 'print(1)')] is not false
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.020s
+
+FAILED (failures=14)
+
+Additional custom-provider/socket-root red before its implementation:
+test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) ... 
+  test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='CODEX_HOME') ... FAIL
+  test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='CLAUDE_CONFIG_DIR') ... FAIL
+  test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='SSH_AUTH_SOCK') ... FAIL
+  test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='XDG_RUNTIME_DIR') ... FAIL
+
+======================================================================
+FAIL: test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='CODEX_HOME')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 241, in test_custom_provider_homes_and_agent_socket_parent_are_excluded
+    with self.assertRaises(ValueError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='CLAUDE_CONFIG_DIR')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 241, in test_custom_provider_homes_and_agent_socket_parent_are_excluded
+    with self.assertRaises(ValueError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='SSH_AUTH_SOCK')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 241, in test_custom_provider_homes_and_agent_socket_parent_are_excluded
+    with self.assertRaises(ValueError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_custom_provider_homes_and_agent_socket_parent_are_excluded (tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded) (variable='XDG_RUNTIME_DIR')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_s20_security.py", line 241, in test_custom_provider_homes_and_agent_socket_parent_are_excluded
+    with self.assertRaises(ValueError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (failures=4)
