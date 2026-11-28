@@ -90,7 +90,7 @@ def _read_json(path):
     try:
         v = json.loads(Path(path).read_text())
         return v if isinstance(v, dict) else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 

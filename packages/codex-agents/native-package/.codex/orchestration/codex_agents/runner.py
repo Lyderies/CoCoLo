@@ -309,7 +309,7 @@ class Runner:
     def load_state(self):
         try:
             st = json.loads((self.state_dir / "state.json").read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return
         self.inbox_offset = st.get("inbox_offset", 0)
         self.inbox_stream = st.get("inbox_stream")
@@ -703,7 +703,7 @@ class Runner:
             line, pos = data[pos:nl], nl + 1
             try:
                 text = json.loads(line)["text"]
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if not isinstance(text, str):
                 continue
@@ -798,7 +798,7 @@ class Runner:
         def handle(line):
             try:
                 c = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 return
             if not isinstance(c, dict) or c.get("type") != "command" or c.get("state") != "requested":
                 return
@@ -1706,7 +1706,7 @@ def cmd_stop(state_dir):
 def cmd_status(state_dir):
     try:
         st = json.loads((Path(state_dir) / "state.json").read_text())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return "no runner state"
     return json.dumps(st, indent=1)
 
