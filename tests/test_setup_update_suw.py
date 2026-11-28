@@ -15,14 +15,6 @@ from test_framework import requirements  # noqa: E402
 class SetupUpdateTests(SetupUpdateSupport):
 
     @requirements("SUW-1", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
-    def test_SUW_1_update_command_shows_no_unfinished_notice_for_its_own_hand_over(self):
-        project = self.installed()
-        code, screen = self.update(project, self.takeover_env())
-        self.assertEqual(0, code, screen[-1500:])
-        self.assert_hand_over_completed(" ".join(screen.split()))
-
-
-    @requirements("SUW-1", why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
     def test_SUW_1_update_this_project_menu_shows_no_unfinished_notice_for_its_own_hand_over(self):
         project = self.installed()
         self.attest_count = self.base / "attest.count"

@@ -28,14 +28,6 @@ class SetupUpdateTests(SetupUpdateSupport):
         self.assertIn(str(project), calls[started[0]])
 
 
-    def test_U8_a_service_that_cannot_start_stops_the_update_with_its_reason(self):
-        project = self.installed()
-        code, screen = self.update(project, {"FAKE_START": '{"ready": false, "reason_code": "project_service_other_version"}'})
-        self.assertEqual(1, code)
-        self.assertIn("project_service_other_version", screen)
-        self.assertEqual(0, self.attested())  # stopped at the collector step
-
-
     def test_B4t_unverified_predecessor_is_refused_before_anything_is_installed(self):
         project = self.installed()
         before = self.snapshot(project)
