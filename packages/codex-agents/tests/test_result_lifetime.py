@@ -17,7 +17,7 @@ from tests.test_project_driver import DriverHarness
 TEST_EXPIRY_SECONDS = 0.5
 
 
-class ResultLifetimeTests(DriverHarness):
+class ResultLifetimeTestsBase(DriverHarness):
     def setUp(self):
         patcher = mock.patch.object(project_driver, 'EXPIRY_SECONDS', TEST_EXPIRY_SECONDS)
         patcher.start()
@@ -37,129 +37,6 @@ class ResultLifetimeTests(DriverHarness):
                 connection.close()
         return states
 
-    def test_034_R2_the_service_retires_a_closed_orchestrations_result_by_itself(self):
-        """R2: once its orchestration closes, the service retires the result without any read; in
-        0.8.29 nothing in the product ran the cleanup, so results were never retired."""
-        context, route_path, orchestration, run_handle = self.open_run()
-        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-        dispatched = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-        observation = self.write('observation.json', {'run_handle': run_handle, 'result_attempts': [
-            {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
-        self.cli('learning-record-host-result', *context, '--route', route_path,
-                 '--result', self.write('result.json', dispatched['result']), '--observation', observation)
-        self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=30)
-        self.assertEqual(['committed'], self.result_states())
-        self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', 'completed')
-        self.wait_for(lambda: self.result_states() == ['expired'], seconds=90)
-
-    def test_034_R3_a_full_result_store_is_named_with_its_remedy(self):
-        """R3: a dispatch refused because the project's result store is full says so, instead of the
-        generic run_failed of 0.8.29, and says what frees space."""
-        from unittest import mock
-        from codex_agents import project_history
-        from codex_agents.history_contracts import HistoryError
-        context, route_path, _, run_handle = self.open_run()
-        with mock.patch.object(project_history.ProjectHistory, '_check_result_capacity',
-                               side_effect=HistoryError('history_result_capacity')):
-            refused = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
-        self.assertEqual('result_capacity_full', refused['reason_code'], refused)
-        self.assertIn('close finished orchestrations', refused['error'])
-        self.assertEqual([], [i for i in self.invocations('codex') if 'exec' in i['argv']])
-
-
-    def test_RC_1_space_held_by_running_results_says_to_wait(self):
-        """O10 RC-1: a run refused because running results hold the space is told to wait for them,
-        not that the store is full."""
-        from unittest import mock
-        from codex_agents import project_history
-        from codex_agents.history_contracts import HistoryError
-        context, route_path, _, run_handle = self.open_run()
-        with mock.patch.object(project_history.ProjectHistory, '_check_result_capacity',
-                               side_effect=HistoryError('history_result_capacity_busy')):
-            refused = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
-        self.assertEqual('result_capacity_busy', refused['reason_code'], refused)
-        self.assertIn('running', refused['error'])
-        self.assertNotIn('full', refused['error'])
-        self.assertEqual([], [i for i in self.invocations('codex') if 'exec' in i['argv']])
-
-    def test_DR_3_a_result_whose_dispatch_reply_was_lost_is_read_and_recorded_by_a_later_command(self):
-        """O10 DR-3: the first dispatch's reply is dropped; dispatching the same run again returns the same
-        result without a second child, and the host records it."""
-        context, route_path, orchestration, run_handle = self.open_run()
-        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-        first = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)  # reply lost
-        later = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-        observation = self.write('observation.json', {'run_handle': run_handle, 'result_attempts': [
-            {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
-        recorded = self.cli('learning-record-host-result', *context, '--route', route_path,
-                            '--result', self.write('result.json', later['result']), '--observation', observation)
-        self.assertRegex(recorded['host_outcome_digest'], '^[0-9a-f]{64}$')
-        self.assertEqual(1, len([i for i in self.invocations('codex') if 'exec' in i['argv']]))
-        # review r1 MED-2: the later read is the same result, and exactly one record is stored for it
-        self.assertEqual(first['result'], later['result'])
-        self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=30)
-        self.assertEqual(['committed'], self.result_states())
-
-    def test_RC_3_a_run_refused_for_result_space_ends_its_account_binding_at_once(self):
-        """O10 RC-3 (B0-1): the refused run's binding is abandoned and its slot released now, not after 24 h."""
-        from unittest import mock
-        from codex_agents import project_history
-        from codex_agents.history_contracts import HistoryError
-        context, route_path, _, run_handle = self.open_run()
-        with mock.patch.object(project_history.ProjectHistory, '_check_result_capacity',
-                               side_effect=HistoryError('history_result_capacity_busy')):
-            self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
-        ledger = self.collector_ledger
-        self.wait_for(lambda: ledger._connection.execute(
-            "SELECT COUNT(*) FROM host_run_bindings WHERE binding_state='abandoned'").fetchone()[0] == 1, seconds=30)
-        self.assertEqual(0, ledger._connection.execute(
-            "SELECT COUNT(*) FROM active_run_capacity WHERE released_at_ms IS NULL").fetchone()[0])
-
-    def test_RC_2_status_shows_the_results_in_flight_against_the_space_for_them(self):
-        context, route_path, orchestration, run_handle = self.open_run()
-        capacity = self.cli('learning-status')['project_capacity']
-        self.assertEqual({'live': 0, 'limit': 3}, capacity['results_in_flight'])  # 3 MiB, 1 MiB each
-
-    def test_034_R9_status_shows_each_project_limit_with_its_live_count(self):
-        """R9: learning-status shows, for this project's store, how near each limit is."""
-        context, route_path, orchestration, run_handle = self.open_run()
-        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-        self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-        capacity = self.cli('learning-status')['project_capacity']
-        # Corrected for O10 RC-2 (requirement): status also shows the results in flight.
-        self.assertEqual({'results', 'results_in_flight', 'orchestrations', 'cleanup_reservations', 'operational_qa',
-                          'qa_check_receipts'}, set(capacity))
-        for name, limit in (('results', 64), ('orchestrations', 256), ('cleanup_reservations', 4096),
-                            ('operational_qa', 16_384), ('qa_check_receipts', 16_384)):
-            self.assertEqual(limit, capacity[name]['limit'], name)
-        self.assertEqual(1, capacity['results']['live'])
-        self.assertEqual(1, capacity['orchestrations']['live'])
-        # Corrected for review 034-security: live means the account's release is not yet acknowledged,
-        # which for a finished run depends on timing; the count is checked for its type.
-        self.assertIs(int, type(capacity['cleanup_reservations']['live']))
-        self.assertEqual(0, capacity['operational_qa']['live'])
-
-
-    def test_034_R9_status_shows_each_account_limit_with_its_live_count(self):
-        """R9, account part: observations and unreleased cleanup receipts, with their limits."""
-        context, route_path, _, run_handle = self.open_run()
-        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-        self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-        capacity = self.cli('learning-status')['account_capacity']
-        # Corrected for O0b B0 (narrowed, requirement): status also shows the run bindings and billing
-        # probes still held, against their limits.
-        # Corrected for OP-3 (requirement): and the open requests in flight, against their own limit of 4.
-        self.assertEqual({'observations', 'cleanup_receipts', 'pending_bindings', 'billing_probes', 'open_requests'},
-                         set(capacity))
-        for name in capacity:
-            self.assertEqual(4 if name == 'open_requests' else 4096, capacity[name]['limit'], name)
-            self.assertIs(int, type(capacity[name]['live']), name)
-
-
 
     def live_counts(self):
         """Live results, open orchestrations and unreleased account slots: all zero when nothing runs."""
@@ -178,55 +55,6 @@ class ResultLifetimeTests(DriverHarness):
                  '--result', self.write('result.json', dispatched['result']),
                  '--observation', self.write('observation.json', observation))
 
-    def test_034_R8_every_run_ending_returns_every_live_count_to_where_it_started(self):
-        """R8: after each way a run can end, and its orchestration closes, nothing stays held: no live
-        result, no open orchestration, no account slot. A run with no result needs R7 to close."""
-        import dataclasses
-        from unittest import mock
-        from codex_agents import codex_preparation
-        self.assertEqual((0, 0, 0), self.live_counts())
-
-        def succeeded(context, route_path, orchestration, run_handle):
-            self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-            (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-            self.record(context, route_path, run_handle,
-                        self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle))
-            return 'completed'
-
-        def cancelled(context, route_path, orchestration, run_handle):
-            self.frames('codex', [{'type': 'thread.started', 'thread_id': 'quiet'}, {'sleep': 30},
-                                  {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-            (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-            launched = len([i for i in self.invocations('codex') if 'exec' in i['argv']])
-            process = self.separate_dispatch(context, route_path, run_handle)
-            self.wait_for(lambda: len([i for i in self.invocations('codex') if 'exec' in i['argv']]) > launched,
-                          seconds=30)
-            self.cli('learning-cancel-run', '--orchestration-handle', orchestration, '--run-handle', run_handle)
-            output, _ = process.communicate(timeout=30)
-            self.record(context, route_path, run_handle, json.loads(output))
-            return 'cancelled'
-
-        def refused_in_preparation(context, route_path, orchestration, run_handle):
-            with mock.patch.object(codex_preparation.bridge, 'codex_managed_configuration_present', return_value=True):
-                self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
-            return 'failed'
-
-        def client_changed(context, route_path, orchestration, run_handle):
-            original = codex_preparation.CodexPreparationLane.prepared
-
-            def changed(lane, handle):
-                return dataclasses.replace(original(lane, handle), client_identity=('/srv/other/codex', 'f' * 64))
-            with mock.patch.object(codex_preparation.CodexPreparationLane, 'prepared', autospec=True, side_effect=changed):
-                self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
-            return 'failed'
-
-        for ending in (succeeded, cancelled, refused_in_preparation, client_changed):
-            with self.subTest(ending=ending.__name__):
-                context, route_path, orchestration, run_handle = self.open_run()
-                status = ending(context, route_path, orchestration, run_handle)
-                self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', status)
-                self.wait_for(lambda: self.live_counts() == (0, 0, 0), seconds=60)
-
 
     def store_rows(self, *tables):
         counts = []
@@ -242,26 +70,57 @@ class ResultLifetimeTests(DriverHarness):
             counts.append(total)
         return tuple(counts)
 
-    def test_034_R1f_a_released_attempt_is_removed_with_its_release_acknowledgement(self):
-        """R1f: a real run, released by the account and recorded, of a closed orchestration: past its hard
-        deadline and the grace, every row of the attempt goes, its release acknowledgement first."""
-        from unittest import mock
-        from codex_agents import project_history
-        tables = ('result_reservations', 'result_leases', 'project_cleanup_reservations',
-                  'project_cleanup_receipts', 'project_cleanup_acknowledgements')
+
+class ResultLifetimeTests(ResultLifetimeTestsBase):
+
+    def test_034_R2_the_service_retires_a_closed_orchestrations_result_by_itself(self):
+        """R2: once its orchestration closes, the service retires the result without any read; in
+        0.8.29 nothing in the product ran the cleanup, so results were never retired."""
         context, route_path, orchestration, run_handle = self.open_run()
         self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
         dispatched = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
-        self.record(context, route_path, run_handle, dispatched)
+        observation = self.write('observation.json', {'run_handle': run_handle, 'result_attempts': [
+            {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
+        self.cli('learning-record-host-result', *context, '--route', route_path,
+                 '--result', self.write('result.json', dispatched['result']), '--observation', observation)
         self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=30)
+        self.assertEqual(['committed'], self.result_states())
         self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', 'completed')
-        self.wait_for(lambda: self.result_states() == ['expired'], seconds=60)
-        self.assertEqual((1, 1, 1, 1, 1), self.store_rows(*tables))
-        import time
-        later = time.time_ns() // 1_000_000 + 8 * 86_400_000  # Past the hard deadline and the grace.
-        with mock.patch.object(project_history.ProjectHistory, '_result_now', return_value=later):
-            self.wait_for(lambda: self.store_rows(*tables) == (0, 0, 0, 0, 0), seconds=60)
+        self.wait_for(lambda: self.result_states() == ['expired'], seconds=90)
+
+
+    def test_RC_1_space_held_by_running_results_says_to_wait(self):
+        """O10 RC-1: a run refused because running results hold the space is told to wait for them,
+        not that the store is full."""
+        from unittest import mock
+        from codex_agents import project_history
+        from codex_agents.history_contracts import HistoryError
+        context, route_path, _, run_handle = self.open_run()
+        with mock.patch.object(project_history.ProjectHistory, '_check_result_capacity',
+                               side_effect=HistoryError('history_result_capacity_busy')):
+            refused = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
+        self.assertEqual('result_capacity_busy', refused['reason_code'], refused)
+        self.assertIn('running', refused['error'])
+        self.assertNotIn('full', refused['error'])
+        self.assertEqual([], [i for i in self.invocations('codex') if 'exec' in i['argv']])
+
+
+    def test_034_R9_status_shows_each_account_limit_with_its_live_count(self):
+        """R9, account part: observations and unreleased cleanup receipts, with their limits."""
+        context, route_path, _, run_handle = self.open_run()
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
+        self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
+        capacity = self.cli('learning-status')['account_capacity']
+        # Corrected for O0b B0 (narrowed, requirement): status also shows the run bindings and billing
+        # probes still held, against their limits.
+        # Corrected for OP-3 (requirement): and the open requests in flight, against their own limit of 4.
+        self.assertEqual({'observations', 'cleanup_receipts', 'pending_bindings', 'billing_probes', 'open_requests'},
+                         set(capacity))
+        for name in capacity:
+            self.assertEqual(4 if name == 'open_requests' else 4096, capacity[name]['limit'], name)
+            self.assertIs(int, type(capacity[name]['live']), name)
 
 
     def test_034_R1g_rows_that_cannot_go_yet_never_hold_back_ones_that_can(self):
@@ -388,7 +247,6 @@ class ResultLimitTests(DriverHarness):
                 self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', 'completed')
                 capacity = self.cli('learning-status')['project_capacity']
                 self.assertEqual((2, 2), (capacity['results']['limit'], capacity['orchestrations']['limit']))
-
 
 
 class CollectorSweepTests(DriverHarness):

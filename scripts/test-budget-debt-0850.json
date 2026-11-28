@@ -4,7 +4,6 @@
   "codex:tests.test_b2_service_outcome_paths": 69.16,
   "codex:tests.test_bridge": 368.25,
   "codex:tests.test_container_stop": 72.23,
-  "codex:tests.test_lost_run_settlement": 119.75,
   "codex:tests.test_project_driver": 520.37,
   "codex:tests.test_session_guard": 7.23,
   "codex:tests.test_trial_run_driver_bugs": 103.34,
@@ -12,7 +11,8 @@
   "root:test_setup_sh": 203.64,
   "codex:tests.test_bytecode_takeover_native": 69.3,
   "codex:tests.test_bytecode_takeover_native_active": 79.2,
-  "root:test_setup_straight_billing": 75.9
+  "root:test_setup_straight_billing": 75.9,
+  "root:test_setup_straight_billing_signature": 68.2
  },
- "note": "238 A (owner 2026-11-25): ceilings = max of 0.8.60 full runs 1-4 x 1.10; test review/refactor before 0.4.0 goes live; 0.8.61: retired test_cli_billing_runtime, test_cli_open_client_runtime, test_core_api_round3, test_routing_judgment (measured under budget); root:test_setup_update raised to ceil(250*1.10)=275 (UPDFIX added tests, 238 A); 0.8.75: retired test_billing_gate and test_project_start (split by test class, decisions 423/439 precedent; S13h install cost); 0.8.75 decision 490: retired codex:tests.test_host_commands, root:test_install, root:test_install_claude_upgrade, root:test_setup_wizard_direct (split by test into parts each within the 60 s scenario budget; no ceiling raised); 0.8.75 (decision 491): three single-test S13h modules that cannot be split by test (one real native takeover, one real active-child takeover, one real setup with billing subTests) get ceilings = 0.8.75 full run 2 seconds x 1.10 (rule 238 A): bytecode_takeover_native 63->69.3, bytecode_takeover_native_active 72->79.2, setup_straight_billing 69->75.9"
+ "note": "238 A (owner 2026-11-25): ceilings = max of 0.8.60 full runs 1-4 x 1.10; test review/refactor before 0.4.0 goes live; 0.8.61: retired test_cli_billing_runtime, test_cli_open_client_runtime, test_core_api_round3, test_routing_judgment (measured under budget); root:test_setup_update raised to ceil(250*1.10)=275 (UPDFIX added tests, 238 A); 0.8.75: retired test_billing_gate and test_project_start (split by test class, decisions 423/439 precedent; S13h install cost); 0.8.75 decision 490: retired codex:tests.test_host_commands, root:test_install, root:test_install_claude_upgrade, root:test_setup_wizard_direct (split by test into parts each within the 60 s scenario budget; no ceiling raised); 0.8.75 (decision 491): three single-test S13h modules that cannot be split by test (one real native takeover, one real active-child takeover, one real setup with billing subTests) get ceilings = 0.8.75 full run 2 seconds x 1.10 (rule 238 A): bytecode_takeover_native 63->69.3, bytecode_takeover_native_active 72->79.2, setup_straight_billing 69->75.9; 0.8.76 decision 517: retired codex:tests.test_lost_run_settlement (split by test into three parts, each within the 60 s scenario budget; no ceiling raised); codex:tests.test_billing_gate_named and codex:tests.test_result_lifetime split likewise (no debt entry); root:test_setup_straight_billing_signature (one test, not splittable; 61.57 s in 0.8.76 full run 2, 61.1 in run 1, 38.6 s alone) gets a ceiling = max full-run seconds (62) x 1.10 = 68.2 (rule 238 A)"
 }

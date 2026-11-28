@@ -43,3 +43,24 @@ Triage table: ~/Code/temp/orchestrator-child-liveness/reviews/040-full0876/TRIAG
   digest and the review source), an S20 / Choice 6 decision.
 - test_health_ledger_fix S9-HM4-4: container_runtime.py:1649 `json.loads(result.stdout)` (S20 tmpfs probe read-back) sits in
   `except (ValueError, TypeError)` without RecursionError.
+
+## Full run 2 (decision 517)
+- test_account_host (RS: collector stop leaves no account endpoint): failed once in full run 2 (`assertFalse(Path(endpoint).exists())`
+  after the collector process was gone), 25.3 s for the module under 16-job load. Not reproduced: 3 runs alone (16.0 s each) on
+  0.8.76, 1 on 0.8.75 (8ce8968e), and 68 runs of the module / this test in parallel (8, 14 and 20 at once, with 8 CPU spinners).
+  No product change. Assertion unchanged in effect: `self.assertFalse(Path(endpoint).exists())` became
+  `if Path(endpoint).exists(): self.fail({...})`, same condition, but the failure now names the endpoint, the pids that were
+  signalled and the collector's exit record (cause, stop_ms, stalled_in) so a recurrence shows whether the shutdown watchdog
+  forced the exit (15 s bound), the signal missed, or the pid listing was empty.
+- Moved verbatim, no assertion touched (decision 490 precedent): test_billing_gate_named 84 tests -> + test_billing_gate_service
+  (ServiceMatrix, 35 tests incl. the generated matrix; 49 + 35, 12 skips unchanged); test_result_lifetime 17 -> + test_result_lifetime_b
+  (10 + 7); test_lost_run_settlement 27 -> + _b and _c (11 + 8 + 8; LostRunAfterStopTests split by test, its non-test helpers stay in
+  `LostRunAfterStopTestsBase`, `ResultLifetimeTestsBase`). Alone: 20.0 / 17.9 s, 26.2 / 17.1 s, 27.9 / 23.8 / 23.4 s.
+  Only change inside the moved methods: none (ast dump of every test method equal before and after).
+- test_open_withdrawal_successor: SuccessorWithdrawalTests inherits the lost-run settlement tests on purpose (RS-B-5 re-runs them
+  there). Its bases now also name the two part classes (`lost_run_part_b.LostRunAfterStopTests`, `lost_run_part_c...`), so it still
+  loads 19 tests, the same as 0.8.75; without that the split would have dropped 13 of them (found by `metadata_errors`).
+- Registry: scripts/test-budget-debt-0850.json retired `codex:tests.test_lost_run_settlement` (119.75; every part is now held to 60 s)
+  and added `root:test_setup_straight_billing_signature` 68.2 (one test, 61.57 s in full run 2, rule 238 A: 62 x 1.10; alone 38.6 s).
+  New modules in test-layers (scenario), test-stages (integration), test-timings (alone seconds, per-test keys renamed);
+  test-requirements.json: 2 moved check names renamed, 3751 links before and after, regenerated twice byte-identical.

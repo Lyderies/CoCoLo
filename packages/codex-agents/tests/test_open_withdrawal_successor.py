@@ -1,7 +1,9 @@
 """Slice B3 (W5, driver stopping): a stopped service's never-claimed open is withdrawn by the next service.
 
 Moved out of test_open_withdrawal so that module stays inside its time budget: this class inherits the lost-run
-settlement tests, each of which runs again here (see TESTING-framework.md).
+settlement tests, each of which runs again here (see TESTING-framework.md). 0.8.76 (decision 517): those tests now
+live in three modules (test_lost_run_settlement and its parts _b and _c); this class inherits all three sets, so the
+same tests run again here as before the split.
 """
 from __future__ import annotations
 
@@ -9,12 +11,15 @@ import json
 import unittest
 
 import tests.support  # noqa: F401
+from tests import test_lost_run_settlement_b as lost_run_part_b
+from tests import test_lost_run_settlement_c as lost_run_part_c
 from tests.test_lost_run_settlement import LostRunAfterStopTests
 from tests.test_open_withdrawal import WithdrawReads
 
 
 @__import__('test_framework').requirements('RS-B-5', why_not_scenario='B3 checks the real codec, store, or enrolled service path; direct fault and custody controls expose the withdrawal boundary.')
-class SuccessorWithdrawalTests(WithdrawReads, LostRunAfterStopTests):
+class SuccessorWithdrawalTests(WithdrawReads, LostRunAfterStopTests, lost_run_part_b.LostRunAfterStopTests,
+                               lost_run_part_c.LostRunAfterStopTests):
     """W5 (driver stopping): a stopped service's never-claimed open is withdrawn by the next service's start pass."""
 
     def test_W5_a_stopped_services_never_claimed_open_is_withdrawn_by_the_next_service(self):

@@ -264,13 +264,19 @@ class AccountHostTests(unittest.TestCase):
             client.sendall(line + b'\n' + frame + b'\n')
             assert_refused(self, client, 'service_refused_enrollment')  # R7b: refused with its fixed reason
 
-        for pid in self.processes('collector_host.py'):
+        signalled = self.processes('collector_host.py')
+        for pid in signalled:
             os.kill(pid, signal.SIGTERM)
         end = time.monotonic() + 20
         while self.processes('collector_host.py'):
             self.assertLess(time.monotonic(), end, self.late_stop() if time.monotonic() >= end else '')
             time.sleep(.05)
-        self.assertFalse(Path(endpoint).exists())
+        if Path(endpoint).exists():  # Diagnostic only (full run 2 failed here once, not reproduced alone or under load).
+            from codex_agents import collector_exit
+            record = collector_exit.read_exit(self.state.root)
+            self.fail({'endpoint_left_after_exit': endpoint, 'signalled_pids': signalled,
+                       'exit_cause': record and record.get('cause'), 'stop_ms': record and record.get('stop_ms'),
+                       'stalled_in': record and record.get('stalled_in')})
         self.assertFalse((self.paths.root / 'client-runtimes' / 'account.cap').exists())
 
     def test_the_collector_releases_the_ledger_promptly_after_a_shutdown_request(self):
