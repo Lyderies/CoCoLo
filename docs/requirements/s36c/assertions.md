@@ -46,3 +46,7 @@ All 26 graduated G0 methods retain their original assertion counts and AST
 fingerprints from 168a7934; see assertion-verification.txt. No G0 assertion was
 changed, removed, or questioned. The original socket-suite proposal is now
 implemented above under decision 568.
+
+## P6 integration — decision 577
+
+No assertion calls changed. In the new S36c archive/ID test, old -> new fixture/expectation: hand-seeded goal bytes -> runner-canonical bytes produced by `orch_goal.GoalStore(...).upgrade()` before the byte snapshot. Exact byte equality for every restored record and proposal ID non-reuse remain unchanged. The runner is the canonical writer; see ../p6-goal-int.md for all requirement tag migrations and validation.
