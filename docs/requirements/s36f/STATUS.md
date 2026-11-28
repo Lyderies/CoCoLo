@@ -26,12 +26,10 @@ GL-20 and GL-21 tests (test_goal_ledger.py, test_orch_16_goal.py GL20Outbox/GL21
 GL20's first test passes under the restored design order because the owner-created goal's running milestone (601) is
 the row the outage keeps. `picked` fallback (GL-3) kept.
 
-## OPEN for the primary (blocks green)
+## Decision 606 (closed)
 
-Decision 601 breaks three more S36d assertions than the one it names (line 467, changed). They are NOT changed and fail
-on this commit: test_s36d_goal_engine.py:410 and :413 (`test_done_outbox_survives_outage_refusal_and_postcommit_crash`,
-3 subtests) and :453 (`test_pending_outbox_survives_backup_restore_upgrade`); each expects the fake ledger to hold only
-the evidence copy, and now the running milestone arrives first. Proposed old -> new in [assertions.md](assertions.md).
+Decision 601 also broke test_s36d_goal_engine.py:410, :413 and :453; the primary accepted the proposed expectations
+(decision 606) and they are applied, each checked to be the running milestone record only ([assertions.md](assertions.md)).
 
 ## Where things are
 
@@ -50,7 +48,8 @@ the evidence copy, and now the running milestone arrives first. Proposed old -> 
 
 `scripts/parallel_tests.py --jobs 2` with 46 named codex modules + root:test_generate_test_metadata, clean env,
 TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1: 53 units, 933 tests, 172 s wall; metadata_errors [],
-budget_failures [], over_budget []; failed only test_s36d_goal_engine (the 4 failures above, requirement S36D-MED3).
+budget_failures [], over_budget []; failed only test_s36d_goal_engine (the decision-606 assertions, then not yet applied).
+After decision 606: see the re-run line below.
 Modules: the goal modules (s36f, goal_ledger, orch_16_goal, s36d, s36a_pending, core_api_goal), lifetime_cap_guard,
 learning contracts/store/engine/analysis/live/migration/qa upgrade/retention/source image (+legacy)/chunk upgrade and
 membership, event retention, run retention (+integration), large project backups, owner backup streamed (a, b),
