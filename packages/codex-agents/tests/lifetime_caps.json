@@ -3551,13 +3551,8 @@
   "runner_intake.py::read": {
    "checks": 6,
    "kind": "count",
-   "ends": "Acknowledgements flush; consumed bytes rotate automatically, retaining two id generations. Seven commands cross a reduced two-id cap.",
+   "ends": "Durable byte offsets protect consumed commands in the append-only audit stream. Logical id windows retire automatically; seven commands cross a reduced two-id cap.",
    "test": "test_command_generations_continue_past_cap_without_owner_rotation"
-  },
-  "runner_intake.py::compact": {
-   "checks": 1,
-   "kind": "read_only",
-   "ends": "Consumed commands retire under the producer directory lock after saved state and durable acknowledgements; unread bytes are streamed unchanged."
   },
   "runner_lifetime.py::_save": {
    "checks": 1,
@@ -3582,6 +3577,12 @@
    "kind": "bytes",
    "ends": "The separately bounded UTF-8 envelope is validated before publication; a snapshot accepted at its raw byte boundary remains restorable.",
    "test": "test_archive_file_count_and_total_byte_boundaries"
+  },
+  "runner.py::_answer_turn": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Each completed answer is clipped to the core reply byte limit with a plain truncation marker; no queue accumulates.",
+   "test": "test_long_utf8_reply_has_plain_truncation_marker"
   }
  }
 }

@@ -33,7 +33,7 @@ API_OWNS = {"API-2", "API-4", "API-5", "API-6", "API-24", "API-25"}
 RECORDS_OWN = {"API-7", "API-8", "API-9", "API-10", "API-11", "API-12", "API-13", "API-14", "API-15",
                "API-18", "API-19", "API-20", "API-21", "API-22", "API-23", "TERM-13"}
 # Unchecked on purpose, each `deferred` with its reason in tests/e2e/requirements.json (decision 259).
-DEFERRED = {"API-1", "API-3", "API-16", "API-17", "API-26", "API-27", "TERM-5", "TERM-6", "TERM-7", "TERM-17"}
+DEFERRED = {"API-3", "API-26", "API-27", "TERM-5", "TERM-17"}  # S32 (decision 550) moved API-1, API-16, API-17, TERM-6, TERM-7 to real checks
 
 
 def declared(path: Path) -> set:

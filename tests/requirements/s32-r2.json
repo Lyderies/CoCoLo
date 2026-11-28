@@ -1,0 +1,75 @@
+{
+ "authority": "docs/requirements/s32/R2.md",
+ "requirements": [
+  {
+   "id": "S32-R2-REG",
+   "statement": "Initialize and bounded event streams never wait for event catch-up locks.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-H1",
+   "statement": "Runner replies fit QUERY_MAX_BYTES, refusals do not kill the runner, and unanswered delivered queries recover.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-H2",
+   "statement": "Command intake never rewrites the API-23 audit trail; all audit appends use the records lock.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-M1",
+   "statement": "Project-service outages back off, reconcile exact pending exchanges and hold dispatch without losing the session.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-M2",
+   "statement": "Resume instructions precede bounded untrusted quoted continuation data.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-M3",
+   "statement": "Each API query receives only its own model turn answer.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L1",
+   "statement": "Report projection updates records state under its records lock.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L2",
+   "statement": "Codex thread identifiers are UUID-shaped before use in argv or globs.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L3",
+   "statement": "Policy files accept only allowed permission, sandbox and provider command values.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L4",
+   "statement": "Legacy orch helper placeholders are rejected explicitly with an installed-runtime migration path.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L5",
+   "statement": "Emitting events preserves unrelated per-call read cache entries.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L6",
+   "statement": "Unchanged continuation state causes no checkpoint or capacity exchange.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-L7",
+   "statement": "At-least-once delivery and duplicate replies are harmless.",
+   "checks": []
+  },
+  {
+   "id": "S32-R2-E2E",
+   "statement": "Installed S32 e2e rows prove each named test ran and passed without skips.",
+   "checks": []
+  }
+ ]
+}

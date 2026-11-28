@@ -4,6 +4,7 @@ No hand-written runner output is substituted. API-1 kills a real core process;
 the others exercise the installed Runner, its real S3 service and fake providers.
 The runtime selector below belongs to the test subprocess only.
 """
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -26,13 +27,29 @@ os.environ['COCOLO_TEST_S32_RUNTIME'] = sys.argv[3]
 import codex_agents.runner
 assert codex_agents.runner.__file__.startswith(sys.argv[3] + '/')
 suite = unittest.defaultTestLoader.loadTestsFromName(sys.argv[4])
-result = unittest.TextTestRunner().run(suite)
+class Evidence(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        self.started = getattr(self, 'started', []) + [test.id()]
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed = getattr(self, 'passed', []) + [test.id()]
+result = unittest.TextTestRunner(resultclass=Evidence).run(suite)
+import json
+print(json.dumps({'named': sys.argv[4], 'ran': getattr(result, 'started', []),
+                  'passed': getattr(result, 'passed', []), 'skipped': len(result.skipped)}))
 sys.exit(not result.wasSuccessful())
 '''
     done = subprocess.run([sys.executable, '-I', '-B', '-c', program,
                           str(ROOT / 'packages/codex-agents'), str(ROOT / 'scripts'), str(runtime), name],
                          cwd=scene.world.project, env=scene.world.env, capture_output=True, timeout=40)
-    phase.expect(done.returncode == 0, 'installed fake runner scenario passes')
+    try:
+        evidence = json.loads(done.stdout.decode().splitlines()[-1])
+    except (ValueError, IndexError):
+        evidence = {}
+    phase.expect(done.returncode == 0 and evidence.get('named') == name
+                 and evidence.get('ran') == [name] and evidence.get('passed') == [name]
+                 and evidence.get('skipped') == 0, 'named installed fake runner check ran and passed without skips')
     phase.reason('installed_runner_fake_provider')
 
 

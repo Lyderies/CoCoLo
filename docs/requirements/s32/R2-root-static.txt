@@ -1,0 +1,14 @@
+....F..
+======================================================================
+FAIL: test_ids_left_unchecked_are_not_declared (test_e2e_core_api.DeclaredTests.test_ids_left_unchecked_are_not_declared)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s32/tests/test_e2e_core_api.py", line 204, in test_ids_left_unchecked_are_not_declared
+    self.assertTrue(DEFERRED <= marked, DEFERRED - marked)  # each says why it is unchecked
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : {'TERM-6', 'API-1', 'API-16', 'TERM-7', 'API-17'}
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.021s
+
+FAILED (failures=1)

@@ -571,5 +571,6 @@
  "codex:tests.test_s32_runner_lifetime": "integration",
  "codex:tests.test_s32_runner_records": "integration",
  "codex:tests.test_s32_runner_socket": "integration",
- "codex:tests.test_s32_runner_usage": "integration"
+ "codex:tests.test_s32_runner_usage": "integration",
+ "codex:tests.test_s32_round2": "integration"
 }
