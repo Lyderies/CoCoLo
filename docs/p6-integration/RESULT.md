@@ -4,8 +4,8 @@ Worktree ~/Code/temp/cocolo-p6int, branch int/p6-runahead, started at feat/s36e-
 NOT a release and NOT merged into version/0.4.0 (the phase gate stays closed). No push, no install, no VERSION bump,
 no digest refresh. feat/s35-health-spiral is NOT merged (waiting on the owner).
 
-Status 2026-11-29: ALL 12 MERGES DONE (S33e last, by decision 664). FULL RUN NOT STARTED: on hold until the
-primary says nothing else is running (owner rule: a full run never overlaps another test unit; S38 was running).
+Status 2026-11-29: ALL MERGES DONE (S33e by decision 664; S36f round 4 and S38 by decision 667). FULL RUN DONE on
+10bf6749 (results below): 14 failed units, none an integration conflict.
 
 ## Merge commits (git merge --no-ff, in brief order)
 
@@ -23,6 +23,8 @@ primary says nothing else is running (owner rule: a full run never overlaps anot
 | 10 | feat/s37h-pool (eb832cd3) | 217483fd | registries + test-requirements.json |
 | 11 | feat/s25-review-binding (ed6303b1, local branch, from ~/Code/temp/cocolo-s25) | c6eac94e | lifetime_caps.json; registries |
 | 12 | feat/s33e-wizard (d8d6f403) | 43526e3c | first attempt aborted (CONFLICTS.md C1); merged by decision 664: code below; registries |
+| 13 | feat/s36f-goal-ledger round 4 (d9ee4a3d) | c36a78a7 | none (config/learning-producers.json gains the lifecycle goal types) |
+| 14 | feat/s38-usage-recovery (610e205b) | 10bf6749 | code: cli.py, refusal_steps.py (below); registries |
 
 "registries" = scripts/test-layers.json, test-stages.json, test-timings.json. All JSON conflicts were resolved by a
 three-way key merge (base/ours/theirs: every addition from both sides kept, a removal by one side kept when the other
@@ -55,6 +57,11 @@ merge it was regenerated (`scripts/generate_test_metadata.py --catalogue`) twice
    never os.execve, copy removed afterwards) with S33d's `CATALOGUE_PATH` kept as a lazy module attribute
    (`__getattr__`, no import-time I/O; a module-level value wins in read_catalogue()); cocolo-terminal.py keeps
    S33d's top-level terminal_plain import and S33e's return of execute()'s exit code.
+
+4. S38 (decision 667): cli.py keeps S38's provider_exhausted wait path around `_installed_route`, then HEAD's
+   package-digest RouteStale check on the route it returns; refusal_steps.py EXACT is the union (HEAD's route_stale +
+   S38's waiting_for_usage and usage_exhausted). S38's own three assertion changes (decision 344(b)) came in as committed
+   on its branch.
 
 Assertions changed by this merge: ONE, by decision 664: tests/test_s33d_terminal_release.py
 `test_exec_uses_private_verified_copy_despite_source_rename` now patches `subprocess.run` (the child start, with
@@ -90,12 +97,51 @@ os.execve forbidden) instead of `os.execve`, keeps every old check and adds not-
   the wizard's Verify step shows "Verification is not ready yet" instead of the expected screens. S36f's goal record
   producer was added to the enforced authority without the matching matrix file. Not fixed here (S36f follow-up).
 
-## Full run (PENDING, waiting for the primary's go)
+## Full run (decision 667) on 10bf6749
 
-Command, in ~/Code/temp/cocolo-p6int:
+    TMPDIR=/private/tmp/p6int ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --base 9451a734 \
+      --save-timings /private/tmp/p6int/timings.json
 
-    mkdir -p /private/tmp/p6int && TMPDIR=/private/tmp/p6int ~/Code/temp/cocolo-tfvenv/bin/python -B \
-      scripts/parallel_tests.py --base 9451a734 --save-timings /private/tmp/p6int/timings.json
+Before it: test-requirements.json regenerated twice byte-identical, ruff clean, root:test_generate_test_metadata green.
+Nothing else ran during it. Result: 721 units (codex 8228, root 1380, claude 134 tests), 1325.8 s elapsed
+(preflight 9.8 s, discovery 3.2 s), 9612.5 job seconds on 16 jobs; metadata_errors []; 14 failed units;
+requirement_failures LEGACY-HOLD-LIFECYCLE, PP-2.1, PP-4.1, PP-5.1, S15-O0C-GUARD, S38-1, S38-5, S9-HM4-4 (these
+follow from the failed units below).
 
-Expected known failure: root/runtime release test (test_runtime_release): the runtime file set changed without a
-VERSION bump (batch step), not to be fixed here.
+How each failure was classified: rerun alone on the integration head, then the same module on every source branch
+tip (temporary detached worktree /private/tmp/p6int/wt-b, removed afterwards) and on the base 9451a734.
+
+| Failed unit | Error | Alone on head | Fails on its own branch tip | Class |
+|---|---|---|---|---|
+| codex:tests.test_runtime_release | runtime digest != recorded for 0.8.77 | - | - | EXPECTED (VERSION/digest batch step) |
+| root:test_identifiers_parity | test_an_empty_provisioned_denylist_means_no_private_terms 0 != 1 | fails | fails on base 9451a734 and every branch | PRE-EXISTING ON BASE (this machine has a provisioned private denylist; environment) |
+| codex:tests.test_hold_lifecycle | C3 container stop: ValueError unpack (real podman) | passes (real podman, 1 unit) | - | FLAKE under full-run load |
+| codex:tests.test_s38_usage_recovery_live#0 | "service did not become ready" (timing) | fails | S38 | S38 BRANCH |
+| codex:tests.test_bridge#5 | usage_exhausted axes: 'result' != 'invalid_result' | fails | S38 | S38 BRANCH |
+| codex:tests.test_lost_run_settlement#0 | RunDriver has no `_usage_executor` (settle_on_exit) | fails | S38 | S38 BRANCH |
+| codex:tests.test_lifetime_cap_guard | project_driver.py::_load_usage etc. not in lifetime_caps.json (3) | fails | S38 | S38 BRANCH |
+| codex:tests.test_s17c_installed_catalogue | transcript gains "usage_exhausted" (claude, codex) | fails | S38 | S38 BRANCH |
+| codex:tests.test_health_monitor | FileExistsError state/client-runtimes; unit timeout 600 s | (full run) | S36f (600.1 s, same error); S36e passes 10 s | S36F BRANCH |
+| codex:tests.test_cli_status_client_boundary | FileExistsError state/client-runtimes (6 tests) | fails | S36f (not S36e) | S36F BRANCH |
+| codex:tests.test_account_claim_jobs#1 | "deferred owner used SQL JSON parsing" | fails | S36f (not S36e) | S36F BRANCH |
+| codex:tests.test_health_ledger_fix#0 | loaders without RecursionError guard: client_check.py:210, runner.py:862, runner.py:766 | fails | S33c, S33g, S33h, S33d, S33e, S36e, S36f (not fix/s32-json-depth, not base) | S33C-BASE LINEAGE (5c972da6, carried by every S33/S36 branch) |
+| codex:tests.test_service_ownership_audit | KeyError 'boundary_conformant' | fails | S32 fix, S33*, S36e, S36f (not base) | S32-RUNNER LINEAGE (a74238da) |
+| codex:tests.test_git_plumbing | git subcommands beyond {cat-file, ls-tree, rev-parse, config} | fails | S32 fix, S33*, S36e, S36f (not base) | S32-RUNNER LINEAGE (a74238da) |
+
+No failure is an integration conflict: each one either fails the same way on its own source branch (or the shared
+base of that lineage) or passes alone. The earlier wizard Verify failures (setup_wizard_direct_f/_j/_m) are gone
+after S36f round 4.
+
+Budget failures (4), each rerun alone on the head:
+- codex:tests.test_health_monitor 600.2 s / 60: the S36f hang above (timeout), not a timing issue.
+- codex:tests.test_orch_16_goal 76.6 s / 60 (2 fragments): alone 38.1 + 4.7 s, passes the budget -> load.
+- codex:tests.test_s36b_goal_records 46.8 s / 30 (component): alone 26.7 + 0.3 s, passes the budget -> load.
+- codex:tests.test_collector_exit 63.0 s / 60: alone 18.6 + 14.4 s, passes the budget -> load.
+Other over-budget units are all inside their recorded debt ceilings: test_bridge 319.0 (ceiling 368.25),
+test_project_driver 512.1 (613.02), test_setup_sh 217.9 (243.09), test_write_merge 178.8 (247.71),
+test_trial_run_driver_bugs 91.0 (103.34), test_setup_straight_billing 78.4 (81.5), test_bytecode_takeover_native_active
+77.4 (82.13), test_bytecode_takeover_native 67.9 (71.18), test_setup_straight_billing_signature 66.5 (68.2),
+test_container_stop 62.9 (73.36). Slowest units: test_health_monitor 600.2, test_setup_straight_billing 78.4,
+test_bytecode_takeover_native_active 77.4, test_setup_sh#3 72.9, test_orch_16_goal#0 68.3.
+Note: the 1325.8 s elapsed is dominated by the S36f test_health_monitor hang (600 s unit timeout).
+Timings saved to /private/tmp/p6int/timings.json (temporary; not committed).
