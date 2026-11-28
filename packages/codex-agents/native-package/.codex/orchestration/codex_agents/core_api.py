@@ -82,28 +82,32 @@ READ_METHODS = {
     "queries.get", "health.get", "events.subscribe", "query.ask",
     "units.activity", "changes.list", "changes.diff", "messages.list", "routing.get",
     "commands.get", "commands.list",
+    "goal.get", "goal.steps", "goal.step", "goal.log", "goal.list",
 }
+GOAL_COMMANDS = {"goal.create", "goal.import", "goal.approve", "goal.update", "goal.stop", "goal.pause", "goal.resume"}
+PROPOSE_METHODS = {"goal.propose"}
 PUSH_METHODS = {"context.push"}
-CONFIRM_ONLY = {"control.pause", "control.resume", "control.handoff", "unit.cancel"}
+CONFIRM_ONLY = {"control.pause", "control.resume", "control.handoff", "unit.cancel", "goal.pause", "goal.resume"}
 REPLY_METHODS = {"query.reply"}
-OWNER_ONLY = {"control.stop", "decision.answer", "unit.verdict", "unit.message", "routing.set"}
-NEEDS_CONFIRM = CONFIRM_ONLY | {"control.stop", "routing.set"}
+OWNER_ONLY = {"control.stop", "decision.answer", "unit.verdict", "unit.message", "routing.set"} | (GOAL_COMMANDS - CONFIRM_ONLY)
+NEEDS_CONFIRM = CONFIRM_ONLY | {"control.stop", "routing.set"} | (GOAL_COMMANDS - {"goal.create"})
 WALLED = {"install.run", "update.run", "setup.run", "install.reviewed", "records.write", "billing.attest",
           "client_range.widen", "token.mint"}
 FORWARD_SCOPES = {"confirm", "owner"}
 SCOPE_METHODS = {
     "read": READ_METHODS,
     "agent": READ_METHODS | PUSH_METHODS,
-    # The orchestrator answers queries and nothing else beyond an agent: no decision.answer, verdict or stop.
-    "orchestrator": READ_METHODS | PUSH_METHODS | REPLY_METHODS,
+    # The orchestrator can submit proposals, but cannot change the goal or answer owner decisions.
+    "orchestrator": READ_METHODS | PUSH_METHODS | REPLY_METHODS | PROPOSE_METHODS,
     "confirm": READ_METHODS | PUSH_METHODS | CONFIRM_ONLY,
     "owner": READ_METHODS | PUSH_METHODS | CONFIRM_ONLY | REPLY_METHODS | OWNER_ONLY,
 }
-ALL_METHODS = set(SCOPE_METHODS["owner"]) | {"initialize"}
-AUDITED = CONFIRM_ONLY | OWNER_ONLY | PUSH_METHODS | REPLY_METHODS | {"query.ask"}
+ALL_METHODS = set().union(*SCOPE_METHODS.values()) | {"initialize"}
+AUDITED = CONFIRM_ONLY | OWNER_ONLY | PUSH_METHODS | REPLY_METHODS | PROPOSE_METHODS | {"query.ask"}
 
 EVENT_KINDS = ["unit.created", "unit.updated", "state.changed", "alert.guard", "decision.requested",
-               "decision.answered", "query.queued", "query.answered", "command.requested", "command.executed", "health.changed"]
+               "decision.answered", "query.queued", "query.answered", "command.requested", "command.executed", "health.changed",
+               "goal.changed", "goal.step.changed", "goal.iteration", "goal.recurring"]
 # Stream notifications: events.event carries one event (the API-11 envelope, always with its seq); events.dropped
 # says the stream overflowed (reason, last_seq; no seq of its own); events.end closes the stream.
 NOTIFICATIONS = ["events.event", "events.dropped", "events.end"]
@@ -172,6 +176,10 @@ EVENT_FIELDS = {
     "command.requested": {"method", "command_id"},
     "command.executed": {"method", "command_id", "state", "reason"},
     "health.changed": {"summary", "code"},
+    "goal.changed": {"goal_id", "state", "summary"},
+    "goal.step.changed": {"step_id", "state", "summary"},
+    "goal.iteration": {"n", "slots_used", "picked"},
+    "goal.recurring": {"failure_class", "step_id"},
 }
 # Free-text event fields: one line, no secret-shaped runs, no money amounts. Every other field is a name or an id.
 EVENT_TEXT_FIELDS = {"summary", "title", "reason", "why"}
@@ -206,7 +214,13 @@ PUSH_KINDS = {"note", "context", "status", "hint", "question", "handoff", "resul
 MAX_REFUSAL_THREADS = 8
 MAX_TOKENS_USED = 10_000_000
 COMMAND_ACTIONS = {"control.pause": "pause", "control.resume": "resume", "control.handoff": "handoff",
-                   "control.stop": "stop", "unit.cancel": "cancel", "unit.message": "message"}
+                   "control.stop": "stop", "unit.cancel": "cancel", "unit.message": "message",
+                   **{method: method for method in GOAL_COMMANDS}}
+GOAL_TEXT_BYTES = 256 * 1024
+GOAL_PROPOSAL_BYTES = 8192
+GOAL_OPEN_PROPOSALS = 100
+GOAL_CLOSED_PROPOSALS = 100
+GOAL_LOG_ROWS = 2000
 PUSH_PER_WINDOW = 10
 PUSH_WINDOW_SECONDS = 60
 CONFIRM_SECONDS = 60
@@ -441,6 +455,9 @@ def _read_jsonl(path):
 
 def _open_nofollow(path, flags, mode=0o600):
     """The one way the core opens a record file: never through a symlink (O_NOFOLLOW), not inherited by children."""
+    pinned = getattr(_CALL, "goal_directory", None)
+    if pinned is not None and Path(path).parent == pinned[0]:
+        return os.open(Path(path).name, flags | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), mode, dir_fd=pinned[1])
     return os.open(path, flags | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), mode)
 
 
@@ -518,6 +535,10 @@ APPEND_WAIT_SECONDS = 5.0  # an append outside any call waits at most this long 
 def _fsync_dir(path):
     """Make a new or renamed directory entry durable. A failure raises OSError (it is reported, never swallowed):
     a caller turns it into `unavailable` before it claims the change."""
+    pinned = getattr(_CALL, "goal_directory", None)
+    if pinned is not None and Path(path).parent == pinned[0]:
+        os.fsync(pinned[1])
+        return
     fd = os.open(os.path.dirname(os.path.abspath(str(path))) or ".", os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
     try:
         os.fsync(fd)
@@ -1501,7 +1522,7 @@ class CoreService:
         self._check(deadline)
         if method in NEEDS_CONFIRM:
             return self._confirmed(session, method, params, deadline)
-        if method in AUDITED and method != "query.ask":
+        if method in AUDITED and method not in ("query.ask", "goal.propose"):
             self._precheck(session, method, params)  # a call that will be refused writes no intent row
             self._audit_intent(session, method, params)  # durable before the effect
         return self._handlers[method](session, params, deadline)
@@ -1528,6 +1549,8 @@ class CoreService:
             if params.get("verdict") not in ("pass", "fail"):
                 raise ApiError("invalid_params", "verdict must be pass or fail")
             self._need_unit(params["id"])
+        elif method in GOAL_COMMANDS or method == "goal.propose":
+            self._validate_goal_write(method, params)
 
     def _audit_intent(self, session, method, params):
         op = secrets.token_hex(6)
@@ -1570,6 +1593,8 @@ class CoreService:
         return self._handlers[method](session, body, deadline)
 
     def _validate_control(self, method, body):
+        if method in GOAL_COMMANDS:
+            self._validate_goal_write(method, body)
         if method == "routing.set":
             self._validate_routing(body)
         if method == "unit.cancel":
@@ -1968,7 +1993,231 @@ class CoreService:
         control("control.handoff", "handoff_requested")
         control("control.stop", "stop_requested")
         control("unit.cancel", "cancel_requested", needs_unit=True)
+        for method in READ_METHODS:
+            if method.startswith("goal."):
+                h[method] = lambda s, p, d, m=method: self._goal_read(m, p)
+        for method in GOAL_COMMANDS:
+            h[method] = lambda s, p, d, m=method: self._goal_command(s, m, p)
+        h["goal.propose"] = lambda s, p, d: self._goal_propose(s, p)
         return h
+
+    # -- goal view and intake (the runner owns all state transitions) --
+
+    @contextlib.contextmanager
+    def _goal_directory(self):
+        """Pin the subdirectory too: O_NOFOLLOW on a leaf alone cannot protect goal/.
+
+        Descriptor-relative opens let the existing bounded readers/appender keep their protections
+        even if another process renames the directory while this call is in flight.
+        """
+        try:
+            fd = _open_nofollow(self.records / "goal", os.O_RDONLY | os.O_DIRECTORY)
+        except OSError:
+            raise ApiError("unavailable", "the goal records are missing or unreadable") from None
+        previous = getattr(_CALL, "goal_directory", None)
+        _CALL.goal_directory = (self.records / "goal", fd)
+        try:
+            yield self.records / "goal"
+        finally:
+            _CALL.goal_directory = previous
+            os.close(fd)
+
+    @staticmethod
+    def _goal_bound(rows, limit):
+        if not isinstance(rows, list):
+            return []
+        if len(rows) > limit:
+            _CALL.incomplete = True
+        return rows[:limit]
+
+    def _goal_steps(self, directory):
+        doc = _read_json(directory / "steps.json")
+        if not isinstance(doc, dict) or not isinstance(doc.get("steps"), list):
+            raise ApiError("unavailable", "the steps record is missing or unreadable")
+        out = []
+        for row in self._goal_bound(doc["steps"], 40):
+            if not isinstance(row, dict):
+                _CALL.incomplete = True
+                continue
+            step = dict(row)
+            step["title"] = _clip(step.get("title"), 300)
+            step["checks"] = self._goal_bound(step.get("checks"), 10)
+            step["blocks"] = self._goal_bound(step.get("blocks"), 5)
+            out.append(step)
+        return out
+
+    def _goal_rows(self, directory, name):
+        rows, bad, cut = _read_jsonl_cut(directory / (name + ".jsonl"))
+        if rows is None:
+            raise ApiError("unavailable", "the goal %s record is missing or unreadable" % name)
+        if bad or cut:
+            _CALL.incomplete = True
+        return rows
+
+    @staticmethod
+    def _goal_unit(row):
+        # Preserve goal-specific neutral fields, with provider details only in extra.route.
+        out = {k: v for k, v in row.items()
+               if k not in {"provider", "model", "effort", "route", "author_provider", "extra"}}
+        extra = dict(row["extra"]) if isinstance(row.get("extra"), dict) else {}
+        route = dict(extra.get("route", {})) if isinstance(extra.get("route"), dict) else {}
+        if isinstance(row.get("route"), dict):
+            route.update(row["route"])
+        for key in ("provider", "model", "effort"):
+            if key in row and key not in route:
+                route[key] = row[key]
+        extra["route"] = route
+        if "author_provider" in row:
+            extra["author_provider"] = row["author_provider"]
+        out["extra"] = extra
+        return out
+
+    def _goal_read(self, method, params):
+        with self._goal_directory() as directory:
+            goal = _read_json(directory / "goal.json")
+            if not isinstance(goal, dict):
+                raise ApiError("unavailable", "the goal record is missing or unreadable")
+            goal = dict(goal)
+            goal["checks"] = self._goal_bound(goal.get("checks"), 40)
+            key = "goal_id" if method in {"goal.steps", "goal.log"} else "id"
+            if key in params and method not in {"goal.step", "goal.list"}:
+                if self._need_str(params, key) != goal.get("id"):
+                    raise ApiError("not_found", "no such goal")
+            if method == "goal.list":
+                ended = self._goal_rows(directory, "ended")
+                return {"active": goal if goal.get("state") in {"draft", "running", "paused"} else None,
+                        "ended": list(reversed(ended[-5:])),
+                        "summaries": [{k: r[k] for k in ("id", "text", "state", "summary") if k in r}
+                                      for r in ended[:-5]]}
+            if method == "goal.log":
+                offset, limit = params.get("from", 0), params.get("limit", 200)
+                if (type(offset) is not int or offset < 0 or type(limit) is not int or limit < 1):
+                    raise ApiError("invalid_params", "from must be non-negative and limit must be positive integers")
+                rows = self._goal_rows(directory, "log")
+                if len(rows) > GOAL_LOG_ROWS:
+                    _CALL.incomplete = True
+                rows = rows[-GOAL_LOG_ROWS:]
+                return {"rows": rows[offset:offset + min(limit, 200)], "total": len(rows)}
+            steps = self._goal_steps(directory)
+            if method == "goal.steps":
+                return {"steps": steps}
+            units = self._goal_rows(directory, "units")
+            if method == "goal.step":
+                wanted = self._need_str(params, "id")
+                step = next((s for s in steps if s.get("id") == wanted), None)
+                if step is None:
+                    if _CALL.incomplete:
+                        raise ApiError("unavailable", "the steps record is incomplete; that step is unknown")
+                    raise ApiError("not_found", "no such step")
+                evidence = self._goal_rows(directory, "evidence")
+                return {"step": {**step,
+                                 "evidence": self._goal_bound([e for e in evidence if e.get("check") in step["checks"]], 400),
+                                 "units": [self._goal_unit(u) for u in self._goal_bound(
+                                     [u for u in units if u.get("step") == wanted], 200)]}}
+            current = next((s for s in sorted(steps, key=lambda s: (not s.get("recurring"), _number(s.get("order")) or 0))
+                            if s.get("state") in {"TODO", "RUNNING"}), None)
+            used = sum(u.get("state", "").lower() == "running" for u in units if isinstance(u.get("state"), str))
+            checks = [c for c in goal["checks"] if isinstance(c, dict)]
+            return {"goal": goal, "progress": {"checks_done": sum(c.get("status") == "evidence" for c in checks),
+                                               "checks_total": len(checks)},
+                    "slots": {"used": used, "ceiling": goal.get("ceiling", 6)},
+                    "reserve_pct": goal.get("reserve_pct", 80), "current_step": current}
+
+    def _validate_goal_write(self, method, params):
+        if len(_dump(params).encode("utf-8")) > GOAL_TEXT_BYTES + 8192:
+            raise ApiError("too_large", "the goal request is too large")
+        if method == "goal.import":
+            self._need_text(params, "markdown", GOAL_TEXT_BYTES, "import")
+        elif method == "goal.create":
+            self._need_text(params, "text", GOAL_TEXT_BYTES, "goal")
+            if "draft" in params and type(params["draft"]) is not bool:
+                raise ApiError("invalid_params", "draft must be a boolean")
+        elif method == "goal.propose":
+            if params.get("kind") not in {"unit", "check", "step", "question", "failure"}:
+                raise ApiError("invalid_params", "unknown proposal kind")
+            def names_route(value):
+                if isinstance(value, dict):
+                    return any(k in {"model", "provider", "effort", "route"} or names_route(v) for k, v in value.items())
+                return isinstance(value, list) and any(names_route(v) for v in value)
+            if names_route(params):
+                raise ApiError("invalid_params", "proposal routing comes only from setup")
+            if len(_dump(params).encode("utf-8")) > GOAL_PROPOSAL_BYTES:
+                raise ApiError("too_large", "the proposal is too large")
+            if set(params) & {"id", "by", "ts", "state", "op"}:
+                raise ApiError("invalid_params", "proposal identity and state are assigned by the core")
+        else:
+            self._need_str(params, "id")
+        if method == "goal.update":
+            change = params.get("change")
+            if not isinstance(change, dict) or not change or set(change) - {"text", "checks", "step_order", "ask_list", "ceiling"}:
+                raise ApiError("invalid_params", "change must name goal fields")
+        else:
+            change = params
+        if "ceiling" in change and (type(change["ceiling"]) is not int or not 1 <= change["ceiling"] <= 6):
+            raise ApiError("invalid_params", "ceiling must be an integer from 1 to 6")
+        for key, cap in (("steps", 40), ("checks", 40), ("step_order", 40), ("ask_list", 40)):
+            if key in change and (not isinstance(change[key], list) or len(change[key]) > cap):
+                raise ApiError("invalid_params", "%s must be a bounded list" % key)
+        if method == "goal.stop":
+            self._need_text(params, "reason", 2000, "stop reason")
+
+    def _goal_command(self, session, method, params):
+        command_id = self._write_command(session, method, None, {"params": params})
+        self._emit_after("command.requested", {"method": method, "command_id": command_id})
+        return {"outcome": "requested", "command_id": command_id, "state": "requested"}
+
+    def _goal_propose(self, session, params):
+        self._validate_goal_write("goal.propose", params)
+        with self._lock, self._goal_directory() as directory, _records_lock(self.records):
+            rows, bad, cut = _read_jsonl_cut(directory / "proposals.jsonl")
+            if bad or cut:
+                raise ApiError("unavailable", "the proposal record is damaged or incomplete")
+            rows = rows or []
+            opened = [r for r in rows if r.get("state") == "open"]
+            if len(opened) >= GOAL_OPEN_PROPOSALS:
+                raise ApiError("rate_limited", "100 proposals are waiting for the runner")
+            # Share the existing P counter with pushes. Seed from both records before
+            # the first allocation; closed-row retention can never make ids repeat.
+            ids = _read_json(self.records / "ids.json") or {}
+            previous = max((self._id_number(r.get("id"), "P") for r in rows), default=0)
+            if type(ids.get("P")) is not int:
+                previous = max(previous, self._scan_max_id("P"))
+            ids["P"] = max(ids.get("P", 0) if type(ids.get("P")) is int else 0, previous)
+            # _allocate_locked reads ids.json, so a minimum is supplied directly.
+            proposal_id = self._allocate_locked("P", self.records / "ids.json", minimum=ids["P"])
+            self._check_current()
+            op = secrets.token_hex(6)
+            self._append_audit_row(self.records / "commands.jsonl", {
+                "ts": self.clock(), "caller": session.caller, "method": "goal.propose",
+                "outcome": "intent", "params": {"kind": params["kind"]}, "op": op})
+            _CALL.op = op
+            row = {**params, "id": proposal_id, "by": "orchestrator", "ts": self.clock(), "state": "open", "op": op}
+            closed = [r for r in rows if r.get("state") != "open"]
+            if len(closed) > GOAL_CLOSED_PROPOSALS:
+                self._retain_proposals(directory, [*closed[-GOAL_CLOSED_PROPOSALS:], *opened])
+            self._write_or_unavailable(directory / "proposals.jsonl", row)
+        return {"id": proposal_id, "state": "open"}
+
+    def _retain_proposals(self, directory, rows):
+        """Only terminal proposals roll; runner updates must use the same records lock."""
+        tmp = None
+        try:
+            tmp = ".proposals.%s.tmp" % secrets.token_hex(12)
+            directory_fd = _CALL.goal_directory[1]
+            fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write("".join(_dump(r) + "\n" for r in rows).encode("utf-8"))
+                stream.flush()
+                os.fsync(stream.fileno())
+            self._check_current()
+            os.replace(tmp, "proposals.jsonl", src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+            tmp = None
+            os.fsync(directory_fd)
+        except OSError:
+            raise ApiError("unavailable", "the proposal record could not be retained") from None
+        finally:
+            if tmp is not None:
+                os.unlink(tmp, dir_fd=directory_fd)
 
     def _message_params(self, params):
         unit_id = self._need_str(params, "id")
@@ -2381,12 +2630,13 @@ class CoreService:
         finally:
             lock.__exit__(None, None, None)
 
-    def _allocate_locked(self, prefix, path):
+    def _allocate_locked(self, prefix, path, minimum=0):
         data = _read_json(path)
         data = data if isinstance(data, dict) else {}
         last = data.get(prefix)
         if not isinstance(last, int) or isinstance(last, bool):
             last = self._scan_max_id(prefix)
+        last = max(last, minimum)
         data[prefix] = last + 1
         self._check_current()
         tmp = None
