@@ -135,6 +135,16 @@
    "id": "S13H-S9h",
    "statement": "## S13H-S9h \u2014 The proof is bounded and can be stopped (LOW-C)\n\nThe proof process has a bounded wall-clock limit (300 seconds); when it is reached the wizard stops its process group (SIGTERM, then SIGKILL) and treats the proof as \"could not be checked\" (fail closed: the record stays, the exit fails plainly). The proof process starts with SIGINT, SIGTERM and SIGHUP at their default action, never inheriting the wizard's ignored signals, so `kill -TERM` ends it.",
    "source": "tests/requirements/s13h.json#S13H-S9h"
+  },
+  {
+   "id": "S13H-S9i",
+   "statement": "## S13H-S9i \u2014 A missing bytecode folder means verified source-only operation, and setup repairs it (merge MED-1)\n\nA protected launch copy whose `.cocolo-bytecode` folder is absent altogether (a failed proof removed it, S13H-S9a/S9f, or it was never built) is a source-only copy, as S13H-3 and S13H-S9e promise: every other check still runs (location, binding, exact source bytes, manifest, no extra entries) and, when they pass, the protected CLI gate, launch-target verification (with or without a launch-record bytecode digest) and automatic service starts accept it, and `activate()` runs it from source. A folder that is present but damaged, partial, foreign, symlinked or for another source digest still refuses (S13H-S1, S13H-U1). Candidate preparation (`./setup.sh --update PROJECT`, installer prepare-bytecode) and the commands step rebuild the current interpreter's folder in that copy, freshly verify it and record its trusted install record, so the setup run's proof passes and clears the unproven record. Evidence: after a failed proof removed the copy's cache, a real protected command runs (no \"differs from its protected copy\" refusal) and the copy activates from source; prepare-bytecode for the same release succeeds and rebuilds the folder; the next proof passes and the record is cleared.",
+   "source": "tests/requirements/s13h.json#S13H-S9i"
+  },
+  {
+   "id": "S13H-S9j",
+   "statement": "## S13H-S9j \u2014 Protected commands verify persisted bytecode, never compile it (merge MED-2)\n\nThe protected CLI gate (every primary-host command run from the protected copy) checks the copy with hash checks only: source bytes, the external trusted install record, the exact cache inventory and each persisted pyc's digest against its manifest. It performs zero fresh compilations of runtime or standard-library sources. Fresh compilation stays in setup only (preparation, reuse of an existing folder, launch recording and the final proof, S13H-S1/S6/S9). Evidence: a real protected command compiles nothing (count of compile requests = 0, red before the fix); wall time of a real protected command before/after is recorded in docs/requirements/s13h/STATUS.md.",
+   "source": "tests/requirements/s13h.json#S13H-S9j"
   }
  ]
 }

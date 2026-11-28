@@ -17,6 +17,21 @@
    "statement": "Every printed update rerun command includes the project path, shell-quoted, so it works as printed."
   },
   {
+   "id": "SUW-3a",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3a",
+   "statement": "The wizard's own rerun lines (hand-over not finished before the install, the --update stop when the hand-over does not finish, the install failure after a completed hand-over) print ./setup.sh --update with the project path, shell-quoted."
+  },
+  {
+   "id": "SUW-3b",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3b",
+   "statement": "Every JSON reply the CLI prints for a command run with --project-root carries each bare ./setup.sh --update or bash setup.sh --update (messages, refusals, next_step) with that project's resolved path, shell-quoted."
+  },
+  {
+   "id": "SUW-3c",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3c",
+   "statement": "The status bytecode line (S13H-S9e) names the project path shell-quoted: Run ./setup.sh --update PROJECT_PATH."
+  },
+  {
    "id": "SUW-4",
    "source": "tests/requirements/setup-update-warn.json#SUW-4",
    "statement": "When an update stops, the summary says it stopped (step and reason in one line), lists the steps after it as not run (update stopped), never shows skipped, finished or all checks passed, and never says no project was chosen when one was."

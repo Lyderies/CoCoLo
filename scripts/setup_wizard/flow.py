@@ -691,7 +691,7 @@ class Wizard:
                               self.project, '--action', 'run', *options, draw=self.t.render) != 0:
             self.forget_refused()
             self.t.list_add('fail', steps.get(self.last_reply, 'error') or
-                            'The hand-over did not finish. Run ./setup.sh --update to finish.')
+                            f'The hand-over did not finish. Run {steps.update_command(self.project)} to finish.')
             return False
         self.takeover_active = self.last_reply.get('takeover') is True
         if self.takeover_active:
@@ -1104,7 +1104,7 @@ class Wizard:
             self.mark_step(4, 'fail', 'update hand-over not finished')
             self.fail_reason = 'update hand-over not finished'
             if self.update:
-                raise Stop(1, 'The update hand-over did not finish. Run ./setup.sh --update to finish.')
+                raise Stop(1, f'The update hand-over did not finish. Run {steps.update_command(project)} to finish.')
             self.failure_menu()
             return False
         self.remember_accepted()  # the last check that can refuse has passed
@@ -1120,7 +1120,7 @@ class Wizard:
                 t.list_sub("The update stopped at step 4. The hand-over was done: the old service was stopped and "
                            f"{lost} child " + ('run ended' if lost == 1 else 'runs ended') + " as lost. "
                            f"This project's records now belong to CoCoLo {outcome['version']}. "
-                           "Run the update again to finish: ./setup.sh --update.")
+                           f"Run the update again to finish: {steps.update_command(project)}.")
             self.mark_step(4, "fail", "install failed")
             self.fail_reason = "install failed"
             self.failure_menu()

@@ -1313,3 +1313,88 @@ class SetupRerunCommandTests(unittest.TestCase):
         self.assertNotIn('bash setup.sh', text)
         self.assertEqual(text, qualify(text, project))  # already qualified: unchanged
         self.assertEqual('no command here', qualify('no command here', project))
+
+    SUW_PROJECT = "/tmp/my project/it's"
+
+    def suw_wizard(self, **fields):
+        from setup_wizard.flow import Wizard
+        made = Wizard.__new__(Wizard)
+        made.project, made.t = self.SUW_PROJECT, mock.Mock()
+        for name in ('forget_refused', 'begin_step', 'show_plan', 'mark_step', 'remember_accepted', 'failure_menu',
+                     'explain_installer', 'manual_installer'):
+            setattr(made, name, mock.Mock())
+        made.ask = mock.Mock(return_value=0)
+        made.install_exists, made.install_opts, made.update = False, [], False
+        for name, value in fields.items():
+            setattr(made, name, value)
+        return made
+
+    def suw_assert_printed(self, made):
+        from setup_wizard import steps
+        printed = [str(call.args[-1]) for call in (*made.t.list_add.call_args_list, *made.t.list_sub.call_args_list)]
+        self.assertTrue(any(steps.update_command(self.SUW_PROJECT) in line for line in printed), printed)
+
+    @requirements('SUW-3', 'SUW-3a', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_3a_a_hand_over_that_fails_without_its_own_words_prints_the_quoted_project(self):
+        made = self.suw_wizard(takeover_plan=dict(takeover='planned', children=0), ledger_upgrade_approved=False,
+                               run_owner_cli=mock.Mock(return_value=2), last_reply={})
+        self.assertFalse(made.prepare_update_takeover())
+        self.suw_assert_printed(made)
+
+    @requirements('SUW-3', 'SUW-3a', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_3a_an_update_stopped_by_an_unfinished_hand_over_prints_the_quoted_project(self):
+        from setup_wizard import steps
+        from setup_wizard.terminal import Stop
+        made = self.suw_wizard(update=True, prepare_update_takeover=mock.Mock(return_value=False))
+        with self.assertRaises(Stop) as caught:
+            made.step_install()
+        self.assertIn(steps.update_command(self.SUW_PROJECT), caught.exception.message)
+
+    @requirements('SUW-3', 'SUW-3a', why_not_scenario='Wizard-level terminal text of the update; the strict lifecycle e2e drives the real hand-over, this pins the printed words and commands (SUW, decision 433).')
+    def test_SUW_3a_an_install_failure_after_the_hand_over_prints_the_quoted_project(self):
+        made = self.suw_wizard(prepare_update_takeover=mock.Mock(return_value=True), run_installer=mock.Mock(return_value=1),
+                               takeover_active=True, takeover_outcome=dict(lost=1, version='0.8.75'))
+        self.assertFalse(made.step_install())
+        self.suw_assert_printed(made)
+
+    @requirements('SUW-3', 'SUW-3b', why_not_scenario='The CLI prints its JSON reply in-process; the hand-over itself is stubbed.')
+    def test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project(self):
+        import contextlib
+        import io
+        import shlex
+        import cli
+        from codex_agents.store_fence import FENCE_MESSAGE
+        from codex_agents.learning_store import LedgerError
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            project = Path(folder).resolve() / "my project's"
+            project.mkdir()
+            command = './setup.sh --update ' + shlex.quote(str(project))
+            report = dict(ready=False, error='Nothing was changed. Retry ./setup.sh --update. Or run bash setup.sh --update.',
+                          update_command='./setup.sh --update')
+            for outcome in (dict(return_value=report), dict(side_effect=LedgerError(FENCE_MESSAGE))):
+                with self.subTest(outcome=sorted(outcome)):
+                    out = io.StringIO()
+                    with mock.patch.object(cli, '_run_update_takeover', **outcome), \
+                            mock.patch.object(sys, 'argv', ['cli.py', 'learning-update-takeover', '--project-root',
+                                                            str(project), '--state-root', str(Path(folder) / 'state')]), \
+                            contextlib.redirect_stdout(out):
+                        cli.main()
+                    printed = json.loads(out.getvalue())
+                    texts = [value for value in printed.values() if isinstance(value, str) and 'setup.sh' in value]
+                    self.assertTrue(texts, printed)
+                    for text in texts:
+                        self.assertNotRegex(text, r'setup\.sh --update(?! ' + re.escape(shlex.quote(str(project))) + ')')
+                        self.assertIn(command, text)
+
+    @requirements('SUW-3', 'SUW-3c', 'S13H-S9e', why_not_scenario='The status line is built in-process from the on-disk record check.')
+    def test_SUW_3c_the_status_bytecode_line_quotes_the_project(self):
+        import shlex
+        import bytecode_runtime
+        from codex_agents import client_runtime
+        with tempfile.TemporaryDirectory(dir='/tmp') as folder:
+            project = Path(folder).resolve() / "my project's"
+            project.mkdir()
+            with mock.patch.object(bytecode_runtime, 'unproven_recorded', return_value=True):
+                line = client_runtime._bytecode_line(project)
+        command = line.split('Run ', 1)[1].removesuffix('.')
+        self.assertEqual(['./setup.sh', '--update', str(project)], shlex.split(command))

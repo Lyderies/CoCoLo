@@ -632,8 +632,9 @@ def _bytecode_line(project_root):
         recorded = True
     if not recorded:
         return None
+    from .setup_command import update_command
     return ("Setup did not finish proving this project's installed bytecode, so CoCoLo runs it from source. "
-            f"Run ./setup.sh --update {Path(os.path.realpath(project_root))}.")
+            f"Run {update_command(Path(os.path.realpath(project_root)))}.")  # SUW-3c: shell-quoted
 
 
 def _container_attention(report):

@@ -337,6 +337,56 @@ class HostCommandCliTests(unittest.TestCase):
             report,
         )
 
+    @__import__('test_framework').requirements('S13H-S9i', 'S13H-S9e', why_not_scenario='Real protected copy whose cache a failed proof removed; its CLI runs in-process as the rule runs it.')
+    def test_a_copy_whose_cache_a_failed_proof_removed_still_serves_from_source(self) -> None:
+        import bytecode_runtime
+        copy = Path(self.run_cli("install-codex-rule")["runtime_copy"])
+        runtime = copy / ".codex" / "orchestration"
+        self.assertTrue(bytecode_runtime.folder(runtime).is_dir())
+        # Setup recorded the project as unproven, then its proof failed and removed the copy's cache
+        # (install.py verify_bytecode -> bytecode_runtime.remove on the copy).
+        bytecode_runtime.mark_unproven(self.project, self.home)
+        bytecode_runtime.remove(runtime)
+        report = self.run_copy(copy / CLI_RELATIVE, "validate", "--root", str(self.project), expected=1)
+        self.assertIn("package_ready", report)
+        self.assertNotIn("differs from its protected copy", report.get("error", ""))
+        self.assertIsNone(host_commands.runtime_copy_problem(copy, self.project.resolve()))
+        self.assertFalse(os.path.lexists(runtime / bytecode_runtime.FOLDER), "serving never builds a cache")
+        # The copy's own loader finds no cache: it runs from source and imports its CLI.
+        program = ("import importlib.util, pathlib, sys\n"
+                   "root=pathlib.Path(sys.argv[1])\n"
+                   "spec=importlib.util.spec_from_file_location('bc', root / 'bytecode_runtime.py')\n"
+                   "bc=importlib.util.module_from_spec(spec); spec.loader.exec_module(bc)\n"
+                   "reason=bc.activate(root)\n"
+                   "assert reason and 'ignored' in reason, reason\n"
+                   "sys.path.append(str(root)); import cli\n")
+        done = subprocess.run([BASE_PYTHON, *PYTHON_FLAGS, "-c", program, str(runtime)],
+                              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertEqual([], list(copy.rglob("__pycache__")))
+
+    @__import__('test_framework').requirements('S13H-S9j', why_not_scenario='Real protected copy; the compile requests of one protected command are counted in-process.')
+    def test_a_protected_command_verifies_the_copy_without_compiling(self) -> None:
+        import bytecode_runtime
+        copy = Path(self.run_cli("install-codex-rule")["runtime_copy"])
+        requests = []
+        real = bytecode_runtime._compiled_bytes
+
+        def counted(filename, data):
+            requests.append(str(filename))
+            return real(filename, data)
+        with mock.patch.object(bytecode_runtime, "_compiled_bytes", counted):
+            report = self.run_copy(copy / CLI_RELATIVE, "validate", "--root", str(self.project), expected=1)
+        self.assertIn("package_ready", report)
+        self.assertEqual([], requests[:5], f"{len(requests)} fresh compilations during one protected command")
+        # The gate still verifies: a changed persisted pyc refuses the command.
+        victim = next(bytecode_runtime.folder(copy / ".codex" / "orchestration").glob("*.pyc"))
+        victim.chmod(0o600)
+        victim.write_bytes(b"PLANTED")
+        victim.chmod(0o400)
+        refused = self.run_copy(copy / CLI_RELATIVE, "validate", "--root", str(self.project), expected=2)
+        self.assertIn("differs from its protected copy", refused["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

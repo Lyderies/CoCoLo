@@ -483,6 +483,10 @@ def copy_inventory(root, *, recompile=False, allow_missing_interpreter=False, by
     contents = runtime_contents(root) if contents is None else contents
     digest = contents_digest(contents)
     parent = root / FOLDER
+    if not os.path.lexists(parent):
+        # S13H-S9i: no cache at all (a failed proof removed it, or none was built) is a source-only copy (S13H-3);
+        # activate() then runs it from source. A present folder, even a symlink, is checked in full below.
+        return set()
     _read(parent, directory=True)
     if set(os.listdir(parent)) != {digest}:
         raise ValueError('bytecode container has foreign source folders')

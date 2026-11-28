@@ -394,6 +394,53 @@ class WizardExitProofTests(unittest.TestCase):
         self.assertIn('time limit', failure)
         self.assertTrue(os.path.lexists(self.record(project)), 'a timed-out proof keeps the record')
 
+    @requirements('S13H-S9i', 'S13H-S9e', why_not_scenario=REASON)
+    def test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record(self):
+        import io
+        from codex_agents import host_commands as hc
+        installer = self.installer
+        project = Path(self.clean_install())
+        env = {'HOME': str(self.home)}
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(hc, 'account_home', return_value=self.home))
+            stack.enter_context(mock.patch.object(hc, 'temp_roots', return_value=set()))
+            stack.enter_context(mock.patch.dict(os.environ, env))
+            # Setup's commands step made the protected copy from this clone.
+            copy, _ = hc.install_runtime_copy(project, env, clone_root=installer.REPOSITORY_ROOT.parents[1])
+            runtime = copy / '.codex/orchestration'
+            bound = hc.verified_launch_bytecode_digest(copy)
+            cache = installer.bytecode_runtime.folder(runtime)
+            self.records.mark_unproven(project, self.home)
+            victim = next(cache.glob('*.pyc'))
+            victim.chmod(0o600)
+            victim.write_bytes(b'PLANTED')
+            victim.chmod(0o400)
+            with self.assertRaisesRegex(installer.InstallError, 'not proven'):
+                installer.verify_bytecode(project)
+            self.assertFalse(os.path.lexists(runtime / installer.bytecode_runtime.FOLDER), 'the failed proof removed it')
+            self.assertTrue(os.path.lexists(self.record(str(project))))
+            # Until setup runs again the copy serves from source: protected commands and automatic starts accept it.
+            self.assertIsNone(hc.runtime_copy_problem(copy, project))
+            self.assertIsNone(hc.launch_target_problem(copy, project, env, bytecode_digest=bound))
+            # ./setup.sh --update PROJECT prepares the same release first (S13H-U2): it rebuilds the copy's cache.
+            out = io.StringIO()
+            with mock.patch.object(sys, 'argv', ['install.py', 'prepare-bytecode', '--target', str(project), '--apply']), \
+                    contextlib.redirect_stdout(out):
+                code = installer.main()
+            self.assertEqual(0, code, out.getvalue())
+            self.assertTrue(cache.is_dir(), 'the copy cache is rebuilt')
+            self.assertEqual(bound, hc.verified_launch_bytecode_digest(copy))
+            self.assertIsNone(hc.launch_target_problem(copy, project, env, bytecode_digest=bound))
+            # The run's proof passes and clears the record.
+            wizard, screen = self.wizard(update=True)
+
+            def proof(*args, **kwargs):
+                installer.verify_bytecode(project)
+                return 0
+            with mock.patch.object(wizard, 'run', side_effect=proof):
+                self.assertIsNone(wizard.prove_bytecode(str(project)))
+            self.assertFalse(os.path.lexists(self.record(str(project))), 'a passed proof clears the record')
+
 
 class ProofProcessTests(unittest.TestCase):
     """S13H-S9h: the real terminal's command runner bounds a command and never hands it ignored signals."""
