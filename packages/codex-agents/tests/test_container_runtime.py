@@ -27,6 +27,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
 from tests import real_probe
+from test_framework import requirements
 
 from codex_agents import container_runtime as cr
 
@@ -1482,6 +1483,16 @@ class RealPodmanTests(unittest.TestCase):
         networks = json.loads(self.podman("container", "inspect", launched.identity.name).stdout)[0][
             "NetworkSettings"]["Networks"]
         self.assertEqual([internal], list(networks))
+        self.assertEqual("gone", self.runtime.stop(launched.identity.name, grace_seconds=1).outcome)
+
+    @requirements("S20-3b", why_not_scenario="A real container in the existing podman machine; no CoCoLo service or CLI boundary is involved.")
+    def test_real_init_start_passes_under_the_bundled_profile(self):
+        """S20-3b: --init (catatonit) needs signalfd; with the bundled profile the start checks pass and init is running."""
+        launched = self.launch(self.spec("run:init", ("python3", "-c", "import time; time.sleep(5)")))
+        self.assertTrue(launched.ok, launched)
+        inspected = json.loads(self.podman("container", "inspect", launched.identity.name).stdout)[0]
+        self.assertIs(True, inspected["HostConfig"]["Init"])
+        self.assertTrue(inspected["State"]["Running"])
         self.assertEqual("gone", self.runtime.stop(launched.identity.name, grace_seconds=1).outcome)
 
     def test_real_double_fork_survivor_ends_with_the_container(self):

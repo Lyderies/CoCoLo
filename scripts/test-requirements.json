@@ -5802,6 +5802,14 @@
   "source": "tests/requirements/s20.json#S20-3a",
   "statement": "Read back HostConfig.Init as true before releasing a child gate or accepting a proxy."
  },
+ "S20-3b": {
+  "checks": [
+   "codex:tests.test_container_runtime.RealPodmanTests.test_real_init_start_passes_under_the_bundled_profile",
+   "codex:tests.test_s20_security.SecurityTests.test_bundled_profile_allows_the_signalfd_calls_podman_init_needs"
+  ],
+  "source": "tests/requirements/s20.json#S20-3b",
+  "statement": "The bundled interim child seccomp profile (S20 Choice 6) allows exactly signalfd and signalfd4 beyond its earlier set, because podman --init (catatonit) needs signalfd and exits 1 without it; both are in the common default profiles. An --init real start passes under the bundled profile."
+ },
  "S20-4": {
   "checks": [
    "codex:tests.test_s20_image.ImageTests.test_launcher_provider_route_uses_adapter_and_owned_login",
@@ -6500,7 +6508,8 @@
    "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_loader_turns_recursion_error_into_plain_warning",
    "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_and_initial_status",
    "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
-   "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_typed_bounds_and_no_import_io"
+   "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_typed_bounds_and_no_import_io",
+   "codex:tests.test_s20_security.SecurityTests.test_deeply_nested_tmpfs_probe_output_is_refused_plainly"
   ],
   "source": "tests/requirements/s9.json#S9-HM4-4",
   "statement": "Reload configurable warning thresholds and show the effective defaults or changed values in status."

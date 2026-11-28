@@ -143,3 +143,12 @@ Login locks sit outside mounted logins; durable busy markers survive service dea
 only be cleared after primary/owner OS proof that its old container is gone; automatic recovery wiring is still S26
 work. Provider commands remain read-only through the installed adapters. S19b's resolver remains the machine authority. `ContainerProviderAdapter` declares the optional contained-command interface without changing the base host-adapter contract.
 S26 owns live network/gate integration and enabling containers after owner acceptance.
+
+## 0.8.76 (decision 515, S20-3a/S20-3b)
+
+The bundled interim profile (Choice 6) gained exactly `signalfd` and `signalfd4` (allow), because podman --init
+(catatonit) exits 1 "failed to create signalfd" without them. BUNDLED_SECCOMP_SHA256 follows the file
+(22047ee9...), with the review-source note beside it in container_runtime.py. Tests: `test_bundled_profile_allows_the_signalfd_calls_podman_init_needs`
+(test_s20_security) and `test_real_init_start_passes_under_the_bundled_profile` (RealPodmanTests). S9-HM4-4: the S20 tmpfs probe
+read-back now treats RecursionError as unreadable output (`test_deeply_nested_tmpfs_probe_output_is_refused_plainly`).
+No existing assertion changed.
