@@ -4126,7 +4126,14 @@ class ProjectHistory:
         # The original result lane has no repair operation: one immutable actual
         # return is admitted, including its invalid-result fence. A caller cannot
         # smuggle a legacy repair or substitute its own body/observations here.
+        from .evaluation import project_evaluation_binding
+        from .learning_engine import runtime_fixture_digest
+        from .contracts import routing_task_slice
+        evaluation = project_evaluation_binding(
+            self, assignment['assignment_id'], configuration,
+            fixture_digest=runtime_fixture_digest(self._result_key, task), task_slice=routing_task_slice(task))
         event, outcome, _ = build_host_result_records(
+            **evaluation,
             assignment=assignment, task=task, result=checked_result, observation=observation,
             host_evidence={"run_id": binding.run_id, "coverage": "lifecycle_partial",
                            "usage": self._workflow_client_usage(usage_entry),

@@ -44,7 +44,7 @@ HISTORY_OPERATIONS = frozenset({
     "history.issue_qa_checks",
     "history.commit_qa", "history.qa_details", "history.open_scope", "history.worker_input",
     "history.learning_cycle", "history.learning_report", "history.routing_evidence",
-    "history.learning_feedback", "history.learning_review_case", "history.orchestration_report",
+    "history.learning_feedback", "history.learning_review_case", "history.learning_evaluation", "history.orchestration_report",
     "history.capacity_report", "history.holds_report",
     # T7 S2 (L14.1): this project's orchestrations by state, for learning-status (the store holds them, not the ledger).
     "history.orchestration_counts",
@@ -57,7 +57,7 @@ HISTORY_OPERATIONS = frozenset({
     "history.stored_route",
 })
 # Replies that may carry more than the ordinary metadata reply.
-LARGE_REPLY_OPERATIONS = frozenset({"history.read_record", "history.qa_details", "history.worker_input",
+LARGE_REPLY_OPERATIONS = frozenset({"history.learning_evaluation", "history.read_record", "history.qa_details", "history.worker_input",
                                     "history.orchestration_report",
                                     "history.learning_report", "history.stored_route"})
 LEARNING_CYCLE_STATES = frozenset({"pending", "ready", "failed"})
@@ -167,6 +167,13 @@ def _validate_request(request: HistoryRequest) -> None:
         if (not _closed(payload, {'orchestration_id'}) or type(payload['orchestration_id']) is not str
                 or re.fullmatch(r'orc:[0-9a-f]{64}', payload['orchestration_id']) is None
                 or request.request_id != payload['orchestration_id']):
+            raise HistoryError('history_invalid_request')
+    elif operation == 'history.learning_evaluation':
+        from .evaluation import validate_project_evaluation
+        if not _closed(payload, {'action', 'arguments'}):
+            raise HistoryError('history_invalid_request')
+        validate_project_evaluation(payload['action'], payload['arguments'])
+        if request.request_id != hashlib.sha256(canonical_json(payload)).hexdigest():
             raise HistoryError('history_invalid_request')
     elif operation == 'history.learning_feedback':
         if (not _closed(payload, {'record', 'signature_b64'}) or type(payload['record']) is not dict
@@ -414,6 +421,19 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
         if (type(result) is not dict or result.get('orchestration_id') != request.payload['orchestration_id']
                 or type(result.get('runs')) is not dict or type(result.get('qa')) is not dict
                 or type(result.get('usage')) is not dict or type(result.get('checkpoints')) is not list):
+            raise HistoryError('history_invalid_response')
+    elif operation == 'history.learning_evaluation':
+        if (not _closed(result, {'stored', 'record'}) or type(result['stored']) is not bool
+                or type(result['record']) is not dict):
+            raise HistoryError('history_invalid_response')
+        from .learning_contracts import validate_learning_record
+        try:
+            record = validate_learning_record(result['record'])
+        except (ContractError, ValueError, TypeError):
+            raise HistoryError('history_invalid_response') from None
+        expected = {'evaluate': 'promotion', 'assignment': 'evaluation_assignment', 'trial': 'evaluation_trial',
+                    'review': 'evidence_review', 'comparison': 'comparison'}
+        if record['record_type'] != expected[request.payload['action']]:
             raise HistoryError('history_invalid_response')
     elif operation in {'history.learning_feedback', 'history.learning_review_case'}:
         from .project_learning_owner import OWNER_REASONS
@@ -708,6 +728,10 @@ class HistoryClient:
     def orchestration_report(self, orchestration_id: str) -> dict:
         """Content-free statistics for one orchestration this project's service ran."""
         return self._call('history.orchestration_report', orchestration_id, {'orchestration_id': orchestration_id})
+
+    def learning_evaluation(self, action: str, arguments: dict) -> dict:
+        payload = {'action': action, 'arguments': arguments}
+        return self._call('history.learning_evaluation', hashlib.sha256(canonical_json(payload)).hexdigest(), payload)
 
     def learning_feedback(self, record: dict, signature: bytes) -> dict:
         """Store the owner's signed feedback on one run; the service has the signature checked."""

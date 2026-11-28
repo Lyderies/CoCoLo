@@ -2,6 +2,18 @@
  "note": "Every count-based limit in the runtime: file::function -> checks, how what it counts ends, and its past-the-limit test. Maintained by hand; see test_lifetime_cap_guard.py.",
  "schema": 1,
  "sites": {
+  "evaluation.py::project_evaluation_binding": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "At most two matching assignments per active corpus source; ordinary host results read no learning snapshot. Matches are discarded on return or conflict.",
+   "test": "test_live_result_binding_requires_exact_assigned_configuration_and_fixture"
+  },
+  "evaluation.py::_project_evaluation_rows": {
+   "checks": 2,
+   "kind": "read_only",
+   "ends": "Per-request bounded snapshot of activated import and live project evidence; discarded after derivation. Refuses rather than truncates.",
+   "test": "test_snapshot_capacity_refuses_without_writes_and_releases_after_request"
+  },
   "account_api.py::__init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",

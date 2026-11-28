@@ -73,7 +73,7 @@ MAX_SOCKET_PATH_BYTES = 100  # Below the smallest supported sun_path, including 
 _KINDS = ('control', 'project', 'driver')
 # What the owner's terminal label may ask of a project's service.
 OWNER_HISTORY_OPERATIONS = frozenset({'history.learning_cycle', 'history.learning_report',
-                                      'history.learning_feedback', 'history.learning_review_case',
+                                      'history.learning_feedback', 'history.learning_review_case', 'history.learning_evaluation',
                                       'history.orchestration_report', 'history.capacity_report', 'history.holds_report',
                                       'history.orchestration_counts', 'history.run_usage',
                                       'history.takeover_report'})
@@ -607,6 +607,7 @@ class ProjectServiceHost:
                                         frozenset({'history.admit_host_result', 'history.read_record'}),
                                         host_result_context=original)
         if request.operation in {'history.learning_cycle', 'history.learning_report', 'history.learning_review_case',
+                                 'history.learning_evaluation',
                                  'history.orchestration_report', 'history.capacity_report', 'history.holds_report',
                                  'history.orchestration_counts', 'history.run_usage',
                                  'history.takeover_report'}:

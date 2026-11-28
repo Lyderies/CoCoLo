@@ -402,6 +402,16 @@ class HistoryService:
 
                 entry = self._store.record_host_open(expected, open_request, proof, **captured, before_commit=authorize_open)
                 result = {'record': parse_bounded_json(entry.content), 'metadata': _metadata(entry)}
+            elif request.operation == 'history.learning_evaluation':
+                from pathlib import Path
+                from .evaluation import project_evaluation
+                from .learning_adapters import load_client_capabilities
+                from .routing import load_policy
+                config = Path(__file__).resolve().parent.parent / 'config'
+                result = project_evaluation(
+                    self._history(), request.payload['action'], request.payload['arguments'],
+                    clients=load_client_capabilities(config / 'learning-clients.json'),
+                    policy=load_policy(config / 'routing-policy.json'), now_ms=self._clock())
             elif request.operation in {'history.learning_feedback', 'history.learning_review_case'}:
                 from .project_learning_owner import OwnerRecordRefused, record_feedback, review_case
                 self._history()

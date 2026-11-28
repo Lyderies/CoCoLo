@@ -1,0 +1,44 @@
+..FF.
+======================================================================
+FAIL: test_provider_observation_and_billing_attestation_commands (tests.test_learning_cli_records.LearningCliTests.test_provider_observation_and_billing_attestation_commands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli_records.py", line 204, in test_provider_observation_and_billing_attestation_commands
+    with self._account_services():
+         ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py", line 141, in __enter__
+    return next(self.gen)
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 511, in _account_services
+    self.assertEqual([], failures)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["CollectorError('collector endpoint could not be created')"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"CollectorError('collector endpoint could not be created')"
+
+- []
++ ["CollectorError('collector endpoint could not be created')"]
+
+======================================================================
+FAIL: test_trusted_host_lifecycle_opens_and_records_exact_assignment (tests.test_learning_cli_records.LearningCliTests.test_trusted_host_lifecycle_opens_and_records_exact_assignment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli_records.py", line 233, in test_trusted_host_lifecycle_opens_and_records_exact_assignment
+    orchestration = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-155e34a5f6fd31c1467f267c531b3b14"
+}
+
+
+----------------------------------------------------------------------
+Ran 5 tests in 20.747s
+
+FAILED (failures=2)

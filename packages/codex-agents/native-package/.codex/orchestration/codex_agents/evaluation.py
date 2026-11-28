@@ -122,3 +122,361 @@ def evaluate(records: list[dict[str, Any]], policy: dict[str, Any]) -> dict[str,
             "candidates": candidate_results,
         }
     return {"ready": ready, "families": families, "record_count": len(records)}
+
+
+# P1 owner operations. These are called only by the project's persistence owner;
+# no client-supplied record is admitted and no provider is launched here.
+EVALUATION_ARGUMENTS = {
+    'evaluate': {'candidate_digest', 'comparison_digest', 'observed_at_ms'},
+    'assignment': {'candidate_digest', 'case_ids', 'client_version', 'observed_at_ms'},
+    'trial': {'evaluation_assignment_digest', 'trial_id', 'outcome_digest'},
+    'review': {'subject_digests'},
+    'comparison': {'evaluation_assignment_digest', 'independent_review_digest',
+                   'grader_calibration_digest', 'subjective_grading_required'},
+}
+
+
+def validate_project_evaluation(action, arguments):
+    """Closed reference-only requests, shared by the owner and wire decoder."""
+    from .history_contracts import HistoryError, _DIGEST, _ID, matches, valid_integer
+
+    if type(action) is not str or action not in EVALUATION_ARGUMENTS or type(arguments) is not dict:
+        raise HistoryError('history_invalid_request')
+    if set(arguments) != EVALUATION_ARGUMENTS[action]:
+        raise HistoryError('history_invalid_request')
+    for name, value in arguments.items():
+        if name in {'case_ids', 'subject_digests'}:
+            pattern = _ID if name == 'case_ids' else _DIGEST
+            good = type(value) is list and bool(value) and all(matches(item, pattern) for item in value)
+            good = good and len(value) == len(set(value))
+        elif name == 'client_version':
+            good = type(value) is str and 0 < len(value) <= 128
+        elif name == 'observed_at_ms':
+            good = valid_integer(value)
+        elif name == 'subjective_grading_required':
+            good = type(value) is bool
+        elif name == 'trial_id':
+            good = matches(value, _ID)
+        else:
+            good = (name == 'grader_calibration_digest' and value is None) or matches(value, _DIGEST)
+        if not good:
+            raise HistoryError('history_invalid_request')
+
+
+def _project_evaluation_rows(history):
+    """A bounded, ordered union of the activated import and this project's live rows.
+
+    Sequence tuples preserve cutover order even when both stores start at 1.
+    Inactive/staged imports never supply evidence. Duplicate identities must
+    have exactly the same bytes and source.
+    """
+    from .history_contracts import HistoryError
+    from .learning_contracts import MAX_RECORD_BYTES, content_digest, parse_bounded_json
+    from .learning_cycle_core import MAX_CASES, MAX_OUTCOMES, MAX_SNAPSHOT_BYTES
+    from .project_learning_activation import activation
+
+    kinds = ('candidate', 'evaluation_case', 'evaluation_assignment', 'evaluation_trial',
+             'outcome', 'feedback', 'evidence_review', 'qa_evidence', 'grader_calibration', 'promotion', 'comparison')
+    cutover = activation(history)
+    imported = None if cutover is None else cutover['import_id']
+    entries, used = {}, 0
+    for origin, table, scope, params in (
+            (0, 'project_learning_records', ' AND import_id=?', (imported,)),
+            (1, 'records', '', ())):
+        if origin == 0 and imported is None:
+            continue
+        for kind in kinds:
+            limit = MAX_OUTCOMES if kind == 'outcome' else MAX_CASES
+            cursor = history._connection.execute(
+                f'SELECT record_id,content,content_digest,source,source_sequence FROM {table} '
+                'WHERE project_id=?' + scope + ' AND record_type=? ORDER BY source_sequence LIMIT ?',
+                (history.project_id, *params, kind, limit + 1))
+            try:
+                count = 0
+                for identity, raw, digest, source, sequence in cursor:
+                    count += 1
+                    used += len(raw)
+                    if count > limit or used > MAX_SNAPSHOT_BYTES:
+                        raise HistoryError('history_learning_capacity')
+                    record = parse_bounded_json(history._stored_blob(raw, maximum=MAX_RECORD_BYTES))
+                    if (record.get('record_id') != identity or record.get('record_type') != kind
+                            or content_digest(record) != digest):
+                        raise HistoryError('history_incompatible')
+                    entry = (record, digest, source, (origin, sequence))
+                    previous = entries.get(identity)
+                    if previous is not None:
+                        if previous[:3] != entry[:3]:
+                            raise HistoryError('history_conflict')
+                        continue
+                    entries[identity] = entry
+            finally:
+                cursor.close()
+    return entries
+
+
+def project_evaluation(history, action, arguments, *, clients, now_ms, policy=None):
+    """Derive and commit one P1 result from this project's durable evidence.
+
+    The owner thread holds the store throughout validation and append. Imported
+    evidence is read where it was activated; results always enter live records.
+    The shared ledger's moved-project refusal remains authoritative there.
+    """
+    from .contracts import ContractError
+    from .history_contracts import HistoryError
+    from .learning_contracts import canonical_json, content_digest, validate_learning_record
+    from .learning_engine import (
+        build_evaluation_trial, candidate_matches_outcome, compare_candidate,
+        create_evaluation_assignment, validate_runtime_candidate,
+    )
+
+    history._require_owner()
+    validate_project_evaluation(action, arguments)
+    rows = _project_evaluation_rows(history)
+
+    def refuse():
+        raise HistoryError('history_conflict')
+
+    def kind(name):
+        return [entry for entry in rows.values() if entry[0]['record_type'] == name]
+
+    def one(name, digest=None, identity=None):
+        found = [entry for entry in kind(name) if
+                 (identity is None or entry[0]['record_id'] == identity) and
+                 (digest is None or entry[1] == digest)]
+        if len(found) != 1:
+            refuse()
+        return found[0]
+
+    invalidated = {entry[0]['run_id'] for entry in kind('feedback')
+                   if entry[0]['label'] in {'rejected', 'corrected'}}
+
+    def candidate_for(digest):
+        found = [entry for entry in kind('candidate') if entry[0]['candidate_digest'] == digest]
+        if len(found) != 1:
+            refuse()
+        record = found[0][0]
+        if any(entry[0]['run_id'] in invalidated for entry in kind('outcome')
+               if entry[1] in record['evidence_digests']):
+            refuse()
+        return found[0]
+
+    def assignment_for(digest):
+        assigned = one('evaluation_assignment', digest)[0]
+        candidate = candidate_for(assigned['candidate_digest'])[0]
+        capability = clients.get(assigned['client_version'])
+        if capability is None or content_digest(capability) != assigned['client_digest']:
+            refuse()
+        return assigned, candidate, capability
+
+    def has_attestation(identity):
+        from .project_learning_activation import activation
+        if history._connection.execute(
+                'SELECT 1 FROM project_owner_attestations WHERE project_id=? AND subject_record_id=?',
+                (history.project_id, identity)).fetchone() is not None:
+            return True
+        cutover = activation(history)
+        return (cutover is not None and cutover['import_id'] is not None and
+                history._connection.execute(
+                    'SELECT 1 FROM project_learning_attestations WHERE project_id=? AND import_id=? '
+                    'AND subject_record_id=?', (history.project_id, cutover['import_id'], identity)).fetchone() is not None)
+
+    def trial_for(assigned, planned, outcome):
+        case = one('evaluation_case', identity=planned['case_id'])[0]
+        if outcome['run_id'] in invalidated:
+            refuse()
+        return build_evaluation_trial(case=case, outcome=outcome, assignment=assigned,
+                                      trial_id=planned['trial_id'])
+
+    try:
+        source = 'evaluator'
+        if action == 'assignment':
+            candidate, _, _, sequence = candidate_for(arguments['candidate_digest'])
+            if policy is not None:
+                validate_runtime_candidate(candidate, policy)
+            cases = [one('evaluation_case', identity=identifier) for identifier in arguments['case_ids']]
+            from .learning_engine import deduplicate_cases
+            if (any(entry[3] >= sequence or entry[0]['corpus_state'] not in {'promotion_holdout', 'canary'}
+                    or not entry[0]['frozen'] or not entry[0]['reviewed']
+                    or entry[0]['task_slice'] != candidate['task_slice'] for entry in cases)
+                    or len({entry[0]['corpus_state'] for entry in cases}) != 1
+                    or any(deduplicate_cases([entry[0] for entry in cases]).values())):
+                refuse()
+            if any(entry[0]['run_id'] in invalidated for entry in kind('outcome')
+                   if entry[0]['record_id'] in {case[0]['source_outcome_id'] for case in cases}):
+                refuse()
+            capability = clients.get(arguments['client_version'])
+            if (capability is None or capability.get('app_server_coverage') != 'end_to_end_complete'
+                    or capability.get('child_usage') is not True or capability.get('ordering_proven') is not True
+                    or any(change['path_code'] != 'routing.model_effort'
+                                         for change in candidate['change_manifest'])):
+                refuse()
+            record = create_evaluation_assignment(
+                candidate=candidate, cases=[entry[0] for entry in cases],
+                client_version=arguments['client_version'], client_capability=capability,
+                observed_at_ms=arguments['observed_at_ms'])
+        elif action == 'trial':
+            assigned, candidate, _ = assignment_for(arguments['evaluation_assignment_digest'])
+            planned = [plan for plan in assigned['trial_plan'] if plan['trial_id'] == arguments['trial_id']]
+            outcome, _, provenance, _ = one('outcome', arguments['outcome_digest'])
+            if len(planned) != 1 or provenance not in {'evaluator', 'verifier'}:
+                refuse()
+            if not candidate_matches_outcome(candidate, planned[0]['cohort'], outcome):
+                refuse()
+            record = trial_for(assigned, planned[0], outcome)
+            if any(entry[0]['evaluation_assignment_digest'] == arguments['evaluation_assignment_digest']
+                   and entry[0]['trial_id'] == record['trial_id'] and entry[0] != record
+                   for entry in kind('evaluation_trial')):
+                refuse()
+        elif action == 'review':
+            for digest in arguments['subject_digests']:
+                subjects = [entry for entry in rows.values() if entry[1] == digest
+                            and entry[0]['record_type'] in {'evaluation_trial', 'outcome'}]
+                if len(subjects) != 1:
+                    refuse()
+                outcome = subjects[0][0]
+                if outcome['record_type'] == 'evaluation_trial':
+                    outcome = one('outcome', outcome['outcome_digest'])[0]
+                if outcome['run_id'] in invalidated:
+                    refuse()
+                attested = [entry for entry in kind('qa_evidence')
+                            if entry[1] in outcome['evidence_digests'] and has_attestation(entry[0]['record_id'])]
+                operational = history._connection.execute(
+                    'SELECT 1 FROM project_operational_qa WHERE project_id=? AND outcome_digest=?',
+                    (history.project_id, content_digest(outcome))).fetchone()
+                if len(attested) != 1 and operational is None:
+                    refuse()
+            material = dict(schema_version=1, record_type='evidence_review',
+                            subject_digests=sorted(arguments['subject_digests']), accepted=True, observed_at_ms=now_ms)
+            record = {**material, 'record_id': 'evidence_review:' + content_digest(material)}
+            source = 'verifier'
+        elif action == 'evaluate':
+            from .learning_engine import CandidateLifecycle
+            candidate = candidate_for(arguments['candidate_digest'])[0]
+            comparison = one('comparison', arguments['comparison_digest'])[0]
+            promotions = [entry[0] for entry in sorted(kind('promotion'), key=lambda entry: entry[3])
+                          if entry[0]['candidate_digest'] == candidate['candidate_digest']]
+            repeated = [record for record in promotions
+                        if record['action'] in {'evaluated', 'rejected'}
+                        and record['evidence_digest'] == arguments['comparison_digest']
+                        and record['observed_at_ms'] == arguments['observed_at_ms']]
+            if repeated:
+                return {'stored': False, 'record': repeated[0]}
+            # This transition consumes no grant; the authority is unused. Later
+            # promotion/canary operations remain separate owner operations (P2).
+            lifecycle = CandidateLifecycle.restore(
+                candidate=candidate, champion_digest=candidate['base_digest'],
+                project_id=history.project_id, authority=None, digest_key=history._result_key,
+                promotions=promotions)
+            record = lifecycle.mark_evaluated(comparison, evidence_digest=arguments['comparison_digest'],
+                                              now_ms=arguments['observed_at_ms'])
+            source = 'lifecycle'
+        else:
+            assigned, candidate, capability = assignment_for(arguments['evaluation_assignment_digest'])
+            trials = [entry for entry in kind('evaluation_trial')
+                      if entry[0]['evaluation_assignment_digest'] == arguments['evaluation_assignment_digest']]
+            plans = {plan['trial_id']: plan for plan in assigned['trial_plan']}
+            if (sorted(entry[0]['trial_id'] for entry in trials) != sorted(plans)
+                    or [one('evaluation_case', identity=identifier)[1] for identifier in assigned['case_ids']]
+                    != assigned['case_digests']):
+                refuse()
+            review, _, provenance, sequence = one('evidence_review', arguments['independent_review_digest'])
+            if (provenance != 'verifier' or not review['accepted'] or
+                    review['subject_digests'] != sorted(entry[1] for entry in trials) or
+                    any(entry[3] >= sequence for entry in trials)):
+                refuse()
+            for trial, _, _, _ in trials:
+                outcome = one('outcome', trial['outcome_digest'])[0]
+                if (not candidate_matches_outcome(candidate, trial['cohort'], outcome) or
+                        trial != trial_for(assigned, plans[trial['trial_id']], outcome)):
+                    refuse()
+            configurations = {'champion': set(), 'candidate': set()}
+            unchanged = set(candidate['champion_configuration']) - {'model', 'effort'}
+            normalized = set()
+            for trial, _, _, _ in trials:
+                outcome = one('outcome', trial['outcome_digest'])[0]
+                configurations[trial['cohort']].add(outcome['configuration_digest'])
+                normalized.add(content_digest({key: outcome[key] for key in sorted(unchanged)}))
+            if len(normalized) != 1 or any(len(values) != 1 for values in configurations.values()):
+                refuse()
+            calibration = None
+            if arguments['grader_calibration_digest'] is not None:
+                calibration, _, provenance, _ = one('grader_calibration', arguments['grader_calibration_digest'])
+                if (provenance != 'owner' or calibration['ready'] is not True
+                        or not has_attestation(calibration['record_id'])):
+                    refuse()
+            record = compare_candidate(
+                candidate=candidate, trials=[entry[0] for entry in trials],
+                cases=[one('evaluation_case', identity=identifier)[0] for identifier in assigned['case_ids']],
+                client_version=assigned['client_version'], client_capability=capability,
+                independent_review_digest=arguments['independent_review_digest'],
+                evaluation_assignment_digest=arguments['evaluation_assignment_digest'],
+                grader_calibration=calibration, subjective_grading_required=arguments['subjective_grading_required'])
+        record = validate_learning_record(record)
+        raw = canonical_json(record)
+        existing = rows.get(record['record_id'])
+        if existing is not None:
+            if existing[:3] != (record, content_digest(record), source):
+                refuse()
+            return {'stored': False, 'record': record}
+        with history._transaction():
+            history._append_locked({**record, 'observed_at_ms': record.get('observed_at_ms', now_ms)}, raw, source, now_ms)
+        return {'stored': True, 'record': record}
+    except (ContractError, KeyError, TypeError, ValueError):
+        raise HistoryError('history_invalid_input') from None
+
+
+def project_evaluation_binding(history, assignment_id, configuration, *, fixture_digest, task_slice):
+    """Bind an original project result to its already durable evaluation plan.
+
+    Ordinary results need only a bounded match lookup, not a learning snapshot.
+    The caller supplies the task digest and configuration from original custody,
+    never from a client-side evaluation label. This is the project equivalent of
+    the legacy host-result owner's evaluation binding.
+    """
+    from .history_contracts import HistoryError
+    from .learning_contracts import MAX_RECORD_BYTES, parse_bounded_json
+    from .project_learning_activation import activation
+
+    history._require_owner()
+    cutover = activation(history)
+    imported = None if cutover is None else cutover['import_id']
+    assignments = {}
+    for table, scope, params in (
+            ('records', '', ()), ('project_learning_records', ' AND import_id=?', (imported,))):
+        if table == 'project_learning_records' and imported is None:
+            continue
+        matches = history._connection.execute(
+            f'SELECT content FROM {table} WHERE project_id=?' + scope +
+            " AND record_type='evaluation_assignment' AND EXISTS("
+            "SELECT 1 FROM json_each(CAST(content AS TEXT),'$.trial_plan') "
+            "WHERE json_extract(value,'$.trial_id')=?) LIMIT ?",
+            (history.project_id, *params, assignment_id, 2)).fetchall()
+        for (raw,) in matches:
+            record = parse_bounded_json(history._stored_blob(raw, maximum=MAX_RECORD_BYTES))
+            previous = assignments.setdefault(record['record_id'], record)
+            if previous != record:
+                raise HistoryError('history_conflict')
+    if not assignments:
+        return {'evaluation_candidate_digest': None, 'evaluation_case_digest': None}
+    if len(assignments) != 1:
+        raise HistoryError('history_conflict')
+    assigned = next(iter(assignments.values()))
+    plans = [plan for plan in assigned['trial_plan'] if plan['trial_id'] == assignment_id]
+    if len(plans) != 1:
+        raise HistoryError('history_conflict')
+    plan = plans[0]
+    rows = _project_evaluation_rows(history)
+    candidates = [entry[0] for entry in rows.values() if entry[0]['record_type'] == 'candidate'
+                  and entry[0]['candidate_digest'] == assigned['candidate_digest']]
+    case = rows.get(plan['case_id'])
+    if len(candidates) != 1 or case is None or case[0]['record_type'] != 'evaluation_case':
+        raise HistoryError('history_conflict')
+    candidate = candidates[0]
+    expected = candidate['candidate_configuration' if plan['cohort'] == 'candidate' else 'champion_configuration']
+    reference = candidate['candidate_digest' if plan['cohort'] == 'candidate' else 'base_digest']
+    if (configuration != expected or configuration['client_digest'] != assigned['client_digest']
+            or plan['configuration_digest'] != reference or case[0]['fixture_digest'] != fixture_digest
+            or case[0]['task_slice'] != task_slice or assigned['task_slice'] != task_slice
+            or dict(zip(assigned['case_ids'], assigned['case_digests'])).get(plan['case_id']) != case[1]):
+        raise HistoryError('history_conflict')
+    return {'evaluation_candidate_digest': reference, 'evaluation_case_digest': case[1]}
