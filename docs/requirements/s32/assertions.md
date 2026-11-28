@@ -56,3 +56,12 @@ remain unchanged. Socket-specific cases remain deferred, never counted as passes
   their own allow-list {rev-parse, worktree, status, log, diff}). The builder's permission check refused editing an
   existing assertion on an agent's decision; it needs the owner's approval or the primary's own edit. Until then the
   test stays red with {worktree, status, log, diff} beyond the four commands.
+
+## Decision 678, builder's own new test
+
+- `packages/codex-agents/tests/test_s32_runner_git.py`
+  `test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment` (added by the P6 fix step for
+  decision 669, never accepted): old `{'rev-parse', 'worktree', 'status', 'log', 'diff'}` -> new
+  `{'rev-parse', 'ls-tree', 'ls-files', 'cat-file', 'rev-list'}`. Reason: decision 676 removed the porcelain reads
+  (plumbing-only change view). Its executable, options and environment checks are unchanged. Red before (the old
+  set), green after. test_git_plumbing stays unchanged (owner question 670).
