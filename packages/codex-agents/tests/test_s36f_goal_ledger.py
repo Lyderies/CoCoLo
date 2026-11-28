@@ -1,0 +1,296 @@
+"""S36f G5 probes: the goal loop's ledger copy end to end (runner outbox rows -> ledger ingestion), the stale-collector
+rules, and the additive record vocabulary. The requirement tests themselves (GL-20, GL-21) stay in test_goal_ledger and
+test_orch_16_goal; these probes cover what those two do not: that every row the runner queues is a record the real
+ledger accepts, that a lost acknowledgement stores once, that a bad row cannot hold the rest, and that the new types
+survive a backup and expire with the learning window."""
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from tests.support import TEMP_ROOT, ORCHESTRATION_ROOT
+from tests.goal_support import GoalBase, step
+from test_framework import requirements
+
+from codex_agents.learning_contracts import PRODUCER_AUTHORITY, RECORD_TYPES, ContractError, validate_learning_record
+from codex_agents.learning_store import LearningLedger, LearningState, LedgerError, authorize_collector_runtime
+from codex_agents.collector_contracts import LEDGER_SCHEMA_VERSION
+
+DAY_MS = 86_400_000
+OLD_TYPES = ("event", "outcome", "feedback", "promotion", "verification_binding", "event_summary", "retention_summary")
+
+
+class RealLedgerWriter:
+    """What the collector's client op will be: the engine's `ledger.write` answered by the ledger's ingestion entry."""
+
+    def __init__(self, ledger, project, clock):
+        self.ledger, self.project, self.clock = ledger, project, clock
+        self.lose_acknowledgements = 0
+
+    def write(self, record):
+        receipt = self.ledger.ingest_goal_record(self.project, record, now_ms=int(self.clock() * 1000))
+        if self.lose_acknowledgements:
+            self.lose_acknowledgements -= 1
+            raise ConnectionError("acknowledgement lost")
+        return receipt
+
+
+class LedgerBase(GoalBase):
+    def setUp(self):
+        super().setUp()
+        temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        self.addCleanup(temporary.cleanup)
+        base = Path(temporary.name)
+        (base / "project").mkdir()
+        self.state = LearningState(base / "state")
+        authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+        self.real = LearningLedger(self.state)
+        self.addCleanup(self.real.close)
+        self.pid = self.real.register_project(base / "project", now_ms=1)
+
+    def rows(self, sql, *args):
+        return [tuple(r) for r in self.real._connection.execute(sql, args).fetchall()]
+
+    def real_engine(self):
+        self.prepare_goal()
+        self.writer = RealLedgerWriter(self.real, self.pid, self.clock)
+        self.ledger = self.writer
+        self.engine = self.make_engine(ledger=self.writer)
+        return self.engine
+
+    def stored_content(self, record_id):
+        import json
+        return json.loads(bytes(self.rows("SELECT content FROM records WHERE record_id=?", record_id)[0][0]))
+
+    def outbox(self):
+        return self.store._snapshot()["ledger-outbox"]
+
+
+class RunnerRowsReachTheLedger(LedgerBase):
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_every_queued_row_is_a_valid_record_and_lands_with_links(self):
+        engine = self.real_engine()
+        goal = self.store.create("Ship the thing\nwith a second line", [step("A"), step("B", {"text": "merged", "kind": "record"})],
+                                 ask_list=self.ask_list, origin="owner", draft=True)
+        self.store.approve(goal["id"])                                   # goal: running
+        qid = engine.ask("install", "Install now?", "S-1")
+        self.store.answer(qid, "Yes, install", by="owner")               # goal_decision
+        self.queue("S-1", "code")
+        self.store.set_step_state("S-2", "RUNNING")
+        engine.record_evidence("C-1", "test_green", "abc1234", source="U-1")
+        engine.record_evidence("C-2", "merge", "x" * 500 + "\n" + "tail")  # clipped, one line
+        self.assertEqual(2, len(self.outbox()))                          # evidence alone queues no copy: only the goal and the decision
+        engine.iterate()                                                 # both steps reach DONE, with their evidence copies
+        self.assertEqual(["DONE", "DONE"], [s["state"] for s in self.data()["steps"]])
+        self.assertEqual([], self.outbox())
+        kinds = sorted(r[0] for r in self.rows("SELECT record_type FROM records WHERE project_id=?", self.pid))
+        self.assertEqual(["goal", "goal_decision", "goal_evidence", "goal_evidence"], kinds)
+        self.launcher.finish("U-1")
+        engine.iterate()
+        self.store.finish("stopped")
+        engine.iterate()
+        states = sorted(r[0] for r in self.rows(
+            "SELECT json_extract(CAST(content AS TEXT),'$.state') FROM records WHERE record_type='goal'"))
+        self.assertEqual(["running", "stopped"], states)
+        links = {(r[2]) for r in self.rows("SELECT from_record_id,to_record_id,relation FROM record_links "
+                                           "WHERE project_id=?", self.pid)}
+        self.assertEqual({"evidence", "decision"}, links)
+        ref = self.rows("SELECT json_extract(CAST(content AS TEXT),'$.ref') FROM records "
+                        "WHERE record_type='goal_evidence' AND json_extract(CAST(content AS TEXT),'$.check_id')='C-2'")
+        self.assertEqual(80, len(ref[0][0]))
+        summary = self.rows("SELECT json_extract(CAST(content AS TEXT),'$.summary') FROM records "
+                            "WHERE record_type='goal' LIMIT 1")[0][0]
+        self.assertNotIn("\n", summary)
+
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_the_copy_is_queued_only_at_done_and_the_queued_rows_validate(self):
+        engine = self.real_engine()
+        self.new_goal(step("A", {"text": "t", "kind": "check", "command": "cmd"}))
+        self.queue("S-1", "code")
+        engine.iterate()
+        engine.record_evidence("C-1", "test_green", "abc")
+        self.checker.results["cmd"] = False
+        engine.iterate()
+        self.assertEqual([], self.outbox())
+        self.assertEqual(0, self.rows("SELECT COUNT(*) FROM records WHERE record_type='goal_evidence'")[0][0])   # no milestone yet
+        self.checker.results["cmd"] = True
+        engine.record_evidence("C-1", "test_green", "fixed")
+        engine.iterate()
+        self.assertEqual([], self.outbox())
+        self.assertEqual([("gev-G-1-E-2",)], self.rows("SELECT record_id FROM records WHERE record_type='goal_evidence'"))
+        self.assertEqual("fixed", validate_learning_record(self.stored_content("gev-G-1-E-2"))["ref"])   # the latest proof, once
+
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_a_lost_acknowledgement_resends_and_the_ledger_stores_once(self):
+        engine = self.real_engine()
+        self.new_goal(step("A"))
+        self.queue("S-1", "code")
+        engine.record_evidence("C-1", "test_green", "abc")
+        self.writer.lose_acknowledgements = 1
+        engine.iterate()                                                 # DONE; stored, acknowledgement lost: row stays
+        self.assertEqual(1, len(self.outbox()))
+        engine.iterate()                                                 # resent: a duplicate, now acknowledged
+        self.assertEqual([], self.outbox())
+        self.assertEqual(1, self.rows("SELECT COUNT(*) FROM records WHERE record_type='goal_evidence'")[0][0])
+
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_a_rejected_row_is_dropped_and_the_rows_behind_it_still_drain(self):
+        engine = self.real_engine()
+        self.new_goal(step("A"))
+        self.queue("S-1", "code")
+        with self.store.transaction() as data:
+            data["ledger-outbox"].append({"record_type": "goal_evidence", "record_id": "bad", "goal_id": "G-1"})
+        engine.record_evidence("C-1", "test_green", "abc")
+        engine.iterate()
+        self.assertEqual([], self.outbox())
+        self.assertEqual(1, self.rows("SELECT COUNT(*) FROM records WHERE record_type='goal_evidence'")[0][0])
+        self.assertTrue(any("ledger copy rejected" in r["text"] for r in self.store.log_rows()))
+
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_summary_rows_are_acknowledged_and_store_nothing(self):
+        engine = self.real_engine()
+        self.new_goal(step("A"))
+        with self.store.transaction() as data:
+            data["ledger-outbox"].extend({"record_type": "goal_evidence", "record_id": "r%d" % i} for i in range(700))
+        self.assertTrue(self.outbox()[0]["summary"])
+        engine.iterate()                  # the summary row is acknowledged; the 499 bare rows are invalid and dropped
+        self.assertEqual([], self.outbox())
+        self.assertEqual(0, self.rows("SELECT COUNT(*) FROM records WHERE record_type LIKE 'goal%'")[0][0])
+
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_a_changed_record_under_a_stored_id_and_foreign_types_are_rejected_not_retried(self):
+        record = {"schema_version": 1, "record_type": "goal", "record_id": "goal-G-1-running", "goal_id": "G-1",
+                  "state": "running", "summary": "s", "observed_at_ms": 1}
+        self.assertEqual("stored", self.real.ingest_goal_record(self.pid, record, now_ms=5)["state"])
+        self.assertEqual("duplicate", self.real.ingest_goal_record(self.pid, record, now_ms=6)["state"])
+        self.assertEqual("rejected", self.real.ingest_goal_record(self.pid, dict(record, state="done"), now_ms=7)["state"])
+        self.assertEqual("rejected", self.real.ingest_goal_record(self.pid, {"record_type": "event"}, now_ms=8)["state"])
+        self.assertEqual("rejected", self.real.ingest_goal_record(self.pid, "not a record", now_ms=8)["state"])
+
+    @requirements("S36F-INGEST", why_not_scenario="Fake clock and launcher isolate the runner; the ledger is real.")
+    def test_an_outage_keeps_the_row_for_a_retry(self):
+        record = {"schema_version": 1, "record_type": "goal", "record_id": "goal-G-1-running", "goal_id": "G-1",
+                  "state": "running", "summary": "s", "observed_at_ms": 1}
+        with self.assertRaises(LedgerError):
+            self.real.ingest_goal_record("p" * 8, record, now_ms=5)       # no active binding: a refusal that may pass
+
+
+class AdditiveVocabulary(LedgerBase):
+    @requirements("S36F-VOCAB", why_not_scenario="Contract and ledger storage only; no runner.")
+    def test_no_earlier_type_or_producer_right_is_removed_and_the_default_stays_strict(self):
+        for kind in OLD_TYPES:
+            self.assertIn(kind, RECORD_TYPES)
+        self.assertEqual(19, LEDGER_SCHEMA_VERSION)
+        self.assertIn("promotion", PRODUCER_AUTHORITY["lifecycle"])
+        for producer, kinds in PRODUCER_AUTHORITY.items():
+            if producer != "lifecycle":
+                self.assertFalse(kinds & {"goal", "goal_evidence", "goal_decision"}, producer)
+        with self.assertRaises(ContractError):
+            validate_learning_record({"schema_version": 1, "record_type": "goal_step", "record_id": "x"})
+
+    @requirements("S36F-VOCAB", why_not_scenario="Contract and ledger storage only; no runner.")
+    def test_goal_records_survive_a_project_backup_and_expire_with_the_learning_window(self):
+        goal = {"schema_version": 1, "record_type": "goal", "record_id": "goal-G-1-running", "goal_id": "G-1",
+                "state": "running", "summary": "s", "observed_at_ms": 1000}
+        evidence = {"schema_version": 1, "record_type": "goal_evidence", "record_id": "gev-G-1-E-1", "goal_id": "G-1",
+                    "check_id": "C-1", "step_id": "S-1", "evidence_kind": "merge", "source_record_id": None,
+                    "ref": "abc", "observed_at_ms": 1001}
+        decision = {"schema_version": 1, "record_type": "goal_decision", "record_id": "gdec-G-1-Q-1", "goal_id": "G-1",
+                    "question_id": "Q-1", "answered_by": "owner", "effect": "recheck_block: yes", "observed_at_ms": 1002}
+        # Evidence first, goal last: a resend can reorder, and the links must come out the same.
+        for record in (evidence, decision, goal):
+            self.assertEqual("stored", self.real.ingest_goal_record(self.pid, record, now_ms=2000)["state"])
+        links = self.rows("SELECT from_record_id,to_record_id,relation FROM record_links WHERE project_id=? "
+                          "ORDER BY 3", self.pid)
+        self.assertEqual([("goal-G-1-running", "gdec-G-1-Q-1", "decision"),
+                          ("goal-G-1-running", "gev-G-1-E-1", "evidence")], links)
+        file_id = "s36f_backup"
+        self.real.create_sanitized_backup(self.pid, file_id=file_id, expires_at_ms=time.time_ns() // 1_000_000 + DAY_MS)
+        report = self.real.verify_sanitized_backup(self.pid, file_id=file_id)
+        self.assertTrue(report["verified"])
+        self.assertEqual(19, report["ledger_schema_version"])
+        self.real.expire(self.pid, now_ms=2000 + 91 * DAY_MS)
+        self.assertEqual(0, self.rows("SELECT COUNT(*) FROM records WHERE record_type LIKE 'goal%'")[0][0])
+        self.assertEqual(0, self.rows("SELECT COUNT(*) FROM record_links WHERE project_id=?", self.pid)[0][0])
+
+
+class StaleCollectorRules(GoalBase):
+    def stale(self):
+        self.prepare_goal()
+        self.new_goal(step("Live", {"text": "probe works live", "kind": "live", "command": "live-probe"}), step("Other"))
+        self.collector.running_digest, self.collector.merged_digest = "d-old", "d-new"
+
+    def installs(self):
+        return [q for q in self.data()["questions"] if q["kind"] == "install"]
+
+    @requirements("S36F-STALE", why_not_scenario="Fake collector digests and clock isolate the stale check.")
+    def test_unknown_or_unreadable_digests_never_block_work(self):
+        self.stale()
+        for broken in (lambda: (None, "d-new"), lambda: ("", ""), lambda: 1 / 0):
+            self.collector.digests = broken
+            self.engine.iterate()
+            self.assertNotEqual("BLOCKED", self.step_state("S-1"))
+        self.assertEqual([], self.installs())
+        self.engine = self.make_engine(collector=None)
+        self.engine.iterate()
+        self.assertNotEqual("BLOCKED", self.step_state("S-1"))
+
+    @requirements("S36F-STALE", why_not_scenario="Fake collector digests and clock isolate the stale check.")
+    def test_stale_collector_with_full_blocks_and_questions_adds_nothing(self):
+        self.stale()
+        with self.store.transaction() as data:
+            data["steps"][0]["blocks"] = [{"id": "B-%d" % i, "kind": "owner", "ref": "Q-%d" % i, "since": 0}
+                                          for i in range(5)]
+            data["steps"][0]["state"] = "BLOCKED"
+            data["steps"][1]["checks"] = list(data["steps"][1]["checks"])
+            data["goal"]["checks"].append({"id": "C-9", "text": "live", "kind": "live", "status": "open", "evidence": []})
+            data["steps"][1]["blocks"] = [{"id": "B-%d" % (i + 5), "kind": "owner", "ref": "Q-%d" % (i + 5), "since": 0}
+                                          for i in range(4)]
+            data["steps"][1]["checks"].append("C-9")
+            data["questions"] = [{"id": "Q-%d" % i, "kind": "design_choice", "text": "t%d" % i, "step": "S-2",
+                                  "options": [], "why": "", "state": "open", "ts": 0} for i in range(10)]
+        self.engine.iterate()
+        data = self.data()
+        self.assertEqual(5, len(data["steps"][0]["blocks"]))             # a full step takes no sixth block
+        self.assertEqual(5, len(data["steps"][1]["blocks"]))             # one more block fits, then it is full
+        self.assertEqual(10, len(data["questions"]))                     # ten open questions: none added
+        self.assertEqual([], self.installs())
+        self.assertTrue(any("collector runs older code" in a for a in self.alerts))
+
+    @requirements("S36F-STALE", why_not_scenario="Fake collector digests and clock isolate the stale check.")
+    def test_without_install_on_the_ask_list_the_step_blocks_and_the_owner_is_told_once(self):
+        self.prepare_goal()
+        self.new_goal(step("Live", {"text": "probe", "kind": "live", "command": "live-probe"}), ask_list=["publish"])
+        self.collector.running_digest, self.collector.merged_digest = "d-old", "d-new"
+        for _ in range(3):
+            self.engine.iterate()
+        self.assertEqual("BLOCKED", self.step_state("S-1"))
+        self.assertEqual([], self.data()["questions"])
+        self.assertEqual(1, len([a for a in self.alerts if "collector runs older code" in a]))
+
+    @requirements("S36F-STALE", why_not_scenario="Fake collector digests and clock isolate the stale check.")
+    def test_a_later_merge_asks_again_but_one_merge_asks_once_and_a_cleared_question_closes(self):
+        self.stale()
+        self.engine.iterate()
+        self.assertEqual(1, len(self.installs()))
+        self.collector.running_digest = "d-new"
+        self.engine.iterate()
+        self.assertEqual([], self.installs())                            # the question closed with the block
+        self.assertNotEqual("BLOCKED", self.step_state("S-1"))
+        self.collector.merged_digest = "d-newer"
+        self.engine.iterate()
+        self.assertEqual("BLOCKED", self.step_state("S-1"))
+        self.assertEqual(1, len(self.installs()))
+        self.assertEqual(2, len([a for a in self.alerts if "collector runs older code" in a]))
+
+    @requirements("S36F-STALE", why_not_scenario="Fake collector digests and clock isolate the stale check.")
+    def test_a_stale_collector_blocks_only_steps_with_an_unfinished_live_check(self):
+        self.stale()
+        self.engine.iterate()
+        self.assertEqual("BLOCKED", self.step_state("S-1"))
+        self.assertNotEqual("BLOCKED", self.step_state("S-2"))
+        self.assertEqual([], self.checker.calls)                         # neither the live command nor a block probe ran
+
+
+if __name__ == "__main__":
+    unittest.main()

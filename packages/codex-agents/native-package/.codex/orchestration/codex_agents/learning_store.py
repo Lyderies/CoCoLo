@@ -5207,6 +5207,45 @@ class LearningLedger:
         self.state.harden_database_files()
         return result
 
+    GOAL_RECORD_TYPES = frozenset({"goal", "goal_evidence", "goal_decision"})
+
+    def ingest_goal_record(
+        self,
+        project_id: str,
+        record: dict[str, Any],
+        *,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """GL-20: the one entry the runner's collector client uses to deliver its ledger outbox, row by row.
+
+        Answers by state, so the sender knows whether to keep the row:
+        `stored` / `duplicate` (the same record_id again, as after a lost acknowledgement) and `summary` (an outbox
+        row standing for older rows the runner already coalesced; it carries no record, nothing is stored) are done;
+        `rejected` is a record the ledger will never take (invalid, not a goal record, or a changed record under a
+        stored id), which the sender drops. A refusal that may pass (the project binding is not active, the ledger is
+        busy) raises LedgerError, and the sender keeps the row and retries."""
+
+        if (
+            isinstance(record, dict)
+            and record.get("summary") is True
+            and record.get("record_type") in self.GOAL_RECORD_TYPES
+            and set(record) <= {"record_type", "record_id", "summary", "count"}
+        ):
+            return {"state": "summary"}
+        try:
+            checked = validate_learning_record(record)
+        except ContractError:
+            return {"state": "rejected"}
+        if checked["record_type"] not in self.GOAL_RECORD_TYPES:
+            return {"state": "rejected"}
+        try:
+            result = self.append(project_id, checked, producer="lifecycle", now_ms=now_ms)
+        except LedgerError as error:
+            if str(error) == "record identifier conflicts with existing content":
+                return {"state": "rejected"}
+            raise
+        return {"state": "duplicate" if result["duplicate"] else "stored"}
+
     def _validate_candidate_eligibility_locked(
         self, project_id: str, candidate: dict[str, Any]
     ) -> None:
@@ -11644,6 +11683,48 @@ class LearningLedger:
                 link(ids_for_digest(digest), "evidence")
         elif kind == "learning_export":
             link(ids_for_candidate(record["candidate_digest"]), "derived_from")
+        elif kind in {"goal", "goal_evidence", "goal_decision"}:
+            self._link_goal_records_locked(project_id, record)
+
+    _GOAL_LINKS = (("goal_evidence", "evidence"), ("goal_decision", "decision"))
+
+    def _link_goal_records_locked(self, project_id: str, record: dict[str, Any]) -> None:
+        """GL-20: goal -> its evidence ("evidence") and decisions ("decision"); evidence -> the stored record it came from
+        ("derived_from", the existing relation). Either side may arrive first (an outbox resend can reorder), so each arrival links to what exists."""
+
+        goal_id, target, kind = record["goal_id"], record["record_id"], record["record_type"]
+
+        def stored(record_type: str) -> list[str]:
+            return [
+                str(row[0])
+                for row in self._connection.execute(
+                    "SELECT record_id FROM records WHERE project_id=? AND record_type=? "
+                    "AND CASE WHEN json_valid(CAST(content AS TEXT)) THEN "
+                    "json_extract(CAST(content AS TEXT),'$.goal_id') END=?",
+                    (project_id, record_type, goal_id),
+                ).fetchall()
+            ]
+
+        def link(source: str, destination: str, relation: str) -> None:
+            if source != destination:
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO record_links VALUES(?,?,?,?)",
+                    (project_id, source, destination, relation),
+                )
+
+        if kind == "goal":
+            for record_type, relation in self._GOAL_LINKS:
+                for child in stored(record_type):
+                    link(target, child, relation)
+            return
+        relation = dict(self._GOAL_LINKS)[kind]
+        for parent in stored("goal"):
+            link(parent, target, relation)
+        source = record.get("source_record_id")
+        if source is not None and self._connection.execute(
+            "SELECT 1 FROM records WHERE project_id=? AND record_id=?", (project_id, source)
+        ).fetchone():
+            link(source, target, "derived_from")
 
     def commit_granted_promotion(
         self,

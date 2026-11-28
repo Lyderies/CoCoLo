@@ -44,7 +44,21 @@ CAP_REFUSALS = frozenset(('too_many_steps', 'too_many_checks', 'too_many_blocks'
 PUBLIC = ('goal', 'steps', 'units', 'evidence', 'failures', 'questions', 'decisions')
 JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended', 'ledger-outbox')
 LEDGER_OUTBOX_MAX = 500
+# GL-20: the ledger copy of a goal's evidence. Evidence kinds the runner records, in the ledger's closed vocabulary;
+# a kind with no entry here has no ledger copy (the runner files stay canonical).
+LEDGER_EVIDENCE_KINDS = {'test_red': 'test_red', 'test_green': 'test_green', 'live': 'test_green', 'review': 'review',
+                         'merge': 'merge', 'merge_commit': 'merge', 'record': 'merge', 'owner': 'owner_decision',
+                         'owner_decision': 'owner_decision', 'ci_run': 'ci_run'}
+LEDGER_GOAL_SUMMARY_MAX = 300
+LEDGER_REF_MAX = 80
+LEDGER_EFFECT_MAX = 200
 PENDING_ALERTS_MAX = 500
+
+
+def _line(value, limit, empty='-'):
+    """One printable line of at most `limit` characters, the shape the ledger's goal records accept."""
+    text = ''.join(ch if ch.isprintable() else ' ' for ch in str(value))
+    return ' '.join(text.split())[:limit].rstrip() or empty
 
 
 class GoalRefused(Exception):
@@ -195,6 +209,38 @@ class GoalStore:
             data = self._read()
             if (self.root / 'transaction.json').exists():
                 self._publish(data)
+
+    def _ledger_copy(self, data, record_type, record_id, **fields):
+        """Queue one ledger record in the caller's transaction (GL-20). The runner files stay canonical, so a record that
+        is already queued (same record_id) is not queued twice; the ledger side dedupes a resend on record_id."""
+        outbox = data['ledger-outbox']
+        if any(row.get('record_id') == record_id for row in outbox):
+            return
+        outbox.append({'schema_version': 1, 'record_type': record_type, 'record_id': record_id, **fields,
+                       'observed_at_ms': int(self.clock() * 1000)})
+
+    def _copy_evidence(self, data, row):
+        kind = LEDGER_EVIDENCE_KINDS.get(row['kind'])
+        step = next((s['id'] for s in data['steps'] if row['check'] in s['checks']), None)
+        if kind is None or step is None or not data['goal']:
+            return
+        goal = data['goal']['id']
+        self._ledger_copy(data, 'goal_evidence', 'gev-%s-%s' % (goal, row['id']), goal_id=goal, check_id=row['check'],
+                          step_id=step, evidence_kind=kind, source_record_id=None, ref=_line(row['ref'], LEDGER_REF_MAX))
+
+    def _copy_goal(self, data):
+        goal = data['goal']
+        self._ledger_copy(data, 'goal', 'goal-%s-%s' % (goal['id'], goal['state']), goal_id=goal['id'],
+                          state=goal['state'], summary=_line(goal['text'], LEDGER_GOAL_SUMMARY_MAX))
+
+    def _copy_decision(self, data, decision):
+        goal = data['goal']
+        if not goal:
+            return
+        effect = '%s: %s' % (decision['effect'], decision['answer'])
+        self._ledger_copy(data, 'goal_decision', 'gdec-%s-%s' % (goal['id'], decision['id']), goal_id=goal['id'],
+                          question_id=_line(decision['id'], 80), answered_by=_line(decision['by'], 80),
+                          effect=_line(effect, LEDGER_EFFECT_MAX))
 
     def _id(self, data, prefix):
         ids = data['meta']['ids']
@@ -394,6 +440,7 @@ class GoalStore:
             if goal['state'] != 'draft':
                 raise GoalRefused('not_draft')
             goal.update(state='running', approved_by=by)
+            self._copy_goal(data)
 
     def update(self, change, by='owner'):
         self._owner(by)
@@ -490,6 +537,7 @@ class GoalStore:
             else:
                 data['decisions'].append({'id': question_id, 'question': question, 'answer': str(choice)[:FIELD_MAX],
                                           'by': by, 'ts': self.clock(), 'effect': 'recheck_block'})
+                self._copy_decision(data, data['decisions'][-1])
                 question['state'] = 'answered'
                 self._log(data, 'answered ' + question_id, question.get('step'))
         if refused:
@@ -544,6 +592,7 @@ class GoalStore:
             if any(u.get('state') in ('running', 'opening') for u in data['units']):
                 raise GoalRefused('units_running')
             goal['state'] = state
+            self._copy_goal(data)
             if goal['id'] not in {g['id'] for g in data['ended']}:
                 data['ended'].append({**copy.deepcopy(goal), **{k: copy.deepcopy(data[k]) for k in PUBLIC if k != 'goal'},
                                       'summary': ('%s %s: %s' % (goal['id'], state, goal['text']))[:FIELD_MAX]})

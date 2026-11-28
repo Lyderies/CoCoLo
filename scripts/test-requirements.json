@@ -1242,12 +1242,23 @@
   "statement": "G4 core API proofs for GL-2; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-20": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_goal_ledger.GoalLedgerContracts.test_GL20_goal_records_are_closed_and_clipped",
+   "codex:tests.test_goal_ledger.GoalLedgerContracts.test_GL20_the_three_goal_record_types_exist_and_validate",
+   "codex:tests.test_goal_ledger.GoalLedgerStore.test_GL20_a_repeated_record_is_stored_once",
+   "codex:tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_milestones_take_the_90_day_learning_window",
+   "codex:tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_records_ingest_into_records_with_links_and_schema_stays_15",
+   "codex:tests.test_goal_ledger.GoalLedgerStore.test_GL20_only_the_lifecycle_producer_may_write_goal_records",
+   "codex:tests.test_orch_16_goal.GL20Outbox.test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later",
+   "codex:tests.test_orch_16_goal.GL20Outbox.test_GL20_the_outbox_is_capped_at_500_oldest_summarised"
+  ],
   "source": "tests/requirements/s36a.json#GL-20",
   "statement": "Ledger copy without a schema change. Test: goal, goal_evidence, goal_decision ingest into `records` with links; schema stays 15; a ledger refusal goes to the outbox and drains later."
  },
  "GL-21": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL21StaleCollector.test_GL21_an_older_collector_blocks_live_checks_and_asks_once"
+  ],
   "source": "tests/requirements/s36a.json#GL-21",
   "statement": "Stale collector. Test: a fake collector digest older than the merged one blocks live checks, asks the install question once, and clears after the digest matches."
  },
@@ -7700,6 +7711,38 @@
   ],
   "source": "tests/requirements/s36d-round4.json#S36D-R4-PLUGGABLE",
   "statement": "Goal reviews accept every installed catalogue provider except commit authors, and per-account child limits come only from optional positive-integer provider policy."
+ },
+ "S36F-INGEST": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_a_changed_record_under_a_stored_id_and_foreign_types_are_rejected_not_retried",
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_a_lost_acknowledgement_resends_and_the_ledger_stores_once",
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_a_rejected_row_is_dropped_and_the_rows_behind_it_still_drain",
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_an_outage_keeps_the_row_for_a_retry",
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_every_queued_row_is_a_valid_record_and_lands_with_links",
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_summary_rows_are_acknowledged_and_store_nothing",
+   "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_the_copy_is_queued_only_at_done_and_the_queued_rows_validate"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-INGEST",
+  "statement": "Every ledger row the goal runner queues is a record the real ledger accepts; the ledger's goal ingestion answers stored, duplicate, summary or rejected so a resend after a lost acknowledgement stores once, a record the ledger will never take is dropped, and a transient refusal keeps the row."
+ },
+ "S36F-STALE": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.StaleCollectorRules.test_a_later_merge_asks_again_but_one_merge_asks_once_and_a_cleared_question_closes",
+   "codex:tests.test_s36f_goal_ledger.StaleCollectorRules.test_a_stale_collector_blocks_only_steps_with_an_unfinished_live_check",
+   "codex:tests.test_s36f_goal_ledger.StaleCollectorRules.test_stale_collector_with_full_blocks_and_questions_adds_nothing",
+   "codex:tests.test_s36f_goal_ledger.StaleCollectorRules.test_unknown_or_unreadable_digests_never_block_work",
+   "codex:tests.test_s36f_goal_ledger.StaleCollectorRules.test_without_install_on_the_ask_list_the_step_blocks_and_the_owner_is_told_once"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-STALE",
+  "statement": "A collector running older code than the merged build blocks only steps with an unfinished live check, asks the install question once per merged digest when the ask-list allows it, never blocks on unknown digests, and respects the block and open-question caps."
+ },
+ "S36F-VOCAB": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.AdditiveVocabulary.test_goal_records_survive_a_project_backup_and_expire_with_the_learning_window",
+   "codex:tests.test_s36f_goal_ledger.AdditiveVocabulary.test_no_earlier_type_or_producer_right_is_removed_and_the_default_stays_strict"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-VOCAB",
+  "statement": "The goal, goal_evidence and goal_decision record types are added to the ledger vocabulary without removing any earlier type or producer right, without a schema change (schema stays 19), keeping the strict default; they survive a project backup and expire with the 90-day learning window."
  },
  "S44A-1": {
   "checks": [

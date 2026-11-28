@@ -1,0 +1,16 @@
+{
+ "requirements": [
+  {
+   "id": "S36F-INGEST",
+   "statement": "Every ledger row the goal runner queues is a record the real ledger accepts; the ledger's goal ingestion answers stored, duplicate, summary or rejected so a resend after a lost acknowledgement stores once, a record the ledger will never take is dropped, and a transient refusal keeps the row."
+  },
+  {
+   "id": "S36F-VOCAB",
+   "statement": "The goal, goal_evidence and goal_decision record types are added to the ledger vocabulary without removing any earlier type or producer right, without a schema change (schema stays 19), keeping the strict default; they survive a project backup and expire with the 90-day learning window."
+  },
+  {
+   "id": "S36F-STALE",
+   "statement": "A collector running older code than the merged build blocks only steps with an unfinished live check, asks the install question once per merged digest when the ask-list allows it, never blocks on unknown digests, and respects the block and open-question caps."
+  }
+ ]
+}
