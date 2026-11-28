@@ -1314,6 +1314,19 @@ class SetupRerunCommandTests(unittest.TestCase):
         self.assertEqual(text, qualify(text, project))  # already qualified: unchanged
         self.assertEqual('no command here', qualify('no command here', project))
 
+    @requirements('SUW-3d', why_not_scenario='Pure text qualification; no lifecycle behaviour.')
+    def test_quoted_project_path_text_is_never_rewritten(self):
+        import shlex
+        from codex_agents.setup_command import qualify
+        for project in (Path('/tmp/setup.sh --update x'), Path('/tmp/a b/it\'s "q" setup.sh --update'), Path('/tmp/p')):
+            named = './setup.sh --update ' + shlex.quote(str(project))
+            line = 'Run ' + named + ' to finish. Or bash setup.sh --update.'
+            want = 'Run ' + named + ' to finish. Or ' + named + '.'
+            self.assertEqual(want, qualify(line, project))
+            self.assertEqual(named, qualify(named, project))
+            self.assertEqual(want, qualify(want, project))
+            self.assertEqual('See ' + shlex.quote(str(project)) + '.', qualify('See ' + shlex.quote(str(project)) + '.', project))
+
     SUW_PROJECT = "/tmp/my project/it's"
 
     def suw_wizard(self, **fields):

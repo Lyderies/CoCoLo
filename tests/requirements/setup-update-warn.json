@@ -32,6 +32,11 @@
    "statement": "The status bytecode line (S13H-S9e) names the project path shell-quoted: Run ./setup.sh --update PROJECT_PATH."
   },
   {
+   "id": "SUW-3d",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3d",
+   "statement": "Qualification never rewrites text inside an existing quoted argument; a command that already names the project is left unchanged."
+  },
+  {
    "id": "SUW-4",
    "source": "tests/requirements/setup-update-warn.json#SUW-4",
    "statement": "When an update stops, the summary says it stopped (step and reason in one line), lists the steps after it as not run (update stopped), never shows skipped, finished or all checks passed, and never says no project was chosen when one was."
