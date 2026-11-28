@@ -13,19 +13,6 @@ from setup_update_support import SetupUpdateSupport  # noqa: E402
 
 class SetupUpdateTests(SetupUpdateSupport):
 
-    def test_U6_a_client_that_is_not_signed_in_stops_the_update_and_changes_nothing(self):
-        project = self.installed()
-        manifest = project / ".codex" / "orchestration" / "install-manifest.json"
-        before = manifest.read_bytes()
-        (self.fakes / "claude").write_text(
-            '#!/bin/sh\necho \'{"loggedIn": false, "subscriptionType": "max", "authMethod": "x"}\'\n')
-        code, screen = self.update(project)
-        self.assertEqual(1, code)
-        self.assertIn("claude: installed but not signed in", screen)
-        self.assertEqual(before, manifest.read_bytes())
-        self.assertEqual(0, self.attested())
-
-
     def test_U6_records_that_need_the_owners_choice_stop_the_update(self):
         project = self.installed()
         code, screen = self.update(project, {"FAKE_REGISTER": "", "FAKE_UPGRADE": '{"ready": true}'})
@@ -37,19 +24,6 @@ class SetupUpdateTests(SetupUpdateSupport):
 
 
     # Review 040-s1-update ---------------------------------------------------------------------------
-
-    def test_U6_the_update_stops_at_the_first_failed_step_and_runs_nothing_after_it(self):
-        project = self.installed()
-        self.make_newer(project)
-        commits = self.commit_count(project)
-        code, screen = self.update(project, {"FAKE_FAIL": "1"})  # the install's apply fails
-        self.assertEqual(1, code)
-        self.assertIn("The update stopped", screen)
-        self.assertNotIn('Update the install and walk through every step', screen)
-        self.assertEqual(0, self.attested())  # no billing, profile or commands after the failure
-        self.assertNotRegex(screen, r"OK\s+\d\. Collector:")
-        self.assertEqual(commits, self.commit_count(project))
-
 
     def test_U6_a_step_marked_failed_ends_the_update_with_exit_1(self):
         project, checks = self.make_project()  # in a temporary folder: the commands step fails

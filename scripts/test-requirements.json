@@ -345,7 +345,7 @@
    "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_records_exact_original_codex_terminal_through_project_api",
    "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_records_exact_original_terminal_through_project_api",
    "codex:tests.test_lost_run_settlement_c.LostRunAfterStopTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
    "codex:tests.test_project_driver.ClaudePrimaryDriverTests.test_the_host_prepares_claims_dispatches_and_releases_a_bridged_codex_run",
    "codex:tests.test_project_driver.LifecycleBoundaryTests.test_an_invalid_result_is_fenced_with_its_reason_and_recorded_exactly_once",
    "codex:tests.test_project_driver.ProjectDriverTests.test_the_host_prepares_claims_dispatches_and_releases_a_bridged_codex_run",
@@ -869,7 +869,7 @@
  "E2c-1": {
   "checks": [
    "codex:tests.test_project_start.StartTests.test_E2c_1_a_stopped_project_with_due_holds_starts_without_any_client",
-   "codex:tests.test_project_start_drain.ProductionIntervalTests.test_E2c_3_1000_due_projects_with_launch_records_drain_within_60_seconds"
+   "codex:tests.test_project_start_drain_2.ProductionIntervalTests.test_E2c_3_1000_due_projects_with_launch_records_drain_within_60_seconds"
   ],
   "source": "tests/requirements/e2c.json#E2c-1",
   "statement": "### E2c-1 - A stopped project with due holds starts by itself (E2-1, T1)\nA registered project with a launch record, no live host and a due wake row (`project_wake.due_at_ms <= now`:\npublished by its last service, or marked due by E2a-9's reconcile because its state is unknown) is started by the\ncollector within one sweep interval (`STARTER_CHECK_SECONDS` apart), with no owner or client action. A project that\nis not due is not started. **Acceptance (real collector and project host processes):** a project that never ran\n(unknown: due at collector start) and one whose service published `clean_stop` with a past next due are both\nserving within the interval, without any client command."
@@ -917,19 +917,19 @@
   "checks": [
    "codex:tests.test_project_start_drain.BudgetTests.test_E2c_3_a_collector_drains_1000_due_projects_within_60_seconds_and_starts_no_later",
    "codex:tests.test_project_start_drain.BudgetTests.test_E2c_3_claim_batches_are_short_indexed_and_flat_at_100000_settled_rows",
-   "codex:tests.test_project_start_drain.ProductionIntervalTests.test_E2c_3_1000_due_projects_with_launch_records_drain_within_60_seconds"
+   "codex:tests.test_project_start_drain_2.ProductionIntervalTests.test_E2c_3_1000_due_projects_with_launch_records_drain_within_60_seconds"
   ],
   "source": "tests/requirements/e2c.json#E2c-3",
   "statement": "### E2c-3 - Budgets (E2-2, T10; decision 150)\nWith 1,000 due projects the starter drains them (every one claimed and its attempt ended with an outcome) within\n60 s; no claim step holds the ledger lock 750 ms or more and a 64-row claim batch takes under 50 ms; 1,000 due rows\nadd under 200 ms to collector start-up (nothing of the starter runs before ready); and the claim step's work does\nnot grow with 100,000 settled wake rows (rows with no due time). **Acceptance:** measured on a real ledger and a\nreal collector."
  },
  "E2c-4": {
   "checks": [
-   "codex:tests.test_project_start_backoff.BackoffTests.test_E2c_4_a_crash_loop_parks_and_only_the_owner_unparks",
-   "codex:tests.test_project_start_backoff.BackoffTests.test_E2c_4_an_early_exit_counts_failed_and_a_lasting_start_ends_the_streak",
-   "codex:tests.test_project_start_backoff.OwnerCommandTests.test_E2c_4_the_owner_start_command_unparks_with_the_collector_down",
    "codex:tests.test_project_start_backoff.ProbationDeadlineTests.test_E2c_4_a_host_that_died_early_is_failed_when_the_restart_comes_after_its_deadline",
    "codex:tests.test_project_start_backoff.ProbationTests.test_E2c_4_a_probation_is_kept_across_a_collector_restart",
    "codex:tests.test_project_start_backoff.ProbationTests.test_E2c_4_a_serving_recheck_never_replaces_an_active_probation",
+   "codex:tests.test_project_start_backoff_2.BackoffTests.test_E2c_4_a_crash_loop_parks_and_only_the_owner_unparks",
+   "codex:tests.test_project_start_backoff_2.BackoffTests.test_E2c_4_an_early_exit_counts_failed_and_a_lasting_start_ends_the_streak",
+   "codex:tests.test_project_start_backoff_2.OwnerCommandTests.test_E2c_4_the_owner_start_command_unparks_with_the_collector_down",
    "codex:tests.test_project_start_drain.BudgetTests.test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page",
    "codex:tests.test_project_start_ledger.LedgerStartTests.test_E2c_4_backoff_doubles_to_its_cap_and_parks_once_the_streak_is_an_hour_old",
    "codex:tests.test_project_start_ledger.LedgerStartTests.test_E2c_4_the_owner_unpark_and_a_lasting_start_end_the_streak"
@@ -1574,7 +1574,7 @@
  "M11-1": {
   "checks": [
    "codex:tests.test_account_original_open.OriginalAccountOpenJobTests.test_M11_refused_registration_retries_the_retained_open_after_availability_refresh",
-   "codex:tests.test_host_slots.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
+   "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
    "codex:tests.test_run_driver_retries.DispatchSlotRegisterTests.test_M11_a_known_registration_replays_at_dispatch_exhaustion_without_resubmission",
    "codex:tests.test_run_driver_retries.DispatchSlotRegisterTests.test_M11_busy_dispatch_exhaustion_refuses_a_new_registration_without_a_claim"
   ],
@@ -1583,7 +1583,7 @@
  },
  "M11-2": {
   "checks": [
-   "codex:tests.test_host_slots.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
+   "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
    "codex:tests.test_run_driver_retries.DispatchSlotRegisterTests.test_M11_busy_dispatch_exhaustion_waits_for_drain_without_forcing_busy_false"
   ],
   "source": "tests/requirements/m11.json#M11-2",
@@ -1592,7 +1592,7 @@
  "M11-3": {
   "checks": [
    "codex:tests.test_account_original_open.OriginalAccountOpenJobTests.test_M11_refused_registration_retries_the_retained_open_after_availability_refresh",
-   "codex:tests.test_host_slots.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
+   "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
    "codex:tests.test_open_retry_identity.OpenRetryIdentityTests.test_M11_availability_refresh_replays_the_leftover_journal_without_a_new_open"
   ],
   "source": "tests/requirements/m11.json#M11-3",
@@ -3018,25 +3018,25 @@
    "codex:tests.test_open_withdrawal.WithdrawWireTests.test_the_custody_names_exactly_the_payloads_run",
    "codex:tests.test_open_withdrawal.WithdrawWireTests.test_the_reasons_are_a_fixed_set",
    "codex:tests.test_open_withdrawal.WithdrawWireTests.test_the_request_id_is_fixed_per_attempt",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
    "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3_the_next_service_never_fences_a_claim_request_its_run_was_not_observed_for",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3a_a_failed_history_request_is_asked_again",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3b_every_earlier_lease_is_found_whatever_the_next_services_capacity",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3c_an_unreachable_account_does_not_use_up_the_refusal_retries",
    "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3d_a_run_still_being_closed_says_so",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3e_a_lease_the_sweep_cannot_read_never_stops_the_others",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3f_a_lease_an_earlier_version_left_is_closed_by_the_next_version",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_O10_E1_an_account_that_stops_mid_fence_does_not_use_up_the_refusal_retries",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_O10_E2_a_lease_the_listing_could_not_read_yet_is_listed_again_and_fenced",
    "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_W5_a_stopped_services_never_claimed_open_is_withdrawn_by_the_next_service",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_claimed_run_not_yet_launched_when_its_host_stops_is_settled",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_finished_child_not_yet_reported_when_its_host_stops_is_settled",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_lost_reply_and_repeated_restarts_settle_the_run_exactly_once",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_released_run_leaves_no_launch_evidence_behind",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_run_preparing_when_its_host_stops_holds_nothing_afterwards",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_run_releasing_when_its_host_stops_is_released_once",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_run_whose_terminal_was_sent_when_its_host_stops_is_settled",
-   "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_a_running_child_when_its_host_stops_is_settled",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_C3b_every_earlier_lease_is_found_whatever_the_next_services_capacity",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_C3c_an_unreachable_account_does_not_use_up_the_refusal_retries",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_O10_E2_a_lease_the_listing_could_not_read_yet_is_listed_again_and_fenced",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_a_released_run_leaves_no_launch_evidence_behind",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_a_run_preparing_when_its_host_stops_holds_nothing_afterwards",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_a_run_releasing_when_its_host_stops_is_released_once",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_a_run_whose_terminal_was_sent_when_its_host_stops_is_settled",
+   "codex:tests.test_open_withdrawal_successor_b.SuccessorWithdrawalTests.test_a_running_child_when_its_host_stops_is_settled",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_C3a_a_failed_history_request_is_asked_again",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_C3e_a_lease_the_sweep_cannot_read_never_stops_the_others",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_C3f_a_lease_an_earlier_version_left_is_closed_by_the_next_version",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_O10_E1_an_account_that_stops_mid_fence_does_not_use_up_the_refusal_retries",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_a_claimed_run_not_yet_launched_when_its_host_stops_is_settled",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_a_finished_child_not_yet_reported_when_its_host_stops_is_settled",
+   "codex:tests.test_open_withdrawal_successor_c.SuccessorWithdrawalTests.test_a_lost_reply_and_repeated_restarts_settle_the_run_exactly_once",
    "codex:tests.test_project_holds_schema.SchemaStepTests.test_D111_a_failing_validator_in_the_18_to_19_step_leaves_18_and_removes_its_copy"
   ],
   "source": "REQUIREMENTS-open-withdrawal.md#RS-B-5",
@@ -4729,15 +4729,15 @@
  "S13H-S9a": {
   "checks": [
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_failed_install_after_prepare_bytecode_is_proven",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_later_failed_step_of_an_update_is_proven",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_passed_proof_keeps_the_exit_status_and_runs_once",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_proof_that_cannot_run_is_reported_and_never_says_nothing_unproven_is_left",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_back_to_the_main_menu_then_quit_is_proven",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_clean_finish_is_proven_once_before_done",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_ctrl_c_is_proven",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_no_persisting_command_means_no_proof_process",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_skip_install_then_registering_the_collector_then_quit_is_proven",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_record_is_set_by_persisting_commands_and_never_reset_by_the_main_menu",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_a_later_failed_step_of_an_update_is_proven",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_a_passed_proof_keeps_the_exit_status_and_runs_once",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_ctrl_c_is_proven",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_the_record_is_set_by_persisting_commands_and_never_reset_by_the_main_menu",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_final_proof_still_proves_the_release_folder_when_nothing_was_installed"
   ],
   "source": "tests/requirements/s13h.json#S13H-S9a",
@@ -4768,10 +4768,10 @@
   "checks": [
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3c_the_status_bytecode_line_quotes_the_project",
    "codex:tests.test_host_commands_cli.HostCommandCliTests.test_a_copy_whose_cache_a_failed_proof_removed_still_serves_from_source",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_record_left_by_an_earlier_run_is_proven_first",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_record_is_on_disk_before_the_first_persisting_command_starts",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_record_is_removed_only_by_a_passed_proof",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_a_record_left_by_an_earlier_run_is_proven_first",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_the_record_is_on_disk_before_the_first_persisting_command_starts",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_status_names_the_fix_while_the_record_exists",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_unproven_record_is_private_atomic_and_needs_the_account_home",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_unproven_record_makes_a_protected_copy_and_the_clone_run_from_source"
@@ -4796,9 +4796,9 @@
  },
  "S13H-S9h": {
   "checks": [
-   "codex:tests.test_setup_bytecode_exit_proof.ProofProcessTests.test_a_command_is_stopped_at_its_time_limit",
-   "codex:tests.test_setup_bytecode_exit_proof.ProofProcessTests.test_a_command_never_inherits_ignored_signals",
-   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_proof_has_a_time_limit_and_a_timeout_fails_closed"
+   "codex:tests.test_setup_bytecode_exit_proof_2.ProofProcessTests.test_a_command_is_stopped_at_its_time_limit",
+   "codex:tests.test_setup_bytecode_exit_proof_2.ProofProcessTests.test_a_command_never_inherits_ignored_signals",
+   "codex:tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_the_proof_has_a_time_limit_and_a_timeout_fails_closed"
   ],
   "source": "tests/requirements/s13h.json#S13H-S9h",
   "statement": "## S13H-S9h \u2014 The proof is bounded and can be stopped (LOW-C)\n\nThe proof process has a bounded wall-clock limit (300 seconds); when it is reached the wizard stops its process group (SIGTERM, then SIGKILL) and treats the proof as \"could not be checked\" (fail closed: the record stays, the exit fails plainly). The proof process starts with SIGINT, SIGTERM and SIGHUP at their default action, never inheriting the wizard's ignored signals, so `kill -TERM` ends it."
@@ -4940,7 +4940,7 @@
  },
  "S13d-4": {
   "checks": [
-   "codex:tests.test_project_start_backoff.BackoffTests.test_E2c_4_a_crash_loop_parks_and_only_the_owner_unparks",
+   "codex:tests.test_project_start_backoff_2.BackoffTests.test_E2c_4_a_crash_loop_parks_and_only_the_owner_unparks",
    "codex:tests.test_project_start_drain.BudgetTests.test_E2c_3_claim_batches_are_short_indexed_and_flat_at_100000_settled_rows",
    "codex:tests.test_s13d_regressions.HostCleanupTests.test_stop_hosts_tolerates_a_pid_that_exits_after_enumeration"
   ],
@@ -5823,7 +5823,7 @@
  },
  "S20-3b": {
   "checks": [
-   "codex:tests.test_container_runtime.RealPodmanTests.test_real_init_start_passes_under_the_bundled_profile",
+   "codex:tests.test_container_runtime_2.RealPodmanTests.test_real_init_start_passes_under_the_bundled_profile",
    "codex:tests.test_s20_security.SecurityTests.test_bundled_profile_allows_the_signalfd_calls_podman_init_needs"
   ],
   "source": "tests/requirements/s20.json#S20-3b",
@@ -6583,8 +6583,8 @@
  "SUW-1": {
   "checks": [
    "root:test_setup_update_suw.SetupUpdateTests.test_SUW_1_configure_update_menu_shows_no_unfinished_notice_for_its_own_hand_over",
-   "root:test_setup_update_suw.SetupUpdateTests.test_SUW_1_update_command_shows_no_unfinished_notice_for_its_own_hand_over",
-   "root:test_setup_update_suw.SetupUpdateTests.test_SUW_1_update_this_project_menu_shows_no_unfinished_notice_for_its_own_hand_over"
+   "root:test_setup_update_suw.SetupUpdateTests.test_SUW_1_update_this_project_menu_shows_no_unfinished_notice_for_its_own_hand_over",
+   "root:test_setup_update_suw_2.SetupUpdateTests.test_SUW_1_update_command_shows_no_unfinished_notice_for_its_own_hand_over"
   ],
   "source": "tests/requirements/setup-update-warn.json#SUW-1",
   "statement": "A successful update with a service hand-over never prints its own in-progress hand-over as not finished, and the hand-over is completed (--update and both menu paths)."
@@ -6592,7 +6592,7 @@
  "SUW-2": {
   "checks": [
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed",
-   "root:test_setup_update_suw_stopped.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command"
+   "root:test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command"
   ],
   "source": "tests/requirements/setup-update-warn.json#SUW-2",
   "statement": "The update hand-over not finished notice still shows when a hand-over is really left unfinished (the wizard's final step fails, or a journal remains at status)."
@@ -6606,8 +6606,8 @@
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3c_the_status_bytecode_line_quotes_the_project",
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed",
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_every_bare_update_command_in_a_printed_message_gets_the_project_path",
-   "root:test_setup_update_suw_stopped.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command",
-   "root:test_setup_update_suw_stopped.SetupUpdateTests.test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces"
+   "root:test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command",
+   "root:test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces"
   ],
   "source": "tests/requirements/setup-update-warn.json#SUW-3",
   "statement": "Every printed update rerun command includes the project path, shell-quoted, so it works as printed."
@@ -6740,7 +6740,7 @@
  "TESTSPEED2-1": {
   "checks": [
    "root:test_setup_straight_billing.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise",
-   "root:test_setup_straight_billing_answers.SetupStraightTests.test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
+   "root:test_setup_straight_billing_answers_2.SetupStraightTests.test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
    "root:test_setup_straight_billing_signature.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_and_shows_no_private_value"
   ],
   "source": "tests/requirements/testspeed2.json#TESTSPEED2-1",
@@ -6757,7 +6757,7 @@
   "checks": [
    "codex:tests.test_lost_run_settlement.LedgerReadHelperTests.test_the_ledger_read_helpers_wait_for_a_write_the_collector_has_open",
    "root:test_setup_straight_billing.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise",
-   "root:test_setup_straight_billing_answers.SetupStraightTests.test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
+   "root:test_setup_straight_billing_answers_2.SetupStraightTests.test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
    "root:test_setup_straight_billing_signature.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_and_shows_no_private_value"
   ],
   "source": "tests/requirements/testspeed2.json#TESTSPEED2-3",
