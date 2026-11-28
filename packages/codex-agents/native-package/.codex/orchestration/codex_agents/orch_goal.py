@@ -83,18 +83,60 @@ def _encode(value):
     return _ENCODER.encode(value)
 
 
+def _loads(text):
+    """json.loads, with deep nesting refused as malformed input (S9-HM4-4, as fix/s32-json-depth did for the runner's
+    loaders): a RecursionError never escapes a goal record read."""
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError('goal record is nested too deeply') from None
+
+
 def _lines(raw):
     lines = [line for line in raw.splitlines() if line.strip()]
     try:
-        rows = json.loads('[' + ','.join(lines) + ']')
+        rows = _loads('[' + ','.join(lines) + ']')
     except ValueError:
         rows = None
     if type(rows) is list and len(rows) == len(lines):
         return rows
-    return [json.loads(line) for line in lines]  # the per-line parse, and its error, as before
+    return [_loads(line) for line in lines]  # the per-line parse, and its error, as before
 
 
-def _read(path, default):
+def _jsonl(rows, previous, array=None):
+    """The JSON Lines text of `rows`; `previous` is the file's current text (or None).
+
+    Decision 685 (speed only, same bytes): rows the file already holds, in order, are not encoded again one by one.
+    Their lines are kept only when the one-call encoding of the whole list equals '[' + the kept lines and the new
+    rows' encodings joined by ',' + ']': a JSON array has exactly one split into its values, so that equality proves
+    every kept line is the encoding of its row. Anything else (a rolled log, a changed row) is encoded row by row.
+    """
+    if not rows:
+        return ''
+    if previous:
+        kept = previous.split('\n')[:-1] if previous.endswith('\n') else None
+        if kept and len(kept) <= len(rows):
+            lines = kept + [_encode(row) for row in rows[len(kept):]]
+            if (array if array is not None else _encode(rows)) == '[' + ','.join(lines) + ']':
+                return '\n'.join(lines) + '\n'
+    return '\n'.join(map(_encode, rows)) + '\n'
+
+
+def _parts(data):
+    """Decision 685: each record's encoding, or None when a key is not a string (the journal is then encoded whole)."""
+    return {key: _encode(value) for key, value in data.items()} if all(type(k) is str for k in data) else None
+
+
+def _journal(data, parts):
+    """The transaction journal text: exactly _encode({'schema_version': SCHEMA_VERSION, 'data': data}), assembled from
+    the records' own encodings (a JSON object's encoding is its members' encodings joined in order)."""
+    if parts is None:
+        return _encode({'schema_version': SCHEMA_VERSION, 'data': data})
+    members = ','.join(_encode(key) + ':' + text for key, text in parts.items())
+    return '{' + _encode('schema_version') + ':' + _encode(SCHEMA_VERSION) + ',' + _encode('data') + ':{' + members + '}}'
+
+
+def _read(path, default, texts=None):
     try:
         with path.open(encoding='utf-8') as handle:
             raw = handle.read(STORE_BYTES_MAX + 1)
@@ -102,9 +144,11 @@ def _read(path, default):
         return copy.deepcopy(default)
     if len(raw.encode('utf-8')) > STORE_BYTES_MAX:
         raise ValueError('goal record exceeds byte bound')
+    if texts is not None:
+        texts[path.name] = raw
     if path.suffix == '.jsonl':
         return _lines(raw)
-    return json.loads(raw)
+    return _loads(raw)
 
 
 def _version(meta):
@@ -127,7 +171,10 @@ class GoalStore:
             raise ValueError('invalid goal cap: ' + key)
         return value
 
+    _texts = _parts = None
+
     def _read(self):
+        self._texts = self._parts = None
         journal = _read(self.root / 'transaction.json', None)
         if journal is not None:
             if (not isinstance(journal, dict) or journal.get('schema_version') != SCHEMA_VERSION
@@ -140,8 +187,11 @@ class GoalStore:
             data['goal'] = _read(self.root / 'goal.json', None)
             data['steps'] = _read(self.root / 'steps.json', {'steps': []})['steps']
             data['failures'] = _read(self.root / 'failures.json', {})
+            texts = {}
             for key in JSONL:
-                data[key] = _read(self.root / (key + '.jsonl'), [])
+                data[key] = _read(self.root / (key + '.jsonl'), [], texts)
+            # Decision 685: the JSON Lines texts just read, under this lock, for this transaction's publish.
+            self._texts = texts
         _version(data['meta'])
         data.setdefault('ledger-outbox', [])
         return data
@@ -157,25 +207,45 @@ class GoalStore:
         with locked(self.root):
             return self._read()
 
-    def _flat(self, data):
+    def _flat(self, data, previous=None, parts=None):
+        previous, parts = previous or {}, parts or {}
         result = {'goal.json': _encode(data['goal']) + '\n',
                   'steps.json': _encode({'steps': data['steps']}) + '\n',
                   'failures.json': _encode(data['failures']) + '\n',
                   'meta.json': _encode(data['meta']) + '\n'}
         for key in JSONL:
-            rows = data[key]
-            result[key + '.jsonl'] = '\n'.join(map(_encode, rows)) + '\n' if rows else ''
+            result[key + '.jsonl'] = _jsonl(data[key], previous.get(key + '.jsonl'), parts.get(key))
         return result
 
     def _publish(self, data):
-        for name, text in self._flat(data).items():
+        # Decision 685: the records' encodings _save just made (one call each), used once, by this publish only.
+        pending, self._parts = self._parts, None
+        parts = pending[1] if pending is not None and pending[0] is data else None
+        known, current = self._texts is not None, dict(self._texts or {})
+        if not known:
+            for key in JSONL:
+                try:
+                    current[key + '.jsonl'] = (self.root / (key + '.jsonl')).read_text(encoding='utf-8')
+                except FileNotFoundError:
+                    pass
+        self._texts = None
+        written = {}
+        for name, text in self._flat(data, current, parts).items():
             path = self.root / name
             try:
-                same = path.read_text(encoding='utf-8') == text
+                if name in current:
+                    same = current[name] == text
+                elif known and name.endswith('.jsonl'):
+                    same = False                      # absent when this transaction read it
+                else:
+                    same = path.read_text(encoding='utf-8') == text
             except FileNotFoundError:
                 same = False
             if not same:
                 atomic_write(path, text, durable=True)
+            if name.endswith('.jsonl'):
+                written[name] = text
+        self._texts = written
         (self.root / 'transaction.json').unlink(missing_ok=True)
         fd = os.open(self.root, os.O_RDONLY)
         try:
@@ -186,13 +256,15 @@ class GoalStore:
     def _save(self, data):
         try:
             self._bounds(data)
-            text = _encode({'schema_version': SCHEMA_VERSION, 'data': data})
+            parts = _parts(data)
+            text = _journal(data, parts)
             if len(text.encode()) > STORE_BYTES_MAX:
                 raise GoalRefused('record_bytes_cap')
         except GoalRefused as exc:
             self._save_pause(exc.code)
             raise
         atomic_write(self.root / 'transaction.json', text, durable=True)
+        self._parts = (data, parts)
         self._publish(data)
 
     def _save_pause(self, code):

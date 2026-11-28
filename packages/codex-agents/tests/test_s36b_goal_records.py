@@ -22,6 +22,26 @@ class GoalRecordsTests(unittest.TestCase):
         self.clock = FakeClock()
         self.store = self.mod.GoalStore(self.root / 'records/goal', self.clock)
 
+    @requirements('S9-HM4-4', why_not_scenario='Real goal record files on disk read by the store; no process or socket is used.')
+    def test_deeply_nested_goal_records_are_malformed_input_not_a_crash(self):
+        # S9-HM4-4 (P6 fourth full run): deep nesting in a JSON Lines or JSON goal file is refused like any malformed
+        # record (ValueError), in the fast one-call read and the per-line read alike; RecursionError never escapes.
+        self.store.create('Ship', [step('One')], origin='owner')
+        deep = '[' * 300000 + ']' * 300000
+        for name, text in (('log.jsonl', '{"ts":1,"text":"ok"}\n' + deep + '\n'), ('log.jsonl', deep + '\n'),
+                           ('goal.json', deep + '\n')):
+            with self.subTest(name=name, lines=text.count('\n')):
+                path = self.store.root / name
+                kept = path.read_text()
+                path.write_text(text)
+                try:
+                    with self.assertRaises(ValueError) as refused:
+                        self.store.load()
+                    self.assertNotIsInstance(refused.exception, RecursionError)
+                finally:
+                    path.write_text(kept)
+        self.assertEqual('Ship', self.store.load()['goal']['text'])
+
     @requirements('S36B-MED1', 'GL-19.G1')
     def test_moving_clock_failure_history_has_a_window_and_a_bin_cap(self):
         self.store.create('Ship', [step('One')], origin='owner')
