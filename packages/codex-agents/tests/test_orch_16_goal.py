@@ -508,6 +508,12 @@ class GL13Handoff(Env):
     def requests(self):
         return sum("ORCH-HANDOFF-REQUEST" in u for u in self.users())
 
+    def new_session_users(self):
+        """The messages the fake logged after its second start (the new session's), in order."""
+        events = self.fake_log()
+        starts = [i for i, event in enumerate(events) if event.get('start')]
+        return [] if len(starts) < 2 else [event['user'] for event in events[starts[1]:] if 'user' in event]
+
     @requirements('GL-13', why_not_scenario='The packaged runner runs against the existing S32 fake agent; nothing starts a provider, network or container.')
     def test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end(self):
         """GL-13 Hand-off at iteration boundaries. Test: fake context at 205k hands off at the next iteration end; 255k at
@@ -521,11 +527,15 @@ class GL13Handoff(Env):
         self.engine.iterate()                                    # the iteration ends: a phase boundary
         self.assertTrue(self.wait_for(lambda: len(self.starts()) == 2))
         self.assertEqual(1, self.requests())
-        first_of_new = [u for u in self.users()][-1]
+        # The runner thread prints the hand-off line after the new session started, and the fake logs the new
+        # session's first message after its start: wait for both to happen (under load they came after the start).
+        line = "Fresh orchestrator session, context was 205k; nothing lost"
+        self.assertTrue(self.wait_for(lambda: self.new_session_users() and line in "".join(self.shown)))
+        first_of_new = self.new_session_users()[0]
         self.assertIn("G-1", first_of_new)                        # the resume message carries the goal digest
         self.assertIn("One", first_of_new)
         self.assertEqual([child], self.launcher.running())        # CoCoLo children keep running
-        self.assertIn("Fresh orchestrator session, context was 205k; nothing lost", "".join(self.shown))
+        self.assertIn(line, "".join(self.shown))
         self.assertEqual([], r.records.state()["questions"])      # the owner is asked nothing
         r.request_stop()
         t.join(20)
