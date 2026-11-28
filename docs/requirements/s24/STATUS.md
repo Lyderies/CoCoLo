@@ -1,4 +1,40 @@
-# S24 offline test container and receipt: committed, fakes only
+# S24 offline test container and receipt: round 2 committed, fakes only
+
+Round 2 (fix of the Codex review NOT-READY, `reviews/040-s24/RESULT-codex-review.md` in the control project):
+requirement sub-IDs S24-1a, 1b, 2a, 2b, 4a, 4b, 5a, 6a, 7a in `docs/requirements/s24.md` and
+`tests/requirements/s24.json`; 21 new tests (38 in the module, ~18 s). Red run `red-r2.txt` (new tests on the
+d511f9ef code; pre-existing tests also error there only because the round-2 fixtures use the stricter
+interfaces), green run `green-r2.txt`. Assertions: none changed (see assertions.md, round 2).
+
+- S24-2a: `_rebuild` applies the patch to the COMPLETE base (less the host's verifier inputs, which
+  `ensure_receipt(verifier_inputs=...)` must give exactly as S23 got them: digest = envelope
+  `verifier_inputs_digest`, else `verifier_inputs_mismatch`), then compares with the manifest both ways.
+- S24-2b: `representable()` refuses NFKC-casefold collisions (`candidate_unrepresentable`) in the rebuild and in
+  the runner; `staged_tree_problems()` re-reads the stage before launch (`stage_mismatch`). DECISION: empty
+  directories are NOT represented (a candidate is a set of files, like a Git tree); an empty folder in the
+  stage refuses.
+- S24-1a: `RunRequest.image`; the runner refuses another image before podman, reads `ImageName` back from inspect;
+  `ensure_receipt` refuses an outcome image that is not the requested one; the receipt records the image run.
+- S24-1b: `ContainerTestRunner(runtime, config, journal=...)`: no default journal (refuses `journal_missing`
+  before any file/podman work); the journal is the `launch` record callback (identity before create). New
+  public `ContainerRuntime.inspect_container / wait_container / container_logs(limit=)`; no private calls left.
+- S24-4a/4b: both streams captured whole (`MAX_CAPTURE_BYTES` 16 MiB per stream, more = no receipt), digests
+  over complete streams (`output_sha256`, `stderr_sha256`, sizes) in the result digest; display tail bounded and
+  includes stderr; `count_tests(stdout, stderr)` (disagreeing = unknown); `passed` needs exit 0 and >= 1 counted
+  test; `test_count_unknown` flagged whenever the count is unknown.
+- S24-5a: `test_control_changed` (gate_policy runs-code-later files incl. conftest/pytest.ini/tox.ini/
+  sitecustomize/.pth/jest..., plus nose2.cfg/unittest.cfg/pytest.toml, `__init__.py` in test folders, files the
+  command names, test sections of setup.cfg/pyproject.toml/package.json, collection/runner hooks in tests or
+  helpers, added stdlib-shadowing modules), `test_support_added` (unknown added file under a test path), command
+  scope (named folders, unittest `-s`/`-p`), helpers imported by tests (ast, never imported) get the skip/assert/
+  definition checks.
+- S24-6a: `base_test_count` in `binding_key` and `verify(..., base_test_count=)`.
+- S24-7a: `receipt.lock` (0600, flock) around prune+write; `load` refuses a receipt not mode 0600.
+
+Open for the owner's real-container step (not doable with fakes): confirm podman reports `ImageName` as the exact
+pinned reference and that `podman logs` keeps stdout and stderr apart for the test container.
+
+## Round 1
 
 Branch `feat/s24-test-receipt` from accepted S20 `f97d829b`. Requirements `docs/requirements/s24.md` (S24-1..9),
 registered in `tests/requirements/s24.json`; red run `red.txt` (17 tests: 21 errors + 1 failure on the unchanged
@@ -33,8 +69,8 @@ fake podman; `container_launch.SETTINGS` stays None; no VERSION bump and no rele
 - Interim, to confirm: the test command is chosen by the trusted caller (S28), never by the child.
 - Weakening checks are tripwires on text patterns (decoded-in-comment asserts, renamed or moved tests, tests
   generated at run time can evade); S25's independent review remains the real gate.
-- `ContainerTestRunner` calls `ContainerRuntime._inspect/_podman` (same package, no public wait/logs API) and passes a
-  no-op journal record: S28/S26 must supply the intent/journal wiring and the signed-in-free reviewed image.
+- (Round 1, fixed in round 2 by S24-1b) `ContainerTestRunner` called `ContainerRuntime._inspect/_podman` and passed a
+  no-op journal record. S28/S26 must still supply the durable journal itself and the signed-in-free reviewed image.
 - The candidate is mounted read-only; suites that write into their tree need a decision (writable disposable copy
   would be safe, since it is a host-made copy deleted afterwards).
 

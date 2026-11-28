@@ -1339,6 +1339,44 @@ class ContainerRuntime:
         except (ValueError, IndexError, TypeError, RecursionError):
             raise _Refused(Refusal("podman_failed", "podman's inspect answer was not readable")) from None
 
+    # -- S24-1b: the supported lifecycle interface for a one-shot run (the S24 test container). Callers outside
+    # this module use these, never `_inspect`/`_podman`; each answers a value or a Refusal and never raises
+    # for a podman fault.
+    def inspect_container(self, ref: str) -> dict | None | Refusal:
+        """podman's description of the container, None when there is no such container, or a Refusal."""
+        try:
+            info = self._inspect(ref)
+        except _Refused as refused:
+            return refused.refusal
+        if info is not None and not isinstance(info, dict):
+            return Refusal("podman_failed", "podman's inspect answer was not readable")
+        return info
+
+    def wait_container(self, ref: str, timeout: float) -> int | Refusal:
+        """The container command's exit status once it ends (`podman wait`), or a Refusal."""
+        try:
+            result = self._podman(["wait", ref], timeout=timeout)
+        except _Refused as refused:
+            return refused.refusal
+        if result.returncode != 0 or not re.fullmatch(r"-?[0-9]{1,5}\s*", result.stdout or ""):
+            return Refusal("podman_failed", "podman could not report the container's exit status")
+        return int(result.stdout)
+
+    def container_logs(self, ref: str, timeout: float, *, limit: int) -> tuple[bytes, bytes] | Refusal:
+        """(stdout, stderr) of the container, each complete, or a Refusal: a failed `podman logs` or a stream
+        over `limit` bytes is never a partial answer."""
+        try:
+            result = self._podman(["logs", ref], timeout=timeout)
+        except _Refused as refused:
+            return refused.refusal
+        if result.returncode != 0 or not isinstance(result.stdout, str) or not isinstance(result.stderr, str):
+            return Refusal("podman_failed", "podman could not read the container output: "
+                           + _first_line(result.stderr if isinstance(result.stderr, str) else ""))
+        streams = (result.stdout.encode("utf-8", "replace"), result.stderr.encode("utf-8", "replace"))
+        if any(len(stream) > limit for stream in streams):
+            return Refusal("output_too_large", "the container output is larger than the capture limit")
+        return streams
+
     # -- validation and arguments (CS-1)
     def _spec_problems(self, spec: ContainerSpec) -> list[str]:
         problems = reviewed_image_problems(spec.image)
