@@ -271,15 +271,15 @@ class DriftWiringTests(DriftCase):
         monitor = HealthMonitor()
         check = drift.register(monitor, self.dir, project_id=PROJECT)
         self.assertIsInstance(check, Check)
-        self.assertEqual('priority_drift', check.name)
+        self.assertEqual('priority_drift_' + '0' * 32, check.name)
         with self.assertRaises(ValueError):
-            drift.register(monitor, self.dir)  # registered once
+            drift.register(monitor, self.dir, project_id=PROJECT)  # registered once per project
         self.write([launch('L1', 'S35', 5, 3), launch('L2', None, 5, 1)])
         found = check.run(CheckContext(deadline=time.monotonic() + 5, now_ms=NOW, since_last_pass_ms=None))
         self.assertTrue(found)
         for finding in found:
             self.assertIsInstance(finding, Finding)
-            self.assertEqual('priority_drift', finding.check)
+            self.assertEqual('priority_drift_' + '0' * 32, finding.check)
 
     @requirements('S34-8')
     def test_a_pass_through_the_monitor_shows_the_finding_to_its_project_only(self):
@@ -302,6 +302,179 @@ class DriftWiringTests(DriftCase):
         source = (ORCHESTRATION_ROOT / 'codex_agents' / 'health_spiral_drift.py').read_text()
         for needle in ('PLAN-0.4.0', '/Users/', 'orchestrator-child-liveness', 'expanduser', 'Path.home'):
             self.assertNotIn(needle, source)
+
+
+def _line(row):
+    return json.dumps(row, separators=(',', ':'))
+
+
+class Round2Tests(DriftCase):
+    """Codex review round 1 (reviews/040-s34-build): five MEDs and the per-project LOW."""
+
+    def ids(self, rows):
+        self.write(rows)
+        return [r['launch_id'] for r in drift.read_launches(self.dir / 'launches.jsonl')]
+
+    # MED 1: the records directory itself
+    @requirements('S34-7', 'S34-9')
+    def test_a_symlinked_records_directory_is_refused(self):
+        real = self.dir / 'real'
+        real.mkdir(mode=0o700)
+        (real / 'launches.jsonl').write_text(_line(launch('L1', 'S35', 5, 3)) + '\n')
+        (real / 'priority.json').write_text(json.dumps(plan(('S34', False))))
+        link = self.dir / 'link'
+        os.symlink(real, link)
+        check = drift.PriorityDriftCheck(link, project_id=PROJECT)
+        found = check.run(CheckContext(deadline=time.monotonic() + 5, now_ms=NOW, since_last_pass_ms=None))
+        self.assertEqual(['drift_input_invalid'], [f.reason_code for f in found])
+        self.assertEqual(['records'], [f.subject for f in found])
+
+    @requirements('S34-7', 'S34-9')
+    def test_a_records_directory_swapped_for_a_symlink_after_registering_is_refused(self):
+        mine = self.dir / 'mine'
+        other = self.dir / 'other'
+        for folder in (mine, other):
+            folder.mkdir(mode=0o700)
+            (folder / 'priority.json').write_text(json.dumps(plan(('S34', False))))
+        (mine / 'launches.jsonl').write_text(_line(launch('L1', 'S34', 5, 3)) + '\n')
+        (other / 'launches.jsonl').write_text(_line(launch('L1', 'S35', 5, 3)) + '\n')  # would be drift
+        check = drift.PriorityDriftCheck(mine, project_id=PROJECT)
+        context = CheckContext(deadline=time.monotonic() + 5, now_ms=NOW, since_last_pass_ms=None)
+        self.assertEqual([], check.run(context))
+        mine.rename(self.dir / 'mine-moved')
+        os.symlink(other, mine)
+        self.assertEqual(['drift_input_invalid'], [f.reason_code for f in check.run(context)])
+
+    @requirements('S34-7', 'S34-9')
+    def test_records_are_read_through_the_pinned_directory_descriptor(self):
+        mine = self.dir / 'mine'
+        other = self.dir / 'other'
+        for folder, step in ((mine, 'S34'), (other, 'S35')):
+            folder.mkdir(mode=0o700)
+            (folder / 'launches.jsonl').write_text(_line(launch('L1', step, 5, 3)) + '\n')
+        fd = drift.open_records_dir(mine)
+        try:
+            mine.rename(self.dir / 'mine-moved')
+            os.symlink(other, mine)  # swapped after the descriptor was taken
+            rows = drift.read_launches(mine / 'launches.jsonl', dir_fd=fd)
+        finally:
+            os.close(fd)
+        self.assertEqual(['S34'], [r['step_id'] for r in rows])
+
+    @requirements('S34-7', 'S34-9')
+    def test_a_records_directory_others_can_write_is_refused(self):
+        self.write([launch('L1', 'S34', 5, 3)])
+        os.chmod(self.dir, 0o777)
+        self.addCleanup(os.chmod, self.dir, 0o700)
+        self.assertEqual(['drift_input_invalid'], [f.reason_code for f in self.run_check()])
+
+    @requirements('S34-5')
+    def test_a_missing_records_directory_gives_nothing(self):
+        check = drift.PriorityDriftCheck(self.dir / 'absent')
+        self.assertEqual([], check.run(CheckContext(deadline=time.monotonic() + 5, now_ms=NOW, since_last_pass_ms=None)))
+
+    # MED 2 and 4: each malformed row alone, with a duration that would make drift if it were accepted
+    @requirements('S34-6')
+    def test_each_malformed_row_alone_is_refused(self):
+        good = launch('G', 'S34', 6, 1)
+        wide = launch('B', 'S35', 5, 4)  # 4 h off the top step: drift if this row were counted
+        no_end = dict(wide)
+        del no_end['ended_ms']
+        cases = {
+            'version 2': dict(wide, v=2), 'version true': dict(wide, v=True), 'version 1.0': dict(wide, v=1.0),
+            'version string': dict(wide, v='1'), 'version missing': {k: x for k, x in wide.items() if k != 'v'},
+            'ended_ms missing (not running)': no_end,
+            'reversed interval': dict(wide, started_ms=NOW - 2 * HOUR, ended_ms=NOW - 5 * HOUR),
+            'started bool': dict(wide, started_ms=True), 'ended float': dict(wide, ended_ms=float(wide['ended_ms'])),
+            'launch id int': dict(wide, launch_id=7), 'launch id odd': dict(wide, launch_id='a b'),
+            'step id int': dict(wide, step_id=5), 'step id odd': dict(wide, step_id='S 35'),
+            'negative start': dict(wide, started_ms=-1), 'far future': dict(wide, started_ms=10 ** 30),
+        }
+        for label, row in cases.items():
+            with self.subTest(label):
+                self.assertEqual(['G'], self.ids([good, row]))
+                self.assertEqual([], self.run_check())
+
+    @requirements('S34-6')
+    def test_a_duplicate_launch_id_is_counted_once(self):
+        good = launch('G', 'S34', 6, 1)
+        dup = launch('G', 'S35', 5, 4)
+        self.assertEqual(['G'], self.ids([good, dup]))
+        self.assertEqual([], self.run_check())
+
+    @requirements('S34-6')
+    def test_a_priority_record_version_must_be_the_integer_one(self):
+        for version in ('true', '1.0', '"1"', '2'):
+            with self.subTest(version):
+                self.write([launch('L1', 'S35', 5, 3)], steps='{"v":%s,"steps":[{"id":"S34","merged":false}]}' % version)
+                self.assertEqual(['drift_input_invalid'], [f.reason_code for f in self.run_check()])
+
+    @requirements('S34-6')
+    def test_an_explicit_null_end_is_a_running_launch(self):
+        self.write([launch('G', 'S34', 6, 1), launch('R', 'S35', 4, None)])  # running 4 h: drift
+        self.assertEqual(['priority_drift'], [f.reason_code for f in self.run_check()])
+
+    # MED 3: clipping and the minimum
+    @requirements('S34-1')
+    def test_a_launch_that_began_before_the_window_counts_only_its_inside_part(self):
+        # 1.5 h started 25 h ago: 0.5 h inside. Clipped: 0.5 of 1.5 h = 33% (nothing); unclipped it would be 60%.
+        self.write([launch('L1', 'S34', 6, 1), launch('L2', 'S35', 25, 1.5)])
+        self.assertEqual([], self.run_check())
+
+    @requirements('S34-1')
+    def test_a_launch_end_in_the_future_counts_only_up_to_now(self):
+        # off the top step 1 h so far, planned end 5 h ahead. Clipped: 1 of 3 h = 33% (nothing); unclipped 6 of 8 h.
+        self.write([launch('L1', 'S34', 6, 2), launch('L2', 'S35', 1, 6)])
+        self.assertEqual([], self.run_check())
+
+    @requirements('S34-1')
+    def test_a_launch_that_starts_after_now_counts_nothing(self):
+        self.write([launch('L1', 'S34', 6, 2), launch('L2', 'S35', -1, 3)])
+        self.assertEqual([], self.run_check())
+
+    @requirements('S34-5')
+    def test_exactly_ten_minutes_of_agent_time_is_enough(self):
+        ten = 10 * 60_000
+        row = launch('L1', 'S35', 1, 0)
+        row['ended_ms'] = row['started_ms'] + ten
+        self.write([row])
+        self.assertEqual(['priority_drift'], [f.reason_code for f in self.run_check()])
+        row['ended_ms'] -= 1
+        self.write([row])
+        self.assertEqual([], self.run_check())
+
+    # MED 5: the row cap, with a valid row
+    @requirements('S34-7')
+    def test_a_valid_row_over_the_row_cap_is_refused_and_one_at_the_cap_is_read(self):
+        base = launch('B', 'S35', 5, 4)
+        base['pad'] = ''
+        room = drift.MAX_ROW_BYTES - len(_line(base))
+        at_cap = dict(base, pad='x' * room)
+        over = dict(base, pad='x' * (room + 1))
+        self.assertEqual(drift.MAX_ROW_BYTES, len(_line(at_cap)))
+        self.assertEqual(drift.MAX_ROW_BYTES + 1, len(_line(over)))
+        self.assertEqual(['B'], self.ids([_line(at_cap)]))
+        self.assertEqual([], self.ids([_line(over)]))
+        big = dict(base, pad='x' * 500_000)  # valid JSON, well inside the 1 MiB tail
+        self.assertEqual([], self.ids([_line(big)]))
+        self.assertEqual([], self.run_check())
+
+    # LOW: one registration per project
+    @requirements('S34-9')
+    def test_each_project_has_its_own_registration(self):
+        monitor = HealthMonitor()
+        other = 'prj_' + '1' * 32
+        first = drift.register(monitor, self.dir, project_id=PROJECT)
+        second = drift.register(monitor, self.dir, project_id=other)
+        self.assertNotEqual(first.name, second.name)
+        self.assertRegex(first.name, r'[a-z][a-z0-9_]{1,47}')
+        with self.assertRaises(ValueError):
+            drift.register(monitor, self.dir, project_id=PROJECT)
+        self.write([launch('L1', 'S35', 5, 3)])
+        monitor.run_pass(now_ms=NOW)
+        self.assertEqual(1, len(monitor.view(PROJECT)['findings']))
+        self.assertEqual(1, len(monitor.view(other)['findings']))
+        self.assertEqual([], monitor.view(None)['findings'])
 
 
 if __name__ == '__main__':

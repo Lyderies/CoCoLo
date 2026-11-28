@@ -7028,7 +7028,10 @@
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_running_launch_counts_up_to_now_and_the_window_clips_old_time",
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_most_time_off_the_top_unmerged_step_is_reported",
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_options_are_explicit_inputs",
-   "codex:tests.test_s34_priority_drift.DriftReportTests.test_project_scope_when_a_project_is_given"
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_project_scope_when_a_project_is_given",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_launch_end_in_the_future_counts_only_up_to_now",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_launch_that_began_before_the_window_counts_only_its_inside_part",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_launch_that_starts_after_now_counts_nothing"
   ],
   "source": "tests/requirements/s34.json#S34-1",
   "statement": "Report one priority_drift finding when most agent time in the window was off the top unmerged step."
@@ -7060,7 +7063,9 @@
  "S34-5": {
   "checks": [
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_nothing_recorded_gives_nothing",
-   "codex:tests.test_s34_priority_drift.DriftReportTests.test_too_little_agent_time_cannot_trip_the_share"
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_too_little_agent_time_cannot_trip_the_share",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_missing_records_directory_gives_nothing",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_exactly_ten_minutes_of_agent_time_is_enough"
   ],
   "source": "tests/requirements/s34.json#S34-5",
   "statement": "No launch records, no priority record, or too little agent time gives nothing and no error."
@@ -7071,7 +7076,11 @@
    "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_a_launch_history_that_is_not_a_regular_file_is_reported_not_read",
    "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_an_empty_step_list_is_valid_and_quiet",
    "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_binary_and_non_utf8_history_does_not_raise",
-   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_malformed_launch_rows_are_skipped_not_counted"
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_malformed_launch_rows_are_skipped_not_counted",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_duplicate_launch_id_is_counted_once",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_priority_record_version_must_be_the_integer_one",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_an_explicit_null_end_is_a_running_launch",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_each_malformed_row_alone_is_refused"
   ],
   "source": "tests/requirements/s34.json#S34-6",
   "statement": "Malformed launch rows are skipped and a malformed priority record is reported once; nothing raises."
@@ -7081,7 +7090,12 @@
    "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_a_huge_history_is_cut_by_rows_and_bytes_and_stays_fast",
    "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_an_oversized_or_overlong_priority_record_is_refused",
    "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_symlinked_records_are_not_followed",
-   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_the_history_is_read_from_its_end_within_the_byte_bound"
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_the_history_is_read_from_its_end_within_the_byte_bound",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_records_directory_others_can_write_is_refused",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_records_directory_swapped_for_a_symlink_after_registering_is_refused",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_symlinked_records_directory_is_refused",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_valid_row_over_the_row_cap_is_refused_and_one_at_the_cap_is_read",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_records_are_read_through_the_pinned_directory_descriptor"
   ],
   "source": "tests/requirements/s34.json#S34-7",
   "statement": "Reads are bounded in bytes, rows and steps and never follow symlinks."
@@ -7096,6 +7110,17 @@
   ],
   "source": "tests/requirements/s34.json#S34-8",
   "statement": "No I/O at import; a health monitor Check registered through register(); listed in the installed runtime files."
+ },
+ "S34-9": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_records_directory_others_can_write_is_refused",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_records_directory_swapped_for_a_symlink_after_registering_is_refused",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_a_symlinked_records_directory_is_refused",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_each_project_has_its_own_registration",
+   "codex:tests.test_s34_priority_drift.Round2Tests.test_records_are_read_through_the_pinned_directory_descriptor"
+  ],
+  "source": "tests/requirements/s34.json#S34-9",
+  "statement": "The records directory is pinned (no symlink, owned by this user, not writable by others) and records are read through its descriptor; each project has its own registration."
  },
  "S44A-1": {
   "checks": [
