@@ -1785,6 +1785,9 @@ class Runner:
             self.display.on_alert("another runner is active")
             return 2
         (self.state_dir / "STOP").unlink(missing_ok=True)
+        # Decision 682: change lists and diffs an earlier version persisted are replaced by the fixed unavailable
+        # state (decision 680) as soon as this runner holds its lock, before it can pause or wait for a session.
+        self._record(self.core.sync_changes, self.project)
         self.load_state()
         if threading.current_thread() is threading.main_thread():
             for sig in (signal.SIGTERM, signal.SIGINT):

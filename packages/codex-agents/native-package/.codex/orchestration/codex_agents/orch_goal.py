@@ -74,8 +74,24 @@ def _empty():
             'meta': {'schema_version': SCHEMA_VERSION, 'ids': {}, 'ended_at': {}}}
 
 
+# Decision 683 (speed only, same bytes): one encoder object, exactly what json.dumps builds for these options on
+# every call, and a JSON Lines file parsed in one decoder call when that gives one value per line.
+_ENCODER = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
 def _encode(value):
-    return json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    return _ENCODER.encode(value)
+
+
+def _lines(raw):
+    lines = [line for line in raw.splitlines() if line.strip()]
+    try:
+        rows = json.loads('[' + ','.join(lines) + ']')
+    except ValueError:
+        rows = None
+    if type(rows) is list and len(rows) == len(lines):
+        return rows
+    return [json.loads(line) for line in lines]  # the per-line parse, and its error, as before
 
 
 def _read(path, default):
@@ -87,7 +103,7 @@ def _read(path, default):
     if len(raw.encode('utf-8')) > STORE_BYTES_MAX:
         raise ValueError('goal record exceeds byte bound')
     if path.suffix == '.jsonl':
-        return [json.loads(line) for line in raw.splitlines() if line.strip()]
+        return _lines(raw)
     return json.loads(raw)
 
 
@@ -147,7 +163,8 @@ class GoalStore:
                   'failures.json': _encode(data['failures']) + '\n',
                   'meta.json': _encode(data['meta']) + '\n'}
         for key in JSONL:
-            result[key + '.jsonl'] = ''.join(_encode(row) + '\n' for row in data[key])
+            rows = data[key]
+            result[key + '.jsonl'] = '\n'.join(map(_encode, rows)) + '\n' if rows else ''
         return result
 
     def _publish(self, data):

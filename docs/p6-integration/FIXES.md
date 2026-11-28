@@ -260,3 +260,27 @@ Runs: test_s32_runner_git, test_git_plumbing, the S32 runner modules, core_api t
 events/hardening/talk_control/goal, root test_e2e_core_api, lifetime_cap_guard, orch_16_goal, s36e_goal_runner, root
 metadata (27 units, 531 tests): all green, metadata_errors []. Requirements twice identical; ruff clean. Only
 test_bridge#5 (C4) remains pending an owner edit.
+
+## Decisions 682 and 683
+
+- 682 (MED, RESULT-confirm4.md): the runner replaces persisted change lists/diffs with the fixed unavailable state
+  at start, right after taking its lock (runner.py `run`). Red first on 780adfd2:
+  `ChangeViewUpgradeTests.test_an_upgraded_runner_replaces_persisted_lists_and_diffs_before_it_can_pause` (an old
+  persisted list and diff, the runner stopped where a paused runner would be: old list still served) -> green.
+  The literal decision (core handlers ignore stored records) conflicts with existing core API assertions:
+  CONFLICTS.md C6, not applied.
+- 683 (budget rule): profiled. test_orch_16_goal's time was GL19Caps (23.4 s, GL19 3x-cap test) and GL20Outbox
+  (11.4 s); test_s36b_goal_records' was one test (21.9 s, 6000 store.log transactions). The cost is the goal store
+  re-encoding and re-parsing whole JSON Lines files per transaction. Speed-ups in orch_goal.py, same bytes and same
+  errors: one reused JSONEncoder (what json.dumps builds per call), JSONL read in one decoder call when it yields one
+  value per line (else the old per-line parse and its error), JSONL write as one join. Split, test code moved
+  verbatim, no assertion changed: GL19Caps -> tests/test_orch_16_goal_caps.py, GL20Outbox ->
+  tests/test_orch_16_goal_outbox.py, `test_log_rolls_and_failure_classes_are_bounded` ->
+  tests/test_s36b_goal_log_bounds.py (`GoalLogBoundsTests`, same setUp). Registered in test-layers/stages/timings;
+  their stale catalogue checks removed by hand (GEN-1), new ones generated. Seconds (22-unit native run, measured):
+  test_orch_16_goal 2.86 / 60, test_orch_16_goal_caps 22.82 / 60, test_orch_16_goal_outbox 12.37 / 60,
+  test_s36b_goal_records 4.18 / 30, test_s36b_goal_log_bounds 18.81 / 30 (alone 15.9). A module split needs the
+  primary's full run and ruff before any push (builder rule).
+- Runs: the five goal modules, test_s32_runner_git, core_api terminal/reads/round4-6/goal, root test_e2e_core_api,
+  goal ledger/engine/runner/S36a-f, s32 runner/records, lifetime_cap_guard, root metadata (22 units): all green,
+  budget_failures [], metadata_errors []. Requirements twice identical; ruff clean.
