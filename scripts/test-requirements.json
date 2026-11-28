@@ -6191,6 +6191,13 @@
   "source": "tests/requirements/s23.json#S23-8a",
   "statement": "LOW-1/d463: canonical envelope binds child id, workspace device/inode, normalized verifier-input set digest and owner executable allow-list digest."
  },
+ "S23-8b": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_verifier_inputs_digest_distinguishes_fullwidth_slash"
+  ],
+  "source": "tests/requirements/s23.json#S23-8b",
+  "statement": "verifier inputs are hashed per path as component arrays; distinct paths never share a digest."
+ },
  "S29a-1": {
   "checks": [
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",

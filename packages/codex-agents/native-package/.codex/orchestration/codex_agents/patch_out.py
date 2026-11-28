@@ -90,6 +90,22 @@ def _key(part):
     return unicodedata.normalize('NFKC', part).casefold()
 
 
+def _verifier_keys(verifier_inputs):
+    """The normalised verifier-input prefixes: sorted, de-duplicated tuples of folded components."""
+    return tuple(sorted({tuple(_key(p) for p in _parts(path)) for path in verifier_inputs}))
+
+
+def _verifier_digest(excluded):
+    """S24-2c: one JSON array of components per prefix, never a joined string: a component that folds to
+    contain '/' (U+FF0F) must not hash like a real separator."""
+    return hashlib.sha256(_json([list(prefix) for prefix in excluded])).hexdigest()
+
+
+def verifier_inputs_digest(verifier_inputs):
+    """The envelope's `verifier_inputs_digest` for these host-owned verifier inputs."""
+    return _verifier_digest(_verifier_keys(verifier_inputs))
+
+
 def _parts(path):
     if type(path) is not str:
         _unsafe()
@@ -466,7 +482,7 @@ def extract_patch(workspace, *, project_root, base_commit, stopped=False, verifi
             return hg.Refusal('patch_workspace_unproven', 'The workspace does not belong to the trusted project.')
         if type(verifier_inputs) is not tuple or len(verifier_inputs) > MAX_FILES:
             _unsafe()
-        excluded = tuple(sorted({tuple(_key(p) for p in _parts(path)) for path in verifier_inputs}))
+        excluded = _verifier_keys(verifier_inputs)
         allowlist = OWNER_EXECUTABLE_ALLOWLIST
         # Pin every ancestor, then retain descriptors through the whole extraction.
         with contextlib.ExitStack() as stack:
@@ -509,7 +525,7 @@ def extract_patch(workspace, *, project_root, base_commit, stopped=False, verifi
         base_digest = _manifest_digest(original)
         envelope = _json({'format': 1, 'child_id': workspace.path.name,
                           'workspace_identity': workspace.identity,
-                          'verifier_inputs_digest': hashlib.sha256(_json(['/'.join(p) for p in excluded])).hexdigest(),
+                          'verifier_inputs_digest': _verifier_digest(excluded),
                           'allowlist_digest': hashlib.sha256(_json(sorted(allowlist))).hexdigest(), 'base_commit': base_commit, 'base_manifest_digest': base_digest,
                           'manifest': [dataclasses.asdict(entry) for entry in manifest], 'manifest_digest': digest,
                           'patch': base64.b64encode(patch).decode('ascii'), 'patch_digest': patch_digest})

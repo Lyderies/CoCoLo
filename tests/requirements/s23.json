@@ -82,6 +82,11 @@
    "statement": "LOW-1/d463: canonical envelope binds child id, workspace device/inode, normalized verifier-input set digest and owner executable allow-list digest."
   },
   {
+   "id": "S23-8b",
+   "source": "tests/requirements/s23.json#S23-8b",
+   "statement": "verifier inputs are hashed per path as component arrays; distinct paths never share a digest."
+  },
+  {
    "id": "S23-3a",
    "source": "tests/requirements/s23.json#S23-3a",
    "statement": "LOW-3/d463: open files O_NONBLOCK|O_NOFOLLOW and fstat before reading; swapped FIFO refuses without reading or blocking."
