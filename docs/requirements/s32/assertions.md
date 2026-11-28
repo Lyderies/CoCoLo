@@ -65,3 +65,9 @@ remain unchanged. Socket-specific cases remain deferred, never counted as passes
   `{'rev-parse', 'ls-tree', 'ls-files', 'cat-file', 'rev-list'}`. Reason: decision 676 removed the porcelain reads
   (plumbing-only change view). Its executable, options and environment checks are unchanged. Red before (the old
   set), green after. test_git_plumbing stays unchanged (owner question 670).
+
+## Decision 680 (change view off)
+
+The builder's own never-accepted tests in tests/test_s32_runner_git.py were retired or changed; the full map (each
+removed assertion with its replacement) is in docs/p6-integration/FIXES.md "Decision 680". No accepted S32
+assertion changed; test_git_plumbing passes unchanged.

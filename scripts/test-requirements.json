@@ -7401,10 +7401,6 @@
  },
  "S32-GIT-HARDENED": {
   "checks": [
-   "codex:tests.test_s32_runner_git.RunnerChangeViewEquivalenceTests.test_a_file_past_the_diff_read_bound_is_listed_without_diff_text",
-   "codex:tests.test_s32_runner_git.RunnerChangeViewEquivalenceTests.test_hashing_past_its_budget_says_so_and_a_later_update_completes_the_view",
-   "codex:tests.test_s32_runner_git.RunnerChangeViewEquivalenceTests.test_linked_worktrees_are_listed_as_s32_listed_them",
-   "codex:tests.test_s32_runner_git.RunnerChangeViewEquivalenceTests.test_the_plumbing_change_view_equals_s32s_for_staged_unstaged_untracked_diff_and_log",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_credential_helper_and_pager_settings_never_run",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_filter_defined_after_every_check_still_never_runs",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_filter_defined_in_an_included_file_never_runs",
@@ -7414,11 +7410,12 @@
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_drivers_named_in_the_git_dirs_info_attributes_never_run",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_inherited_git_config_environment_settings_never_reach_a_runner_git_call",
-   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_branch_and_git_dir_reads_run_none_of_the_repositorys_helpers",
-   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_change_view_runs_none_of_the_repositorys_helpers"
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_change_view_is_off_and_reads_nothing_from_a_hostile_repository",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runner_refuses_every_git_subcommand_but_rev_parse",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_branch_and_git_dir_reads_run_none_of_the_repositorys_helpers"
   ],
   "source": "tests/requirements/s32.json#S32-GIT-HARDENED",
-  "statement": "Every runner git call (its change view: worktrees, status, log, diff; its git-dir and branch reads) runs git_plumbing's trusted executable with GIT_OPTIONS and GIT_ENVIRONMENT, so a repository's own helpers (fsmonitor, pager, hooks, external diff, textconv, filters) never run when the runner reads its changes (decision 669)."
+  "statement": "The runner reads no repository contents, file lists, diffs or logs: its change view states \"Changes are not available yet in this version.\" (decision 680; a safe change view is the later step S32c). Its only git reads are rev-parse, run with git_plumbing's trusted executable, GIT_OPTIONS and GIT_ENVIRONMENT, so a repository's own helpers (fsmonitor, pager, hooks, filters, drivers, textconv, credential helpers) never run (decisions 669, 680)."
  },
  "S32-R2-E2E": {
   "checks": [

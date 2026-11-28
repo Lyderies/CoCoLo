@@ -121,3 +121,8 @@ into the package", in a74238da and every later S32/S33/S36 base); passes on 9451
 - C5: option (a). The product half is done (commit 4da82af9: every runner git call hardened, new
   tests.test_s32_runner_git red -> green). The test_git_plumbing allow-list half is NOT APPLIED for the same reason
   (docs/requirements/s32/assertions.md "Decision 669"); that test stays red with {worktree, status, log, diff}.
+
+## Decision 680: C5 closed without an assertion change
+
+The runner's git change view is off (rev-parse only), so test_git_plumbing passes with its existing assertion; the
+C5 allow-list edit (owner question 670) is no longer needed. S32c "safe change view" is a later step.
