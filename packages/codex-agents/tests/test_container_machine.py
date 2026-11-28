@@ -252,6 +252,7 @@ class MachineCheckTests(RuntimeCase):
 
     def machine_runtime(self, **changes):
         return cr.ContainerRuntime(self.project, runner=self.podman, host_files=self.host,
+                                   workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
                                    monotonic=self.clock.monotonic, sleep=self.clock.sleep,
                                    machine_spec=changes.get('machine_spec', self.machine))
 
@@ -374,7 +375,8 @@ class MachineBindingTests(RuntimeCase):
         self.podman.add_machine()
 
     def bound(self, **options):
-        values = dict(runner=self.podman, monotonic=self.clock.monotonic, sleep=self.clock.sleep, machine_spec=spec())
+        values = dict(runner=self.podman, monotonic=self.clock.monotonic, sleep=self.clock.sleep, machine_spec=spec(),
+                      workspace_base=self.root, state_root=os.path.join(self.root, 'state'))
         values.update(options)
         return cr.ContainerRuntime(self.project, **values)
 
@@ -568,6 +570,7 @@ class MountCompareTests(RuntimeCase):
 
     def runtime_for(self, machine_spec):
         return cr.ContainerRuntime(self.project, runner=self.podman, host_files=self.host,
+                                   workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
                                    monotonic=self.clock.monotonic, sleep=self.clock.sleep, machine_spec=machine_spec)
 
     def assert_mounts_refused(self, label):

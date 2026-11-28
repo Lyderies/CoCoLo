@@ -9,6 +9,7 @@ Locks sit outside mounted login folders, so a child cannot unlink a writer's loc
 from dataclasses import dataclass, field, replace
 import fcntl
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -33,6 +34,8 @@ OWNER_STORES = (
     ".kube",
     ".docker",
     ".azure",
+    ".gnupg",
+    "library",
 )
 # Child callers may add only lifecycle markers; config, loaders and agent sockets never pass through.
 EXTRA_ENVIRONMENT = frozenset({"COCOLO_RUN_TAG", "COCOLO_TEST_MARKER", "TERM"})
@@ -52,24 +55,80 @@ def _plain_path(path):
     return path
 
 
-def _outside_owner_stores(path, owner):
-    # Case aliases on macOS must not turn .CODEX into a credential mount. This
-    # conservative comparison needs no credential-store stat or directory read.
+def os_owner_home():
+    """The OS account, never an environment-selected HOME (no credential I/O)."""
+    return Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+
+
+def _identity(path):
+    try:
+        info = path.stat()
+        return info.st_dev, info.st_ino
+    except FileNotFoundError:
+        return None
+
+
+def paths_overlap(left, right):
+    """Real paths plus directory identity catch symlink and bind/case aliases."""
+    left, right = Path(left).resolve(), Path(right).resolve()
+    if left.is_relative_to(right) or right.is_relative_to(left):
+        return True
+    lhs, rhs = _identity(left), _identity(right)
+    return ((lhs is not None and any(_identity(p) == lhs for p in (right, *right.parents)))
+            or (rhs is not None and any(_identity(p) == rhs for p in (left, *left.parents))))
+
+
+def _safe_root(path, owner):
+    # These lexical exclusions never open or stat any owner credential location.
     written, home = Path(str(path).casefold()), Path(str(owner).casefold())
-    if home == written or home.is_relative_to(written):
+    protected = [home / name for name in OWNER_STORES]
+    protected += [home / '.local/share', Path('/library/keychains'),
+                  Path('/run/user'), Path('/var/run/user')]
+    for variable in ('CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'SSH_AUTH_SOCK', 'XDG_RUNTIME_DIR'):
+        value = os.environ.get(variable, '')
+        if os.path.isabs(value):
+            root = Path(value).parent if variable == 'SSH_AUTH_SOCK' else Path(value)
+            protected.append(Path(str(root).casefold()))
+    if written == home or home.is_relative_to(written):
         raise ValueError("a mount or login root must not include the owner home")
-    if any(written == home / name or written.is_relative_to(home / name) for name in OWNER_STORES):
-        raise ValueError("an owner credential or configuration store is forbidden")
-    if any(part.casefold() in OWNER_STORES for part in path.parts):
-        raise ValueError("credential and configuration paths cannot be mounted as a workspace or login root")
-    local = home / ".local"
-    if written == local or (written.is_relative_to(local) and not written.is_relative_to(local / "state")):
+    if any(written.is_relative_to(p) or p.is_relative_to(written) for p in protected):
+        raise ValueError("an owner credential, configuration or socket root is forbidden")
+    if any(part.casefold() in OWNER_STORES or part.startswith(('com.apple.launchd.', 'ssh-'))
+           for part in path.parts):
+        raise ValueError("credential, provider and agent-socket folders are forbidden")
+    local = home / '.local'
+    if written == local or (written.is_relative_to(local) and not written.is_relative_to(local / 'state')):
         raise ValueError("owner local configuration/data stores are forbidden")
+    return path
 
 
-def safe_workspace(path, owner_home=None):
+def _no_secret_descendants(path):
+    # Inspect directory names only, within the authorized root; never enter a secret folder.
+    for current, directories, files in os.walk(path, followlinks=False, onerror=_walk_error):
+        for name in (*directories, *files):
+            if name.casefold() in OWNER_STORES or name.startswith(('com.apple.launchd.', 'ssh-')):
+                raise ValueError("the allowed root contains a credential or agent-socket folder")
+        if '.local' in directories and (Path(current) / '.local/share').exists():
+            raise ValueError("the allowed root contains a local data store")
+
+
+def _walk_error(error):
+    raise error
+
+
+def safe_workspace(path, owner_home=None, *, workspace_base=None, state_root=None):
     path = _plain_path(path)
-    _outside_owner_stores(path, Path.home().resolve() if owner_home is None else _plain_path(owner_home))
+    owner = os_owner_home() if owner_home is None else _plain_path(owner_home)
+    if workspace_base is None or state_root is None:
+        raise ValueError("configured workspace_base and CoCoLo state root are required")
+    base, state = _plain_path(workspace_base), _plain_path(state_root)
+    if path == base or not path.is_relative_to(base):
+        raise ValueError("the workspace must be inside the configured workspace_base")
+    _safe_root(path, owner)
+    _safe_root(state, owner)
+    if paths_overlap(path, state):
+        raise ValueError("the workspace and CoCoLo state root must not overlap")
+    _no_secret_descendants(path)
     return path
 
 
@@ -102,7 +161,7 @@ class Login:
 def validate_login(login, *, require_writer=False):
     if type(login) is not Login or login.provider not in PROVIDERS or not _NAME.fullmatch(login.name):
         raise ValueError("a selected CoCoLo login is required")
-    safe_workspace(login.state_root, login.owner_home)
+    _safe_root(_plain_path(login.state_root), _plain_path(login.owner_home))
     expected = login.state_root / "logins" / login.provider / login.name
     if login.path != expected:
         raise ValueError("the login is outside its CoCoLo layout")
@@ -200,8 +259,8 @@ class LoginLease:
 
 class LoginStore:
     def __init__(self, state_root, *, owner_home=None):
-        self.owner_home = Path.home().resolve() if owner_home is None else _plain_path(owner_home)
-        self.root = safe_workspace(state_root, self.owner_home)
+        self.owner_home = os_owner_home() if owner_home is None else _plain_path(owner_home)
+        self.root = _safe_root(_plain_path(state_root), self.owner_home)
         # Never mkdir parents through an owner store or silently adopt a public state folder.
         _private_directory(self.root, create=True)
         _private_directory(self.root / "logins", create=True)

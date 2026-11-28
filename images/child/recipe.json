@@ -33,5 +33,6 @@
     "Verify git --version >= 2.50.1 and both provider client versions against installed adapter policy.",
     "Verify Python tmpfs probe, shell gate, unshare denial and engine --init compatibility.",
     "Record output image content digest and review provenance; configure only exact repository@sha256 reference after owner sign-in tests."
-  ]
+  ],
+  "environment": {}
 }

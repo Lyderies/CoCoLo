@@ -47,6 +47,8 @@ class StateCase(unittest.TestCase):
         self.base = self.tmp / 'base'
         self.root = self.base / 'ws'
         self.root.mkdir(parents=True)
+        self.enterContext(mock.patch.object(cr, 'reviewed_recipe', return_value={
+            'output_image': 'python@sha256:' + 'a' * 64, 'environment': {'PATH': '/usr/bin:/bin'}}))
 
     def machine(self, **changes):
         value = {'name': 'cocolo', 'memory_mib': 4096, 'cpus': 2, 'disk_gib': 30,
