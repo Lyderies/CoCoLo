@@ -8243,7 +8243,8 @@
  "S36F-VOCAB": {
   "checks": [
    "codex:tests.test_s36f_goal_ledger.AdditiveVocabulary.test_goal_records_survive_a_project_backup_and_expire_with_the_learning_window",
-   "codex:tests.test_s36f_goal_ledger.AdditiveVocabulary.test_no_earlier_type_or_producer_right_is_removed_and_the_default_stays_strict"
+   "codex:tests.test_s36f_goal_ledger.AdditiveVocabulary.test_no_earlier_type_or_producer_right_is_removed_and_the_default_stays_strict",
+   "codex:tests.test_s36f_goal_ledger.InstallerProducerMatrix.test_the_shipped_producer_matrix_matches_the_enforced_authority"
   ],
   "source": "tests/requirements/s36f.json#S36F-VOCAB",
   "statement": "The goal, goal_evidence and goal_decision record types are added to the ledger vocabulary without removing any earlier type or producer right, without a schema change (schema stays 19), keeping the strict default; they survive a project backup and expire with the 90-day learning window."
