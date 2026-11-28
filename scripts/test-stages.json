@@ -566,5 +566,10 @@
  "codex:tests.test_claude_gate_transport": "integration",
  "codex:tests.test_codex_gate_transport": "integration",
  "codex:tests.test_gate_socket": "integration",
- "codex:tests.test_s18_security_corrections": "integration"
+ "codex:tests.test_s18_security_corrections": "integration",
+ "codex:tests.test_s32_runner": "integration",
+ "codex:tests.test_s32_runner_lifetime": "integration",
+ "codex:tests.test_s32_runner_records": "integration",
+ "codex:tests.test_s32_runner_socket": "integration",
+ "codex:tests.test_s32_runner_usage": "integration"
 }

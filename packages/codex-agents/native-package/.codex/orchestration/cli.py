@@ -1987,6 +1987,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    orch_parser = subparsers.add_parser('orch', help='run or control the independent orchestrator runner')
+    orch_parser.add_argument('runner_args', nargs=argparse.REMAINDER)
+
     validate_parser = subparsers.add_parser("validate", help="validate a native package")
     validate_parser.add_argument("--root", type=Path, default=BUNDLE_ROOT)
     validate_parser.add_argument(
@@ -2720,6 +2723,9 @@ def main() -> int:
             args.policy = ORCHESTRATION_ROOT / "config" / (
                 "discovery-policy.json" if args.command == "inventory" else "routing-policy.json"
             )
+        if args.command == 'orch':
+            from codex_agents.runner import main as runner_main
+            return runner_main(args.runner_args)
         if args.command == "validate":
             report = validate_package(args.root)
         elif args.command == "inventory":

@@ -536,9 +536,9 @@
    "flow": "API",
    "source": "PLAN-0.4.0-terminal.md section 9",
    "statement": "Headless core. Check: the core starts with no screen; the runner keeps running and `orch` commands fall back to the files when the core dies.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Needs runner (A5/A6) and the `orch` command, neither of which exists in 0.8.60: runner survival and the orch fall-back to the files cannot be shown on the real path. Decision 259."
+   "checks": [
+    "api1_runner_survives_core_death_and_file_commands"
+   ]
   },
   {
    "id": "API-2",
@@ -671,18 +671,18 @@
    "flow": "API",
    "source": "PLAN-0.4.0-terminal.md section 9",
    "statement": "Forwarding at safe points. Check: a judgment question is queued only in the inbox, delivered at a safe point as at most 300 tokens with a TTL; query.reply produces query.answered for the asker.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Needs runner (A5/A6): nothing in 0.8.60 calls the core's safe-point delivery, so delivery at real safe points cannot be shown on the real path. Decision 259."
+   "checks": [
+    "api16_api17_runner_delivers_queries_and_untrusted_pushes"
+   ]
   },
   {
    "id": "API-17",
    "flow": "API",
    "source": "PLAN-0.4.0-terminal.md section 9",
    "statement": "Talk is labelled and capped. Check: context.push is labelled by source, capped (2 KB, 10 per minute), delivered as quoted untrusted data, and never counted as an owner decision.",
-   "checks": [],
-   "deferred": true,
-   "reason": "needs runner (A5/A6): no production safe-point delivery. Delivery of a push as quoted untrusted data cannot be shown on the real path in 0.8.60 (decision 259); the label, size and rate limits are covered by packages/codex-agents/tests/test_core_api_*.py."
+   "checks": [
+    "api16_api17_runner_delivers_queries_and_untrusted_pushes"
+   ]
   },
   {
    "id": "API-18",
@@ -788,18 +788,18 @@
    "flow": "TERM",
    "source": "PLAN-0.4.0-terminal.md section 4",
    "statement": "Run counts through the API match learning-orchestration-report (its `runs`).",
-   "checks": [],
-   "deferred": true,
-   "reason": "Needs runner (A5/A6): nothing in 0.8.60 turns runs into the core's unit records, so run counts cannot flow from a real run to the API. Decision 259."
+   "checks": [
+    "term6_runner_counts_match_orchestration_report"
+   ]
   },
   {
    "id": "TERM-7",
    "flow": "TERM",
    "source": "PLAN-0.4.0-terminal.md section 4",
    "statement": "Usage through the API matches `learning-usage-report --since --until` and is 'unknown' when unreadable.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Needs runner (A5/A6): nothing in 0.8.60 writes run usage into the core's records, so usage cannot flow from a real run to the API. Decision 259."
+   "checks": [
+    "term7_runner_usage_matches_window_report_and_unknown"
+   ]
   },
   {
    "id": "TERM-13",

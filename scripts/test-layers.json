@@ -566,5 +566,10 @@
  "codex:tests.test_claude_gate_transport": "scenario",
  "codex:tests.test_codex_gate_transport": "scenario",
  "codex:tests.test_gate_socket": "scenario",
- "codex:tests.test_s18_security_corrections": "scenario"
+ "codex:tests.test_s18_security_corrections": "scenario",
+ "codex:tests.test_s32_runner": "scenario",
+ "codex:tests.test_s32_runner_lifetime": "scenario",
+ "codex:tests.test_s32_runner_records": "component",
+ "codex:tests.test_s32_runner_socket": "scenario",
+ "codex:tests.test_s32_runner_usage": "scenario"
 }

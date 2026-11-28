@@ -82,5 +82,10 @@
     "checks": [
       "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_hook_all_failure_paths_exit_blocking_two"
     ]
+  },
+  "packages/codex-agents/native-package/.codex/orchestration/codex_agents/runner.py": {
+    "checks": [
+      "codex:tests.test_s32_runner.RunnerTests.test_runner_entry_and_orch_status_start_in_isolated_process"
+    ]
   }
 }

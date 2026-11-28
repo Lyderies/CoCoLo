@@ -3488,6 +3488,100 @@
    "checks": 1,
    "kind": "validation",
    "ends": "S18 (merge 0.8.77): one request frame is read in chunks and refused past MAX_FRAME_BYTES; the buffer is released when the connection ends."
+  },
+  "runner.py::owner_full": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Pending owner questions leave on their delivered turn result; three messages cross a reduced two-question bound.",
+   "test": "test_pending_owner_limit_releases_after_answer_turn"
+  },
+  "runner.py::_read_inbox": {
+   "checks": 3,
+   "kind": "read_only",
+   "ends": "Bounded reads per pass; saved consumed bytes retire automatically. Unread rows wait; pending questions release on reply."
+  },
+  "runner.py::drain_inbox": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "MESSAGE_MAX validates one message, not a lifetime count."
+  },
+  "runner.py::compact_inbox": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "Consumed bytes retire after saved intake; inode identity resets offsets safely after interruption."
+  },
+  "runner.py::handle": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "Ids validate one command; bounded retries end with an acknowledgement."
+  },
+  "runner.py::_perform": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Unanswered questions release when their delivered turns complete.",
+   "test": "test_pending_owner_limit_releases_after_answer_turn"
+  },
+  "runner.py::main": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "CLI input size validation retains no lifetime count."
+  },
+  "runner_archive.py::_files": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "One stopped snapshot refuses overflow before publication; explicit backups are owner artifacts.",
+   "test": "test_archive_byte_and_file_bounds_refuse_before_publication"
+  },
+  "runner_archive.py::restore": {
+   "checks": 3,
+   "kind": "bytes",
+   "ends": "One checked archive stages then publishes; overflow leaves no destination.",
+   "test": "test_archive_byte_and_file_bounds_refuse_before_publication"
+  },
+  "runner_intake.py::valid_id": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "One id length is validated; completed stream generations retire."
+  },
+  "runner_intake.py::_adopt_legacy": {
+   "checks": 2,
+   "kind": "read_only",
+   "ends": "Bounded legacy offset/fingerprint is adopted once; the migration marker clears."
+  },
+  "runner_intake.py::read": {
+   "checks": 6,
+   "kind": "count",
+   "ends": "Acknowledgements flush; consumed bytes rotate automatically, retaining two id generations. Seven commands cross a reduced two-id cap.",
+   "test": "test_command_generations_continue_past_cap_without_owner_rotation"
+  },
+  "runner_intake.py::compact": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "Consumed commands retire under the producer directory lock after saved state and durable acknowledgements; unread bytes are streamed unchanged."
+  },
+  "runner_lifetime.py::_save": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "A current cursor and one exact pending request replace the same 64KiB file; completion clears the slot.",
+   "test": "test_lifetime_record_byte_bounds"
+  },
+  "runner_lifetime.py::start": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "One byte beyond the cursor bound refuses without changing the record.",
+   "test": "test_lifetime_record_byte_bounds"
+  },
+  "runner_records.py::resume_packet": {
+   "checks": 4,
+   "kind": "bytes",
+   "ends": "Each fresh packet is bounded to 12000 UTF-8 bytes; handoffs retain 128 records, three full by default.",
+   "test": "test_packet_and_handoff_bounds"
+  },
+  "runner_archive.py::_write_backup": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "The separately bounded UTF-8 envelope is validated before publication; a snapshot accepted at its raw byte boundary remains restorable.",
+   "test": "test_archive_file_count_and_total_byte_boundaries"
   }
  }
 }
