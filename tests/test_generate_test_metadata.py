@@ -38,8 +38,10 @@ class GeneratorTests(unittest.TestCase):
         pending = json.loads((ROOT / 'tests/requirements/s36a.json').read_text())['pending_tests']
         for requirement in ('GL-19', 'GL-26'):
             with self.subTest(requirement=requirement):
-                self.assertTrue(any(requirement in row['gl_ids'] for row in pending))
-                self.assertEqual([], catalogue[requirement]['checks'])
+                if any(requirement in row['gl_ids'] for row in pending):
+                    self.assertEqual([], catalogue[requirement]['checks'])
+                else:
+                    self.assertTrue(catalogue[requirement]['checks'])
                 self.assertTrue(catalogue[requirement + '.G1']['checks'])
 
     @requirements('GEN-1')

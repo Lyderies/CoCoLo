@@ -2046,3 +2046,18 @@ def route_registered(request, *, registry, catalogue):
                 'provider_policy': thaw(catalogue.provider_policy[provider]),
                 **({key: request[key] for key in ('run_id', 'attempt_id')} if mode == 'contained-write' else {})}
     return failure
+
+
+def escalate_goal_route(route, reason):
+    """One effort setting higher after an executable goal check fails.
+
+    The engine persists the one-shot flag; routing alone owns setting names.
+    Existing models/providers still come from the selected profile row.
+    """
+    row = deepcopy(route)
+    settings = ('low', 'medium', 'high', 'xhigh')
+    effort = row.get('effort')
+    if effort in settings:
+        row['effort'] = settings[min(settings.index(effort) + 1, len(settings) - 1)]
+    row['reason'] = reason
+    return row

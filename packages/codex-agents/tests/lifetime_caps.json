@@ -3633,10 +3633,10 @@
    "ends": "200 full units; finished rows compact, older summaries coalesce beyond 2000 rows. Evidence sources are pinned."
   },
   "orch_goal.py::_retain": {
-   "checks": 1,
+   "checks": 3,
    "kind": "time",
-   "test": "test_ended_retention_and_ids_survive_expiry_and_restart",
-   "ends": "Last five ended goals full; summaries expire at 90 days, with a hard ceiling of 128 retained rows. Tracked generated exports follow their goals."
+   "test": "test_full_ended_payloads_age_out_but_five_identities_remain",
+   "ends": "Full ended payloads expire at 90 days or beyond five; five identity-only tombstones remain. Older summaries expire at 90 days. Generated exports follow retained identities."
   },
   "orch_goal.py::add_block": {
    "checks": 1,
@@ -3660,7 +3660,7 @@
    "checks": 1,
    "kind": "time",
    "test": "test_moving_clock_failure_history_has_a_window_and_a_bin_cap",
-   "ends": "50 classes, each with at most 100 fixed time bins spanning 14 days. Counts coalesce without saturation; bins expire at their earliest event, conservatively by at most one bin. Step references cap at 40 and the store at 8 MiB."
+   "ends": "50 classes, at most 100 fixed time bins per class; bins expire 14 days after their latest event, extending older counts by at most one bin. Step references cap at 40; record bytes at 8 MiB."
   },
   "orch_goal.py::import_markdown": {
    "checks": 1,
@@ -3699,6 +3699,18 @@
    "checks": 1,
    "kind": "read_only",
    "ends": "Each reply neutralizes at bounded depth; over-deep values become null and mark the call incomplete. No persistent state accumulates."
+  },
+  "orch_goal_engine.py::_recurring": {
+   "checks": 1,
+   "kind": "time",
+   "ends": "Only failures with at least two occurrences in live 14-day bins can insert an open recurring step; at most one per failure class.",
+   "test": "test_GL6_outside_14_days_or_with_a_recurring_step_open_inserts_nothing"
+  },
+  "orch_goal_engine.py::_launch": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Unreadable usage caps a provider at two active children; finished children free slots on the next event. Claude is serial and all children/native agents share the goal ceiling of six.",
+   "test": "test_GL7_nine_runnable_units_six_start_then_one_more"
   }
  }
 }

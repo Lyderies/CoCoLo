@@ -1057,23 +1057,42 @@
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_backup_restore_upgrade_and_future_version_refusal",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_legacy_upgrade_continues_ids_and_restore_rejects_future_goals",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_readers_and_writers_share_a_lock_and_never_read_partial_projections",
-   "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_recovery_repairs_all_flat_files_after_interrupted_publication"
+   "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_recovery_repairs_all_flat_files_after_interrupted_publication",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_import_has_no_io"
   ],
   "source": "tests/requirements/s36a.json#GL-1",
   "statement": "Goal records. One active goal; atomic writes; restart reads the same state. Test: kill between writes at each point; reload equals the last complete write."
  },
  "GL-10": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL10CrossReview.test_GL10_a_review_by_the_other_provider_of_that_exact_commit_allows_the_merge",
+   "codex:tests.test_orch_16_goal.GL10CrossReview.test_GL10_merge_needs_a_review_of_that_commit_by_another_provider",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_review_cannot_authorize_a_merge",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_ready_review_queues_one_merge",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge"
+  ],
   "source": "tests/requirements/s36a.json#GL-10",
   "statement": "Review by another provider before merge. Test: a merge unit without a review of the exact commit by a different provider is refused; a review by the same provider does not count; findings create a fix unit."
  },
  "GL-11": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL11EvidenceOnlyDone.test_GL11_a_done_step_always_has_evidence_for_every_check",
+   "codex:tests.test_orch_16_goal.GL11EvidenceOnlyDone.test_GL11_no_evidence_never_done_and_a_failing_rerun_keeps_running",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_executable_check_escalates_only_once_across_restart",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_evidence_kind_cannot_finish_a_step"
+  ],
   "source": "tests/requirements/s36a.json#GL-11",
   "statement": "Evidence-only DONE. Test: a step with one check lacking evidence never shows DONE; a \"check\" kind is re-run by the runner and a failing re-run keeps it RUNNING; DONE writes a ledger `goal_evidence` record."
  },
  "GL-12": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL12Serial.test_GL12_no_heavy_check_runs_while_a_review_is_running",
+   "codex:tests.test_orch_16_goal.GL12Serial.test_GL12_one_claude_child_per_account",
+   "codex:tests.test_orch_16_goal.GL12Serial.test_GL12_opens_are_serialised_in_order",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_queued_review_blocks_heavy_check_before_it_launches"
+  ],
   "source": "tests/requirements/s36a.json#GL-12",
   "statement": "Serial rules. One CoCoLo open at a time, one Claude child per account, no heavy test while a review runs. Test: concurrent launch requests are serialised in order."
  },
@@ -1154,7 +1173,13 @@
   "statement": "Events. Test: each new kind carries only its allow-listed fields; no transcript text or secret appears."
  },
  "GL-19": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL19Caps.test_GL19_ended_goals_beyond_5_become_summaries",
+   "codex:tests.test_orch_16_goal.GL19Caps.test_GL19_every_file_stays_bounded_at_3x_its_cap",
+   "codex:tests.test_orch_16_goal.GL19Caps.test_GL19_finished_units_beyond_200_become_one_line_rows",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain"
+  ],
   "source": "tests/requirements/s36a.json#GL-19",
   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
  },
@@ -1194,14 +1219,18 @@
   "statement": "G4 core API proofs for GL-19; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-2": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_a_draft_runs_nothing_until_approved",
+   "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_an_owner_request_starts_a_goal_at_once"
+  ],
   "source": "tests/requirements/s36a.json#GL-2",
   "statement": "Owner-only start (owner decision 2026-11-21, below). A goal created at the owner's request starts at once, with no extra confirm; an imported or drafted goal runs only after `goal.approve`, owner + confirm. Only the owner's request can start a goal. Test: agent and orchestrator tokens get forbidden on create and approve; owner create starts at once; a draft/import without confirm gets confirm_required and nothing runs before approval."
  },
  "GL-2.G4": {
   "checks": [
    "codex:tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_only_the_owner_starts_a_goal_and_nothing_runs_before_approval",
-   "codex:tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_owner_create_needs_no_confirm"
+   "codex:tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_owner_create_needs_no_confirm",
+   "codex:tests.test_s36d_goal_engine.GoalIdBoundaries.test_control_commands_require_the_current_goal_id"
   ],
   "source": "tests/requirements/s36a.json#GL-2.G4",
   "statement": "G4 core API proofs for GL-2; the whole requirement remains unchecked while its S36a engine tests are pending."
@@ -1221,13 +1250,22 @@
   "source": "tests/requirements/s36a.json#GL-22",
   "statement": "Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code becomes `silent_refusal`."
  },
+ "GL-22.G2": {
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_repeated_code_inserts_a_recurring_step"
+  ],
+  "source": "tests/requirements/s36a.json#GL-22.G2",
+  "statement": "G2 deterministic engine proof for GL-22; other parts graduate separately."
+ },
  "GL-23": {
   "checks": [],
   "source": "tests/requirements/s36a.json#GL-23",
   "statement": "Crash recovery. Test: kill the runner mid-iteration and mid-launch; restart reattaches live children, re-queues a lost native unit once, and never double-starts a unit."
  },
  "GL-24": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL24Peers.test_GL24_the_claude_and_codex_adapters_give_the_same_records"
+  ],
   "source": "tests/requirements/s36a.json#GL-24",
   "statement": "Peers. Test: the same goal runs with the orchestrator on the Claude adapter and on the Codex adapter and gives the same step and unit records (fake sessions)."
  },
@@ -1237,7 +1275,10 @@
   "statement": "Terminal screens. Test: snapshot tests of Goal, Step and Decisions inbox in truecolour, 16 colours and no colour; green appears only on evidence-complete steps; no money or model choice on these screens."
  },
  "GL-26": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL26ImportExport.test_GL26_loop_file_imports_into_a_draft_goal_with_17_steps",
+   "codex:tests.test_orch_16_goal.GL26ImportExport.test_GL26_the_readable_export_is_regenerated_and_never_read_back"
+  ],
   "source": "tests/requirements/s36a.json#GL-26",
   "statement": "Import and export. Test: LOOP-0.4.0-run.md imports into a draft goal with 17 steps and their statuses; GOAL-<id>.md regenerates from records and is never read back as the source."
  },
@@ -1264,32 +1305,54 @@
   "statement": "G4 core API proofs for GL-26; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-27": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL27PauseStop.test_GL27_pause_starts_nothing_and_keeps_the_session_quiet_running_units_finish",
+   "codex:tests.test_orch_16_goal.GL27PauseStop.test_GL27_stop_writes_a_stop_record_and_lets_running_units_finish"
+  ],
   "source": "tests/requirements/s36a.json#GL-27",
   "statement": "Pause and stop. Test: pause starts nothing new and keeps the session quiet; running units finish and are recorded; stop writes a stop record (code, plain reason, who, when, next)."
+ },
+ "GL-27.G2": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_paused_result_records_failure_without_launch_or_message",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_stop_drain_cannot_be_resumed_into_new_launches",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_goal_ids_never_mutate"
+  ],
+  "source": "tests/requirements/s36a.json#GL-27.G2",
+  "statement": "G2 deterministic engine proof for GL-27; other parts graduate separately."
  },
  "GL-27.G4": {
   "checks": [
    "codex:tests.test_core_api_goal.GL27PauseStop.test_GL27_a_goal_stop_record_is_served_by_history",
    "codex:tests.test_core_api_goal.GL27PauseStop.test_GL27_pause_is_a_command_the_runner_acks",
    "codex:tests.test_core_api_goal.GL27PauseStop.test_GL27_stop_is_owner_only_and_needs_a_plain_reason",
-   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_confirm_is_bound_to_goal_method_and_body_and_consumed_once"
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_confirm_is_bound_to_goal_method_and_body_and_consumed_once",
+   "codex:tests.test_s36d_goal_engine.GoalIdBoundaries.test_control_commands_require_the_current_goal_id"
   ],
   "source": "tests/requirements/s36a.json#GL-27.G4",
   "statement": "G4 core API proofs for GL-27; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-3": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL3PickOrder.test_GL3_pick_order_table"
+  ],
   "source": "tests/requirements/s36a.json#GL-3",
   "statement": "Pick order. The first step not DONE and not BLOCKED; recurring steps first. Test: table-driven step sets."
  },
  "GL-4": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL4BlocksWithoutLLM.test_GL4_an_external_block_check_is_bounded_to_60_seconds",
+   "codex:tests.test_orch_16_goal.GL4BlocksWithoutLLM.test_GL4_cleared_blocks_return_next_iteration_with_no_session_message"
+  ],
   "source": "tests/requirements/s36a.json#GL-4",
   "statement": "Blocks re-checked every iteration without an LLM turn. Test: answer Q-n, mark S-n DONE, pass an external check; each step returns to its place next iteration; the fake session receives no message for it."
  },
  "GL-5": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL5AskOnce.test_GL5_at_most_ten_open_questions",
+   "codex:tests.test_orch_16_goal.GL5AskOnce.test_GL5_off_list_kind_and_repeat_are_refused_and_the_next_step_is_picked",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_long_question_is_still_asked_once"
+  ],
   "source": "tests/requirements/s36a.json#GL-5",
   "statement": "Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused; the step goes BLOCKED (owner) and the next step is picked in the same iteration."
  },
@@ -1298,8 +1361,23 @@
   "source": "tests/requirements/s36a.json#GL-6",
   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
  },
+ "GL-6.G2": {
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_repeated_code_inserts_a_recurring_step",
+   "codex:tests.test_orch_16_goal.GL6Recurring.test_GL6_outside_14_days_or_with_a_recurring_step_open_inserts_nothing",
+   "codex:tests.test_orch_16_goal.GL6Recurring.test_GL6_second_occurrence_in_14_days_inserts_step_0_and_holds_others",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_completed_recurring_analysis_does_not_repeat_without_a_new_failure",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failure_bin_expires_from_its_latest_event"
+  ],
+  "source": "tests/requirements/s36a.json#GL-6.G2",
+  "statement": "G2 deterministic engine proof for GL-6; other parts graduate separately."
+ },
  "GL-7": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL7Ceiling.test_GL7_native_agents_count_against_the_ceiling",
+   "codex:tests.test_orch_16_goal.GL7Ceiling.test_GL7_nine_runnable_units_six_start_then_one_more",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_other_running_children_count_against_the_ceiling"
+  ],
   "source": "tests/requirements/s36a.json#GL-7",
   "statement": "Ceiling 6. Never more than 6 CoCoLo children plus native agents. Test: 9 runnable units; 6 start; one finishes; one more starts; a ceiling over 6 in `goal.update` is refused."
  },
@@ -1311,7 +1389,11 @@
   "statement": "G4 core API proofs for GL-7; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-8": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL8Routing.test_GL8_a_proposed_model_or_unknown_task_kind_is_refused",
+   "codex:tests.test_orch_16_goal.GL8Routing.test_GL8_routes_come_from_the_table_and_follow_a_profile_change",
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_nested_route_override_refused_and_input_detached"
+  ],
   "source": "tests/requirements/s36a.json#GL-8",
   "statement": "Routing only from setup. Every unit's route comes from routing.json by task kind; a proposed model is refused. Test: change the profile; new units follow it; running units keep theirs."
  },
@@ -1324,7 +1406,12 @@
   "statement": "G4 core API proofs for GL-8; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-9": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL9Reserve.test_GL9_all_providers_at_80_children_wait_one_alert_orchestrator_still_gets_turns",
+   "codex:tests.test_orch_16_goal.GL9Reserve.test_GL9_an_unreadable_window_allows_at_most_two_children_on_that_provider",
+   "codex:tests.test_orch_16_goal.GL9Reserve.test_GL9_orchestrator_uses_the_fallback_when_its_own_provider_passes_95",
+   "codex:tests.test_orch_16_goal.GL9Reserve.test_GL9_windows_at_79_80_and_95"
+  ],
   "source": "tests/requirements/s36a.json#GL-9",
   "statement": "80% reserve. Test: fake windows at 79/80/95%; at 80% the fallback is used; all at 80% -> wait + one alert; the orchestrator still gets turns."
  },
@@ -7431,7 +7518,9 @@
   "statement": "File imports use a bounded no-symlink regular-file read."
  },
  "S36B-LOW4": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain"
+  ],
   "source": "tests/requirements/s36b.json#S36B-LOW4",
   "statement": "S36d owns the decision and implementation for ended-goal evidence expiry versus retaining five full goals."
  },

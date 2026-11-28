@@ -276,12 +276,27 @@ class GoalStore:
     def _retain(self, data):
         ended = data['ended']
         full = [g for g in ended if 'steps' in g]
-        old_full = {g['id'] for g in full[:-ENDED_FULL_MAX]}
         times = data['meta']['ended_at']
+        latest = {g['id'] for g in ended[-ENDED_FULL_MAX:]}
+        old_full = {g['id'] for g in full if g['id'] not in latest
+                    or self.clock() - times.get(g['id'], self.clock()) > RETENTION_SECONDS}
         for i, rec in enumerate(ended):
             if rec['id'] in old_full:
                 ended[i] = {k: rec[k] for k in ('id', 'text', 'state', 'summary')}
-        data['ended'] = [g for g in ended if 'steps' in g or self.clock() - times.get(g['id'], self.clock()) <= RETENTION_SECONDS][-ENDED_ROWS_MAX:]
+        # Keep the last five identities, even after their full payload expires.
+        # Older summaries expire at 90 days; IDs never reset. No aged evidence
+        # survives in these identity-only tombstones.
+        data['ended'] = [g for g in ended if g['id'] in latest
+                         or self.clock() - times.get(g['id'], self.clock()) <= RETENTION_SECONDS][-ENDED_ROWS_MAX:]
+        # The ended goal is also exposed as the current projection until a new
+        # goal starts; expire that duplicate payload along with its archive.
+        current = data['goal']
+        if (current and current['state'] in ('done', 'stopped')
+                and self.clock() - times.get(current['id'], self.clock()) > RETENTION_SECONDS):
+            current['checks'] = []
+            for key in ('steps', 'units', 'evidence', 'questions', 'decisions', 'log'):
+                data[key] = []
+            data['failures'] = {}
         retained = {g['id'] for g in data['ended']}
         data['meta']['ended_at'] = {k: v for k, v in times.items() if k in retained}
         if data['goal']:
@@ -445,7 +460,14 @@ class GoalStore:
         with self.transaction() as data:
             question = next((q for q in data['questions'] if q['id'] == question_id), None)
             if not question:
-                raise GoalRefused('question_not_found')
+                # Owner blocks may reference an existing core question. Preserve
+                # the answer with its block identity even without a local ask row.
+                owner_step = next((s for s in data['steps'] if any(
+                    b['kind'] == 'owner' and b['ref'] == question_id for b in s['blocks'])), None)
+                if owner_step is None:
+                    raise GoalRefused('question_not_found')
+                question = {'id': question_id, 'step': owner_step['id'], 'kind': 'owner',
+                            'text': question_id, 'state': 'open'}
             if len(data['decisions']) >= self._cap('decisions', DECISIONS_MAX):
                 self._pause(data, 'decision_cap')
                 refused = True
@@ -477,14 +499,15 @@ class GoalStore:
             rec = data['failures'].setdefault(code, {'first': now, 'last': now, 'count': 0, 'steps': [], 'seen': []})
             bins = {}
             # At most 100 fixed time bins intersect a 14-day window. A bin's
-            # timestamp is its earliest event: expiry is conservative by at
-            # most one bin (about 3h24m), never extending the accepted window.
+            # timestamp is its latest event: recent repeats must not disappear
+            # when the earliest event crosses the window (decision 576). Counts
+            # may retain older events by at most one bounded bin (~3h24m).
             # Also coalesces legacy per-timestamp histories on their next write.
             for entry in rec['seen'] + [{'ts': now, 'count': 1}]:
                 if now - entry['ts'] <= WINDOW_SECONDS:
                     key = int(entry['ts'] // FAILURE_BIN_SECONDS)
                     bucket = bins.setdefault(key, {'ts': entry['ts'], 'count': 0})
-                    bucket['ts'] = min(bucket['ts'], entry['ts'])
+                    bucket['ts'] = max(bucket['ts'], entry['ts'])
                     bucket['count'] += entry['count']
             rec['seen'] = [bins[key] for key in sorted(bins)][-FAILURE_BINS_MAX:]
             rec.update(first=rec['seen'][0]['ts'], last=now, count=sum(e['count'] for e in rec['seen']))

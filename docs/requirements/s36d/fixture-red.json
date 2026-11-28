@@ -1,0 +1,12 @@
+[
+ {
+  "fixture": "GL3 first not done",
+  "operation": "set_step_state(S-1, DONE)",
+  "result": "no_evidence"
+ },
+ {
+  "fixture": "GL4 Base",
+  "operation": "set_step_state(S-4, DONE)",
+  "result": "no_evidence"
+ }
+]
