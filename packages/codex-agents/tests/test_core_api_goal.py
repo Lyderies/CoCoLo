@@ -18,15 +18,14 @@ goal.resume (confirm); goal.create (owner, no confirm: owner decision 2026-11-21
 goal.update, goal.stop (owner + confirm). Provider/model/effort appear only under `extra.route` (API-25).
 Command rows keep the method name as `action` and the caller's parameters under `params`.
 
-S36a pending: per-method expectedFailure markers; GL ownership is registered in
-tests/requirements/s36a.json. GL coverage links stay unproved until the owner removes
-the marker/registry row and adds normal requirements metadata (TF-5).
+S36c: the 26 original G0 core tests graduated to normal GL requirements metadata.
+Their assertions remain unchanged; runner and ledger pending tests stay in s36a.json.
 """
 import json
 import re
-import unittest
 
 from tests.core_api_support import CoreCase, jsonl, read_jsonl
+from test_framework import requirements
 
 NOW = 1_000_000
 GOAL = {"id": "G-1", "text": "Release CoCoLo 0.4.0 inside the cut line", "state": "running", "created": NOW,
@@ -56,6 +55,7 @@ MONEY = re.compile(r"(cost|price|usd|dollar|spend|money|balance|credit|billing|b
 
 
 class GoalCase(CoreCase):
+    __why_not_scenario__ = 'Core dispatch, scope, event and file contracts use an in-process adapter; the runner lifecycle is covered separately.'
     # These assertions concern dispatch, scopes and files, with no wire assertions.
     start_service = False
 
@@ -97,7 +97,7 @@ class GoalCase(CoreCase):
 
 
 class GL2OwnerOnlyStart(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-2')
     def test_GL2_only_the_owner_starts_a_goal_and_nothing_runs_before_approval(self):
         """GL-2 Owner approval: a goal and its checks run only after `goal.approve`, owner + confirm. Test: agent and
         orchestrator tokens get forbidden; owner without confirm gets confirm_required; nothing runs before approval.
@@ -114,7 +114,7 @@ class GL2OwnerOnlyStart(GoalCase):
         self.assertEqual({"draft": True, "text": "Ship it"}, {k: row["params"][k] for k in ("draft", "text")})
         self.assertFalse(any(r.get("action") == "goal.approve" for r in self.audit()))  # nothing approved or run
 
-    @unittest.expectedFailure
+    @requirements('GL-2')
     def test_GL2_owner_create_needs_no_confirm(self):
         """GL-2 (owner decision 2026-11-21): the owner's goal.create starts a goal at once, no extra confirm."""
         out = self.client("owner").call("goal.create", {"text": "Ship it", "steps": [{"title": "One"}]})
@@ -122,7 +122,7 @@ class GL2OwnerOnlyStart(GoalCase):
 
 
 class GL7CeilingCap(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-7')
     def test_GL7_a_ceiling_over_6_in_goal_update_is_refused(self):
         """GL-7 Ceiling 6: a ceiling over 6 in `goal.update` is refused (update covers text, checks, step order, ask-list,
         ceiling (max 6))."""
@@ -132,7 +132,7 @@ class GL7CeilingCap(GoalCase):
 
 
 class GL15Reads(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-15')
     def test_GL15_get_steps_step_equal_the_record_files_field_for_field(self):
         """GL-15 Core read methods: goal.get/steps/step/log/list equal the record files field for field."""
         c = self.client("read")
@@ -146,7 +146,7 @@ class GL15Reads(GoalCase):
         self.assertEqual(EVIDENCE[0]["ref"], step["evidence"][0]["ref"])
         self.assertEqual(["U-212", "U-209"], [u["id"] for u in step["units"]])
 
-    @unittest.expectedFailure
+    @requirements('GL-15')
     def test_GL15_goal_get_reports_progress_and_slots(self):
         """GL-15: goal.get returns goal, progress, slots, reserves and the current step."""
         got = self.client("read").call("goal.get", {})
@@ -155,7 +155,7 @@ class GL15Reads(GoalCase):
         self.assertIn("used", got["slots"])
         self.assertIn("reserve_pct", got)
 
-    @unittest.expectedFailure
+    @requirements('GL-15')
     def test_GL15_log_pages_are_bounded(self):
         """GL-15: log pages are bounded (max 200 rows per page); `from` pages through the rest."""
         c = self.client("read")
@@ -165,7 +165,7 @@ class GL15Reads(GoalCase):
         self.assertEqual(100, len(rest))
         self.assertEqual(LOG, [{k: r[k] for k in LOG[0]} for r in page + rest])
 
-    @unittest.expectedFailure
+    @requirements('GL-15')
     def test_GL15_list_is_active_plus_last_5_plus_summaries(self):
         """GL-15 goal.list: active + last 5 ended + one-line summaries of older ones."""
         ended = [{"id": "G-%d" % i, "text": "old %d" % i, "state": "done", "summary": "ended goal %d" % i} for i in range(2, 10)]
@@ -175,7 +175,7 @@ class GL15Reads(GoalCase):
         self.assertEqual(5, len(out["ended"]))
         self.assertEqual(3, len(out["summaries"]))
 
-    @unittest.expectedFailure
+    @requirements('GL-15')
     def test_GL15_unit_routes_are_neutral_under_extra(self):
         """GL-15 / API-25: provider, model and effort appear only under `extra.route`; no money key anywhere."""
         step = self.client("read").call("goal.step", {"id": "S-2"})["step"]
@@ -194,7 +194,7 @@ class GL16Scopes(GoalCase):
                      ("goal.stop", {"id": "G-1", "reason": "done early"}), ("goal.import", {"markdown": "# x"})]
     PROPOSE = ("goal.propose", {"kind": "unit", "step": "S-2", "task_kind": "research", "text": "look"})
 
-    @unittest.expectedFailure
+    @requirements('GL-16')
     def test_GL16_read_scope_reads_only(self):
         """GL-16 Scopes: the scope matrix for every goal method. read: the five reads, nothing else."""
         c = self.client("read")
@@ -203,7 +203,7 @@ class GL16Scopes(GoalCase):
         for m, p in self.CONFIRM + self.OWNER_CONFIRM + [self.PROPOSE, ("goal.create", {"text": "x"})]:
             self.assertEqual("forbidden", self.error_code(c, m, p), m)
 
-    @unittest.expectedFailure
+    @requirements('GL-16')
     def test_GL16_agent_scope_reads_and_context_push_only(self):
         """GL-16: agent scope stays read + context.push; no goal write, no propose."""
         c = self.client("agent")
@@ -212,7 +212,7 @@ class GL16Scopes(GoalCase):
         for m, p in self.CONFIRM + self.OWNER_CONFIRM + [self.PROPOSE, ("goal.create", {"text": "x"})]:
             self.assertEqual("forbidden", self.error_code(c, m, p), m)
 
-    @unittest.expectedFailure
+    @requirements('GL-16')
     def test_GL16_orchestrator_scope_may_propose_and_nothing_that_changes_the_goal(self):
         """GL-16: orchestrator scope adds goal.propose only."""
         c = self.client("orchestrator")
@@ -220,7 +220,7 @@ class GL16Scopes(GoalCase):
         for m, p in self.CONFIRM + self.OWNER_CONFIRM + [("goal.create", {"text": "x"})]:
             self.assertEqual("forbidden", self.error_code(c, m, p), m)
 
-    @unittest.expectedFailure
+    @requirements('GL-16')
     def test_GL16_confirm_scope_pauses_and_resumes_through_a_confirm(self):
         """GL-16: confirm scope: goal.pause / goal.resume through the two-step confirm; owner-only methods refused."""
         c = self.client("confirm")
@@ -229,14 +229,14 @@ class GL16Scopes(GoalCase):
         for m, p in self.OWNER_CONFIRM + [self.PROPOSE]:
             self.assertEqual("forbidden", self.error_code(c, m, p), m)
 
-    @unittest.expectedFailure
+    @requirements('GL-16')
     def test_GL16_owner_scope_runs_the_owner_methods_behind_a_confirm(self):
         """GL-16: owner: approve/update/stop/import need a confirm; create does not (owner decision)."""
         c = self.client("owner")
         for m, p in self.OWNER_CONFIRM + self.CONFIRM:
             self.assertEqual("confirm_required", self.error_code(c, m, p), m)
 
-    @unittest.expectedFailure
+    @requirements('GL-16')
     def test_GL16_goal_actions_are_never_run_by_the_core_itself(self):
         """GL-16 (runner is the only writer): a confirmed goal.pause only appends a command row; goal files are unchanged."""
         before = {p.name: p.read_bytes() for p in (self.records / "goal").iterdir()}
@@ -247,7 +247,7 @@ class GL16Scopes(GoalCase):
 
 
 class GL17Proposals(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-17')
     def test_GL17_a_proposal_lands_in_proposals_jsonl(self):
         """GL-17 Proposals: goal.propose {kind: unit/check/step/question/failure} lands in goal/proposals.jsonl; the runner
         applies it or turns it into an owner question."""
@@ -259,7 +259,7 @@ class GL17Proposals(GoalCase):
         self.assertEqual(["unit", "check", "step", "question", "failure"], [r["kind"] for r in rows])
         self.assertTrue(all(r["by"] == "orchestrator" and r["id"].startswith("P-") for r in rows))
 
-    @unittest.expectedFailure
+    @requirements('GL-17', 'GL-19')
     def test_GL17_open_proposals_are_capped_at_100(self):
         """GL-17 / GL-19: the open proposals cap is 100; one more is refused with rate_limited, not dropped silently."""
         c = self.client("orchestrator")
@@ -268,7 +268,7 @@ class GL17Proposals(GoalCase):
         self.assertEqual("rate_limited", self.error_code(c, "goal.propose", {"kind": "unit", "step": "S-2", "text": "one more"}))
         self.assertEqual(100, len(read_jsonl(self.records / "goal" / "proposals.jsonl")))
 
-    @unittest.expectedFailure
+    @requirements('GL-8', 'GL-17')
     def test_GL17_an_unknown_kind_or_a_named_model_is_invalid(self):
         """GL-17 / GL-8: an unknown proposal kind, or a unit proposal that names a model, is refused (routing comes
         only from setup)."""
@@ -282,7 +282,7 @@ class GL18Events(GoalCase):
     FIELDS = {"goal.changed": {"goal_id", "state", "summary"}, "goal.step.changed": {"step_id", "state", "summary"},
               "goal.iteration": {"n", "slots_used", "picked"}, "goal.recurring": {"failure_class", "step_id"}}
 
-    @unittest.expectedFailure
+    @requirements('GL-18')
     def test_GL18_each_new_kind_carries_only_its_allow_listed_fields(self):
         """GL-18 Events: each new kind (goal.changed, goal.step.changed, goal.iteration, goal.recurring) carries only its
         allow-listed fields; no transcript text or secret appears."""
@@ -297,7 +297,7 @@ class GL18Events(GoalCase):
         for banned in ("SECRET-TRANSCRIPT", "tok-SECRET", "LEAK"):
             self.assertNotIn(banned, text)
 
-    @unittest.expectedFailure
+    @requirements('GL-18')
     def test_GL18_the_new_kinds_are_published_in_the_event_kinds(self):
         """GL-18: the four kinds are in EVENT_KINDS (and so in schema.get)."""
         for kind in self.FIELDS:
@@ -306,7 +306,7 @@ class GL18Events(GoalCase):
 
 
 class GL19Bounds(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-19')
     def test_GL19_a_goal_with_3x_the_log_cap_still_reads_bounded(self):
         """GL-19 Caps and retention (core side): a log of 3x the 2000-row cap is read from its newest tail; one page
         is never more than 200 rows and the total reported stays within the cap."""
@@ -315,7 +315,7 @@ class GL19Bounds(GoalCase):
         self.assertLessEqual(len(page["rows"]), 200)
         self.assertLessEqual(page["total"], 2000)
 
-    @unittest.expectedFailure
+    @requirements('GL-19')
     def test_GL19_step_text_and_checks_are_clipped_on_read(self):
         """GL-19: a step title is at most 300 chars, a step shows at most 10 checks (caps 300 chars / 10 per step)."""
         long = dict(STEPS[1], title="t" * 900, checks=["C-%d" % i for i in range(25)])
@@ -326,7 +326,7 @@ class GL19Bounds(GoalCase):
 
 
 class GL26Import(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-26')
     def test_GL26_import_asks_the_runner_for_a_draft_and_the_core_writes_no_goal_file(self):
         """GL-26 Import and export (core side): LOOP-0.4.0-run.md imports into a DRAFT goal. goal.import is owner +
         confirm, appends one command row carrying the markdown, and the core writes no goal record itself."""
@@ -338,14 +338,14 @@ class GL26Import(GoalCase):
         self.assertEqual(md, row["params"]["markdown"])
         self.assertEqual(before, (self.records / "goal" / "goal.json").read_bytes())
 
-    @unittest.expectedFailure
+    @requirements('GL-26')
     def test_GL26_an_oversized_import_is_too_large(self):
         """GL-26: import text over 256 KiB is refused with too_large."""
         self.assertEqual("too_large", self.error_code(self.client("owner"), "goal.import", {"markdown": "x" * (256 * 1024 + 1)}))
 
 
 class GL27PauseStop(GoalCase):
-    @unittest.expectedFailure
+    @requirements('GL-27')
     def test_GL27_pause_is_a_command_the_runner_acks(self):
         """GL-27 Pause and stop (core side): pause/resume go to commands.jsonl behind the confirm; the goal shows paused
         only after the runner has changed the record (the core never changes goal state itself)."""
@@ -358,7 +358,7 @@ class GL27PauseStop(GoalCase):
         (self.records / "goal" / "goal.json").write_text(json.dumps({**GOAL, "state": "paused"}))
         self.assertEqual("paused", self.client("read").call("goal.get", {})["goal"]["state"])
 
-    @unittest.expectedFailure
+    @requirements('GL-27')
     def test_GL27_stop_is_owner_only_and_needs_a_plain_reason(self):
         """GL-27: stop is owner-only, behind a confirm, and carries a reason (the stop record says why and what next)."""
         self.assertEqual("forbidden", self.error_code(self.client("confirm"), "goal.stop", {"id": "G-1", "reason": "x"}))
@@ -369,7 +369,7 @@ class GL27PauseStop(GoalCase):
         row = [r for r in self.audit() if r.get("action") == "goal.stop"][-1]
         self.assertEqual("owner ended the loop", row["params"]["reason"])
 
-    @unittest.expectedFailure
+    @requirements('GL-27')
     def test_GL27_a_goal_stop_record_is_served_by_history(self):
         """GL-27: the runner's stop record (code, reason, by, ts, next) for a goal stop is served by history.list."""
         jsonl(self.records / "history.jsonl", [{"type": "stop", "id": "H-1", "code": "goal_stopped",
@@ -377,3 +377,131 @@ class GL27PauseStop(GoalCase):
         text = json.dumps(self.client("read").call("history.list", {}))
         self.assertIn("goal_stopped", text)
         self.assertIn("goal.stop", self.mod.SCOPE_METHODS["owner"])  # and the method itself exists
+
+
+class GoalIntakeBoundaries(GoalCase):
+    __why_not_scenario__ = 'File intake concurrency, archive round trips and hostile record boundaries need direct fault injection.'
+
+    @requirements('GL-16')
+    def test_import_performs_no_record_io_or_socket_creation(self):
+        import builtins
+        import importlib
+        from unittest import mock
+
+        with mock.patch.object(builtins, 'open', side_effect=AssertionError('import opened a file')), \
+                mock.patch.object(self.mod.os, 'open', side_effect=AssertionError('import opened records')), \
+                mock.patch.object(self.mod.socket, 'socket', side_effect=AssertionError('import opened a socket')):
+            importlib.reload(self.mod)
+
+    @requirements('GL-17', 'GL-19')
+    def test_proposals_continue_after_runner_applies_more_than_three_caps(self):
+        c = self.client('orchestrator')
+        path = self.records / 'goal/proposals.jsonl'
+        seen = set()
+        for batch in range(4):
+            for _ in range(100):
+                out = c.call('goal.propose', {'kind': 'unit', 'text': 'inspect'})
+                self.assertNotIn(out['id'], seen)
+                seen.add(out['id'])
+            self.assertEqual('rate_limited', self.error_code(c, 'goal.propose', {'kind': 'unit'}))
+            rows = read_jsonl(path)
+            self.assertLessEqual(len(rows), 200)
+            # Runner owns these state changes, serialized by the records-directory lock.
+            jsonl(path, [{**r, 'state': 'applied'} for r in rows])
+        self.assertEqual(400, len(seen))
+        self.assertEqual('open', c.call('goal.propose', {'kind': 'step', 'text': 'next'})['state'])
+        self.assertLessEqual(len(read_jsonl(path)), 101)
+
+    @requirements('GL-17', 'GL-19')
+    def test_two_services_share_the_open_cap_and_ids(self):
+        import concurrent.futures
+        from unittest import mock
+
+        other = self.mod.CoreService(self.records, self.socket, clock=self.clock)
+        self.addCleanup(other.stop)
+        first = self.client('orchestrator')
+        second = self.mod.in_process(other, self.mod._mint_token(str(self.records), 'orchestrator'))
+        second.call('initialize', {'protocol': self.mod.PROTOCOL_VERSION})
+        self.addCleanup(second.close)
+
+        def submit(client):
+            try:
+                return client.call('goal.propose', {'kind': 'unit'})['id']
+            except self.mod.ApiError as error:
+                return error.code
+
+        # A tiny cap exercises the inter-service admission race without a large burst.
+        with mock.patch.object(self.mod, 'GOAL_OPEN_PROPOSALS', 1), concurrent.futures.ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(submit, (first, second)))
+        self.assertEqual(1, results.count('rate_limited'))
+        self.assertEqual(1, len(read_jsonl(self.records / 'goal/proposals.jsonl')))
+        intents = [r for r in self.audit() if r.get('method') == 'goal.propose' and r.get('outcome') == 'intent']
+        self.assertEqual(1, len(intents))
+
+    @requirements('GL-16', 'GL-17')
+    def test_proposal_reserved_fields_and_nested_routes_are_refused_before_intent(self):
+        c = self.client('orchestrator')
+        for bad in ({'by': 'owner'}, {'id': 'P-1'}, {'state': 'applied'}, {'extra': {'route': {'model': 'opus'}}}):
+            self.assertEqual('invalid_params', self.error_code(c, 'goal.propose', {'kind': 'unit', **bad}))
+        self.assertEqual([], self.audit())
+        self.assertEqual([], read_jsonl(self.records / 'goal/proposals.jsonl'))
+
+    @requirements('GL-15', 'GL-17')
+    def test_goal_directory_symlink_is_never_read_or_written(self):
+        original = self.records / 'goal'
+        outside = self.dir / 'outside'
+        original.rename(outside)
+        original.symlink_to(outside, target_is_directory=True)
+        before = {p.name: p.read_bytes() for p in outside.iterdir()}
+        self.assertEqual('unavailable', self.error_code(self.client(), 'goal.get'))
+        self.assertEqual('unavailable', self.error_code(self.client('orchestrator'), 'goal.propose', {'kind': 'unit'}))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in outside.iterdir()})
+
+    @requirements('GL-15', 'GL-17', 'GL-19')
+    def test_damaged_proposals_refuse_and_log_damage_is_incomplete(self):
+        path = self.records / 'goal/proposals.jsonl'
+        path.write_text('{broken\n')
+        self.assertEqual('unavailable', self.error_code(self.client('orchestrator'), 'goal.propose', {'kind': 'unit'}))
+        self.assertEqual('{broken\n', path.read_text())
+        (self.records / 'goal/log.jsonl').write_text('{broken\n' + json.dumps(LOG[0]) + '\n')
+        page = self.client().call('goal.log', {'goal_id': 'G-1'})
+        self.assertTrue(page['incomplete'])
+        self.assertEqual([LOG[0]], page['rows'])
+
+    @requirements('GL-16', 'GL-27')
+    def test_confirm_is_bound_to_goal_method_and_body_and_consumed_once(self):
+        c = self.client('confirm')
+        try:
+            c.call('goal.pause', {'id': 'G-1'})
+        except self.mod.ApiError as error:
+            confirm = error.data['confirm_id']
+        self.assertEqual('confirm_invalid', self.error_code(c, 'goal.resume', {'id': 'G-1', 'confirm_id': confirm}))
+        self.assertEqual('confirm_invalid', self.error_code(c, 'goal.pause', {'id': 'G-2', 'confirm_id': confirm}))
+        c.call('goal.pause', {'id': 'G-1', 'confirm_id': confirm})
+        self.assertEqual('confirm_invalid', self.error_code(c, 'goal.pause', {'id': 'G-1', 'confirm_id': confirm}))
+        self.assertEqual(1, len([r for r in self.audit() if r.get('type') == 'command']))
+
+    @requirements('GL-17', 'GL-19', 'GL-26')
+    def test_goal_intake_backup_restore_upgrade_preserves_bytes_and_ids(self):
+        from codex_agents import runner_archive
+        self.client('orchestrator').call('goal.propose', {'kind': 'unit', 'text': 'preserve'})
+        self.confirmed(self.client('owner'), 'goal.import', {'markdown': '# Draft\n| 1 | First | TODO |'})
+        # Existing version-1 archive recursively includes records/goal and ids.json.
+        (self.dir / 'state.json').write_text(json.dumps({'held': ['legacy intake']}))
+        before = {p.relative_to(self.records): p.read_bytes() for p in self.records.rglob('*') if p.is_file()}
+        runner_archive.backup(self.dir, self.dir.parent / (self.dir.name + '-archive.json'))
+        archive = self.dir.parent / (self.dir.name + '-archive.json')
+        self.addCleanup(archive.unlink, missing_ok=True)
+        runner_archive.upgrade(self.dir)
+        self.addCleanup((self.dir.parent / (self.dir.name + '-before-s32.json')).unlink, missing_ok=True)
+        restored = self.dir / 'restored'
+        runner_archive.restore(archive, restored)
+        for relative, data in before.items():
+            self.assertEqual(data, (restored / 'records' / relative).read_bytes(), str(relative))
+        service = self.mod.CoreService(restored / 'records', self.socket, clock=self.clock)
+        self.addCleanup(service.stop)
+        c = self.mod.in_process(service, self.mod._mint_token(str(restored / 'records'), 'orchestrator'))
+        self.addCleanup(c.close)
+        c.call('initialize', {'protocol': self.mod.PROTOCOL_VERSION})
+        out = c.call('goal.propose', {'kind': 'unit'})
+        self.assertNotEqual(read_jsonl(self.records / 'goal/proposals.jsonl')[0]['id'], out['id'])

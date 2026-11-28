@@ -1081,32 +1081,74 @@
   "statement": "Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."
  },
  "GL-15": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL15Reads.test_GL15_get_steps_step_equal_the_record_files_field_for_field",
+   "codex:tests.test_core_api_goal.GL15Reads.test_GL15_goal_get_reports_progress_and_slots",
+   "codex:tests.test_core_api_goal.GL15Reads.test_GL15_list_is_active_plus_last_5_plus_summaries",
+   "codex:tests.test_core_api_goal.GL15Reads.test_GL15_log_pages_are_bounded",
+   "codex:tests.test_core_api_goal.GL15Reads.test_GL15_unit_routes_are_neutral_under_extra",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_damaged_proposals_refuse_and_log_damage_is_incomplete",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_directory_symlink_is_never_read_or_written"
+  ],
   "source": "tests/requirements/s36a.json#GL-15",
   "statement": "Core read methods. Test: goal.get/steps/step/log/list equal the record files field for field; log pages are bounded."
  },
  "GL-16": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_agent_scope_reads_and_context_push_only",
+   "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_confirm_scope_pauses_and_resumes_through_a_confirm",
+   "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_goal_actions_are_never_run_by_the_core_itself",
+   "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_orchestrator_scope_may_propose_and_nothing_that_changes_the_goal",
+   "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_owner_scope_runs_the_owner_methods_behind_a_confirm",
+   "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_read_scope_reads_only",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_confirm_is_bound_to_goal_method_and_body_and_consumed_once",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_import_performs_no_record_io_or_socket_creation",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposal_reserved_fields_and_nested_routes_are_refused_before_intent"
+  ],
   "source": "tests/requirements/s36a.json#GL-16",
   "statement": "Scopes. Test: the scope matrix for every goal method (read, agent, orchestrator, confirm, owner)."
  },
  "GL-17": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_a_proposal_lands_in_proposals_jsonl",
+   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_an_unknown_kind_or_a_named_model_is_invalid",
+   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_open_proposals_are_capped_at_100",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_damaged_proposals_refuse_and_log_damage_is_incomplete",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_directory_symlink_is_never_read_or_written",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_intake_backup_restore_upgrade_preserves_bytes_and_ids",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposal_reserved_fields_and_nested_routes_are_refused_before_intent",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposals_continue_after_runner_applies_more_than_three_caps",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_two_services_share_the_open_cap_and_ids"
+  ],
   "source": "tests/requirements/s36a.json#GL-17",
   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
  },
  "GL-18": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL18Events.test_GL18_each_new_kind_carries_only_its_allow_listed_fields",
+   "codex:tests.test_core_api_goal.GL18Events.test_GL18_the_new_kinds_are_published_in_the_event_kinds"
+  ],
   "source": "tests/requirements/s36a.json#GL-18",
   "statement": "Events. Test: each new kind carries only its allow-listed fields; no transcript text or secret appears."
  },
  "GL-19": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_open_proposals_are_capped_at_100",
+   "codex:tests.test_core_api_goal.GL19Bounds.test_GL19_a_goal_with_3x_the_log_cap_still_reads_bounded",
+   "codex:tests.test_core_api_goal.GL19Bounds.test_GL19_step_text_and_checks_are_clipped_on_read",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_damaged_proposals_refuse_and_log_damage_is_incomplete",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_intake_backup_restore_upgrade_preserves_bytes_and_ids",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposals_continue_after_runner_applies_more_than_three_caps",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_two_services_share_the_open_cap_and_ids"
+  ],
   "source": "tests/requirements/s36a.json#GL-19",
   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
  },
  "GL-2": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_only_the_owner_starts_a_goal_and_nothing_runs_before_approval",
+   "codex:tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_owner_create_needs_no_confirm"
+  ],
   "source": "tests/requirements/s36a.json#GL-2",
   "statement": "Owner-only start (owner decision 2026-11-21, below). A goal created at the owner's request starts at once, with no extra confirm; an imported or drafted goal runs only after `goal.approve`, owner + confirm. Only the owner's request can start a goal. Test: agent and orchestrator tokens get forbidden on create and approve; owner create starts at once; a draft/import without confirm gets confirm_required and nothing runs before approval."
  },
@@ -1141,12 +1183,21 @@
   "statement": "Terminal screens. Test: snapshot tests of Goal, Step and Decisions inbox in truecolour, 16 colours and no colour; green appears only on evidence-complete steps; no money or model choice on these screens."
  },
  "GL-26": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL26Import.test_GL26_an_oversized_import_is_too_large",
+   "codex:tests.test_core_api_goal.GL26Import.test_GL26_import_asks_the_runner_for_a_draft_and_the_core_writes_no_goal_file",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_intake_backup_restore_upgrade_preserves_bytes_and_ids"
+  ],
   "source": "tests/requirements/s36a.json#GL-26",
   "statement": "Import and export. Test: LOOP-0.4.0-run.md imports into a draft goal with 17 steps and their statuses; GOAL-<id>.md regenerates from records and is never read back as the source."
  },
  "GL-27": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL27PauseStop.test_GL27_a_goal_stop_record_is_served_by_history",
+   "codex:tests.test_core_api_goal.GL27PauseStop.test_GL27_pause_is_a_command_the_runner_acks",
+   "codex:tests.test_core_api_goal.GL27PauseStop.test_GL27_stop_is_owner_only_and_needs_a_plain_reason",
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_confirm_is_bound_to_goal_method_and_body_and_consumed_once"
+  ],
   "source": "tests/requirements/s36a.json#GL-27",
   "statement": "Pause and stop. Test: pause starts nothing new and keeps the session quiet; running units finish and are recorded; stop writes a stop record (code, plain reason, who, when, next)."
  },
@@ -1171,12 +1222,16 @@
   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
  },
  "GL-7": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL7CeilingCap.test_GL7_a_ceiling_over_6_in_goal_update_is_refused"
+  ],
   "source": "tests/requirements/s36a.json#GL-7",
   "statement": "Ceiling 6. Never more than 6 CoCoLo children plus native agents. Test: 9 runnable units; 6 start; one finishes; one more starts; a ceiling over 6 in `goal.update` is refused."
  },
  "GL-8": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_an_unknown_kind_or_a_named_model_is_invalid"
+  ],
   "source": "tests/requirements/s36a.json#GL-8",
   "statement": "Routing only from setup. Every unit's route comes from routing.json by task kind; a proposed model is refused. Test: change the profile; new units follow it; running units keep theirs."
  },

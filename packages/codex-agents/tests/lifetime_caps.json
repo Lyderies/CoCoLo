@@ -3601,6 +3601,22 @@
    "kind": "bytes",
    "ends": "Each completed answer is clipped to the core reply byte limit with a plain truncation marker; no queue accumulates.",
    "test": "test_long_utf8_reply_has_plain_truncation_marker"
+  },
+  "core_api.py::_goal_read": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "Each call reads only the newest 2000 log rows and returns at most 200; the runner owns rolling retention. No record is written by a read."
+  },
+  "core_api.py::_validate_goal_write": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "Per-request UTF-8 bounds; refused requests retain no goal intake. A proposal is at most 8192 serialized bytes, import text at most 256 KiB."
+  },
+  "core_api.py::_goal_propose": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "Only 100 open proposals count; runner application/refusal releases the slot under the shared records lock. On the next intake at most 100 terminal rows remain; ids.json preserves the high-water mark across retirement and archives.",
+   "test": "test_proposals_continue_after_runner_applies_more_than_three_caps"
   }
  }
 }
