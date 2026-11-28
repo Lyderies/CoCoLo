@@ -114,7 +114,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
             self.assertEqual(self.git, argv[0])
             self.assertEqual(list(git_plumbing.GIT_OPTIONS), argv[1:1 + len(git_plumbing.GIT_OPTIONS)])
             self.assertLessEqual(git_plumbing.GIT_ENVIRONMENT.items(), env.items())
-        self.assertEqual({'rev-parse', 'worktree', 'status', 'log', 'diff'},
+        self.assertEqual({'rev-parse', 'ls-tree', 'ls-files', 'cat-file', 'rev-list'},  # decision 678 (was 669's porcelain set)
                          {argv[argv.index('-C') + 2] for argv, _ in calls})
 
 
