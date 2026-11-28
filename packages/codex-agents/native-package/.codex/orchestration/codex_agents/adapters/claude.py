@@ -116,6 +116,19 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                 '--permission-mode', 'dontAsk', '--setting-sources', sources, '--no-session-persistence',
                 '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--', prompt)
 
+    def client_check_terminal_frame(self, frame):
+        return frame.get('type') == 'result' and frame.get('subtype') == 'success'
+
+    def client_check_run(self, runtime, **arguments):
+        # Diagnostics never manufacture or persist billing admission evidence.
+        class DiagnosticLedger:
+            def record_claude_rate_limit_event(self, *args, **kwargs):
+                raise runtime.ContractError('diagnostic billing observation unavailable')
+            def record_observation_unavailable(self, *args, **kwargs):
+                pass
+        arguments['ledger'] = DiagnosticLedger()
+        return self.bridge_run_claude(runtime, run_handle="client-check", max_turns=3, **arguments)
+
     def run_read_only(self, **arguments):
         from .. import bridge
         return bridge.run_claude(**arguments)

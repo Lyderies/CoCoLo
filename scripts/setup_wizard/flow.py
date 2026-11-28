@@ -322,6 +322,20 @@ class Wizard:
         done = self.owner_tool("client-status", name, *([top] if top else []))
         return done.returncode, done.stdout
 
+    def client_range_warnings(self):
+        done = self.owner_tool("client-ranges")
+        try:
+            data = json.loads(done.stdout) if done.returncode == 0 else None
+            rows = data.get("clients") if isinstance(data, dict) else None
+            if not isinstance(rows, list) or not rows:
+                raise ValueError("unknown")
+            for row in rows:
+                edge = row.get("range", {})
+                if edge.get("status") != "reviewed":
+                    self.t.list_add("warn", str(row["label"]) + ": " + str(edge["message"]))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.t.list_add("warn", "Client ranges are unknown; run check-client from the owner terminal.")
+
     def session_scan(self):
         """W2.1: the runtime's scan of recent Codex sessions (this clone's codex-session-scan)."""
         done = self.t.call(self.python_argv(str(CLONE_CLI), "codex-session-scan", "--clone-root", str(CLONE)))
@@ -475,6 +489,7 @@ class Wizard:
                            "git in /usr/bin on Linux.")
                 hard = True
             if not hard:
+                self.client_range_warnings()
                 code, _ = self.client_status("codex", top)
                 if code == 0:
                     t.list_add("ok", "codex: installed, signed in")

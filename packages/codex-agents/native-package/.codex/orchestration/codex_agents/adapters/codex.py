@@ -43,6 +43,12 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         from .codex_gate import open_session
         return open_session(gate, **arguments)
 
+    def client_check_terminal_frame(self, frame):
+        return frame.get('type') == 'turn.completed'
+
+    def client_check_run(self, runtime, **arguments):
+        return self.bridge_run_codex(runtime, **arguments)
+
     def run_read_only(self, **arguments):
         from .. import bridge
         return bridge.run_codex(**arguments)
