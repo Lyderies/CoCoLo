@@ -1058,7 +1058,10 @@ class CoreService:
                  handshake_seconds=None, project_root=None, state_root=None):
         self.records = Path(records_dir)
         # Trusted startup binding; API callers cannot select another project or state.
-        self.project_root, self.state_root = project_root, state_root
+        self.project_root = Path(project_root) if project_root is not None else None
+        self.state_root = Path(state_root) if state_root is not None else None
+        self._capacity_cache = None  # One entry, shared by all read sessions, including unavailable reads.
+        self._capacity_session = {"owner": "core-capacity-%s" % id(self)}
         self.socket_path = str(socket_path)
         self.clock = clock
         self._mono = monotonic  # confirmations expire on this clock as well as the wall clock
@@ -1192,6 +1195,11 @@ class CoreService:
                     os.unlink(self.socket_path)
             except OSError:
                 pass
+
+        from .service_transport import install_enrollment
+        install_enrollment(None, owner=self._capacity_session["owner"])
+        self._capacity_session.pop("binding", None)
+        self._capacity_cache = None
 
     @staticmethod
     def _kill(conn):
@@ -1761,7 +1769,8 @@ class CoreService:
             if 'run_counts' in state:
                 counts = state['run_counts']
                 return {'total': counts.get('admitted', 'unknown') if isinstance(counts, dict) else 'unknown',
-                        'counts': _clean(counts), 'runs': [self._neutral_unit(u) for u in self._latest_units()]}
+                        'counts': _clean(counts), 'runs': [self._neutral_unit(u) for u in self._latest_units()],
+                        'projection': self._report_projection('this orchestration')}
             if self._units_rows() is None:
                 return {"total": "unknown", "counts": "unknown", "runs": "unknown"}
             runs = [self._neutral_unit(u) for u in self._latest_units()]
@@ -1774,7 +1783,7 @@ class CoreService:
             def get(session, params, deadline):
                 value = (self._state() or {}).get(key)
                 if key == "usage":
-                    return {key: _neutral_usage(value)}
+                    return {key: _neutral_usage(value), 'projection': self._report_projection('whole project')}
                 return {key: _clean(value) if value is not None else "unknown"}
             return get
 
@@ -2500,14 +2509,44 @@ class CoreService:
                 merged.setdefault(row["id"], {}).update({k: _clean(v) for k, v in row.items() if k in NEUTRAL_DECISION_KEYS})
         return list(merged.values())
 
+    def _report_projection(self, scope):
+        # A saved report never proves the runner is alive. Legacy records have only a file timestamp.
+        state = self._state() or {}
+        when = state.get("report_saved_at")
+        source = "report saved"
+        if type(when) not in (int, float):
+            source = "state record saved"
+            try:
+                when = (self.records / "state.json").stat().st_mtime
+            except OSError:
+                when = None
+        try:
+            as_of = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when)) if when is not None else "unknown"
+        except (OverflowError, OSError, ValueError):
+            as_of = "unknown"
+        result = {"kind": "saved snapshot", "scope": scope, "as_of": as_of}
+        if source != "report saved":
+            result["time_basis"] = source
+        return result
+
     def _capacity(self):
-        unknown = {"capacity": "unknown", "bottlenecks": "unknown", "warnings": []}
+        unknown = {"capacity": "unknown", "bottlenecks": "unknown", "warnings": [],
+                   "capacity_reason": "This core has no project selected for capacity reads."}
         if self.project_root is None:
             return unknown
         from .client_runtime import capacity_report_client
         from .hosts import OWNER_CLIENT
-        raw = capacity_report_client(self.state_root, self.project_root, host_client=OWNER_CLIENT)
+        binding = (self.state_root, self.project_root)
+        cached = self._capacity_cache
+        if cached is None or cached[0] != binding or self._mono() >= cached[1]:
+            raw = capacity_report_client(self.state_root, self.project_root, host_client=OWNER_CLIENT,
+                                         session=self._capacity_session)
+            self._capacity_cache = (binding, self._mono() + 8.0, raw)
+        else:
+            raw = cached[2]
         if not isinstance(raw, dict):
+            unknown["capacity_reason"] = self._capacity_session.get("reason") or (
+                "The project service did not provide readable capacity.")
             return unknown
         bottlenecks, warnings = [], []
         for name, row in raw.items():
@@ -3504,7 +3543,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the headless core API service.")
     parser.add_argument("--records", required=True)
     parser.add_argument("--socket", help="default: COCOLO_CORE_SOCKET, else <project>/.codex/orchestration/core.sock")
-    parser.add_argument("--project")
+    parser.add_argument("--project", type=Path)
     parser.add_argument("--state-root", type=Path, help="learning state for project capacity reads")
     parser.add_argument("--mint", choices=SCOPES, help="mint a token at your own terminal and print it once")
     parser.add_argument("--label", default="")
