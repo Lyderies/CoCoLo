@@ -28,7 +28,7 @@ def main(argv=None):
             terminal_release.install(binary, args.install_binary, target)
             return 0
         release = terminal_release.read_catalogue()
-        terminal_release.execute(binary, release, target, ['--project', str(args.project), *forward])
+        return terminal_release.execute(binary, release, target, ['--project', str(args.project), *forward])
     except (OSError, ValueError, TypeError, AttributeError) as error:
         print(f'CoCoLo terminal could not start: {error}. Use --plain for the stdlib fallback.', file=sys.stderr)
         return 1

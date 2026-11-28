@@ -7,11 +7,22 @@ import stat
 import tempfile
 from pathlib import Path
 
+import terminal_supervisor
+
+from . import terminal_launch_cleanup as cleanup
+
 # Reviewed package pins: update these and catalogue.json together in a reviewed commit.
 SOURCE_REPOSITORY = 'UNCONFIGURED'
 SOURCE_COMMIT = 'ecfa2a5fc3a839fc3e1d93bb614c353895ae5fdd'
 GO_VERSION = '1.27.4'
-CATALOGUE_PATH = Path(__file__).resolve().parents[2] / 'packages/terminal/catalogue.json'
+# CATALOGUE_PATH (S33d, TERM-39.MED-1) is resolved on first use, not at import, preserving import-time I/O
+# isolation (S33E-CLEANUP, decision 603 TERM-11.R2.PATH); a value set on the module (a test patch) takes precedence.
+
+
+def __getattr__(name):
+    if name == 'CATALOGUE_PATH':
+        return Path(__file__).resolve().parents[2] / 'packages/terminal/catalogue.json'
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 TARGETS = ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64')
 
@@ -83,7 +94,8 @@ def install(binary, destination, target):
 
 def read_catalogue():
     """Trust only the catalogue shipped inside the installed reviewed package tree."""
-    with CATALOGUE_PATH.open(encoding='utf-8') as stream:
+    path = globals().get('CATALOGUE_PATH') or __getattr__('CATALOGUE_PATH')
+    with path.open(encoding='utf-8') as stream:
         release = json.load(stream)
     if (release.get('schema') != 1
             or release.get('source_repository') != SOURCE_REPOSITORY
@@ -94,11 +106,14 @@ def read_catalogue():
 
 
 def execute(binary, release, target, arguments):
-    # macOS portable fallback: copy bytes read from the one O_NOFOLLOW source fd
-    # into our own 0700 directory, verify that copy, then exec only that copy.
+    # Keep a small supervisor: execve would discard TemporaryDirectory's finally block.
+    # It never reads/writes the child's terminal streams; the verified binary inherits them.
+    root = Path(tempfile.gettempdir())
+    cleanup.sweep(root)
     data = verified_bytes(binary, release, target)
-    with tempfile.TemporaryDirectory(prefix='cocolo-terminal-') as directory:
-        destination = Path(directory) / ('cocolo-terminal-' + target)
+    directory, lease = cleanup.create(root)
+    try:
+        destination = directory / ('cocolo-terminal-' + target)
         fd = os.open(destination, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
         with os.fdopen(fd, 'w+b') as stream:
             stream.write(data)
@@ -107,4 +122,8 @@ def execute(binary, release, target, arguments):
             stream.seek(0)
             if hashlib.sha256(stream.read()).hexdigest() != release['binaries'][target]['sha256']:
                 raise ValueError('private terminal copy digest mismatch')
-        os.execve(str(destination), [str(destination), *arguments], os.environ)
+        # Passing the lease keeps a child alive after a supervisor crash protected from reaping.
+        return terminal_supervisor.run(destination, arguments, lease)
+    finally:
+        os.close(lease)
+        cleanup.sweep(root)

@@ -1,0 +1,37 @@
+{
+ "authority": "docs/requirements/s33e/STATUS.md",
+ "requirements": [
+  {
+   "id": "TERM-10",
+   "statement": "Install gates close without complete evidence and show plain reasons; authoritative gates are rechecked by the reviewed wizard adapter."
+  },
+  {
+   "id": "TERM-11",
+   "statement": "The terminal updates and sets up projects only through the existing setup wizard."
+  },
+  {
+   "id": "TERM-12",
+   "statement": "The passphrase stays at the real prompt; the wizard inherits terminal descriptors with no capture or secret transfer."
+  },
+  {
+   "id": "TERM-14",
+   "statement": "Reviewed install is limited to the control project, reviewed builds and an owner-reviewed and allowed install script."
+  },
+  {
+   "id": "S33E-CLEANUP",
+   "statement": "Private verified launch copies are removed after use and abandoned leased copies on next launch, preserving active launches and unrelated files."
+  },
+  {
+   "id": "TERM-14.R2.VERSION",
+   "statement": "Decision 603: reviewed installs require authoritative installed/reviewed versions and a newer_version gate; equal versions, changed digests, older or unknown versions refuse plainly."
+  },
+  {
+   "id": "TERM-11.R2.PATH",
+   "statement": "Resolve the entry and catalogue module own symlink before loading package code or catalogue, without import-time filesystem I/O."
+  },
+  {
+   "id": "S33E-CLEANUP.R2.CLOEXEC",
+   "statement": "Identify the inherited private launch lease for Go to mark close-on-exec after acquiring its own shared lease."
+  }
+ ]
+}
