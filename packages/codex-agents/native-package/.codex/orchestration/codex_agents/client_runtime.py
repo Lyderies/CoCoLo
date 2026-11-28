@@ -6,6 +6,7 @@ client never creates state, starts a runtime or falls back to a database.
 """
 
 from .installed_catalogue import CatalogueSet, provider_adapter
+from contextvars import ContextVar
 import re
 import os
 from pathlib import Path
@@ -50,6 +51,7 @@ from . import user_settings
 
 
 ACCOUNT_START_SECONDS = 10.0
+_CAPACITY_PROOF_CLEANUP = ContextVar('capacity_proof_cleanup', default=None)
 ACCOUNT_GENERATION = 1  # account_host.GENERATION; that module is a persistence owner.
 BRIDGE_PROVIDERS = CatalogueSet("providers")  # Read-only children the project host runs.
 # Why the project host could not start a run: its run driver's codes (project_driver.REASON_CODES),
@@ -230,12 +232,14 @@ def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, ho
                                        subject=subject, context=contexts.pop(Path(socket_path), None))
         except EnrollmentError:
             raise OSError() from None
+        # Retained enrollment resolves ownership when the proof is made, not when enrolled.
+        cleanup = proof_cleanup if proof_cleanup is not None else _CAPACITY_PROOF_CLEANUP.get()
         def withdraw():
-            if proof_cleanup is not None and withdraw in proof_cleanup:
-                proof_cleanup.remove(withdraw)
+            if cleanup is not None and withdraw in cleanup:
+                cleanup.remove(withdraw)
             withdraw_proof(proofs, line)
-        if proof_cleanup is not None:
-            proof_cleanup.append(withdraw)
+        if cleanup is not None:
+            cleanup.append(withdraw)
         return line, withdraw
 
     install_enrollment(preamble if preambles else None, owner=owner)
@@ -1185,7 +1189,8 @@ def capacity_report_client(state_root, project_root, *, host_client, session=Non
     no exchange and create none; always withdraw any unconsumed proof when the exchange ends.
     """
     retained = session if session is not None else {}
-    cleanup = retained.setdefault('proof_cleanup', [])
+    cleanup = []
+    cleanup_token = _CAPACITY_PROOF_CLEANUP.set(cleanup)
     reason = "The learning state for this project's capacity could not be read."
     try:
         state = CollectorPaths(state_root)
@@ -1195,7 +1200,7 @@ def capacity_report_client(state_root, project_root, *, host_client, session=Non
         binding = (state.root, project_root, scope, endpoint, host_client)
         if session is None or retained.get('binding') != binding:
             enroll_clients(state, project_root, scope, (endpoint,), host_client=host_client,
-                           owner=retained.get('owner', 'client'), proof_cleanup=cleanup)
+                           owner=retained.get('owner', 'client'))
             retained['binding'] = binding
         reason = "The project service did not provide readable capacity."
         result = history.capacity_report()
@@ -1209,8 +1214,11 @@ def capacity_report_client(state_root, project_root, *, host_client, session=Non
             install_enrollment(None, owner=retained.get('owner', 'client'))
         return None  # A diagnostic: never stop learning-status or expose private exception text.
     finally:
-        for withdraw in list(cleanup):
-            withdraw()
+        try:
+            for withdraw in list(cleanup):
+                withdraw()
+        finally:
+            _CAPACITY_PROOF_CLEANUP.reset(cleanup_token)
 
 
 def run_usage_client(state_root, project_root, *, host_client):

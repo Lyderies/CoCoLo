@@ -7950,6 +7950,21 @@
   "source": "tests/requirements/s33c.json#TERM-9.R2.STARTUP",
   "statement": "Core main with real project argv reads actual capacity and gives plain failure reasons."
  },
+ "TERM-9.R3.FLIGHT": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_concurrent_expiry_refresh_is_single_flight_including_failure",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_waiter_with_short_deadline_gets_previous_capacity"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9.R3.FLIGHT",
+  "statement": "Capacity expiry refresh is single-flight; concurrent callers wait within their deadline or receive the previous cached value, including failed refreshes."
+ },
+ "TERM-9.R3.PROOFS": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_each_call_cleans_only_its_own_proofs_with_reused_enrollment"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9.R3.PROOFS",
+  "statement": "Each capacity call owns its proof cleanup list even with retained enrollment; finishing one call never withdraws another call's unsent proof."
+ },
  "TESTSPEED-1": {
   "checks": [
    "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_both_primary_hosts_use_account_api_and_preserve_launched_projection_and_redaction",
