@@ -1,3 +1,67 @@
+# S20 round 2 security correction handoff
+
+Base/head `cde5406db0f07889e4022cfb8b536ecdcb8a91bf`. Changes are UNCOMMITTED as requested.
+Containers stay OFF (`container_launch.SETTINGS = None`), recipe output_image stays null. No Podman,
+Docker, build, pull, network, provider sign-in or owner credential read was performed this round.
+All Python runs used the designated tfvenv interpreter with `-B`; module imports/discovery/workers
+used `COCOLO_SKIP_REAL_PODMAN=1`. No test or generator remains in flight. `docs/requirements/s29a.md`
+is untouched. No VERSION/release-digest update. Choice 6 remains OPEN; bundled seccomp is explicitly
+interim behind BUNDLED_SECCOMP_PATH. The real-container skip stays opt-out, by primary decision.
+
+## Red to green
+
+Requirement sub-IDs were added before tests and product code. Nine new tests ran on unchanged product
+head cde5406d: 9 tests / 0.020 s, 14 failures including subtests, no errors. Raw output is
+`round2-red.txt`. All nine are now green; four additional checks cover proxy inspect rejection,
+missing/foreign root configuration, packaged recipe equality, and custom provider/socket roots.
+The custom-root extension was separately shown red before its code (same durable log).
+
+| Finding | Sub-ID | Red -> green test suffix in tests.test_s20_security.SecurityTests |
+| --- | --- | --- |
+| MED-1 | S20-4a | test_allow_roots_and_real_macos_linux_secret_locations; test_custom_provider_homes_and_agent_socket_parent_are_excluded |
+| MED-2 | S20-6a | test_workspace_cannot_bypass_codex_lock_with_or_without_login; test_overlap_uses_device_inode_ancestry_as_well_as_realpath |
+| MED-3 | S20-1a | test_recipe_null_wrong_image_and_forged_profile_digest_refuse |
+| MED-4 | S20-5b | test_proxy_shares_reviewed_builder_and_refuses_null_before_effects |
+| MED-5 | S20-5a | test_effective_environment_injection_duplicates_missing_and_malformed_refuse |
+| LOW-1 | S20-3a | test_effective_init_missing_false_and_malformed_refuse_before_gate |
+| LOW-2 | S20-2a | test_engine_consumes_exact_hashed_private_profile_copy |
+| LOW-6 | S20-4b | test_owner_home_uses_pwd_even_when_home_is_forged |
+
+The configured workspace_base is mandatory (derived from MachineSpec when present); callers without
+one fail closed. The runtime always has a state root, passed from the actual journal by launcher_for,
+and validates the selected login against it even when another LoginStore supplied the login. Separate
+stop/watchdog construction stays usable without a package context (pwd home lookup is stdlib-only).
+Both start paths call reviewed_start_arguments; the exact bundled recipe is packaged as a runtime
+integrity file and kept byte-identical to images/child/recipe.json. Its complete image ENV is a review
+input; the empty map with null output approves no image. Private seccomp copies live under the state
+root only until create/start checks finish. Source changes still refuse, preserving round-1 coverage.
+
+## Verification and primary work
+
+- Registered named run: 6 modules, 93 tests, 6.8 s execution (plus 2.401 s discovery / 9.293 s preflight),
+  metadata_errors [], failed_units [], requirement_failures []. Exact command and module times are in
+  `round2-verification.json`. The catalogue was generated twice byte-identically. New module is registered
+  in layers, stages and timings; all new requirements are registered through tests/requirements/s20.json.
+- Machine / machine_wiring / health_containers: 101 tests, 2.053 s, one real-container skip, passed.
+- container_runtime: 72 tests, 10.287 s, eight real-container skips, ONE unchanged assertion failure.
+- run_network fake-only classes: 26 tests, 0.048 s, ONE unchanged assertion failure. No local socket/HTTP
+  test class was run. Full run_network is reserved for primary in an authorized environment.
+- runtime_release: 3 tests, 0.013 s, one expected recorded-digest mismatch; exact file-set/order pass.
+- Ruff check . and git diff --check pass. Existing assertion changes this round: NONE. The two remaining
+  failures are mandated-behavior conflicts documented exactly in assertions.md; they require a primary
+  exception to the no-existing-assertion-change instruction. Logs are durable beside this status file.
+
+Primary must resolve the two explicit assertion conflicts, rerun container_runtime and full run_network,
+and rerun socket/process-dependent neighbors deferred in round 1: container_launch_journal,
+container_recovery, container_stop, hold_lifecycle, s17c_stored_records, plus root:test_test_framework_guards.
+Use COCOLO_SKIP_REAL_PODMAN=1; any real container/platform acceptance requires separate owner authorization.
+Run primary affected/full validation after edits stop, review recipe/profile and Choice 6, and handle release
+bookkeeping. Owner-reviewed image inputs/output and full ENV, provider sign-ins, real init reaping and
+native/compat seccomp behavior remain required before S26 can enable containers. LOW-4/5 CI-only provenance
+follow-ups remain with primary. Historical round-1 status and its safety incident are retained below.
+
+---
+
 # S20 BUILD round 1 handoff
 
 Branch `feat/s20-image-logins`, base `442c1e1d`. Changes are uncommitted as instructed. Containers remain OFF:

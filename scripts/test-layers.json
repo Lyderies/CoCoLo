@@ -475,5 +475,6 @@
  "codex:tests.test_patch_out": "scenario",
  "codex:tests.test_s20_image": "scenario",
  "codex:tests.test_s20_logins": "scenario",
- "root:test_s20_test_safety": "unit"
+ "root:test_s20_test_safety": "unit",
+ "codex:tests.test_s20_security": "scenario"
 }

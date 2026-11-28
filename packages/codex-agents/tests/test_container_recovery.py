@@ -52,7 +52,7 @@ from unittest import mock
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
 from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HANDLE, OTHER_BRIDGE, TimeoutPodman,
-                                                 deadline_ms, private_folder, write_intent)
+                                                 deadline_ms, private_folder, reviewed_fixture, write_intent)
 from tests.test_bridge import null_filled, result
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 from tests.test_lost_run_settlement import LostRunAfterStopTests
@@ -95,6 +95,7 @@ class RecoveryCase(unittest.TestCase):
         self.host = FakeHostFiles()
         self.podman = TimeoutPodman(self.host)
         self.clock = FakeClock()
+        self.runtime_options = reviewed_fixture(self, root)
         self.directory = Path(root) / 'launches'
         self.config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                              grace_seconds=1)
@@ -104,7 +105,7 @@ class RecoveryCase(unittest.TestCase):
 
     def runtime(self, project=CONTAINER_PROJECT):
         return cr.ContainerRuntime(project, runner=self.podman, host_files=self.host, monotonic=self.clock.monotonic,
-                                   sleep=self.clock.sleep)
+                                   sleep=self.clock.sleep, **self.runtime_options)
 
     def launcher(self, journal, project=CONTAINER_PROJECT):
         return container_launch.ContainerLauncher(self.runtime(project), journal, self.config,
@@ -613,10 +614,12 @@ class NetworkLabelTests(unittest.TestCase):
         self.podman = TimeoutPodman(self.host)
         self.clock = FakeClock()
         self.runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=self.podman, host_files=self.host,
-                                           monotonic=self.clock.monotonic, sleep=self.clock.sleep)
+                                           monotonic=self.clock.monotonic, sleep=self.clock.sleep,
+                                           **reviewed_fixture(self, root))
         self.seccomp = os.path.join(root, 'seccomp.json')
         Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
-        self.workspace = root
+        self.workspace = os.path.join(root, 'workspace')
+        os.mkdir(self.workspace)
         self.podman.networks['cocolo-run-net'] = True
 
     def launch(self, run_id='run:one'):
@@ -656,13 +659,16 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
         self.addCleanup(folder.cleanup)
         self.seccomp = os.path.join(os.path.realpath(folder.name), 'seccomp.json')
         Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
+        reviewed_fixture(self, os.path.realpath(folder.name))
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
 
         def launcher_for(project_id, journal, settings=None):
             runtime = cr.ContainerRuntime(project_id, runner=self.podman, host_files=self.podman_host,
-                                          monotonic=clock.monotonic, sleep=clock.sleep)
+                                          monotonic=clock.monotonic, sleep=clock.sleep,
+                                          workspace_base=self.project.parent,
+                                          state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1)
             return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)

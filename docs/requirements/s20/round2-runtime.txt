@@ -1,0 +1,20 @@
+.....F.........ssssssss............................../opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py:1139: ResourceWarning: subprocess 24640 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py:1139: ResourceWarning: subprocess 24690 is still running
+  _warn("subprocess %s is still running" % self.pid,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...................
+======================================================================
+FAIL: test_hardened_profile_arguments (tests.test_container_runtime.LaunchIdentityTests.test_hardened_profile_arguments)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_container_runtime.py", line 406, in test_hardened_profile_arguments
+    self.assertIn(expected, args)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: '--security-opt=seccomp=/private/tmp/tmpfjs4fi9f/seccomp.json' not found in ('create', '--name=cocolo-run-913a8fd61116ff1874b293d3c15fc9bd', '--label=cocolo.run=run:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '--label=cocolo.project=cocolo-test-project', '--label=cocolo.kind=run', '--pull=never', '--read-only', '--init', '--http-proxy=false', '--cap-drop=ALL', '--security-opt=no-new-privileges', '--security-opt=seccomp=/private/tmp/tmpfjs4fi9f/state/container-profiles/start-o6fxuj70/seccomp.json', '--tmpfs=/tmp:size=67108864', '--tmpfs=/var/cocolo-home:size=67108864,mode=0700,U', '--env=HOME=/var/cocolo-home', '--userns=keep-id:uid=1000,gid=1000', '--pids-limit=128', '--memory=536870912', '--memory-swap=536870912', '--cpu-period=100000', '--cpu-quota=100000', '--network=none', '--volume=/private/tmp/tmpfjs4fi9f/workspace:/workspace:ro', '--stop-signal=SIGTERM', '--env=GIT_CONFIG_NOSYSTEM=1', '--env=GIT_CONFIG_GLOBAL=/dev/null', '--env=GIT_CONFIG_SYSTEM=/dev/null', '--env=GIT_TERMINAL_PROMPT=0', '--env=GIT_ALLOW_PROTOCOL=file', '--env=GIT_CONFIG_COUNT=5', '--env=GIT_ASKPASS=/bin/false', '--env=SSH_ASKPASS=/bin/false', '--env=XDG_CONFIG_HOME=/var/cocolo-home/.config', '--env=XDG_CACHE_HOME=/var/cocolo-home/.cache', '--env=CODEX_HOME=/var/cocolo-home/.codex', '--env=CLAUDE_CONFIG_DIR=/var/cocolo-home/.claude', '--env=GIT_CONFIG_KEY_0=credential.helper', '--env=GIT_CONFIG_VALUE_0=', '--env=GIT_CONFIG_KEY_1=credential.interactive', '--env=GIT_CONFIG_VALUE_1=false', '--env=GIT_CONFIG_KEY_2=protocol.allow', '--env=GIT_CONFIG_VALUE_2=never', '--env=GIT_CONFIG_KEY_3=protocol.file.allow', '--env=GIT_CONFIG_VALUE_3=always', '--env=GIT_CONFIG_KEY_4=core.hooksPath', '--env=GIT_CONFIG_VALUE_4=/dev/null', '--entrypoint=["/bin/sh", "-c", "while [ ! -e /tmp/.cocolo-start ]; do sleep 0.1; done; rm -f /tmp/.cocolo-start; exec \\"$@\\"", "cocolo-gate"]', 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'python3', '-c', 'print(1)')
+
+----------------------------------------------------------------------
+Ran 72 tests in 10.287s
+
+FAILED (failures=1, skipped=8)

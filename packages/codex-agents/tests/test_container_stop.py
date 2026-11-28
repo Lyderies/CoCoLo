@@ -54,7 +54,7 @@ import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
 from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HANDLE, OTHER_BRIDGE, PROJECT,
                                                  TimeoutPodman, claiming_run, deadline_ms, driver, private_folder,
-                                                 write_intent)
+                                                 reviewed_fixture, write_intent)
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 
 from codex_agents import bridge, container_launch, launch_journal, process_tree
@@ -102,7 +102,8 @@ def stop_launcher(test, *, grace_seconds=1):
     test.podman = RunningPodman(test.host, root)
     test.clock = FakeClock()
     runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
-                                  monotonic=test.clock.monotonic, sleep=test.clock.sleep)
+                                  monotonic=test.clock.monotonic, sleep=test.clock.sleep,
+                                  **reviewed_fixture(test, root))
     test.journal = LaunchJournal(Path(root) / 'launches')
     test.addCleanup(test.journal.release)
     config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=test.seccomp,

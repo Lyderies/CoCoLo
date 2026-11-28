@@ -152,7 +152,8 @@ def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_op
     else:
         def resolve():
             return machine
-    options = {'name_prefix': config.name_prefix, **(runtime_options or {})}
+    options = {'name_prefix': config.name_prefix, 'state_root': journal_state_root(journal),
+               **(runtime_options or {})}
     return ContainerLauncher(runtime_for(project_id, resolve(), **options), journal, config, resolve=resolve,
                              runtime_options=options)
 

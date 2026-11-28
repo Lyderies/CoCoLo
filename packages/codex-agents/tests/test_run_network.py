@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
@@ -380,7 +381,7 @@ class FakeNetPodman:
                                                      "labels": {}, "subnets": [{"subnet": "10.88.0.0/16"}],
                                                      "containers": {}}}
         self.containers: dict[str, dict] = {}
-        self.images = {"python:3.12-slim"}
+        self.images = {"python:3.12-slim", "python@sha256:" + "a" * 64}
         self.calls: list[tuple[str, ...]] = []
         self.policy = None
         self.policy_digest_override = None
@@ -505,7 +506,8 @@ class FakeNetPodman:
             return self._json([{
                 "Id": container["id"], "Name": container["name"],
                 "State": {"Status": container["status"], "Running": container["status"] == "running"},
-                "Config": {"Labels": container["labels"]},
+                "Config": {"Labels": container["labels"], "Env": ["PATH=/usr/bin:/bin"]},
+                "HostConfig": {"Init": "--init" in container["args"]},
                 "NetworkSettings": {"Networks": {net: {"IPAddress": address}
                                                  for net, address in container["networks"].items()}},
             }])
@@ -560,10 +562,17 @@ class NetworkCase(unittest.TestCase):
         os.mkdir(self.records)
         self.podman = FakeNetPodman()
         self.clock = FakeClock()
+        self.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
+                            'environment': {'PATH': '/usr/bin:/bin'}}
+        review = mock.patch.object(cr, 'reviewed_recipe', return_value=self.fake_recipe)
+        review.start()
+        self.addCleanup(review.stop)
+        self.podman.images.add(self.fake_recipe['output_image'])
         self.networks = self.make()
 
     def make(self, project=None, **options):
-        return rn.RunNetworks(project or self.project, self.records, "python:3.12-slim", runner=self.podman,
+        return rn.RunNetworks(project or self.project, self.records, self.fake_recipe["output_image"], runner=self.podman,
+                              state_root=os.path.join(self.root, "state"),
                               monotonic=self.clock.monotonic, sleep=self.clock.sleep, **options)
 
     def assert_refused(self, result, reason):
@@ -768,7 +777,8 @@ class LaunchTests(NetworkCase):
     def base_spec(self, **changes):
         workspace = os.path.join(self.root, "ws")
         os.makedirs(workspace, exist_ok=True)
-        values = dict(run_id="run:a", image="python:3.12-slim", command=("claude", "-p", "x"),
+        Path(os.path.join(self.root, "seccomp.json")).write_bytes(Path(cr.BUNDLED_SECCOMP_PATH).read_bytes())
+        values = dict(run_id="run:a", image=self.fake_recipe["output_image"], command=("claude", "-p", "x"),
                       workspace=workspace, seccomp_profile=os.path.join(self.root, "seccomp.json"))
         values.update(changes)
         return cr.ContainerSpec(**values)
@@ -806,7 +816,9 @@ class LaunchTests(NetworkCase):
         args = cr.ContainerRuntime(self.project, runner=self.podman).create_arguments(
             spec, cr.ContainerRuntime(self.project, runner=self.podman).identity("run:a"))
         self.assertIn("--network=none", args)
-        self.assertFalse([arg for arg in args if "PROXY" in arg.upper()])
+        # S20-5a (decision 500): no argument may enable a proxy; only the exact disabling flag is allowed.
+        self.assertFalse([arg for arg in args if "PROXY" in arg.upper() and arg != "--http-proxy=false"])
+        self.assertIn("--http-proxy=false", args)
 
 
 # --------------------------------------------------------------------------------------------
@@ -833,7 +845,9 @@ class FailClosedTests(NetworkCase):
         self.assertNotIn(self.networks.proxy_name, self.podman.containers)
 
     def test_a_missing_proxy_image_is_refused_and_never_pulled(self):
-        networks = rn.RunNetworks(self.project, self.records, "example.org/nosuch:1", runner=self.podman,
+        self.fake_recipe['output_image'] = 'example.org/nosuch@sha256:' + 'b' * 64
+        networks = rn.RunNetworks(self.project, self.records, self.fake_recipe['output_image'], runner=self.podman,
+                                  state_root=os.path.join(self.root, 'state'),
                                   monotonic=self.clock.monotonic, sleep=self.clock.sleep)
         self.assert_refused(networks.ensure_proxy(), "proxy_unavailable")
         self.assertIn("--pull=never", self.podman.commands("create")[0])
@@ -870,7 +884,8 @@ class FailClosedTests(NetworkCase):
             with self.subTest(flag):
                 podman = FakeNetPodman()
                 setattr(podman, flag, True)
-                networks = rn.RunNetworks(self.project, self.records, "python:3.12-slim", runner=podman,
+                networks = rn.RunNetworks(self.project, self.records, self.fake_recipe['output_image'], runner=podman,
+                                          state_root=os.path.join(self.root, 'state'),
                                           monotonic=self.clock.monotonic, sleep=self.clock.sleep)
                 self.assert_refused(networks.ensure_proxy(), reason)
                 self.assert_refused(networks.prepare_run("run:a", "codex"), reason)

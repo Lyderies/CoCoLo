@@ -20,6 +20,7 @@ class ImageTests(RuntimeCase):
         self.assertTrue(PROFILE.is_file(), "S20 bundled seccomp file missing")
         Path(self.seccomp).write_bytes(PROFILE.read_bytes())
         self.podman.images.add(IMAGE)
+        self.fake_recipe["output_image"] = IMAGE
         return self.spec(image=IMAGE, **changes)
 
     @requirements("S20-1")

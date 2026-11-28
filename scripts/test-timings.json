@@ -3228,5 +3228,6 @@
  "codex:tests.test_patch_out": 8.0,
  "codex:tests.test_s20_image": 0.3,
  "codex:tests.test_s20_logins": 0.3,
- "root:test_s20_test_safety": 0.05
+ "root:test_s20_test_safety": 0.05,
+ "codex:tests.test_s20_security": 0.4
 }

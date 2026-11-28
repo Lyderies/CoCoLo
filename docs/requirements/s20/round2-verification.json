@@ -1,0 +1,89 @@
+{
+  "elapsed_seconds": 6.8,
+  "jobs": 1,
+  "metadata_errors": [],
+  "requirement_failures": [],
+  "failed_units": [],
+  "units": 6,
+  "tests": {
+    "codex": 32,
+    "root": 61
+  },
+  "slowest_units": [
+    [
+      "root:test_generate_test_metadata",
+      5.6
+    ],
+    [
+      "codex:tests.test_s20_image",
+      0.3
+    ],
+    [
+      "codex:tests.test_s20_logins",
+      0.2
+    ],
+    [
+      "codex:tests.test_s20_security",
+      0.2
+    ],
+    [
+      "root:test_linux_limits_check",
+      0.2
+    ],
+    [
+      "root:test_s20_test_safety",
+      0.2
+    ]
+  ],
+  "discovery_seconds": 2.40149208297953,
+  "preflight_seconds": 9.292548125027679,
+  "base": "cde5406db0f07889e4022cfb8b536ecdcb8a91bf",
+  "command": "COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --module codex:tests.test_s20_security --module codex:tests.test_s20_image --module codex:tests.test_s20_logins --module root:test_s20_test_safety --module root:test_linux_limits_check --module root:test_generate_test_metadata --jobs 1",
+  "other_runs": [
+    {
+      "modules": [
+        "tests.test_container_machine",
+        "tests.test_container_machine_wiring",
+        "tests.test_health_containers"
+      ],
+      "tests": 101,
+      "seconds": 2.053,
+      "skipped": 1,
+      "failures": 0
+    },
+    {
+      "modules": [
+        "tests.test_container_runtime"
+      ],
+      "tests": 72,
+      "seconds": 10.287,
+      "skipped": 8,
+      "failures": [
+        "LaunchIdentityTests.test_hardened_profile_arguments: unchanged source-path assertion conflicts with private copy"
+      ]
+    },
+    {
+      "modules": [
+        "tests.test_run_network.PerRunNetworkTests",
+        "tests.test_run_network.ProxyContainerTests",
+        "tests.test_run_network.LaunchTests",
+        "tests.test_run_network.FailClosedTests"
+      ],
+      "tests": 26,
+      "seconds": 0.048,
+      "failures": [
+        "LaunchTests.test_commands_only_runs_keep_no_network: unchanged PROXY substring assertion rejects --http-proxy=false"
+      ]
+    },
+    {
+      "modules": [
+        "tests.test_runtime_release"
+      ],
+      "tests": 3,
+      "seconds": 0.013,
+      "failures": [
+        "RuntimeReleaseTests.test_current_runtime_is_recorded_for_the_current_version: expected unrefreshed release digest"
+      ]
+    }
+  ]
+}

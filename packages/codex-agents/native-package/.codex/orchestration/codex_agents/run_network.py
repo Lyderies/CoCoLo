@@ -46,6 +46,7 @@ from __future__ import annotations
 from .installed_catalogue import ProviderPolicies
 
 import dataclasses
+import contextlib
 from dataclasses import dataclass
 import hashlib
 import ipaddress
@@ -57,7 +58,7 @@ import subprocess
 import time
 from typing import Callable, Iterable, Sequence
 
-from . import egress_proxy
+from . import egress_proxy, container_runtime as cr
 from .container_runtime import (
     CONTAINER_USER, CPU_PERIOD_US, PODMAN_PATHS, PROJECT_LABEL, RUN_LABEL, ContainerSpec, PodmanResult, PodmanRunner,
     Refusal, SubprocessPodman, bind_to_machine,
@@ -204,7 +205,7 @@ class RunNetworks:
                  ready_timeout: float = DEFAULT_READY_TIMEOUT_SECONDS,
                  max_record_bytes: int = egress_proxy.DEFAULT_MAX_BYTES,
                  monotonic: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                 poll_seconds: float = 0.1, machine: str | None = None):
+                 poll_seconds: float = 0.1, machine: str | None = None, state_root: str | None = None):
         if not isinstance(project_id, str) or not _ID.fullmatch(project_id):
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not isinstance(name_prefix, str) or not _PREFIX.fullmatch(name_prefix):
@@ -216,6 +217,9 @@ class RunNetworks:
             raise ValueError("the records folder must be an absolute path without , : or a newline")
         if type(max_record_bytes) is not int or max_record_bytes < 1024:
             raise ValueError("max_record_bytes must be 1024 or more")
+        from .login_store import os_owner_home
+        self.state_root = Path(state_root) if state_root is not None else os_owner_home() / '.local/state/codex-agents'
+        self.seccomp_profile = cr.BUNDLED_SECCOMP_PATH
         self.project_id = project_id
         self.records_dir = records_dir
         self.image = image
@@ -314,12 +318,12 @@ class RunNetworks:
         return networks if isinstance(networks, dict) else {}
 
     # -- the proxy container (CN-2)
-    def _proxy_arguments(self) -> tuple[list[str], str]:
+    def _proxy_arguments(self, profile=None) -> tuple[list[str], str]:
         uid, gid = CONTAINER_USER
         options = [
             f"--name={self.proxy_name}", f"--label={PROXY_LABEL}={self.project_id}", f"--label={ROLE_LABEL}={PROXY_ROLE}",
-            "--pull=never", "--read-only", f"--tmpfs=/tmp:size={PROXY_TMPFS_BYTES}",
-            "--cap-drop=ALL", "--security-opt=no-new-privileges", f"--userns=keep-id:uid={uid},gid={gid}",
+            *cr.reviewed_start_arguments(self.image, profile or self.seccomp_profile),
+            f"--tmpfs=/tmp:size={PROXY_TMPFS_BYTES}", f"--userns=keep-id:uid={uid},gid={gid}",
             f"--pids-limit={PROXY_PIDS}", f"--memory={PROXY_MEMORY_BYTES}", f"--memory-swap={PROXY_MEMORY_BYTES}",
             f"--cpu-period={CPU_PERIOD_US}", f"--cpu-quota={CPU_PERIOD_US}",
             f"--network={self.egress_name}",
@@ -329,7 +333,10 @@ class RunNetworks:
         command = [self.image, "-I", "-c", self.proxy_source, "--policy", egress_proxy.POLICY_PATH,
                    "--records", egress_proxy.RECORDS_TARGET, "--port", str(egress_proxy.PROXY_PORT),
                    "--max-bytes", str(self.max_record_bytes)]
-        digest = hashlib.sha256(json.dumps([options, command]).encode()).hexdigest()
+        # A private profile path changes each start; its trusted content is the identity.
+        stable = [('--security-opt=seccomp=sha256:' + cr.BUNDLED_SECCOMP_SHA256)
+                  if value.startswith('--security-opt=seccomp=') else value for value in options]
+        digest = hashlib.sha256(json.dumps([stable, command]).encode()).hexdigest()
         return ["create", *options, f"--label={DIGEST_LABEL}={digest}", *command], digest
 
     def _proxy_exec(self, *args: str) -> PodmanResult:
@@ -356,11 +363,22 @@ class RunNetworks:
                                    "proxy could reach nothing; it was left alone"))
 
     def _ensure_proxy(self) -> ProxyReady:
+        problems = cr.reviewed_image_problems(self.image)
+        if problems:
+            raise _Refused(Refusal('invalid_spec', '; '.join(problems)))
+        with contextlib.ExitStack() as stack:
+            try:
+                profile = stack.enter_context(cr.private_seccomp(self.seccomp_profile, self.state_root))
+            except (OSError, TypeError, ValueError):
+                raise _Refused(Refusal('invalid_spec', 'the proxy seccomp profile could not be prepared')) from None
+            return self._ensure_proxy_reviewed(profile)
+
+    def _ensure_proxy_reviewed(self, profile) -> ProxyReady:
         if os.path.realpath(self.records_dir) != self.records_dir or not os.path.isdir(self.records_dir):
             raise _Refused(Refusal("records_unusable", f"the records folder {self.records_dir} must exist and be "
                                    "named without symlinks"))
         self._ensure_egress()
-        arguments, digest = self._proxy_arguments()
+        arguments, digest = self._proxy_arguments(profile)
         info = self._inspect_container(self.proxy_name)
         if info is not None:
             labels = (info.get("Config") or {}).get("Labels") or {}
@@ -387,6 +405,15 @@ class RunNetworks:
                 raise _Refused(Refusal("proxy_unavailable", "the egress proxy could not be started: "
                                        + _first_line(started.stderr)))
             info = self._inspect_container(self.proxy_name)
+        problems = cr.reviewed_image_problems(self.image) + cr.effective_start_problems(info or {}, {})
+        try:
+            cr.profile_bytes(profile)
+            cr.profile_bytes(self.seccomp_profile)
+        except (OSError, TypeError, ValueError):
+            problems.append('the proxy seccomp profile changed')
+        if problems:
+            self._remove_proxy()
+            raise _Refused(Refusal('proxy_unavailable', '; '.join(problems)))
         self._wait_ready()
         # A replaced proxy rejoins every run network of this project (an orphan's is swept later).
         joined = self._networks_of(info)

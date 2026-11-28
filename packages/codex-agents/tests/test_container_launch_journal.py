@@ -100,6 +100,17 @@ def private_folder(test):
     return os.path.realpath(folder.name)
 
 
+def reviewed_fixture(test, root, *, workspace_base=None):
+    """S20 round 2 neighbour fixture: the fake reviewed recipe (output image + ENV) and the explicit workspace_base and
+    state_root a ContainerRuntime needs; returns the runtime options. Same values as fake_launcher below."""
+    test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
+                        'environment': {'PATH': '/usr/bin:/bin'}}
+    review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
+    review.start()
+    test.addCleanup(review.stop)
+    return {'workspace_base': workspace_base or root, 'state_root': Path(root) / 'state'}
+
+
 def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
     """A launcher over the fake podman, with its journal, podman and clock on the test."""
     root = private_folder(test)
@@ -110,7 +121,13 @@ def fake_launcher(test, *, journal=None, attach=None, grace_seconds=1):
     test.host = FakeHostFiles()
     test.podman = TimeoutPodman(test.host)
     test.clock = FakeClock()
+    test.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
+                        'environment': {'PATH': '/usr/bin:/bin'}}
+    review = mock.patch.object(cr, 'reviewed_recipe', return_value=test.fake_recipe)
+    review.start()
+    test.addCleanup(review.stop)
     runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
+                                  workspace_base=root, state_root=Path(getattr(test, 'root', root)) / 'state',
                                   monotonic=test.clock.monotonic, sleep=test.clock.sleep)
     if journal is None:
         journal = LaunchJournal(Path(root) / 'launches')

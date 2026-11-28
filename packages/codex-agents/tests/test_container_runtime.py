@@ -183,8 +183,8 @@ class FakePodman:
             state["CgroupPath"] = container.cgroup_path
         return {
             "Id": container.id, "Name": container.name, "State": state,
-            "Config": {"Labels": container.labels},
-            "HostConfig": {"ReadonlyRootfs": "--read-only" in args,
+            "Config": {"Labels": container.labels, "Env": ["PATH=/usr/bin:/bin", *option_values(args, "--env")]},
+            "HostConfig": {"Init": "--init" in args, "ReadonlyRootfs": "--read-only" in args,
                            "NetworkMode": "none" if mode == "none" else "bridge"},
             "Mounts": mounts, "NetworkSettings": {"Networks": networks},
         }
@@ -324,12 +324,18 @@ class RuntimeCase(unittest.TestCase):
         self.host = FakeHostFiles()
         self.podman = FakePodman(self.host)
         self.clock = FakeClock()
+        self.fake_recipe = {'output_image': 'python@sha256:' + 'a' * 64,
+                            'environment': {'PATH': '/usr/bin:/bin'}}
+        review = mock.patch.object(cr, 'reviewed_recipe', return_value=self.fake_recipe)
+        review.start()
+        self.addCleanup(review.stop)
         self.runtime = self.make_runtime()
         self.recorded = []
 
     def make_runtime(self, runtime_class=None):
         return (runtime_class or cr.ContainerRuntime)(
             self.project, runner=self.podman, host_files=self.host,
+            workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
             monotonic=self.clock.monotonic, sleep=self.clock.sleep)
 
     def spec(self, run_id="run:" + "a" * 64, **changes):
@@ -390,7 +396,7 @@ class LaunchIdentityTests(RuntimeCase):
         args = self.podman.commands("create")[0]
         name = launched.identity.name
         for expected in ("--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                         f"--security-opt=seccomp={self.seccomp}", "--userns=keep-id:uid=1000,gid=1000",
+                         "--userns=keep-id:uid=1000,gid=1000",
                          "--pids-limit=128", f"--memory={512 * 1024 * 1024}", f"--memory-swap={512 * 1024 * 1024}",
                          "--cpu-period=100000", "--cpu-quota=100000", "--network=none", "--pull=never",
                          f"--name={name}", "--stop-signal=SIGTERM",
@@ -398,6 +404,11 @@ class LaunchIdentityTests(RuntimeCase):
                          f"--tmpfs={cr.CONTAINER_HOME}:size={64 * 1024 * 1024},mode=0700,U",
                          f"--env=HOME={cr.CONTAINER_HOME}"):
             self.assertIn(expected, args)
+        # S20-2a (decision 500): the engine gets exactly one seccomp profile, the hashed private copy, never the
+        # mutable source path (bytes and cleanup: SecurityTests.test_engine_consumes_exact_hashed_private_profile_copy).
+        profiles = [arg for arg in args if arg.startswith("--security-opt=seccomp=")]
+        self.assertEqual(1, len(profiles))
+        self.assertNotEqual(f"--security-opt=seccomp={self.seccomp}", profiles[0])
         self.assertEqual([f"{self.workspace}:/workspace:ro"], option_values(args, "--volume"))
         self.assertFalse([arg for arg in args if arg.startswith(("--mount", "-v", "--privileged", "--cap-add",
                                                                  "--device", "--env-host", "--pid=", "--ipc=host"))])
@@ -472,6 +483,7 @@ class LaunchIdentityTests(RuntimeCase):
         self.assertEqual([], self.podman.commands("stop") + self.podman.commands("rm"))
 
     def test_a_missing_image_is_refused_and_never_pulled(self):
+        self.fake_recipe['output_image'] = 'example.org/nosuch@sha256:' + 'b' * 64
         result = self.launch(self.spec(image="example.org/nosuch@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
         self.assert_refused(result, "image_missing")
         self.assertIn("--pull=never", self.podman.commands("create")[0])

@@ -34,7 +34,7 @@ from unittest import mock
 
 from tests.support import SHORT_TMP
 from tests.test_bridge import null_filled, result
-from tests.test_container_launch_journal import TimeoutPodman
+from tests.test_container_launch_journal import TimeoutPodman, reviewed_fixture
 from tests.test_container_runtime import FakeClock, FakeHostFiles
 from tests.test_lost_run_settlement import LostRunAfterStopTests
 from tests.test_result_lifetime import ResultLifetimeTests
@@ -169,13 +169,16 @@ class ContainerRunHoldTests(HoldLifecycleTests):
         self.addCleanup(folder.cleanup)
         self.seccomp = os.path.join(os.path.realpath(folder.name), 'seccomp.json')
         Path(self.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
+        reviewed_fixture(self, os.path.realpath(folder.name))
         self.podman_host = FakeHostFiles()
         self.podman = TimeoutPodman(self.podman_host)
         clock = FakeClock()  # the primitive's own polling only; back-off and sweeps run on real time
 
         def launcher_for(project_id, journal, settings=None):
             runtime = cr.ContainerRuntime(project_id, runner=self.podman, host_files=self.podman_host,
-                                          monotonic=clock.monotonic, sleep=clock.sleep)
+                                          monotonic=clock.monotonic, sleep=clock.sleep,
+                                          workspace_base=self.project.parent,
+                                          state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
                                                             grace_seconds=1)
             return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
