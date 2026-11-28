@@ -15,7 +15,10 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT
-from test_framework import requirements
+# The separate fixture writer child (QA_COMMIT_SERVER) imports this module with only the package
+# folder on its path; put scripts/ there first so test_framework is found (as in test_b7b_budgets).
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from test_framework import requirements  # noqa: E402
 from tests import test_project_operational_qa as fixtures
 
 from codex_agents.history_contracts import HistoryError

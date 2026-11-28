@@ -231,9 +231,12 @@ def orchestration_report(history, orchestration_id, runtime_digest=None):
         "no_progress_events": no_progress, "astra_runs": astra,
         "qa": {"passed": passed, "failed": failed, "pending": pending,
                "attention_required": failed > 0 or pending > 0,
-               "not_accepted_reasons": dict(sorted(rejected_reasons.items())),
-               "lines": [run_id + ': ' + QA_REASON_TEXT[reason]
-                         for run_id, reasons in sorted(rejected_reasons.items()) for reason in reasons]},
+               # S37-R5a: reasons appear only when a pair was not accepted; every other
+               # report keeps its earlier qa shape byte for byte.
+               **({"not_accepted_reasons": dict(sorted(rejected_reasons.items())),
+                   "lines": [run_id + ': ' + QA_REASON_TEXT[reason]
+                             for run_id, reasons in sorted(rejected_reasons.items()) for reason in reasons]}
+                  if rejected_reasons else {})},
         "run_duration_ms": {"total": sum(durations), "minimum": min(durations) if durations else None,
                             "maximum": max(durations) if durations else None},
         "usage": {"host_run_totals": totals, "unknown_runs": unknown,
