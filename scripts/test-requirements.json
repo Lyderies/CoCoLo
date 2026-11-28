@@ -746,8 +746,8 @@
   "checks": [
    "codex:tests.test_e2a_launch_record.LedgerSchemaTests.test_E2a_1_additive_columns_and_wake_table_keep_the_schema_version",
    "codex:tests.test_e2a_launch_record.LedgerSchemaTests.test_E2a_1_backup_keeps_its_format_and_restore_has_no_launch_record",
-   "codex:tests.test_project_start.ReleasedLedgerUpgradeTests.test_E2a_1_a_released_0_8_59_ledger_backs_up_restores_and_moves_after_the_upgrade",
-   "codex:tests.test_project_start.ReleasedLedgerUpgradeTests.test_E2c_10_a_released_0_8_59_ledger_opens_and_works_under_this_build"
+   "codex:tests.test_project_start_ledger.ReleasedLedgerUpgradeTests.test_E2a_1_a_released_0_8_59_ledger_backs_up_restores_and_moves_after_the_upgrade",
+   "codex:tests.test_project_start_ledger.ReleasedLedgerUpgradeTests.test_E2c_10_a_released_0_8_59_ledger_opens_and_works_under_this_build"
   ],
   "source": "docs/requirements/e2a.md#E2a-1",
   "statement": "**E2a-1 \u2014 Additive ledger schema.** (D:21, D:35, D:40, D:127) Opening the collector ledger adds, without changing\n`PRAGMA user_version` (16), the nullable columns `launch_copy` and `launch_digest` to `projects` and the table\n`project_wake` (one row per project: allocated epoch, published generation epoch + seq, state\n`pending|exact|clean_stop` or null when only reconciled, next due, a body digest, the collector's `due_at_ms`, a\nrefused count, the update time) with an index on `due_at_ms` for due rows. Reopening is idempotent. The launch columns are\nmachine-local: a project backup snapshot keeps its exact earlier format (the six original project columns) and a\nrestored row has no launch record. Tests: tests.test_e2a_launch_record.LedgerSchemaTests.test_E2a_1_additive_columns_and_wake_table_keep_the_schema_version,\ntests.test_e2a_launch_record.LedgerSchemaTests.test_E2a_1_backup_keeps_its_format_and_restore_has_no_launch_record.\nReview round 1: also the additive table `project_wake_instances` (per project, the service instance its last epoch was allocated to; machine-local, never in a backup)."
@@ -876,10 +876,10 @@
  },
  "E2c-10": {
   "checks": [
-   "codex:tests.test_project_start.ReleasedLedgerUpgradeTests.test_E2c_10_a_released_0_8_59_ledger_opens_and_works_under_this_build",
    "codex:tests.test_project_start_backoff.ProbationDeadlineTests.test_E2c_4_a_host_that_died_early_is_failed_when_the_restart_comes_after_its_deadline",
    "codex:tests.test_project_start_backoff.ProbationTests.test_E2c_4_a_probation_is_kept_across_a_collector_restart",
    "codex:tests.test_project_start_drain.BudgetTests.test_E2c_10_the_stranded_pass_reaches_every_claim_past_one_page",
+   "codex:tests.test_project_start_ledger.ReleasedLedgerUpgradeTests.test_E2c_10_a_released_0_8_59_ledger_opens_and_works_under_this_build",
    "codex:tests.test_project_start_stranded.StrandedTests.test_E2c_10_a_host_that_does_not_serve_in_time_is_killed_at_twice_the_timeout",
    "codex:tests.test_project_start_stranded.StrandedTests.test_E2c_10_a_killed_service_starts_and_a_restart_keeps_the_backoff",
    "codex:tests.test_project_start_stranded.StrandedTests.test_E2c_10_claims_left_by_a_dead_collector_are_reconciled",
@@ -894,18 +894,18 @@
  },
  "E2c-11": {
   "checks": [
-   "codex:tests.test_project_start.StopTests.test_E2c_11_a_stop_with_the_collector_s_intake_closed_is_not_delayed"
+   "codex:tests.test_project_start_ledger.StopTests.test_E2c_11_a_stop_with_the_collector_s_intake_closed_is_not_delayed"
   ],
   "source": "tests/requirements/e2c.json#E2c-11",
   "statement": "### E2c-11 - Clean stop with the collector's intake closed (T13)\nA project service stopping while the collector's account intake is closed (its socket gone or refusing) finishes\nits best-effort `clean_stop` within the 2 s deadline and its stop is not delayed past it. **Acceptance:** a real\nproject host stopped after the collector is gone exits within the deadline plus its own stop."
  },
  "E2c-2": {
   "checks": [
-   "codex:tests.test_project_start.LedgerStartTests.test_E2c_2_a_claim_is_one_per_project_until_it_ends",
    "codex:tests.test_project_start.StartTests.test_E2c_2_a_start_blocked_in_its_spawn_holds_no_ledger_lock",
-   "codex:tests.test_project_start.StartTests.test_E2c_2_limits_and_round_robin_with_two_projects_ending_at_once",
    "codex:tests.test_project_start_drain.FairnessTests.test_E2c_2_a_retry_never_goes_ahead_of_a_project_not_yet_tried",
    "codex:tests.test_project_start_drain.FairnessTests.test_E2c_2_past_the_queue_and_slot_limits_every_due_project_is_still_started",
+   "codex:tests.test_project_start_ledger.LedgerStartTests.test_E2c_2_a_claim_is_one_per_project_until_it_ends",
+   "codex:tests.test_project_start_more.StartMoreTests.test_E2c_2_limits_and_round_robin_with_two_projects_ending_at_once",
    "codex:tests.test_project_start_stranded.TimeoutSlotTests.test_E2c_2_a_surviving_child_s_slot_is_freed_only_once_it_is_killed_and_gone",
    "codex:tests.test_project_start_stranded_b.OwnershipTests.test_E2c_2_refused_ledger_steps_are_retried_and_no_worker_ends",
    "codex:tests.test_project_start_stranded_b.SlotTests.test_E2c_2_surviving_stranded_children_hold_their_slots"
@@ -924,15 +924,15 @@
  },
  "E2c-4": {
   "checks": [
-   "codex:tests.test_project_start.LedgerStartTests.test_E2c_4_backoff_doubles_to_its_cap_and_parks_once_the_streak_is_an_hour_old",
-   "codex:tests.test_project_start.LedgerStartTests.test_E2c_4_the_owner_unpark_and_a_lasting_start_end_the_streak",
    "codex:tests.test_project_start_backoff.BackoffTests.test_E2c_4_a_crash_loop_parks_and_only_the_owner_unparks",
    "codex:tests.test_project_start_backoff.BackoffTests.test_E2c_4_an_early_exit_counts_failed_and_a_lasting_start_ends_the_streak",
    "codex:tests.test_project_start_backoff.OwnerCommandTests.test_E2c_4_the_owner_start_command_unparks_with_the_collector_down",
    "codex:tests.test_project_start_backoff.ProbationDeadlineTests.test_E2c_4_a_host_that_died_early_is_failed_when_the_restart_comes_after_its_deadline",
    "codex:tests.test_project_start_backoff.ProbationTests.test_E2c_4_a_probation_is_kept_across_a_collector_restart",
    "codex:tests.test_project_start_backoff.ProbationTests.test_E2c_4_a_serving_recheck_never_replaces_an_active_probation",
-   "codex:tests.test_project_start_drain.BudgetTests.test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page"
+   "codex:tests.test_project_start_drain.BudgetTests.test_E2c_4_the_probation_pass_reaches_every_probation_past_one_page",
+   "codex:tests.test_project_start_ledger.LedgerStartTests.test_E2c_4_backoff_doubles_to_its_cap_and_parks_once_the_streak_is_an_hour_old",
+   "codex:tests.test_project_start_ledger.LedgerStartTests.test_E2c_4_the_owner_unpark_and_a_lasting_start_end_the_streak"
   ],
   "source": "tests/requirements/e2c.json#E2c-4",
   "statement": "### E2c-4 - Backoff and the crash-loop park (E2-2, owner decision 143, T2)\nA failed start (the host ended without serving, did not serve by twice `START_TIMEOUT_SECONDS`, or served but\nended within `START_PROBATION_SECONDS`) counts one failure of the project's streak; the first failure starts the\nstreak. The next attempt waits `START_BACKOFF_FIRST_SECONDS * 2^(failures-1)`, at most\n`START_BACKOFF_MAX_SECONDS`. Failures and the streak are kept in the ledger (`project_starts`), so a collector\nrestart keeps them, and a publish never resets them. Once a start fails while the streak's first failure is\n`START_PARK_AFTER_SECONDS` old, the project parks: `recovery failed: <reason_code>` and no further attempt. Only a\nuser action unparks: a new launch digest (setup ran again: a new install or update) or the owner's\n`learning-start-project-service --project-root <root>` (owner-signed collector operation `start_unpark`, which also\nends the streak). A project reporting again (a publish) does not unpark it. A start that serves for\n`START_PROBATION_SECONDS` ends the streak. **Acceptance:** a broken project backs off with growing waits; once\nits streak is old enough it parks after its next failure; a republish leaves it parked; the owner command unparks;\na project that is fixed and serves ends its streak; a host killed within probation counts as failed. A probation\nends its streak only when its host is seen alive at or after the probation's end; a host found gone, however late\na restarted collector looks, counts failed (decision 243)."
@@ -946,30 +946,30 @@
  },
  "E2c-6": {
   "checks": [
-   "codex:tests.test_project_start.StartTests.test_E2c_6_a_changed_or_missing_install_starts_nothing",
-   "codex:tests.test_project_start.TrustBoundaryTests.test_E2c_6_location_refusals_hold_in_the_product_path"
+   "codex:tests.test_project_start_ledger.TrustBoundaryTests.test_E2c_6_location_refusals_hold_in_the_product_path",
+   "codex:tests.test_project_start_more.StartMoreTests.test_E2c_6_a_changed_or_missing_install_starts_nothing"
   ],
   "source": "tests/requirements/e2c.json#E2c-6",
   "statement": "### E2c-6 - Install changed (E2-4, T4)\nBefore each start, off the lock, the copy's name must equal `launch_digest` and `launch_target_problem(copy, root,\n{})` (the account's own home) must be None; otherwise nothing starts and the status is\n`recovery pending: install changed`, checked again every `START_RECHECK_SECONDS` (no failure counted).\nA project with no launch record is not started and keeps E2a-11's line. **Acceptance:** a changed copy file, a\nchanged project runtime file and a missing copy each give `recovery pending: install changed` and no spawn."
  },
  "E2c-7": {
   "checks": [
-   "codex:tests.test_project_start.StartTests.test_E2c_7_another_version_s_live_host_is_not_replaced",
-   "codex:tests.test_project_start_drain.OtherVersionTests.test_E2c_7_a_real_host_of_an_earlier_runtime_is_not_replaced"
+   "codex:tests.test_project_start_drain.OtherVersionTests.test_E2c_7_a_real_host_of_an_earlier_runtime_is_not_replaced",
+   "codex:tests.test_project_start_more.StartMoreTests.test_E2c_7_another_version_s_live_host_is_not_replaced"
   ],
   "source": "tests/requirements/e2c.json#E2c-7",
   "statement": "### E2c-7 - Another version's live service (E2-5, T5)\nWhen a live host of another runtime serves the project, nothing starts, no maintenance is taken and the collector\ndoes not stop; the status is `recovery: needs update handover: run learning-start-project-service --project-root\n<root>`, checked again every `START_RECHECK_SECONDS`. **Acceptance:** with another runtime's live host, the line\nand command shown, no spawn, the same collector process still serving and no maintenance marker."
  },
  "E2c-8": {
   "checks": [
-   "codex:tests.test_project_start.StartTests.test_E2c_8_pre_start_steps"
+   "codex:tests.test_project_start_more.StartMoreTests.test_E2c_8_pre_start_steps"
   ],
   "source": "tests/requirements/e2c.json#E2c-8",
   "statement": "### E2c-8 - Unattended pre-start steps (E2-8, T12)\nBefore spawning, the starter does the CLI's pre-start steps that need no collector maintenance: a project whose\nlearning is not moved and has no history is marked moved (the ledger's `mark_learning_moved_if_empty`); one with\nhistory to migrate, or a pending activation, is not started (`recovery pending: learning migration: run\nlearning-start-project-service --project-root <root>`, checked again every `START_RECHECK_SECONDS`, no failure);\nthe collector never migrates, never takes maintenance and never stops itself for a start. A host that ends at once\nkeeps its fixed `SERVICE_START_REASONS` code from its private report file as the failure reason. A live compatible\nhost is never started again (E2b handles an unresponsive one). **Acceptance:** an empty project is marked moved and\nthen serves; a project with a pending activation is not started and shows the migration line; a host that ends at\nonce shows its own reason code in the status."
  },
  "E2c-9": {
   "checks": [
-   "codex:tests.test_project_start.StatusTests.test_E2c_9_status_is_the_owner_s_and_learning_status_shows_it"
+   "codex:tests.test_project_start_ledger.StatusTests.test_E2c_9_status_is_the_owner_s_and_learning_status_shows_it"
   ],
   "source": "tests/requirements/e2c.json#E2c-9",
   "statement": "### E2c-9 - Status, scoped to its subject (E2-7 status part)\nThe owner-signed, read-only collector operation `start_status` (checked before any lookup, as E2a-11's\n`launch_status`) answers `{\"ok\": true, \"recovery\": <line or null>}` for exactly the project its proof names, never\nhold or result content: null when nothing is due or outstanding; `recovery: starting`; `recovery: started <UTC\ntime>`; `recovery: backing off (<n> failed: <reason_code>, next <UTC time>)`; `recovery failed: <reason_code>; stopped trying\nafter an hour of failed starts: run learning-start-project-service --project-root <root>`; `recovery pending:\ninstall changed`; `recovery: needs update handover: <command>`; `recovery pending: learning migration:\n<command>`; `recovery pending: service unresponsive` (a live compatible host whose due time is\n`START_RECHECK_SECONDS` past). `learning-status` shows it as `recovery` when a launch record exists (E2a-11's line\notherwise). A request without the owner's proof gets the same refusal whether the root is registered or not; a\nproject session (no owner proof) sees null. attest has no status surface (unchanged). **Acceptance:** each line\nover the real collector; unsigned requests for a registered and an unknown root get byte-identical refusals."

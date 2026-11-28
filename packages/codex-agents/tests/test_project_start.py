@@ -10,15 +10,14 @@ ledger, the starter's decisions and the processes are the product's.
 
 0.8.75 split by test class (decision 423/439 precedent, tests moved verbatim; S13h made each protected-copy install
 compile and verify its runtime, so the module no longer fit one budget): this module keeps StarterBase, the shared
-helpers and the start, status, stop, ledger, trust-boundary and released-ledger tests; the rest are in
-test_project_start_backoff.py, test_project_start_drain.py and test_project_start_stranded.py.
+helpers and the first start tests (decision 492 moved the rest: test_project_start_more.py and
+test_project_start_ledger.py; others in test_project_start_backoff.py, test_project_start_drain.py and
+test_project_start_stranded.py).
 """
 from __future__ import annotations
 
 import atexit
 import contextlib
-from dataclasses import asdict
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,8 +32,6 @@ import time
 import unittest
 from unittest import mock
 
-from tests import test_learning_store as store_tests
-from tests import test_upgrade_handover as upgrade_tests
 from tests.learning_support import generate_test_owner_key
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
 from tests.test_host_commands import install_package
@@ -43,14 +40,13 @@ from codex_agents import host_commands, learning_store, project_start
 from codex_agents.account_api import AccountRequest, decode_account_response, encode_account_request
 from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST, CollectorClient
 from codex_agents.collector_paths import CollectorPaths
-from codex_agents.control_api import ControlScope
 from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
 from codex_agents.hosts import CODEX_HOST_CLIENT
-from codex_agents.learning_contracts import canonical_json, keyed_digest
+from codex_agents.learning_contracts import canonical_json
 from codex_agents.learning_store import (
     LEARNING_ACTIVATION_PENDING_KEY, LEARNING_MOVED_KEY, LearningLedger, LearningState, authorize_collector_runtime,
 )
-from codex_agents.project_host_client import SERVICE_START_REASONS, project_host_serving
+from codex_agents.project_host_client import project_host_serving
 from codex_agents.service_enrollment import (
     account_endpoint_path, enrollment_preamble, proof_directory, read_wake_capability,
 )
@@ -518,28 +514,6 @@ class StartTests(StarterBase):
                                stdout=subprocess.PIPE, text=True, check=False).stdout
         self.assertIn(str(entry), shown)
 
-    @requirements('E2c-2', why_not_scenario=SCENARIO)
-    def test_E2c_2_limits_and_round_robin_with_two_projects_ending_at_once(self):
-        for name in ('alpha', 'bravo', 'charlie'):
-            self.add(name)
-        self.break_store('bravo')
-        self.break_store('charlie')
-        self.launch(constants={'START_BACKOFF_FIRST_SECONDS': 0.4, 'START_BACKOFF_MAX_SECONDS': 0.8})
-        wait_for(self, lambda: self.serving('alpha'), 30, 'alpha never served')
-        wait_for(self, lambda: min(len(self.events('begin', 'bravo')), len(self.events('begin', 'charlie'))) >= 4,
-                 40, 'the broken projects were not retried')
-        events = self.events()
-        most, per_project = overlaps([row for row in events if row['event'] in ('begin', 'end')])
-        self.assertLessEqual(most, 2)
-        self.assertEqual(1, per_project)
-        begins = [self.name_of(row['project']) for row in events if row['event'] == 'begin']
-        self.assertEqual({'alpha', 'bravo', 'charlie'}, set(begins[:3]))
-        counts = {'bravo': 0, 'charlie': 0}
-        for name in begins[3:]:
-            if name in counts:
-                counts[name] += 1
-                self.assertLessEqual(abs(counts['bravo'] - counts['charlie']), 1, begins)
-        self.assertEqual(1, len(self.events('begin', 'alpha')))  # served: never started again
 
     @requirements('E2c-2', why_not_scenario=SCENARIO)
     def test_E2c_2_a_start_blocked_in_its_spawn_holds_no_ledger_lock(self):
@@ -558,203 +532,14 @@ class StartTests(StarterBase):
         go.touch()
         wait_for(self, lambda: self.serving('alpha'), 30, 'the unblocked start never served')
 
-    @requirements('E2c-6', why_not_scenario=SCENARIO)
-    def test_E2c_6_a_changed_or_missing_install_starts_nothing(self):
-        _root, _id, copy = self.add('copy_changed')
-        target = copy / '.codex' / 'orchestration' / 'codex_agents' / '__init__.py'
-        os.chmod(target, 0o600)
-        target.write_bytes(target.read_bytes() + b'\n# changed\n')
-        root, _id, _copy = self.add('project_changed')
-        installed = root / '.codex' / 'orchestration' / 'codex_agents' / '__init__.py'
-        installed.write_bytes(installed.read_bytes() + b'\n# changed\n')
-        _root, _id, copy = self.add('missing')
-        for folder, _dirs, _files in os.walk(copy):
-            os.chmod(folder, 0o700)
-        shutil.rmtree(copy)
-        self.launch()
-        for name in ('copy_changed', 'project_changed', 'missing'):
-            wait_for(self, lambda: self.status(name) == 'recovery pending: install changed', 20,
-                     f'{name}: {self.status(name)}')
-        self.assertEqual([], self.events('spawned'))
-        self.assertEqual([], self.host_pids())
-
-    @requirements('E2c-7', why_not_scenario=SCENARIO)
-    def test_E2c_7_another_version_s_live_host_is_not_replaced(self):
-        root, project_id, _copy = self.add('alpha')
-        directory = self.state.root / 'rt-other'
-        directory.mkdir(mode=0o700)
-        lock = os.open(directory / 'host.lock', os.O_RDWR | os.O_CREAT, 0o600)
-        self.addCleanup(os.close, lock)
-        import fcntl
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for endpoint in ('dispatch.sock', 'result.sock'):  # the other host's live sockets
-            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self.addCleanup(listener.close)
-            listener.bind(str(directory / endpoint))
-            (directory / endpoint).chmod(0o600)
-            listener.listen(1)
-        hint =self.state.root / 'client-runtimes' / (keyed_digest(self.paths.digest_key(), str(root)) + '.json')
-        hint.parent.mkdir(mode=0o700, exist_ok=True)
-        scope = ControlScope(project_id=project_id, primary_session_id='other-session', runtime_digest='f' * 64,
-                             supervisor_instance_id='other-supervisor', supervisor_generation=1)
-        hint.write_bytes(canonical_json({'schema_version': 2,
-            'project_root_digest': keyed_digest(self.paths.digest_key(), str(root)), 'scope': asdict(scope),
-            'account_endpoint': str(directory / 'account.sock'), 'dispatch_endpoint': str(directory / 'dispatch.sock'),
-            'result_endpoint': str(directory / 'result.sock')}))
-        hint.chmod(0o600)
-        started = self.launch()['started_at_ms']
-        # S5 final fix: the launch record names this project's protected copy, whose install binding
-        # names its clone (this fixture's `install_copy` binds the project itself as the clone). So the
-        # B4m command is the local one, not the "record unavailable" guidance (B4t D2.8 RS-5 line).
-        expected = ('recovery: needs update hand-over: Another CoCoLo version (number unavailable) holds the '
-                    'project service. In a plain terminal, run:\n'
-                    f'cd {root} && ./setup.sh {root}\n'
-                    'Then choose Configure, then "Update the install and walk through every step".')
-        wait_for(self, lambda: self.status('alpha') == expected, 20, lambda: f'status: {self.status("alpha")}')
-        time.sleep(0.75)  # rechecked, still not replaced
-        self.assertEqual([], self.events('spawned'))
-        self.assertIsNone(self.collector.poll())
-        self.assertEqual(started, CollectorClient(self.state.socket, timeout=2).health()['started_at_ms'])
-        self.assertTrue(hint.exists())
-
-    @requirements('E2c-8', why_not_scenario=SCENARIO)
-    def test_E2c_8_pre_start_steps(self):
-        self.add('empty')
-        self.add('pending')
-        self.add('broken')
-        with self.offline() as ledger:
-            ledger._connection.execute('INSERT INTO additive_migrations VALUES(?)',
-                                       (LEARNING_ACTIVATION_PENDING_KEY + self.projects['pending'][1],))
-        self.break_store('broken')
-        self.assertEqual(set(), self.migration_keys('empty'))
-        self.launch(constants={'START_BACKOFF_FIRST_SECONDS': 60.0})
-        wait_for(self, lambda: self.serving('empty'), 30, 'the empty project never served')
-        self.assertIn(LEARNING_MOVED_KEY + self.projects['empty'][1], self.migration_keys('empty'))
-        expected = 'recovery pending: learning migration: ' + self.command('pending')
-        wait_for(self, lambda: self.status('pending') == expected, 20, f'status: {self.status("pending")}')
-        self.assertEqual([], self.events('spawned', 'pending'))
-        line = wait_for(self, lambda: (self.status('broken') or '').startswith('recovery: backing off ')
-                        and self.status('broken'), 20, f'status: {self.status("broken")}')
-        reason = self.starts('broken')['reason']
-        self.assertIn(reason, SERVICE_START_REASONS)
-        self.assertIn(reason, line)
 
 
-class StatusTests(StarterBase):
-    @requirements('E2c-9', why_not_scenario=SCENARIO)
-    def test_E2c_9_status_is_the_owner_s_and_learning_status_shows_it(self):
-        self.add('broken')
-        self.break_store('broken')
-        self.launch(constants={'START_BACKOFF_FIRST_SECONDS': 60.0})
-        wait_for(self, lambda: (self.status('broken') or '').startswith('recovery: backing off (1 failed: '), 20,
-                 f'status: {self.status("broken")}')
-        unknown = self.base / 'unknown'
-        unknown.mkdir()
-
-        def unsigned(root):
-            return exchange_frame(self.state.socket, canonical_json({'protocol': 1, 'op': 'start_status',
-                                                                     'project_root': str(root)}),
-                                  timeout=2.0, request_limit=65_536, response_limit=16_384)
-        replies = {unsigned(self.root('broken')), unsigned(unknown)}
-        self.assertEqual(1, len(replies), replies)
-        self.assertFalse(json.loads(replies.pop())['ok'])
-        code, report = self.cli('learning-status', 'broken')
-        self.assertEqual(self.status('broken'), report['recovery'])
-        self.assertNotIn('orc_', report['recovery'])  # a plain line, no hold or result content
 
 
-class StopTests(StarterBase):
-    @requirements('E2c-11', why_not_scenario=SCENARIO)
-    def test_E2c_11_a_stop_with_the_collector_s_intake_closed_is_not_delayed(self):
-        self.add('alpha')
-        self.launch()
-        wait_for(self, lambda: self.serving('alpha'), 30, 'alpha never served')
-        pids = self.host_pids()
-        self.assertEqual(1, len(pids))
-        self.stop_collector()
-        began = time.monotonic()
-        os.kill(pids[0], signal.SIGTERM)
-        wait_for(self, lambda: not self.host_pids(), 10, 'the host did not stop')
-        self.assertLess(time.monotonic() - began, 2.0 + 3.0)
 
 
-class LedgerStartTests(unittest.TestCase):
-    """The claim, backoff and park rules on a real ledger with the product's constants (E2c-2, E2c-4)."""
 
-    def setUp(self):
-        self.fixture = store_tests.LearningStoreTests(methodName='runTest')
-        with mock.patch.object(store_tests, 'TEMP_ROOT', SHORT_TMP):
-            self.fixture.setUp()
-        self.addCleanup(self.fixture.tearDown)
-        self.ledger = self.fixture.ledger
-        self.project = self.fixture.project_a_id
-        self.ledger.record_launch(self.project, self.copy('a' * 64), 'a' * 64)
-        self.ledger.mark_wakes_due([(self.project, str(self.fixture.project_a), None, None)], now_ms=1_000)
 
-    def copy(self, digest):
-        return str(Path('/var/empty/owner/.codex/agent-orchestration')
-                   / host_commands.project_digest(Path(self.fixture.project_a).resolve()) / digest)
-
-    def fail_once(self, now_ms):
-        claims = self.ledger.claim_due_starts(now_ms=now_ms, limit=64)
-        self.assertEqual([self.project], [item.project_id for item in claims])
-        return self.ledger.finish_start(self.project, claims[0].attempt, outcome='failed',
-                                        reason='history_unavailable', now_ms=now_ms, **project_start.start_policy())
-
-    @requirements('E2c-4', why_not_scenario='The ledger rule with the product constants and a controlled clock.')
-    def test_E2c_4_backoff_doubles_to_its_cap_and_parks_once_the_streak_is_an_hour_old(self):
-        now, waits = 1_000, []
-        while True:
-            row = self.fail_once(now)
-            if row['parked_reason'] is not None:
-                break
-            waits.append(row['next_start_at_ms'] - now)
-            self.assertEqual([], self.ledger.claim_due_starts(now_ms=row['next_start_at_ms'] - 1, limit=64))
-            now = row['next_start_at_ms']
-        self.assertEqual([30_000, 60_000, 120_000, 240_000, 480_000, 900_000], waits[:6])
-        self.assertTrue(all(wait == 900_000 for wait in waits[6:]))
-        self.assertGreaterEqual(now - 1_000, 3_600_000)
-        self.assertLess(now - 1_000 - waits[-1], 3_600_000)  # the failure before it was inside the hour
-        self.assertEqual('history_unavailable', row['parked_reason'])
-        later = now + 10 * 3_600_000
-        self.assertEqual([], self.ledger.claim_due_starts(now_ms=later, limit=64))
-        # A publish (the project reporting again) does not unpark it or reset its failures.
-        first = self.ledger.publish_wake(self.project, epoch=None, seq=1, state='pending', next_due_at_ms=None)
-        self.ledger.publish_wake(self.project, epoch=first['epoch'], seq=2, state='exact', next_due_at_ms=5)
-        self.assertEqual([], self.ledger.claim_due_starts(now_ms=later, limit=64))
-        # A new launch digest (setup ran again) unparks it with a fresh streak.
-        self.ledger.record_launch(self.project, self.copy('b' * 64), 'b' * 64)
-        claims = self.ledger.claim_due_starts(now_ms=later, limit=64)
-        self.assertEqual([self.project], [item.project_id for item in claims])
-        row = self.ledger.finish_start(self.project, claims[0].attempt, outcome='failed', reason='history_unavailable',
-                                       now_ms=later, **project_start.start_policy())
-        self.assertEqual((1, later + 30_000, None), (row['failures'], row['next_start_at_ms'], row['parked_reason']))
-
-    @requirements('E2c-4', why_not_scenario='The ledger rule with the product constants and a controlled clock.')
-    def test_E2c_4_the_owner_unpark_and_a_lasting_start_end_the_streak(self):
-        now, row = 1_000, {'parked_reason': None}
-        while row['parked_reason'] is None:
-            row = self.fail_once(now)
-            now = row['next_start_at_ms'] or now
-        self.ledger.unpark_start(self.project, now_ms=now)
-        row = self.fail_once(now)
-        self.assertEqual((1, None), (row['failures'], row['parked_reason']))
-        claims = self.ledger.claim_due_starts(now_ms=row['next_start_at_ms'], limit=64)
-        self.ledger.finish_start(self.project, claims[0].attempt, outcome='started', reason=None,
-                                 now_ms=row['next_start_at_ms'], **project_start.start_policy())
-        row = self.ledger.start_probation(self.project, survived=True, now_ms=row['next_start_at_ms'] + 60_000,
-                                          **project_start.start_policy())
-        self.assertEqual((0, None), (row['failures'], row['streak_first_ms']))
-
-    @requirements('E2c-2', why_not_scenario='The claim rule on a real ledger.')
-    def test_E2c_2_a_claim_is_one_per_project_until_it_ends(self):
-        claims = self.ledger.claim_due_starts(now_ms=2_000, limit=64)
-        self.assertEqual(1, len(claims))
-        self.assertRegex(claims[0].attempt, r'^[0-9a-f]{32}$')
-        self.assertEqual([], self.ledger.claim_due_starts(now_ms=3_000, limit=64))  # outstanding
-        self.ledger.finish_start(self.project, 'f' * 32, outcome='started', reason=None, now_ms=3_000,
-                                 **project_start.start_policy())  # another attempt's end changes nothing
-        self.assertEqual([], self.ledger.claim_due_starts(now_ms=3_000, limit=64))
 
 
 def update_ledger(test, sql, parameters):
@@ -767,20 +552,6 @@ def update_ledger(test, sql, parameters):
         connection.close()
 
 
-class TrustBoundaryTests(StarterBase):
-    @requirements('E2c-6', why_not_scenario=SCENARIO)
-    def test_E2c_6_location_refusals_hold_in_the_product_path(self):
-        """Review round 1, MED 2: the fixture trusts its temporary home; without that, the product refuses it."""
-        root, _project_id, copy = self.add('alpha')
-        self.launch(trust_temp=False)  # only the account home is set: temporary directories stay untrusted
-        wait_for(self, lambda: self.status('alpha') == 'recovery pending: install changed', 20,
-                 lambda: f'status: {self.status("alpha")}')
-        self.assertEqual([], self.events('spawned'))
-        self.assertEqual([], self.host_pids())
-        with mock.patch.object(host_commands, 'account_home', lambda: self.home):
-            self.assertIsNotNone(host_commands.launch_target_problem(copy, root, {}))
-            inside = root / '.codex-copy' / copy.name  # a copy inside the project itself
-            self.assertIsNotNone(host_commands.launch_target_problem(inside, root, {}))
 
 
 def group_alive(pid):
@@ -793,163 +564,6 @@ def group_alive(pid):
     return True
 
 
-class ReleasedLedgerUpgradeTests(upgrade_tests.Fixture, unittest.TestCase):
-    """Review round 2 (decision 243, new HIGH): a ledger the released 0.8.59 runtime created (real processes: a git
-    archive of its release commit registers a project and runs its own collector, as tests/test_upgrade_handover.py
-    does) opens and works under this build: E2a's launch columns and wake tables and E2c's start table are added by
-    an additive, idempotent migration. S2 then adds the machine-local epoch in step 16→17."""
-
-    RELEASED_COMMIT = '227b0c5e'  # 0.8.59
-    EXPECTED = {
-        'projects': {'launch_copy', 'launch_digest'},
-        'project_wake': {'project_id', 'allocated_epoch', 'epoch', 'seq', 'state', 'next_due_at_ms', 'body_digest',
-                         'due_at_ms', 'refused', 'updated_at_ms'},
-        'project_wake_instances': {'project_id', 'instance', 'epoch'},
-        'project_starts': {'project_id', 'attempt', 'claimed_at_ms', 'child_pid', 'failures', 'streak_first_ms',
-                           'next_start_at_ms', 'parked_reason', 'parked_digest', 'outcome', 'reason', 'outcome_at_ms',
-                           'started_at_ms', 'probation_attempt', 'probation_pid', 'probation_until_ms',
-                           'updated_at_ms'},
-    }
-
-    @requirements('E2a-1', 'E2c-10', why_not_scenario='Real processes of the released runtime and of this build.')
-    def test_E2c_10_a_released_0_8_59_ledger_opens_and_works_under_this_build(self):
-        top = subprocess.run(['git', '-C', str(Path(__file__).resolve().parent), 'rev-parse', '--show-toplevel'],
-                             capture_output=True, text=True).stdout.strip()
-        if subprocess.run(['git', '-C', top, 'cat-file', '-e', self.RELEASED_COMMIT + '^{commit}']).returncode:
-            self.skipTest('the released commit is not in this repository')
-        self.prepare()
-        archive = subprocess.run(['git', '-C', top, 'archive', self.RELEASED_COMMIT,
-                                  'packages/codex-agents/native-package'], capture_output=True, check=True).stdout
-        old = self.base / 'old'
-        old.mkdir()
-        subprocess.run(['tar', '-x', '-C', str(old)], input=archive, check=True)
-        self.assertEqual('0.8.59', (old / 'packages/codex-agents/native-package/VERSION').read_text().strip())
-        started = self.run_cli(old / upgrade_tests.CLI_RELATIVE)  # the released setup: its ledger, its collector
-        self.assertEqual(0, started.returncode, started.stdout + started.stderr)
-        self.stop_collector()
-        with contextlib.closing(sqlite3.connect(self.state / 'learning.sqlite3')) as connection:
-            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            self.assertEqual(16,  # the released fixture's version, before S2's epoch-only upgrade
-                             connection.execute('PRAGMA user_version').fetchone()[0])
-        self.assertFalse({'project_wake', 'project_starts'} & tables)  # the released schema, before E2a and E2c
-        state = LearningState(self.state, create=False)
-        for _ in range(2):  # opened twice: the migration is idempotent
-            with contextlib.closing(LearningLedger(state, allow_schema_upgrade=True)) as ledger:  # 352: 17 -> 18 is consented
-                for table, columns in self.EXPECTED.items():
-                    have = {row[1] for row in ledger._connection.execute(f'PRAGMA table_info({table})')}
-                    self.assertLessEqual(columns, have, table)
-                self.assertEqual(learning_store.LEDGER_SCHEMA_VERSION,
-                                 ledger._connection.execute('PRAGMA user_version').fetchone()[0])
-        # The starter's ledger steps on the released ledger, with this build's code (this branch keeps the 0.8.59
-        # version until the release bookkeeping, so its own setup refuses the 0.8.59-authorized state by design).
-        with contextlib.closing(LearningLedger(state)) as ledger:
-            project_id = ledger.register_project(self.project)
-            now = time.time_ns() // 1_000_000
-            ledger.mark_wakes_due([(project_id, str(self.project), None, None)], now_ms=now)
-            claims = ledger.claim_due_starts(now_ms=now, limit=64)
-            self.assertEqual([project_id], [claim.project_id for claim in claims])
-            ledger.set_start_child(project_id, claims[0].attempt, os.getpid())
-            ledger.finish_start(project_id, claims[0].attempt, outcome='started', reason=None, now_ms=now,
-                                child_pid=os.getpid(), **project_start.start_policy())
-            self.assertEqual([project_id], [row['project_id'] for row in ledger.probation_starts()])
-            ledger.start_probation(project_id, attempt=claims[0].attempt, survived=True, now_ms=now,
-                                   **project_start.start_policy())
-            self.assertEqual('started', ledger.start_record(project_id)['outcome'])
-
-    def released_ledger(self):
-        """The released 0.8.59 setup's own ledger (real processes), its collector stopped; None when absent."""
-        top = subprocess.run(['git', '-C', str(Path(__file__).resolve().parent), 'rev-parse', '--show-toplevel'],
-                             capture_output=True, text=True).stdout.strip()
-        if subprocess.run(['git', '-C', top, 'cat-file', '-e', self.RELEASED_COMMIT + '^{commit}']).returncode:
-            self.skipTest('the released commit is not in this repository')
-        self.prepare()
-        archive = subprocess.run(['git', '-C', top, 'archive', self.RELEASED_COMMIT,
-                                  'packages/codex-agents/native-package'], capture_output=True, check=True).stdout
-        old = self.base / 'old'
-        old.mkdir()
-        subprocess.run(['tar', '-x', '-C', str(old)], input=archive, check=True)
-        self.assertEqual('0.8.59', (old / 'packages/codex-agents/native-package/VERSION').read_text().strip())
-        started = self.run_cli(old / upgrade_tests.CLI_RELATIVE)
-        self.assertEqual(0, started.returncode, started.stdout + started.stderr)
-        self.stop_collector()
-        return LearningState(self.state, create=False)
-
-    @requirements('E2a-1', why_not_scenario='Real processes of the released runtime, then this build on its ledger.')
-    def test_E2a_1_a_released_0_8_59_ledger_backs_up_restores_and_moves_after_the_upgrade(self):
-        """0.8.60 full-run fixes: after the additive upgrade, with a launch record, wake, epoch and starter rows
-        present, the project's backup keeps its exact earlier format (six project columns, no machine-local table),
-        verifies by an isolated restore that matches the current records, and the learning move completes."""
-        from codex_agents import learning_migration
-        from codex_agents.project_history import ProjectHistory
-        from codex_agents.result_contracts import ResultCapacity
-        from codex_agents.learning_contracts import content_digest
-        from tests.learning_support import event_record, verification_outcome
-        state = self.released_ledger()
-        # The learning move is offline owner work (no collector, explicit upgrade), as learning-migrate-project runs.
-        with contextlib.closing(LearningLedger(state, allow_schema_upgrade=True)) as ledger:
-            project_id = ledger.register_project(self.project)
-            now = time.time_ns() // 1_000_000
-            ledger.append(project_id, event_record('released_upgrade_1', observed_at_ms=now), producer='hook',
-                          now_ms=now)
-            outcome = verification_outcome('released_upgrade_outcome')  # learning history: the move has rows
-            sequence = ledger._connection.execute('SELECT MAX(source_sequence) FROM records WHERE project_id=?',
-                                                  (project_id,)).fetchone()[0] + 1
-            ledger._connection.execute(
-                'INSERT INTO records(project_id,record_id,record_type,source,source_sequence,observed_at_ms,'
-                'ingested_at_ms,expires_at_ms,content,content_digest,late) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-                (project_id, outcome['record_id'], 'outcome', 'host', sequence,
-                 outcome.get('observed_at_ms', now), now, None,
-                 canonical_json(outcome), content_digest(outcome), 0))
-            ledger._connection.commit()
-            canonical = ledger._connection.execute('SELECT canonical_root FROM projects WHERE project_id=?',
-                                                   (project_id,)).fetchone()[0]
-            folder = hashlib.sha256(canonical.encode()).hexdigest()[:12]
-            digest = 'e' * 64
-            ledger.record_launch(project_id, str(Path('/var/empty/owner/.codex/agent-orchestration') / folder
-                                                 / digest), digest)
-            published = ledger.publish_wake(project_id, epoch=None, seq=1, state='pending',
-                                            next_due_at_ms=now + 60_000, now_ms=now, instance='a' * 32)
-            ledger.mark_wakes_due([(project_id, canonical, published['epoch'], 1)], now_ms=now + 1)
-            self.assertEqual([project_id], [c.project_id for c in ledger.claim_due_starts(now_ms=now + 1, limit=64)])
-            for table in learning_store.LOCAL_TABLE_COLUMNS:
-                self.assertEqual(1, ledger._connection.execute(
-                    f'SELECT COUNT(*) FROM {table} WHERE project_id=?', (project_id,)).fetchone()[0], table)
-            backup = ledger.create_sanitized_backup(project_id, file_id='released_upgrade',
-                                                    expires_at_ms=now + 600_000)
-            verified = ledger.verify_sanitized_backup(project_id, file_id='released_upgrade')
-            self.assertEqual(learning_store.LEDGER_SCHEMA_VERSION, verified['ledger_schema_version'])
-            self.assertEqual('ok', verified['isolated_restore_integrity'])
-            with contextlib.closing(sqlite3.connect(f'file:{backup}?mode=ro', uri=True)) as kept:
-                self.assertEqual(list(learning_store._BACKUP_PROJECT_COLUMNS),
-                                 [row[1] for row in kept.execute('PRAGMA table_info(projects)')])
-                names = {row[0] for row in kept.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                self.assertFalse(names & set(learning_store.LOCAL_TABLE_COLUMNS))
-                self.assertEqual(2, kept.execute('SELECT COUNT(*) FROM records WHERE project_id=?',
-                                                 (project_id,)).fetchone()[0])
-            directory = self.base / 'moved-history'
-            directory.mkdir(mode=0o700)
-            with contextlib.closing(ProjectHistory(directory, project_id, result_key=state.digest_key(),
-                                                   result_capacity=ResultCapacity(2, 2 * 1_048_576, 120_000,
-                                                                                  120_000),
-                                                   allow_schema_upgrade=True)) as history:
-                report = learning_migration.migrate_project(ledger, history, project_id, now_ms=now)
-                self.assertEqual('complete', report['state'])
-            self.assertTrue(ledger.learning_moved(project_id))
-            # A fresh ledger of this build has exactly the upgraded layout (the migration is additive, never an
-            # in-place change of a released CREATE statement).
-            fresh_root = self.base / 'fresh-state'
-            fresh_root.mkdir(mode=0o700)
-            with contextlib.closing(LearningLedger(LearningState(fresh_root))) as fresh:
-                def layout(connection):
-                    return {kind + ':' + name: ' '.join(sql.replace('"', '').split()) for kind, name, sql in
-                            connection.execute("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL "
-                                               "AND type IN ('table','index')")}
-                # Triggers are left out: the collector adds and drops cleanup_host_binding_with_event while it runs
-                # (also in 0.8.59), and the released collector here was stopped, not closed.
-                self.assertEqual(layout(fresh._connection), layout(ledger._connection))
-            # The machine-local rows stay with this machine's ledger, untouched by the move.
-            self.assertEqual((str(Path('/var/empty/owner/.codex/agent-orchestration') / folder / digest), digest),
-                             ledger.launch_record(project_id))
 
 
 if __name__ == '__main__':
