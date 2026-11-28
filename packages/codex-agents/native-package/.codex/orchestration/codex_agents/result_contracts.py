@@ -305,7 +305,7 @@ def checked_result_body(body: object, assignment: dict, terminal: dict) -> bytes
             canonical_json(result) != body or axes["admission_state"] != "unverified"
             or len(result["evidence"]) + 2 > MAX_OUTCOME_EVIDENCE_DIGESTS
             or (terminal["fenced"] and axes["execution_state"] != terminal["terminal_state"])
-            or (not terminal["fenced"] and axes["execution_state"] == "timed_out")
+            or (not terminal["fenced"] and axes["execution_state"] in {"timed_out", "usage_exhausted"})
         )
     except (HistoryError, ContractError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
         invalid = True
@@ -340,7 +340,7 @@ def read_registered_record(record, *, registry, catalogue):
             not isinstance(record['observed_model'], str) or not record['observed_model']):
         _registered_record_error('observed_model')
     if record['terminal_state'] is not None and record['terminal_state'] not in {
-            'completed', 'cancelled', 'failed', 'timed_out', 'interrupted'}:
+            'completed', 'cancelled', 'failed', 'timed_out', 'interrupted', 'usage_exhausted'}:
         _registered_record_error('terminal_state')
     usage = record['usage']
     if not isinstance(usage, dict) or usage.keys() != _REGISTERED_USAGE_FIELDS:

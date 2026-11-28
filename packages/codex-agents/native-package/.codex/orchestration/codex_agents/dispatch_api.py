@@ -32,7 +32,7 @@ _COMMIT = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})')
 _OUTCOMES = frozenset({'result', 'launch_failed', 'process_tracking_unavailable', 'watchdog_unavailable',
     'unparseable_stream', 'stream_too_large', 'timed_out', 'cancelled', 'startup_silence', 'work_silence',
     'monitor_unavailable', 'codex_activity_invalid', 'child_reported_error', 'missing_result',
-    'unparseable_result', 'invalid_result', 'result_too_large',
+    'unparseable_result', 'invalid_result', 'result_too_large', 'usage_exhausted',
     'codex_tool_not_allowed:mcp_tool_call', 'codex_tool_not_allowed:web_search',
     'codex_tool_not_allowed:collab_tool_call', 'codex_tool_not_allowed:unknown'})
 _CLAUDE_OUTCOMES = frozenset({'claude_activity_invalid', 'claude_tool_not_allowed', 'missing_init_frame',
@@ -176,7 +176,7 @@ def decode_dispatch_response(raw, request):
                         'bridge_run_id', 'reviewed', 'terminal_state', 'capacity_state', 'export_file_count',
                         'export_commit', 'export_manifest_digest'}
                         or type(report.get('reviewed')) is not bool or report.get('capacity_state') != 'retained'
-                        or report.get('terminal_state') not in {None, 'timed_out', 'cancelled', 'failed', 'interrupted'}
+                        or report.get('terminal_state') not in {None, 'timed_out', 'cancelled', 'failed', 'interrupted', 'usage_exhausted'}
                         or report.get('result_validation_reason_code') not in {None, *RESULT_DIAGNOSTIC_REASON_CODES}):
                     raise ValueError()
                 if (report.get('requested_model') not in SUPPORTED_MODELS

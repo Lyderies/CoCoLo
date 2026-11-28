@@ -46,7 +46,7 @@ _OUTCOMES = frozenset({
     "result", "launch_failed", "process_tracking_unavailable", "watchdog_unavailable",
     "unparseable_stream", "stream_too_large", "timed_out", "cancelled", "startup_silence",
     "work_silence", "monitor_unavailable", "codex_activity_invalid", "child_reported_error",
-    "missing_result", "unparseable_result", "invalid_result", "result_too_large",
+    "missing_result", "unparseable_result", "invalid_result", "result_too_large", "usage_exhausted",
     *("codex_tool_not_allowed:" + label for label in (*bridge.CODEX_DENIED_ITEM_LABELS, "unknown")),
 })
 CLAUDE_OUTCOMES = frozenset({

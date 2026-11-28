@@ -434,12 +434,12 @@ class ClaudeBridgeTests(BridgeTestCase):
         # The rejection stops the child; the result is fenced, never success.
         self.assertEqual(
             ("claude", "claude-opus-5-5", "claude-opus-5-5", "enforced",
-             "provider_rejected", 1, "failed"),
+             "provider_rejected", 1, "usage_exhausted"),
             (report["provider"], report["requested_model"], report["observed_model"],
              report["read_containment"], report["outcome"], report["export_file_count"],
              report["terminal_state"]),
         )
-        self.assertEqual("failed", output["result"]["execution_state"])
+        self.assertEqual("usage_exhausted", output["result"]["execution_state"])
         self.assertLess(report["wall_seconds"], 20)
         invocation = [item for item in self.invocations("claude") if "-p" in item["argv"]][0]
         argv = invocation["argv"]

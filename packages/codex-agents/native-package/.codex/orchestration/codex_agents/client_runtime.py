@@ -59,6 +59,7 @@ BRIDGE_PROVIDERS = CatalogueSet("providers")  # Read-only children the project h
 START_REASONS = frozenset({
     'run_invalid_request', 'run_not_found', 'run_conflict', 'run_full', 'run_failed', 'run_unavailable',
     'run_abandoned', 'run_closed', 'run_lost', 'run_lost_held', 'run_client_changed', 'run_account_call_failed',
+    'waiting_for_usage', 'usage_exhausted',
     # An earlier service's run the project's service is still closing (0.3.3, C3d).
     'run_settling',
     # The project's result store has no free place (0.3.4 R3).
@@ -1613,6 +1614,20 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
     # S10: a refusal for low disk space (`resource_low`) also carries its plain reason, as one bounded printable line.
     plain = (value.keys() == {'protocol', 'state', 'reason_code', 'message'} and value['reason_code'] == 'resource_low'
              and type(value['message']) is str and 1 <= len(value['message']) <= 1_000 and value['message'].isprintable())
+    usage = (value.keys() == {'protocol', 'state', 'reason_code', 'run_handle', 'reset_at_ms', 'message', 'resets',
+                             'orchestration_handle', 'replacement_run_handle'}
+             and value['state'] in {'waiting_for_usage', 'usage_exhausted', 'resending', 'running', 'cancelled', 'failed'}
+             and value['reason_code'] in {None, 'waiting_for_usage', 'usage_exhausted'}
+             and (value['reset_at_ms'] is None or (type(value['reset_at_ms']) is int and value['reset_at_ms'] >= 0))
+             and type(value['resets']) is int and 0 <= value['resets'] <= 2
+             and type(value['message']) is str and 1 <= len(value['message']) <= 1000 and value['message'].isprintable()
+             and type(value['run_handle']) is str and re.fullmatch(r'hrn_[0-9a-f]{48}', value['run_handle']) is not None
+             and type(value['orchestration_handle']) is str
+             and re.fullmatch(r'orc_[0-9a-f]{48}', value['orchestration_handle']) is not None
+             and (value['replacement_run_handle'] is None or (type(value['replacement_run_handle']) is str
+                  and re.fullmatch(r'hrn_[0-9a-f]{48}', value['replacement_run_handle']) is not None)))
+    if usage:
+        return value
     if ((value.keys() != {'protocol', 'state', 'reason_code'} and not plain) or value['protocol'] != 1
             or value['state'] not in {'preparing', 'ready', 'failed', 'refused'}):
         raise ValueError()
@@ -1636,7 +1651,8 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
     except DispatchError:
         return {'ready': False, 'reason_code': 'control_unavailable', 'error': 'run control is unavailable'}
     except Exception as error:
-        lost = _lost_run(state_root, project_root, run_handle, host_client)
+        lost = _lost_run(state_root, project_root, run_handle, host_client,
+                         operation=operation, orchestration_handle=orchestration_handle)
         if lost is not None:
             return lost
         reason = getattr(error, 'reason_code', 'control_unavailable')
@@ -1645,7 +1661,7 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
     return {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
 
 
-def _lost_run(state_root, project_root, run_handle, host_client):
+def _lost_run(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
     """The fixed report for a run of an earlier, stopped service of this project, or None."""
     try:
         state = CollectorPaths(state_root)
@@ -1653,6 +1669,12 @@ def _lost_run(state_root, project_root, run_handle, host_client):
         driver = Path(control).parent / 'run.sock'
         contexts = enroll_clients(state, project_root, scope, (control, driver), host_client=host_client)
         reply = _run_driver(contexts, control, 'run.describe', run_handle, 1, '0' * 64, {}, timeout=5)
+        if 'reset_at_ms' in reply:
+            if orchestration_handle is not None and reply['orchestration_handle'] != orchestration_handle:
+                return None
+            if operation == 'project.cancel':
+                reply = _run_driver(contexts, control, 'run.usage_cancel', run_handle, 1, '0' * 64, {}, timeout=5)
+            return {'ready': True, **{k: v for k, v in reply.items() if k != 'protocol'}}
     except Exception:
         return None
     if reply['state'] == 'failed' and reply['reason_code'] == 'run_settling':
@@ -1666,6 +1688,22 @@ def _lost_run(state_root, project_root, run_handle, host_client):
             'error': ('the service that ran this run stopped; it ended with an unknown outcome; '
                       + ('its capacity was released' if LOST_CAPACITY[reply['reason_code']] == 'released' else
                          'its capacity stays held while process exit is confirmed and settlement finishes'))}
+
+
+def wait_usage_client(state_root, project_root, orchestration_handle, task, route, assignment, parent_grant,
+                      *, host_client, reset_at_ms):
+    """S38: transfer a refused logical request to its project host, without opening a run or spending usage."""
+    state = CollectorPaths(state_root)
+    scope, control, result = read_runtime_hint(state, project_root)
+    digest = open_inputs_digest(assignment, task, route, parent_grant)
+    handle = 'hrn_' + content_digest({'orchestration_handle': orchestration_handle, 'inputs_digest': digest,
+                                      'host_client': host_client, 'purpose': 'usage_wait'})[:48]
+    contexts = enroll_clients(state, project_root, scope, (control, Path(control).parent / 'run.sock'),
+                              host_client=host_client)
+    reply = _run_driver(contexts, control, 'run.wait', handle, assignment['attempt'], digest,
+        {'purpose': 'usage_wait', 'orchestration_handle': orchestration_handle, 'assignment': assignment,
+         'task': task, 'route': route, 'parent_grant': parent_grant, 'reset_at_ms': reset_at_ms}, timeout=10)
+    return {'ready': False, **{k: v for k, v in reply.items() if k != 'protocol'}}
 
 
 def bridged_run_owner(state_root, project_root, run_handle, *, host_client):
@@ -1857,7 +1895,8 @@ def open_codex_client(state_root, project_root, orchestration_handle, task, rout
             'project_host_registered': registered}
 
 
-def dispatch_codex_client(state_root, project_root, run_handle, task, route, assignment, parent_grant, *, expected_export_commit=None):
+def dispatch_codex_client(state_root, project_root, run_handle, task, route, assignment, parent_grant, *, expected_export_commit=None,
+                          host_client=None):
     """Actual CLI path: submit once, poll metadata, read original result chunks."""
     if (route.get('provider') not in BRIDGE_PROVIDERS or route.get('dispatch') != 'bridge'
             or route.get('sandbox_mode') != 'read-only' or assignment.get('permissions', {}).get('network') is not False
@@ -1866,7 +1905,8 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
         raise DispatchError('dispatch_not_authorized')
     state = CollectorPaths(state_root)
     scope, endpoint, result_endpoint = read_runtime_hint(state, project_root)
-    contexts = enroll_clients(state, project_root, scope, (endpoint, result_endpoint, Path(endpoint).parent / 'run.sock'))
+    contexts = enroll_clients(state, project_root, scope, (endpoint, result_endpoint, Path(endpoint).parent / 'run.sock'),
+                              host_client=host_client)
     client = DispatchClient(endpoint, result_endpoint, scope, timeout=2)
     seconds, _ = effective_dispatch_limits(route, assignment)
     digest = open_inputs_digest(assignment, task, route, parent_grant)
