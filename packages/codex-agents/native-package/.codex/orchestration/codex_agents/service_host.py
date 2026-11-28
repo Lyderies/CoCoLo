@@ -554,7 +554,11 @@ class ProjectServiceHost:
                 or self._stored(lambda lane: lane.stored_result_context(request.binding,
                                                                         entry.enrolled.host_client)) is None):
             return None
-        return ResultReadAuthorization(request.binding, request.result_digest, result_read_request_digest(request))
+        # RS-B-B4t-2.1: an earlier runtime's attempt only along this store's own takeover chain.
+        adopted = (request.binding.runtime_digest != self._scope.runtime_digest
+                   and self._stored(lambda lane: lane.predecessor_custody(request.binding.runtime_digest)) is True)
+        return ResultReadAuthorization(request.binding, request.result_digest, result_read_request_digest(request),
+                                       predecessor_custody=adopted)
 
     def _authorize_history(self, request, token):
         """Open scope from the originals sent with the request; a run's records and result admission."""
@@ -623,6 +627,17 @@ class ProjectServiceHost:
             payload = request.payload
             original = self._stored(lambda lane: lane.stored_attempt_context(
                 payload['run_handle'], payload['attempt'], entry.enrolled.host_client, payload['inputs_digest']),
+                plain=_PLAIN_REFERENCE_REFUSALS)
+            if original is None:
+                return None
+            return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
+                                        frozenset({request.operation}), host_result_context=original)
+        if request.operation == 'history.stored_route':
+            # RS-B-B4t-2.1: a published attempt of this host class, named by its run handle and attempt alone; only
+            # its stored route is returned, and the record that follows names and checks the inputs.
+            payload = request.payload
+            original = self._stored(lambda lane: lane.stored_attempt_route(
+                payload['run_handle'], payload['attempt'], entry.enrolled.host_client),
                 plain=_PLAIN_REFERENCE_REFUSALS)
             if original is None:
                 return None

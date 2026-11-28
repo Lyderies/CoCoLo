@@ -29,11 +29,14 @@ class ResultReadAuthorization:
     binding: AttemptBinding
     result_digest: str
     request_digest: str
+    # RS-B-B4t-2.1: set only by an adapter that verified, in the store, that this runtime took over the earlier
+    # runtime the binding names (its takeover chain); never from request JSON.
+    predecessor_custody: bool = False
 
     def __post_init__(self) -> None:
         if (
             type(self.binding) is not AttemptBinding or not matches(self.result_digest, _DIGEST)
-            or not matches(self.request_digest, _DIGEST)
+            or not matches(self.request_digest, _DIGEST) or type(self.predecessor_custody) is not bool
         ):
             raise HistoryError("history_not_authorized")
         self.binding.as_data()
@@ -61,15 +64,15 @@ class ResultReadService:
         self._closed = False
 
     def _authorize(self, request: ResultReadRequest, context: object, digest: str) -> None:
-        if (
-            request.binding.project_id != self._project or request.binding.runtime_digest != self._runtime
-            or self._authorizer is None
-        ):
+        if request.binding.project_id != self._project or self._authorizer is None:
             raise HistoryError("history_not_authorized")
         authorization = self._authorizer(request, context)
         if type(authorization) is not ResultReadAuthorization:
             raise HistoryError("history_not_authorized")
         authorization.__post_init__()
+        # An earlier runtime's attempt is read only when the trusted adapter proved this runtime took it over.
+        if request.binding.runtime_digest != self._runtime and authorization.predecessor_custody is not True:
+            raise HistoryError("history_not_authorized")
         if (
             authorization.binding.as_data() != request.binding.as_data()
             or authorization.result_digest != request.result_digest

@@ -361,3 +361,17 @@ Product changes (no test edits): `learning_store._migrate` keeps a pre-18 ledger
 B4t authority tables, and upgrades it instead of refusing it (owner 129.3). Its floor still binds.
 `cli.py learning-status` makes the account takeover read only when there is a project report for it to complete.
 `client_runtime.account_takeover_report_client` ends its account-endpoint enrollment.
+
+## 0.8.76 RS-B-B4t-2.1 (decision 485, branch fix/0875-owner-after-update): existing assertions changed
+Against batch head 14d263f9. Both follow the decided new history op (decision 485 a: "a new history op, op-set/reply-shape
+pins updated"); no existing reply's fields change (test_reply_shape_compatibility is unchanged and still holds).
+- tests/test_b2_service_outcome.py AuthorityTests.OPERATIONS (asserted by test_operation_set_unchanged):
+  old = the 30 operations ending `'history.takeover_report', 'service.stop_for_update'` ->
+  new = the same 30 plus `'history.stored_route'`. Reason: the new read (the route a published attempt was opened with,
+  from its stored context, for its own host class); B2-6 "no new authority" still holds: it is authorized exactly as
+  `history.result_reference` (stored context host class), returns only the stored route and writes nothing.
+- tests/test_reply_shape_live.py DRIVERS['outcomes/lanes']:
+  old = (..., 'test_account_settlement_lifecycle', 'test_account_settlement_recovery') ->
+  new = the same plus 'test_b4t_record_after_handover'. Reason: LR-1 requires every operation in REPLY_FIELDS to be
+  produced by a real HistoryService reply in a driver module; that module drives the real service's
+  `history.stored_route` (record after a hand-over). No existing driver or check removed.

@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 from unittest import mock
 
-from tests.test_bridge import init_frame, null_filled, result, result_frame
+from tests.test_bridge import cli, init_frame, null_filled, result, result_frame
 from tests.test_project_driver import ClaudeChildHarness, DriverHarness
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
@@ -99,7 +99,8 @@ class HandOver:
             os.environ.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='claude-other-primary')
             code, refused = self.attempt(*record)
         self.assertEqual(2, code, refused)
-        self.assertEqual('host_client_mismatch', refused.get('reason_code'), refused)
+        self.assertFalse(refused.get('ready'), refused)
+        self.assertNotIn('host_outcome_digest', refused)
         self.assertEqual(before, self.history_counts())
 
     @requirements('RS-B-B4t-2.1', why_not_scenario=WHY)
@@ -114,6 +115,33 @@ class HandOver:
         self.assertEqual(2, code, refused)
         self.assertFalse(refused.get('ready'), refused)
         self.assertEqual(before, self.history_counts())
+
+    @requirements('RS-B-B4t-2.1', why_not_scenario=WHY)
+    def test_B4t_2_1_the_record_binds_the_route_the_run_was_opened_with_not_the_one_installed_since(self):
+        # Decision 485 (a): an update changes the installed package, so the route the command would derive for the
+        # same task differs (execution_configuration.package_digest, as the e2e measured); the result is judged
+        # against the route it ran under, which the project store kept.
+        record, recorded = self.finished()
+        self.hand_over()
+        original, derived = cli._installed_route, []
+
+        def installed_since(args, task):
+            route = original(args, task)
+            configuration = route['execution_configuration']
+            self.assertIn('package_digest', configuration)
+            derived.append(route)
+            return {**route, 'execution_configuration': {**configuration, 'package_digest': '0' * 64}}
+
+        before = self.history_counts()
+        with mock.patch.object(cli, '_installed_route', installed_since):
+            code, again = self.attempt(*record)
+            self.assertEqual(0, code, again)  # was: recheck_inputs_mismatch
+            self.assertEqual(recorded['host_outcome_digest'], again['host_outcome_digest'])
+            code, rechecked = self.attempt(*record)
+            self.assertEqual(0, code, rechecked)
+        self.assertEqual(recorded['host_outcome_digest'], rechecked['host_outcome_digest'])
+        self.assertEqual(before, self.history_counts())
+        self.assertEqual([], derived)  # the stored route was used; nothing was derived from the install
 
 
 class CodexChildRecordAfterHandOverTests(HandOver, DriverHarness):

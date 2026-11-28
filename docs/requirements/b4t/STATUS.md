@@ -451,3 +451,38 @@ here. No VERSION or digest-catalogue file appears in the changed-file list.
      find which history/orchestration/result-read decode refuses it (record_codex_result_client calls result_reference,
      orchestration.status, read_record, read_result, admit_host_result).
 - State: the owner-gate layer is fixed and committed (unit-proven). RS-B-B4t-2.1 is not met end-to-end until 1 and 2 are settled.
+
+## 0.8.76 RS-B-B4t-2.1 round 2 (decision 485: moved to 0.8.76; route = option (a); fix the decode defect)
+- Route (a): new history op `history.stored_route` (payload run_handle, attempt; reply {route}). The service authorizes it like
+  `history.result_reference`, from the attempt's stored context for the caller's enrolled host class
+  (`project_result_contexts.stored_attempt_context` with inputs_digest None), and returns only the stored route. The record
+  command (cli.py, no route given) asks for it via `client_runtime.stored_run_route`. The same call names the owner when the
+  driver does not hold the run (this replaces round 1's `stored_run_owner`, which derived the route from the install). The
+  record then binds the stored route; result_reference still compares the caller's assignment/task/grant with it.
+- Decode defect (history_invalid_response), from code reading: a 0.8.66 attempt's stored binding names the 0.8.66 runtime.
+  1. history_api `history.result_reference` reply check pinned binding.runtime_digest == envelope runtime (the client's
+     runtime). It is dropped there, as `history.admit_host_result`'s request decoder already allows predecessor custody.
+  2. result_read_service pinned the binding runtime to the service runtime. A predecessor runtime is now served only when
+     `successor_custody(store, binding runtime, service runtime, project=True)` holds and the store fence is this runtime.
+  3. The record client's `orchestration.status` used the current scope, so the stored orchestration scope differs and the
+     reply is other_scope. A predecessor attempt now asks with the binding's scope, which the service serves only through
+     `adopted_orchestration_scope` (the existing B4t path).
+- Result read: a predecessor runtime's binding is accepted only when the trusted adapter (service_host._authorize_result,
+  via ResultPersistenceLane.predecessor_custody) proved the takeover chain, carried as
+  ResultReadAuthorization.predecessor_custody. The service still refuses a wrong runtime before opening history
+  (the existing test_result_read_api assertions hold).
+- A history_not_authorized from history.stored_route is NOT taken as "another owner" (a context that does not verify is refused
+  alike, and the existing test_cli_open_client_runtime `route: False` -> history_invalid_input case holds). The command goes on as
+  before, where an unproven caller is refused. Round 1's own new other-host test now asserts "refused, nothing written" instead
+  of host_client_mismatch (this unit's test, never merged).
+- Proof: red on ca93fa1d (4 fail: recheck_inputs_mismatch x2, history_not_authorized, missing store method), green after.
+  The e2e scene l12_3_finished_result_stays_recordable_after_the_update PASSES (74 s). 48 affected modules each alone plus
+  test_project_driver in 3 class groups all OK (1281 s); metadata_errors [].
+- Not run: tests/test_reply_shape_live (soak layer; it drives about 30 modules, including the 577 s test_project_driver, so it is
+  over the 5-minute cap). It is for the full run: `$PY -B -m unittest tests.test_reply_shape_live` from packages/codex-agents.
+- Tests:
+  - test_b4t_record_after_handover: new test_B4t_2_1_the_record_binds_the_route_the_run_was_opened_with_not_the_one_installed_since
+  - test_b4t_takeover_store.StoreTests (the real 0.8.66 archive plus takeover):
+    test_B4t_2_1_the_successor_reads_the_result_of_an_adopted_predecessor_attempt and
+    test_B4t_2_1_the_stored_route_and_reference_of_a_predecessor_attempt_reach_the_successor_client
+  - Pins changed: see assertions.md.

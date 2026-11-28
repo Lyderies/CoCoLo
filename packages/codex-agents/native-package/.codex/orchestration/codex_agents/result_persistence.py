@@ -904,6 +904,16 @@ class ResultPersistenceLane:
         return self._writer_store().stored_attempt_context(run_handle, attempt, host_class=host_class,
                                                            inputs_digest=inputs_digest)
 
+    def predecessor_custody(self, runtime_digest):
+        """RS-B-B4t-2.1: whether this store's runtime took over `runtime_digest` (its takeover chain)."""
+        from .runtime_lineage import successor_custody
+        store = self._writer_store()
+        return (runtime_digest != store._fence.digest
+                and successor_custody(store._connection, runtime_digest, store._fence.digest, project=True))
+
+    def stored_attempt_route(self, run_handle, attempt, host_class):
+        return self._writer_store().stored_attempt_route(run_handle, attempt, host_class=host_class)
+
     def _history(self):
         if self._store is None:
             store = self._open()
