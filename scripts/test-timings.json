@@ -3426,10 +3426,11 @@
  "codex:tests.test_s32_round2": 6.0,
  "codex:tests.test_s32_round3": 1.0,
  "codex:tests.test_s32_round4": 1.0,
- "codex:tests.test_orch_16_goal": 27.04,
+ "codex:tests.test_orch_16_goal": 35.0,
  "codex:tests.test_core_api_goal": 0.22,
  "codex:tests.test_goal_ledger": 0.62,
  "codex:tests.test_s36a_pending": 0.44,
  "codex:tests.test_s36b_goal_records": 25.0,
- "codex:tests.test_s36d_goal_engine": 2.0
+ "codex:tests.test_s36d_goal_engine": 2.0,
+ "codex:tests.test_s36e_goal_runner": 2.0
 }

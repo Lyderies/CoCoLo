@@ -509,7 +509,7 @@ class GL13Handoff(Env):
     def requests(self):
         return sum("ORCH-HANDOFF-REQUEST" in u for u in self.users())
 
-    @unittest.expectedFailure
+    @requirements('GL-13', why_not_scenario='The packaged runner runs against the existing S32 fake agent; nothing starts a provider, network or container.')
     def test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end(self):
         """GL-13 Hand-off at iteration boundaries. Test: fake context at 205k hands off at the next iteration end; 255k at
         the next safe point; the next session resumes with the goal digest; CoCoLo children keep running; the owner sees
@@ -531,7 +531,7 @@ class GL13Handoff(Env):
         r.request_stop()
         t.join(20)
 
-    @unittest.expectedFailure
+    @requirements('GL-13', why_not_scenario='The packaged runner runs against the existing S32 fake agent; nothing starts a provider, network or container.')
     def test_GL13_at_255k_the_hand_off_happens_at_the_next_safe_point(self):
         """GL-13: at 255k the hand-off no longer waits for the iteration end; it happens at the next safe point."""
         self.prepare_goal()
@@ -548,7 +548,7 @@ class GL13Handoff(Env):
 
 
 class GL14NoIdleTurns(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-14', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL14_two_hours_of_nothing_sends_the_session_no_message(self):
         """GL-14 Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."""
         self.prepare_goal()
@@ -567,7 +567,7 @@ class GL14NoIdleTurns(GoalBase):
 
 
 class GL17Proposals(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-17', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL17_unit_proposals_apply_goal_changes_become_questions(self):
         """GL-17 Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner
         question; ten refused proposals pause the goal."""
@@ -580,7 +580,7 @@ class GL17Proposals(GoalBase):
         self.assertEqual(2, len(self.data()["questions"]))
         self.assertEqual(1, len(self.data()["steps"]))                   # nothing changed without the owner
 
-    @unittest.expectedFailure
+    @requirements('GL-17', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL17_ten_refused_proposals_pause_the_goal_and_alert(self):
         """GL-17 / design section 6: ten refused proposals in one session alert and pause the goal."""
         self.prepare_goal()
@@ -713,7 +713,7 @@ class GL21StaleCollector(GoalBase):
 
 
 class GL22Refusals(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-6', 'GL-22', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class(self):
         """GL-22 Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code
         becomes `silent_refusal`."""
@@ -741,7 +741,7 @@ class GL22Refusals(GoalBase):
         self.engine.iterate()
         self.assertTrue(self.data()["steps"][0]["recurring"])
 
-    @unittest.expectedFailure
+    @requirements('GL-22', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL22_a_refusal_without_a_code_is_silent_refusal(self):
         """GL-22: a refusal with no reason code is itself the class `silent_refusal`."""
         self.prepare_goal()
@@ -753,7 +753,7 @@ class GL22Refusals(GoalBase):
 
 
 class GL23CrashRecovery(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-23', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL23_a_crash_mid_launch_reattaches_and_never_double_starts(self):
         """GL-23 Crash recovery. Test: kill the runner mid-iteration and mid-launch; restart reattaches live children,
         re-queues a lost native unit once, and never double-starts a unit."""
@@ -768,7 +768,7 @@ class GL23CrashRecovery(GoalBase):
         self.assertEqual([u], self.launcher.launched_ids())              # started exactly once
         self.assertEqual("running", self.unit(u)["state"])
 
-    @unittest.expectedFailure
+    @requirements('GL-23', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL23_a_lost_native_unit_is_requeued_once_then_unit_lost(self):
         """GL-23: a native agent that died with its session becomes `lost` and is re-queued once; a second loss is the
         failure class `unit_lost` (recurring)."""
