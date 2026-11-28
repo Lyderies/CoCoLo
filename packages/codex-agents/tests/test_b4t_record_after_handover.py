@@ -99,8 +99,7 @@ class HandOver:
             os.environ.update(CLAUDECODE='1', CLAUDE_CODE_SESSION_ID='claude-other-primary')
             code, refused = self.attempt(*record)
         self.assertEqual(2, code, refused)
-        self.assertFalse(refused.get('ready'), refused)
-        self.assertNotIn('host_outcome_digest', refused)
+        self.assertEqual('host_client_mismatch', refused.get('reason_code'), refused)
         self.assertEqual(before, self.history_counts())
 
     @requirements('RS-B-B4t-2.1', why_not_scenario=WHY)

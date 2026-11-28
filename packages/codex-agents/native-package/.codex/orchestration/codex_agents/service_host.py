@@ -85,6 +85,14 @@ _PLAIN_CONTEXT_REFUSALS = frozenset({'history_worker_context_unavailable', 'hist
 _PLAIN_REFERENCE_REFUSALS = _PLAIN_CONTEXT_REFUSALS | {'history_not_found', 'history_conflict'}
 
 
+def _own_lineage(host, binding, runtime_digest):
+    """RS-B-B4t-2.1 (review MED-1): an attempt bound to an earlier runtime is answered only when this store adopted
+    that runtime along its own takeover chain (store-local, on the writer thread); this runtime's own attempts need
+    nothing more. `runtime_digest` is the runtime the request was authenticated for (the service's own)."""
+    return (binding.runtime_digest == runtime_digest
+            or host._stored(lambda lane: lane.predecessor_custody(binding.runtime_digest)) is True)
+
+
 @dataclass(frozen=True)
 class ServiceHostLimits:
     """Trusted startup budgets for work done before a connection is enrolled."""
@@ -556,7 +564,7 @@ class ProjectServiceHost:
             return None
         # RS-B-B4t-2.1: an earlier runtime's attempt only along this store's own takeover chain.
         adopted = (request.binding.runtime_digest != self._scope.runtime_digest
-                   and self._stored(lambda lane: lane.predecessor_custody(request.binding.runtime_digest)) is True)
+                   and _own_lineage(self, request.binding, self._scope.runtime_digest))
         return ResultReadAuthorization(request.binding, request.result_digest, result_read_request_digest(request),
                                        predecessor_custody=adopted)
 
@@ -628,7 +636,7 @@ class ProjectServiceHost:
             original = self._stored(lambda lane: lane.stored_attempt_context(
                 payload['run_handle'], payload['attempt'], entry.enrolled.host_client, payload['inputs_digest']),
                 plain=_PLAIN_REFERENCE_REFUSALS)
-            if original is None:
+            if original is None or not _own_lineage(self, original.binding, request.runtime_digest):
                 return None
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
                                         frozenset({request.operation}), host_result_context=original)
@@ -638,8 +646,8 @@ class ProjectServiceHost:
             payload = request.payload
             original = self._stored(lambda lane: lane.stored_attempt_route(
                 payload['run_handle'], payload['attempt'], entry.enrolled.host_client),
-                plain=_PLAIN_REFERENCE_REFUSALS)
-            if original is None:
+                plain=_PLAIN_REFERENCE_REFUSALS | {'history_unrecordable_host_class'})
+            if original is None or not _own_lineage(self, original.binding, request.runtime_digest):
                 return None
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
                                         frozenset({request.operation}), host_result_context=original)

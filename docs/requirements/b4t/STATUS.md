@@ -486,3 +486,23 @@ here. No VERSION or digest-catalogue file appears in the changed-file list.
     test_B4t_2_1_the_successor_reads_the_result_of_an_adopted_predecessor_attempt and
     test_B4t_2_1_the_stored_route_and_reference_of_a_predecessor_attempt_reach_the_successor_client
   - Pins changed: see assertions.md.
+
+## 0.8.76 RS-B-B4t-2.1 review round 2 (decision 505, Codex NOT-READY: MED-1, MED-2, LOW)
+- MED-1: `history.result_reference` and `history.stored_route` are answered for an attempt bound to an earlier runtime
+  only when `project_takeover.predecessor_custody` holds. That is a store-local check: this store adopted that runtime
+  along its own takeover chain. It runs in service_host `_own_lineage` before either reply, against the runtime the
+  request was authenticated for. A missing or unrelated chain gets a refusal and nothing is returned. The result read
+  uses the same helper.
+- MED-2: `project_result_contexts.stored_attempt_route` checks the stored host class first. A different class confirmed
+  by the keyed context is the plain `history_unrecordable_host_class`, an existing code, which the client turns into
+  host_client_mismatch as before. An unverifiable context stays history_not_authorized, so the owner is unknown and
+  the old path applies. The assertion removed in round 2 (test_b4t_record_after_handover, other host class ->
+  host_client_mismatch) is restored exactly.
+- LOW: because the class is checked first, a not-ready, expired or legacy refusal from stored_route is about the
+  caller's own attempt; elsewhere the owner stays unknown.
+- Tests: test_b4t_takeover_store gains
+  test_B4t_2_1_only_this_stores_own_takeover_chain_vouches_for_an_older_runtime and
+  test_B4t_2_1_an_older_runtimes_route_and_reference_are_answered_only_along_the_takeover_chain. This unit's own round-2
+  test now expects history_unrecordable_host_class for the verified other class (it expected history_not_authorized).
+  Red before the fix (5: import x2, host_client_mismatch x2, plain code), green after. 48 modules each alone plus
+  test_project_driver in 3 groups all OK (1098 s). The e2e scene passes (72 s). No pre-existing assertion changed.
