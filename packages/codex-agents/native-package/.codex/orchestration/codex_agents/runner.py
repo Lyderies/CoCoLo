@@ -764,7 +764,7 @@ class Runner:
             fcntl.flock(fd, fcntl.LOCK_EX)
             try:
                 parsed = [json.loads(line) for line in path.read_text().splitlines()]
-            except ValueError:
+            except (ValueError, RecursionError):
                 return 0                        # a damaged record is left for the core to refuse; nothing is applied
             rows, changed = [], 0
             for row in parsed:
@@ -860,7 +860,7 @@ class Runner:
         for line in raw.decode("utf-8", errors="replace").splitlines():
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if isinstance(row, dict) and isinstance(row.get("id"), str):
                 merged.setdefault(row["id"], {}).update(row)
