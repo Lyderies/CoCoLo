@@ -149,13 +149,6 @@ class ChangesTests(CoreCase):
         self.assertEqual("unknown", listed["worktrees"])
         self.assertNotIn("reason", listed)  # only a plain single line is passed on
 
-    def test_decision_676_the_no_filter_note_is_passed_on(self):
-        note = "Contents are shown without git filters."
-        (self.records / "changes.json").write_text(json.dumps({**self.LIST, "note": note}))
-        listed = self.client("read").call("changes.list")
-        self.assertEqual(note, listed["note"])
-        self.assertEqual([{"path": "a.py", "status": "M"}], listed["worktrees"][0]["files"])
-
     def test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut(self):
         client = self.client("read")
         self.assertEqual("unknown", client.call("changes.list")["worktrees"])

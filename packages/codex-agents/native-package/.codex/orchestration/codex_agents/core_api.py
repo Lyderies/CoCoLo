@@ -1928,7 +1928,8 @@ class CoreService:
         def changes_list(session, params, deadline):
             data = _read_json(self.records / "changes.json")
             if not isinstance(data, dict) or not isinstance(data.get("worktrees"), list):
-                # Decision 674: the runner's plain reason when it would not read this repository's changes.
+                # Decision 674/680: the runner's plain reason (decision 680: "Changes are not available yet in this
+                # version.", the change view being off).
                 reason = _plain(data.get("reason"), 200) if isinstance(data, dict) else None
                 return {"worktrees": "unknown", **({"reason": reason} if reason else {})}
             trees = []
@@ -1941,9 +1942,7 @@ class CoreService:
                            for c in tree.get("commits", [])[:200] if isinstance(c, dict)]
                 trees.append({"name": _clip(tree.get("name"), 200), "branch": _clip(tree.get("branch"), 200),
                               "files": files, "commits": commits})
-            # Decision 676: the runner's plain note that contents are shown without git filters.
-            note = _plain(data.get("note"), 200)
-            return {"worktrees": trees, **({"note": note} if note else {})}
+            return {"worktrees": trees}
 
         @reading("changes.diff")
         def changes_diff(session, params, deadline):

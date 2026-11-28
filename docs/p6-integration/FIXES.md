@@ -222,3 +222,41 @@ test_orch_16_goal, test_s36b_goal_records, test_collector_exit. Timings: /privat
 - Native rerun: test_s32_runner_git, test_orch_16_goal, test_git_plumbing, test_bridge, the S32 runner modules,
   core_api terminal/reads/round4-6, lifetime_cap_guard, root metadata (28 units, 465 tests): only test_git_plumbing
   and test_bridge#5 fail (pending owner edits). Requirements twice identical; ruff clean.
+
+## Decision 680: the runner's git change view is OFF (stop the review spiral; owner HM-S1)
+
+Four fix rounds on the change view each drew new HIGHs (reviews/040-p6-integration/RESULT-confirm3.md: symlink
+disclosure, a crash, unbounded memory, quadratic CPU, untrusted worktree metadata). The view is turned off:
+
+- runner_core_records: `sync_changes` writes only `{"worktrees": "unknown", "reason": "Changes are not available yet
+  in this version."}` and an empty diffs.jsonl (an earlier version's list or diff is replaced on the first update);
+  it reads nothing of the repository and starts no process. Removed: the worktree/file/commit/blob/diff readers, the
+  stat/hash cache and its budget, git_style_diff.
+- runner_proc.git: rev-parse only (any other subcommand raises ValueError), hardened as before (trusted
+  executable, GIT_OPTIONS, GIT_ENVIRONMENT, no inherited GIT_CONFIG_*). Removed: the driver-enumeration preflight,
+  UnsafeRepository, the porcelain options. Checked: runner._git_dir needs only `rev-parse --git-dir`;
+  runner_records.snapshot_git only `rev-parse --abbrev-ref HEAD` and `rev-parse --short HEAD`.
+- core_api changes.list passes the runner's plain reason on (decision 674's pass-through); the decision-676 note
+  pass-through is removed. The terminal shows what changes.list returns.
+- tests/lifetime_caps.json: the two byte caps of the plumbing view (`runner_core_records.py::_diff`, `::_working`)
+  are removed with the code.
+- **test_git_plumbing PASSES with its EXISTING assertion** (runner git calls within {rev-parse, ls-tree, cat-file,
+  config}): the C5 owner edit (question 670) is no longer needed.
+- S32-GIT-HARDENED (tests/requirements/s32.json, this step's own requirement) restated for the view-off state.
+- **S32c "safe change view" is a later step: design first, reviewed twice, then build.**
+
+Own tests retired or changed (never accepted; map of removed assertions):
+| Removed / changed (tests.test_s32_runner_git unless noted) | Replaced by |
+|---|---|
+| `test_the_runners_change_view_runs_none_of_the_repositorys_helpers` (view contents + nothing ran) | `test_the_change_view_is_off_and_reads_nothing_from_a_hostile_repository` (fixed reason, stale list/diff replaced, no process started, no repository file opened, nothing ran) |
+| `RunnerChangeViewEquivalenceTests` (4: equivalence with S32's porcelain view, linked worktrees, hash budget, diff read bound) | none needed: no view is produced; the fixed state is pinned by the test above |
+| `test_every_runner_git_call_uses_...`: set {rev-parse, ls-tree, ls-files, cat-file, rev-list} | same test, set {rev-parse}; executable/options/environment checks unchanged |
+| hostile guards (info/attributes, process filter, credential/pager, 0xff and "=" names, include, inherited GIT_CONFIG_*, late race): asserted a view or the decision-674 reason | same tests, now assert nothing ran and the fixed reason (`unavailable`) |
+| new | `test_the_runner_refuses_every_git_subcommand_but_rev_parse` |
+| test_core_api_terminal `test_decision_676_the_no_filter_note_is_passed_on` | none (note removed); `test_decision_674_..._shows_its_plain_reason` still pins the reason pass-through |
+
+Their five stale checks were removed from scripts/test-requirements.json by hand (GEN-1 keeps committed checks).
+Runs: test_s32_runner_git, test_git_plumbing, the S32 runner modules, core_api terminal/reads/round3-6/transport/
+events/hardening/talk_control/goal, root test_e2e_core_api, lifetime_cap_guard, orch_16_goal, s36e_goal_runner, root
+metadata (27 units, 531 tests): all green, metadata_errors []. Requirements twice identical; ruff clean. Only
+test_bridge#5 (C4) remains pending an owner edit.

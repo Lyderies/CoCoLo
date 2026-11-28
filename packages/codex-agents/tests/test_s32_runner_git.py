@@ -64,18 +64,33 @@ class RunnerGitHardeningTests(unittest.TestCase):
     def ran(self):
         return sorted(path.name for path in self.markers.iterdir())
 
+    def unavailable(self, records):
+        # Decision 680: the change view is off; one fixed plain reason, never a list or a diff.
+        self.assertEqual({'worktrees': 'unknown', 'reason': 'Changes are not available yet in this version.'},
+                         json.loads((records.dir / 'changes.json').read_text()))
+        self.assertEqual('', (records.dir / 'diffs.jsonl').read_text())
+
     @requirements('S32-GIT-HARDENED')
-    def test_the_runners_change_view_runs_none_of_the_repositorys_helpers(self):
+    def test_the_change_view_is_off_and_reads_nothing_from_a_hostile_repository(self):
+        import subprocess as processes
+        from unittest import mock
         records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
-        self.assertTrue(records.sync_changes(self.project))
-        changes = json.loads((records.dir / 'changes.json').read_text())
-        tree = changes['worktrees'][0]
-        self.assertEqual('main', tree['branch'])
-        self.assertEqual(['first'], [commit['summary'] for commit in tree['commits']])
-        self.assertEqual({'a.txt': 'M', 'new.txt': '?'}, {f['path']: f['status'] for f in tree['files']})
-        diffs = [json.loads(line) for line in (records.dir / 'diffs.jsonl').read_text().splitlines()]
-        self.assertEqual(['a.txt'], [row['path'] for row in diffs])
-        self.assertIn('+two', diffs[0]['diff'])
+        records.dir.mkdir(parents=True)
+        (records.dir / 'changes.json').write_text(json.dumps({'worktrees': [{'name': 'stale', 'files': []}]}))
+        (records.dir / 'diffs.jsonl').write_text(json.dumps({'path': 'a.txt', 'diff': '+stale', 'ts': 1}) + '\n')
+        with mock.patch.object(processes, 'Popen', side_effect=AssertionError('a process was started')), \
+                mock.patch('os.open', wraps=os.open) as opened:
+            self.assertTrue(records.sync_changes(self.project))
+        self.assertFalse([c for c in opened.call_args_list if str(self.project) in str(c.args[0])])
+        self.unavailable(records)                  # the stale list and diff from an earlier version are gone
+        self.assertEqual([], self.ran())
+
+    @requirements('S32-GIT-HARDENED')
+    def test_the_runner_refuses_every_git_subcommand_but_rev_parse(self):
+        from codex_agents import runner_proc
+        for subcommand in ('status', 'diff', 'log', 'ls-files', 'ls-tree', 'cat-file', 'rev-list', 'worktree'):
+            with self.subTest(subcommand=subcommand), self.assertRaises(ValueError):
+                runner_proc.git(self.project, subcommand)
         self.assertEqual([], self.ran())
 
     @requirements('S32-GIT-HARDENED')
@@ -114,7 +129,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
             self.assertEqual(self.git, argv[0])
             self.assertEqual(list(git_plumbing.GIT_OPTIONS), argv[1:1 + len(git_plumbing.GIT_OPTIONS)])
             self.assertLessEqual(git_plumbing.GIT_ENVIRONMENT.items(), env.items())
-        self.assertEqual({'rev-parse', 'ls-tree', 'ls-files', 'cat-file', 'rev-list'},  # decision 678 (was 669's porcelain set)
+        self.assertEqual({'rev-parse'},  # decision 680 (was 678's plumbing set; the change view is off)
                          {argv[argv.index('-C') + 2] for argv, _ in calls})
 
 
@@ -131,9 +146,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
         runner = object.__new__(Runner)
         runner.project, runner.policy = self.project, {}
         self.assertTrue(runner._git_dir()[0])
-        diffs = [json.loads(line) for line in (records.dir / 'diffs.jsonl').read_text().splitlines()]
-        self.assertEqual(['a.txt'], [row['path'] for row in diffs])
-        self.assertIn('+two', diffs[0]['diff'])
+        self.unavailable(records)
 
     @requirements('S32-GIT-HARDENED')
     def test_drivers_named_in_the_git_dirs_info_attributes_never_run(self):
@@ -167,9 +180,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
         self.read_everything()
         self.assertEqual([], self.ran())
 
-    # Decision 674: driver names are read as raw bytes and fail closed; a repository whose drivers cannot all be
-    # switched off exactly shows a plain reason instead of its changes, and nothing runs.
-    UNSAFE = 'CoCoLo cannot show changes for this repository safely'
+    # Decision 674 hostile names, kept as guards after decision 680: nothing runs and the fixed reason shows.
 
     def raw_config(self, key, value):
         with open(self.project / '.git' / 'config', 'ab') as stream:
@@ -179,9 +190,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
     def refused(self):
         records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
         self.assertTrue(records.sync_changes(self.project))
-        self.assertEqual({'worktrees': 'unknown', 'reason': self.UNSAFE},
-                         json.loads((records.dir / 'changes.json').read_text()))
-        self.assertEqual('', (records.dir / 'diffs.jsonl').read_text())
+        self.unavailable(records)
         return records
 
     @requirements('S32-GIT-HARDENED')
@@ -243,148 +252,10 @@ class RunnerGitHardeningTests(unittest.TestCase):
             return answer
 
         with mock.patch.object(runner_proc, '_drivers_off', side_effect=check_then_change, create=True):
-            records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
-            self.assertTrue(records.sync_changes(self.project))
+            check_then_change()                    # the late definition is in place before the runner reads
+            self.read_everything()
         self.assertEqual([], self.ran())
-        changes = json.loads((records.dir / 'changes.json').read_text())
-        self.assertEqual({'a.txt': 'M', 'new.txt': '?'}, {f['path']: f['status'] for f in changes['worktrees'][0]['files']})
-        self.assertEqual('Contents are shown without git filters.', changes['note'])
 
-
-class RunnerChangeViewEquivalenceTests(unittest.TestCase):
-    """Decision 676: on a normal repository the plumbing-only change view equals S32's porcelain one."""
-    __why_not_scenario__ = 'Real git on a fixture repository; the runner function and git porcelain are compared directly.'
-
-    def setUp(self):
-        self.git = git_plumbing.git_executable()
-        if self.git is None:
-            self.skipTest('no trusted git on this machine')
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.project = Path(self.tmp.name).resolve() / 'project'
-        self.project.mkdir()
-        for args in (('init', '-q', '-b', 'main'), ('config', 'user.email', 'fixture@example.invalid'),
-                     ('config', 'user.name', 'fixture')):
-            self.porcelain(*args)
-        files = {'staged.txt': 'one\ntwo\nthree\n', 'unstaged.txt': 'alpha\nbeta\n', 'both.txt': 'x\ny\nz\n',
-                 'deleted.txt': 'gone\n', 'staged-delete.txt': 'bye\n', 'clean.txt': 'same\n',
-                 'noeol.txt': 'last line', 'dir/inner.txt': 'inner\n', 'bin.dat': 'a\0b\n'}
-        for name, text in files.items():
-            (self.project / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.project / name).write_text(text)
-        self.porcelain('add', '.')
-        self.porcelain('commit', '-q', '-m', 'first commit')
-        (self.project / 'clean.txt').write_text('same\nmore\n')
-        self.porcelain('commit', '-q', '-am', 'second: a longer subject line')
-        (self.project / 'staged.txt').write_text('one\nTWO\nthree\n')
-        (self.project / 'both.txt').write_text('x\nY\nz\n')
-        self.porcelain('add', 'staged.txt', 'both.txt')
-        (self.project / 'both.txt').write_text('x\nY\nz\nw\n')
-        (self.project / 'unstaged.txt').write_text('alpha\nbeta\ngamma\n')
-        (self.project / 'noeol.txt').write_text('last line changed')
-        (self.project / 'dir' / 'inner.txt').write_text('inner\nnew\n')
-        (self.project / 'bin.dat').write_text('a\0c\n')
-        (self.project / 'deleted.txt').unlink()
-        self.porcelain('rm', '-q', 'staged-delete.txt')
-        (self.project / 'added.txt').write_text('fresh\n')
-        self.porcelain('add', 'added.txt')
-        (self.project / 'untracked.txt').write_text('u\n')
-        (self.project / 'newdir').mkdir()
-        (self.project / 'newdir' / 'a.txt').write_text('a\n')
-        (self.project / '.gitignore').write_text('ignored.txt\n')
-        (self.project / 'ignored.txt').write_text('i\n')
-
-    def porcelain(self, *args):
-        return subprocess.run([self.git, '-C', str(self.project), *args], check=True, capture_output=True,
-                              env={'PATH': os.defpath, 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1',
-                                   'LC_ALL': 'C.UTF-8'}).stdout.decode('utf-8', 'replace')
-
-    def s32_view(self):
-        """S32's change view (runner_core_records at c64317c4), computed with git porcelain."""
-        from codex_agents.runner_core_records import DIFF_MAX, MAX_COMMITS, MAX_DIFFS, MAX_FILES
-        out = self.porcelain('status', '--porcelain', '-z')
-        files, parts, i = [], out.split('\0'), 0
-        while i < len(parts):
-            e = parts[i]
-            i += 1
-            if len(e) < 4:
-                continue
-            x, y, path = e[0], e[1], e[3:]
-            if x in 'RC':
-                i += 1
-            files.append({'path': path, 'status': '?' if x == '?' else (x if x != ' ' else y)})
-        files = files[:MAX_FILES]
-        commits = []
-        for line in self.porcelain('log', '-n', str(MAX_COMMITS), '--format=%h%x09%s').splitlines():
-            cid, _, summary = line.partition('\t')
-            commits.append({'id': cid, 'summary': summary[:200]})
-        branch = self.porcelain('rev-parse', '--abbrev-ref', 'HEAD').strip()
-        diffs = []
-        for f in files[:MAX_DIFFS]:
-            if f['status'] != '?':
-                d = self.porcelain('diff', 'HEAD', '--', f['path'])
-                if d:
-                    diffs.append({'path': f['path'], 'diff': d.encode()[:DIFF_MAX].decode('utf-8', 'ignore')})
-        return {'name': 'project', 'branch': branch, 'files': files, 'commits': commits}, diffs
-
-    @requirements('S32-GIT-HARDENED')
-    def test_the_plumbing_change_view_equals_s32s_for_staged_unstaged_untracked_diff_and_log(self):
-        expected, expected_diffs = self.s32_view()
-        records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
-        self.assertTrue(records.sync_changes(self.project))
-        changes = json.loads((records.dir / 'changes.json').read_text())
-        self.assertEqual([expected], changes['worktrees'])
-        diffs = [json.loads(line) for line in (records.dir / 'diffs.jsonl').read_text().splitlines()]
-        self.assertEqual(expected_diffs, [{'path': row['path'], 'diff': row['diff']} for row in diffs])
-        self.assertGreater(len(expected['files']), 8)          # the fixture covers every kind of change
-
-    @requirements('S32-GIT-HARDENED')
-    def test_hashing_past_its_budget_says_so_and_a_later_update_completes_the_view(self):
-        from unittest import mock
-        from codex_agents import runner_core_records
-        expected, _ = self.s32_view()
-        records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
-        updates = []
-        with mock.patch.object(runner_core_records, 'HASH_BUDGET_BYTES', 12):
-            for _ in range(40):
-                self.assertTrue(records.sync_changes(self.project))
-                changes = json.loads((records.dir / 'changes.json').read_text())
-                updates.append(changes.get('reason'))
-                if isinstance(changes['worktrees'], list):
-                    break
-        self.assertEqual(CoreRecords.STILL_READING, updates[0])
-        self.assertGreater(len(updates), 2)
-        self.assertEqual([expected], changes['worktrees'])
-
-    @requirements('S32-GIT-HARDENED')
-    def test_a_file_past_the_diff_read_bound_is_listed_without_diff_text(self):
-        from codex_agents.runner_core_records import DIFF_MAX
-        big = self.project / 'big.txt'
-        big.write_text('line\n' * (DIFF_MAX * 4 // 5 + 10))
-        self.porcelain('add', 'big.txt')
-        self.porcelain('commit', '-q', '-m', 'big', '--', 'big.txt')  # only big.txt; the fixture's staged changes stay
-        big.write_text('changed\n' + big.read_text())
-        records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
-        self.assertTrue(records.sync_changes(self.project))
-        files = json.loads((records.dir / 'changes.json').read_text())['worktrees'][0]['files']
-        self.assertIn({'path': 'big.txt', 'status': 'M'}, files)
-        diffs = [json.loads(line)['path'] for line in (records.dir / 'diffs.jsonl').read_text().splitlines()]
-        self.assertNotIn('big.txt', diffs)
-        self.assertIn('staged.txt', diffs)
-
-    @requirements('S32-GIT-HARDENED')
-    def test_linked_worktrees_are_listed_as_s32_listed_them(self):
-        other = Path(self.tmp.name).resolve() / 'linked'
-        self.porcelain('worktree', 'add', '-q', '-b', 'side', str(other))
-        (other / 'side.txt').write_text('s\n')
-        records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
-        self.assertTrue(records.sync_changes(self.project))
-        trees = json.loads((records.dir / 'changes.json').read_text())['worktrees']
-        expected = [line[9:] for line in self.porcelain('worktree', 'list', '--porcelain').splitlines()
-                    if line.startswith('worktree ')]
-        self.assertEqual([Path(p).name for p in expected], [t['name'] for t in trees])
-        self.assertEqual(['main', 'side'], [t['branch'] for t in trees])
-        self.assertEqual([{'path': 'side.txt', 'status': '?'}], trees[1]['files'])
 
 if __name__ == '__main__':
     unittest.main()

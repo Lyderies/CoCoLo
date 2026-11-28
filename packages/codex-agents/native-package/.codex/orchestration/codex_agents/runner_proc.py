@@ -364,74 +364,18 @@ def run(argv, cwd=None, env=None, timeout=10.0, limit=1 << 20, stderr=False):
     return Result(rc, bytes(out[:limit]), bytes(err), timed_out, cut)
 
 
-# Decision 669 (S32-GIT-HARDENED): the runner's git calls (its change view, git-dir and branch reads) run the trusted
-# git with git_plumbing's GIT_OPTIONS and GIT_ENVIRONMENT, so the repository's own helpers never run: no fsmonitor,
-# pager, hooks or credential helper (GIT_OPTIONS), no system or global configuration (GIT_ENVIRONMENT), and for the
-# porcelain reads no external diff, textconv, signature check or submodule recursion; attributes come from an empty
-# tree (GIT_ATTR_SOURCE) and none from system or global files.
-# Decision 672: $GIT_DIR/info/attributes is read whatever the attribute source, so it can still name a driver. Every
-# filter, diff and merge driver the repository's configuration defines is therefore switched off on the command line,
-# which overrides every configuration file: no clean, smudge or process filter, no textconv or diff command, no merge
-# driver.
-# Decision 674 (fail closed): the configuration is read whole as raw bytes (plumbing `config --list -z`, which follows
-# include/includeIf and reads the worktree configuration), never through a locale-sensitive pattern and never decoded
-# with replacement. A driver whose name is not printable ASCII without "=" cannot be overridden exactly, so for such a
-# repository (or one whose configuration cannot be read) status, diff and log do not run at all: UnsafeRepository,
-# and the change view shows UNSAFE_REASON. Inherited GIT_CONFIG_COUNT/KEY_*/VALUE_*/GIT_CONFIG_PARAMETERS never
-# reach a runner git call (the environment is built here, never inherited).
-_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-RUNNER_GIT_OPTIONS = (
-    "-c", "core.attributesFile=/dev/null",
-    "-c", "diff.external=",
-    "-c", "log.showSignature=false",
-    "-c", "submodule.recurse=false",
-    "-c", "status.submoduleSummary=false",
-)
-_RUNNER_GIT_ARGUMENTS = {"diff": ("--no-ext-diff", "--no-textconv"), "status": ("--ignore-submodules=all",)}
-_DRIVER_OFF = {
-    b"filter": ("clean=", "smudge=", "process=", "required=false"),
-    b"diff": ("textconv=", "command=", "cachetextconv=false"),
-    b"merge": ("driver=",),
-}
-_DRIVER_SUBCOMMANDS = frozenset({"status", "diff", "log", "ls-files", "ls-tree", "cat-file", "rev-list"})
-_CONFIG_MAX = 1 << 20
-UNSAFE_REASON = "CoCoLo cannot show changes for this repository safely"
-
-
-class UnsafeRepository(Exception):
-    """Status, diff and log were not run: the repository's drivers cannot all be switched off exactly."""
-
-
-def _safe_name(name):
-    return bool(name) and all(0x20 <= byte <= 0x7E for byte in name) and b"=" not in name
-
-
-def _drivers_off(executable, cwd):
-    """`-c` settings that switch off every filter, diff and merge driver the configuration names; or UnsafeRepository."""
-    from .git_plumbing import run_git
-    try:
-        result = run_git(executable, Path(cwd), "config", "--list", "-z", timeout=10, max_output_bytes=_CONFIG_MAX)
-    except Exception:
-        raise UnsafeRepository("configuration unreadable") from None
-    if result.returncode != 0 or not isinstance(result.stdout, bytes):
-        raise UnsafeRepository("configuration unreadable")
-    settings = {}
-    for entry in result.stdout.split(b"\0"):
-        key = entry.split(b"\n", 1)[0]
-        first, last = key.find(b"."), key.rfind(b".")
-        if first <= 0 or last == first or key[:first].lower() not in _DRIVER_OFF:
-            continue
-        section, name = key[:first].lower(), key[first + 1:last]
-        if not _safe_name(name):
-            raise UnsafeRepository("a driver name cannot be overridden exactly")
-        for value in _DRIVER_OFF[section]:
-            settings["%s.%s.%s" % (section.decode("ascii"), name.decode("ascii"), value)] = None
-    return tuple(item for setting in settings for item in ("-c", setting))
+# Decision 669 (S32-GIT-HARDENED): the runner's git calls run the trusted git with git_plumbing's GIT_OPTIONS and
+# GIT_ENVIRONMENT (no fsmonitor, pager, hooks or credential helper; no system or global configuration; nothing
+# inherited from the caller's environment, GIT_CONFIG_* included).
+# Decision 680: the change view is off, so the runner's only git reads are `rev-parse` (runner._git_dir and
+# runner_records.snapshot_git), which reads no attributes and runs no filter, driver or textconv; any other
+# subcommand is refused here.
+RUNNER_GIT_SUBCOMMANDS = frozenset({"rev-parse"})
 
 
 def _environment():
     from .git_plumbing import GIT_ENVIRONMENT
-    environment = {**GIT_ENVIRONMENT, "GIT_ATTR_NOSYSTEM": "1", "GIT_ATTR_SOURCE": _EMPTY_TREE}
+    environment = dict(GIT_ENVIRONMENT)
     for key in list(environment):
         if key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS") or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
             del environment[key]
@@ -439,13 +383,13 @@ def _environment():
 
 
 def git(cwd, subcommand, *args, timeout=10.0, limit=1 << 20, stderr=False):
-    """`run` for one git read in `cwd`; raises OSError when no trusted git exists, and UnsafeRepository (status, diff
-    and log only) when the repository's drivers cannot all be switched off."""
+    """`run` for one hardened git read in `cwd`; raises OSError when no trusted git exists, ValueError for a
+    subcommand the runner may not run (decision 680: rev-parse only)."""
     from .git_plumbing import GIT_OPTIONS, git_executable
+    if subcommand not in RUNNER_GIT_SUBCOMMANDS:
+        raise ValueError("the runner runs git rev-parse only")
     executable = git_executable((Path(cwd),))
     if executable is None:
         raise OSError("no trusted git")
-    drivers = _drivers_off(executable, cwd) if subcommand in _DRIVER_SUBCOMMANDS else ()
-    return run([executable, *GIT_OPTIONS, *RUNNER_GIT_OPTIONS, *drivers, "-C", str(cwd),
-                subcommand, *_RUNNER_GIT_ARGUMENTS.get(subcommand, ()), *args],
+    return run([executable, *GIT_OPTIONS, "-C", str(cwd), subcommand, *args],
                cwd=cwd, env=_environment(), timeout=timeout, limit=limit, stderr=stderr)
