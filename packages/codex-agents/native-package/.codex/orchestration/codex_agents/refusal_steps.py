@@ -50,8 +50,11 @@ EXACT = {
     'history_orchestration_pending': "A run of this orchestration has not finished: check each run with "
                                      "learning-run-status, wait for running children to end (the next service settles "
                                      "a lost one), then run learning-close-orchestration again.",
-    'history_orchestration_other_scope': "This orchestration belongs to an earlier service or version: open a new "
-                                         "orchestration (learning-open-orchestration).",
+    'history_orchestration_other_scope': "Opened before a CoCoLo update: try learning-close-orchestration with the "
+                                         "same handle. Without update hand-over, it ends after 24 idle hours. "
+                                         "Open a new one with learning-open-orchestration.",
+    'history_orchestration_state': "This change does not fit the orchestration's current state or recorded usage. "
+                                   "Nothing was changed. Run learning-orchestration-status to check it.",
     'preparation_managed_configuration': "A managed Codex configuration applies here and this child cannot run under "
                                          "it: ask the configuration's owner for an approved setting.",
     # S10 HM-6 (decision 355): the disk of the workspace or state folder is low or unreadable.

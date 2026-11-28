@@ -1,0 +1,12 @@
+source sealed project lifecycle rows: 1
+format3 verified: True
+format2 isolated verification: passed
+format3 sealed project lifecycle tables: []
+format3 imported takeover_record: False
+source_image sealed project lifecycle tables: []
+source_image imported takeover_record: False
+format2 sealed project lifecycle tables: []
+format2 imported takeover_record: False
+source history still holds its lifecycle row: 1
+current-scope service lookup without separately copied history: history_orchestration_unavailable
+target imported takeover rows: 0

@@ -900,6 +900,10 @@ class ResultPersistenceLane:
         from .project_takeover import adopted_orchestration_scope
         return adopted_orchestration_scope(self._writer_store(), scope, handle, host_class)
 
+    def earlier_runtimes(self):
+        from .project_takeover import earlier_runtime_chain
+        return earlier_runtime_chain(self._writer_store())
+
     def stored_worker_context(self, outcome_digest, host_class, *, orchestration_handle=None):
         return self._writer_store().stored_worker_context(outcome_digest, host_class=host_class,
                                                           orchestration_handle=orchestration_handle)

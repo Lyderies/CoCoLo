@@ -30,7 +30,7 @@ from .contracts import effective_dispatch_bounds, effective_dispatch_limits
 from .admission_metadata import api_keys_present
 from .dispatch_api import DISPATCH_REASONS, DispatchClient, DispatchError
 from .history_api import HistoryClient
-from .history_contracts import HISTORY_REASON_CODES, AttemptBinding, HistoryError, _ID, _PROJECT, matches
+from .history_contracts import HISTORY_REASON_CODES, AttemptBinding, HistoryError, _DIGEST, _ID, _PROJECT, matches
 from .host_result_contracts import HostResultReference
 from .hosts import HOST_CLIENTS, OWNER_CLIENT, HostClientMismatch, HostClientUnknown, detect_host_client
 from .learning_contracts import ADMISSION_REASON_CODES, canonical_json, content_digest, keyed_digest, parse_bounded_json
@@ -84,7 +84,7 @@ def runtime_hint_path(state, project_root):
     return state.root / 'client-runtimes' / (keyed_digest(state.digest_key(), str(root)) + '.json')
 
 
-def _read_runtime_endpoints(state, project_root, *, account=False, account_only=False, any_runtime=False):
+def _read_runtime_endpoints(state, project_root, *, account=False, account_only=False, any_runtime=False, earlier=False):
     descriptor = None
     try:
         root = _canonical_project_root(project_root)
@@ -109,12 +109,18 @@ def _read_runtime_endpoints(state, project_root, *, account=False, account_only=
         value = parse_bounded_json(raw, max_bytes=8192)
         fields = {'schema_version', 'project_root_digest', 'scope', 'dispatch_endpoint', 'result_endpoint'}
         version = value.get('schema_version')
+        optional = {'earlier_runtime_digests'} if 'earlier_runtime_digests' in value else set()
         if (type(version) is not int or version not in {1, 2}
-                or value.keys() != (fields | {'account_endpoint'} if version == 2 else fields)
+                or value.keys() != ((fields | {'account_endpoint'} if version == 2 else fields) | optional)
                 or value['project_root_digest'] != keyed_digest(state.digest_key(), str(root))
                 or type(value['scope']) is not dict):
             raise ValueError()
         scope = ControlScope(**value['scope'])
+        predecessors = value.get('earlier_runtime_digests', [])
+        if optional and (type(predecessors) is not list or not 1 <= len(predecessors) <= 16
+                or any(not matches(digest, _DIGEST) or digest == scope.runtime_digest for digest in predecessors)
+                or len(set(predecessors)) != len(predecessors)):
+            raise ValueError()
         if scope.runtime_digest != COLLECTOR_RUNTIME_DIGEST and not any_runtime:
             raise ValueError()
         endpoints = []
@@ -136,7 +142,7 @@ def _read_runtime_endpoints(state, project_root, *, account=False, account_only=
                     or (hasattr(os, 'getuid') and actual.st_uid != os.getuid())):
                 raise ValueError()
             endpoints.append(endpoint)
-        return scope, endpoints
+        return (scope, endpoints, predecessors) if earlier else (scope, endpoints)
     except Exception:
         raise DispatchError('dispatch_unavailable') from None
     finally:
@@ -179,6 +185,12 @@ def _hint_cause(state, project_root):
 def read_runtime_hint(state, project_root):
     scope, endpoints = _read_runtime_endpoints(state, project_root)
     return scope, endpoints[0], endpoints[1]
+
+
+def read_earlier_runtimes(state, project_root, scope):
+    """Read candidates through the same private-file and endpoint checks as the runtime hint."""
+    current, _, digests = _read_runtime_endpoints(state, project_root, earlier=True)
+    return digests if vars(current) == vars(scope) else []
 
 
 def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, host_client=None):
@@ -1475,6 +1487,7 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
     if not matches(identity, _ID):
         raise RuntimeOrchestrationError('history_invalid_request')
     captured_sequence = None
+    opened_before_update = False
     try:
         state = CollectorPaths(state_root)
         scope, control, endpoint = read_runtime_hint(state, project_root)
@@ -1489,11 +1502,28 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
                 current = client.call('orchestration.status', payload,
                     request_id=identity if operation == 'orchestration.status' else 'orc-read-'+content_digest({'request': identity}))
             except HistoryError as error:
+                if operation == 'orchestration.close' and error.reason_code == 'history_orchestration_other_scope':
+                    for digest in read_earlier_runtimes(state, project_root, scope)[:16]:
+                        candidate = OrchestrationScope(**{**vars(scope), 'runtime_digest': digest})
+                        enroll_clients(state, project_root, scope, (control, endpoint), host_client=host_client)
+                        previous = OrchestrationClient(endpoint, candidate, timeout=10)
+                        try:
+                            current = previous.call('orchestration.status', payload,
+                                request_id='orc-read-' + content_digest({'request': identity}))
+                        except HistoryError as refused:
+                            if refused.reason_code == 'history_not_authorized':
+                                continue
+                            raise
+                        actor, client, opened_before_update = candidate, previous, True
+                        break
+                    else:
+                        raise error
                 # An enrolled read of an existing orchestration is refused only when
                 # another host class owns it: keep the documented lifecycle reason.
-                if error.reason_code == 'history_not_authorized':
+                elif error.reason_code == 'history_not_authorized':
                     raise HostClientMismatch('host_client_mismatch') from None
-                raise
+                else:
+                    raise
             snapshot = current['current']['snapshot']
             if snapshot['client_version'] != host_client:
                 raise HostClientMismatch('host_client_mismatch')
@@ -1516,6 +1546,7 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
         raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
                                        expected_sequence=captured_sequence) from None
     return {'ready': True, **snapshot, **result, 'usage': _goal_usage(snapshot), 'request_id': identity,
+            **({'opened_before_update': True} if opened_before_update else {}),
             **({'expected_sequence': captured_sequence} if captured_sequence is not None else {})}
 
 

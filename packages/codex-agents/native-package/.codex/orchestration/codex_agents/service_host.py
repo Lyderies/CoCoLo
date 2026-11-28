@@ -502,6 +502,9 @@ class ProjectServiceHost:
             'project_root_digest': keyed_digest(self._state.digest_key(), str(self._project_root)),
             'scope': self._scope.as_data(), 'dispatch_endpoint': str(self._endpoints['control']),
             'result_endpoint': str(self._endpoints['project'])}
+        earlier = self._stored(lambda lane: lane.earlier_runtimes())
+        if earlier:
+            value['earlier_runtime_digests'] = earlier
         account = account_endpoint_path(self._state)
         try:
             # Name the account endpoint only while one exists; it is a hint either way.
@@ -530,14 +533,17 @@ class ProjectServiceHost:
                 or entry.enrolled.host_client == OWNER_CLIENT):
             return None
         scope = self._scope
+        operations = ORCHESTRATION_OPERATIONS
         if request.scope != scope:
             if (request.operation == 'orchestration.open' or not self._stored(lambda lane:
                     lane.adopted_orchestration_scope(request.scope, request.payload.get('orchestration_handle'),
                                                     entry.enrolled.host_client))):
                 return None
             scope = request.scope
+            from .project_takeover import ADOPTED_ORCHESTRATION_OPERATIONS
+            operations = ADOPTED_ORCHESTRATION_OPERATIONS
         return OrchestrationAuthorization(scope, orchestration_request_digest(request),
-                                          entry.enrolled.host_client, ORCHESTRATION_OPERATIONS)
+                                          entry.enrolled.host_client, operations)
 
     def _stored(self, read, *, plain=False):
         """D1 (RS-D-2): a run's record context, read from the project store on the writer thread (where every
