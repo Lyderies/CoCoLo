@@ -1,0 +1,11 @@
+{
+ "version": "0.8.77",
+ "pinned_digest": "8bd8f1d5f7a099a5ffe49133ce3070728c37f09546bd07c70e2f48f87691f26e",
+ "current_digest": "4e401d68edd527ad0a8b05e53b7bbc6bbc688829648eda8a82d95e3d81cd8be2",
+ "matches": false,
+ "passed_checks": [
+  "test_the_runtime_file_set_is_exactly_the_package_orchestration_files",
+  "test_versions_increase_and_digests_are_unique"
+ ],
+ "primary_gate": "Bump VERSION and record combined batch digest, then rerun test_runtime_release. Existing pins unchanged."
+}

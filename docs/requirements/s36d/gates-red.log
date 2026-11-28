@@ -1,0 +1,26 @@
+FF
+======================================================================
+FAIL: test_completed_recurring_analysis_does_not_repeat_without_a_new_failure (tests.test_s36d_goal_engine.EngineBoundaries.test_completed_recurring_analysis_does_not_repeat_without_a_new_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 182, in test_completed_recurring_analysis_does_not_repeat_without_a_new_failure
+    self.assertTrue(recurring['checks'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: [] is not true
+
+======================================================================
+FAIL: test_later_findings_revoke_ready_for_the_same_commit (tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 201, in test_later_findings_revoke_ready_for_the_same_commit
+    self.assertEqual('refused', self.engine.propose(proposal)['state'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' != 'applied'
+- refused
++ applied
+
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.060s
+
+FAILED (failures=2)

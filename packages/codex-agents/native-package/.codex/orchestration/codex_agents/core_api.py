@@ -1580,7 +1580,7 @@ class CoreService:
     def _confirmed(self, session, method, params, deadline):
         confirm_id = params.get("confirm_id")
         body = {k: v for k, v in params.items() if k != "confirm_id"}
-        self._validate_control(method, body)
+        self._validate_control(method, body, check_goal_target=confirm_id is None)
         key = (session.token_id, method, json.dumps(body, sort_keys=True))
         with self._lock:
             now = self.clock()  # read inside the lock, immediately before the confirmation is consumed
@@ -1602,12 +1602,14 @@ class CoreService:
             del self._confirms[confirm_id]
             if now > entry["expires"] or mono > entry["mono_expires"]:  # either clock says it is over
                 raise ApiError("confirm_expired", "the confirm id has expired")
+        if method in GOAL_COMMANDS:
+            self._validate_goal_write(method, body)  # target may have changed since the first call
         self._audit_intent(session, method, body)  # durable before the effect
         return self._handlers[method](session, body, deadline)
 
-    def _validate_control(self, method, body):
+    def _validate_control(self, method, body, *, check_goal_target=True):
         if method in GOAL_COMMANDS:
-            self._validate_goal_write(method, body)
+            self._validate_goal_write(method, body, check_target=check_goal_target)
         if method == "routing.set":
             self._validate_routing(body)
         if method == "unit.cancel":
@@ -2242,7 +2244,7 @@ class CoreService:
         if "tags" in step:
             self._goal_string_list(step["tags"], "tags")
 
-    def _validate_goal_write(self, method, params):
+    def _validate_goal_write(self, method, params, *, check_target=True):
         self._goal_input_tree(params)
         if len(_dump(params).encode("utf-8")) > GOAL_TEXT_BYTES + 8192:
             raise ApiError("too_large", "the goal request is too large")
@@ -2324,7 +2326,7 @@ class CoreService:
                     raise ApiError("invalid_params", "a step references an unknown check")
         if "step_order" in change:
             self._goal_string_list(change["step_order"], "step_order", prefix="S")
-        if method == "goal.update":
+        if check_target and method in {"goal.update", "goal.pause", "goal.resume", "goal.approve", "goal.stop"}:
             with self._goal_directory() as directory:
                 goal = _read_json(directory / "goal.json")
                 if not isinstance(goal, dict):

@@ -14,6 +14,12 @@ import unittest
 
 def reason_matches(row, error):
     reason = row['red_reason']
+    if reason == 'pending_goal_integration':
+        # Once G2 exists, downstream tests must fail at their observed missing
+        # behavior, not at the obsolete import. Pin type AND full message per
+        # test; assertion AST fingerprints remain independently enforced.
+        expected = row['red_observation']
+        return type(error).__name__ == expected['exception'] and str(error) == expected['message']
     if reason == 'missing_packaged_goal_module':
         missing = error.__context__
         return (isinstance(error, AssertionError) and

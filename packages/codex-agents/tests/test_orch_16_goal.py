@@ -82,7 +82,7 @@ class GL1GoalRecords(GoalBase):
 
 
 class GL2OwnerApproval(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-2', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL2_a_draft_runs_nothing_until_approved(self):
         """GL-2 Owner approval: a goal and its checks run only after approval, owner + confirm (core). Nothing runs before
         approval: a draft starts no unit and sends the session nothing; approve starts the loop."""
@@ -97,7 +97,7 @@ class GL2OwnerApproval(GoalBase):
         self.queue("S-1", "code")
         self.assertEqual(1, len(self.engine.iterate()["launched"]))
 
-    @unittest.expectedFailure
+    @requirements('GL-2', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL2_an_owner_request_starts_a_goal_at_once(self):
         """GL-2 (owner decision 2026-11-21): the owner's request creates the goal, its steps and checks, and starts at once,
         with no extra confirm; an agent or script cannot create one."""
@@ -116,7 +116,7 @@ class GL3PickOrder(GoalBase):
         ("recurring first", ["TODO", "TODO", "TODO"], "S-3", "S-3"),
     ]
 
-    @unittest.expectedFailure
+    @requirements('GL-3', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL3_pick_order_table(self):
         """GL-3 Pick order. The first step not DONE and not BLOCKED; recurring steps first. Test: table-driven step sets."""
         for name, states, recurring, want in self.CASES:
@@ -129,13 +129,16 @@ class GL3PickOrder(GoalBase):
                     if s == "BLOCKED":
                         self.store.add_block("S-%d" % i, "owner", "Q-%d" % i)
                     elif s != "TODO":
+                        if s == "DONE":
+                            for cid in self.data()["steps"][i - 1]["checks"]:
+                                self.store.add_evidence(cid, "test_green", "fixture")
                         self.store.set_step_state("S-%d" % i, s)
                 self.queue(want, "code")
                 self.assertEqual(want, self.engine.iterate()["picked"][0])
 
 
 class GL4BlocksWithoutLLM(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-4', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL4_cleared_blocks_return_next_iteration_with_no_session_message(self):
         """GL-4 Blocks re-checked every iteration without an LLM turn. Test: answer Q-n, mark S-n DONE, pass an external
         check; each step returns to its place next iteration; the fake session receives no message for it."""
@@ -150,6 +153,8 @@ class GL4BlocksWithoutLLM(GoalBase):
         self.engine.iterate()
         self.assertEqual(["BLOCKED"] * 3, [self.step_state(s) for s in ("S-1", "S-2", "S-3")])
         self.store.answer("Q-1", "yes", by="owner")
+        for cid in self.data()["steps"][3]["checks"]:
+            self.store.add_evidence(cid, "test_green", "fixture")
         self.store.set_step_state("S-4", "DONE")
         self.checker.results["gh-ci"] = True
         self.session.messages.clear()
@@ -158,7 +163,7 @@ class GL4BlocksWithoutLLM(GoalBase):
         self.assertEqual([], self.session.messages)
         self.assertGreaterEqual(len([r for r in self.store.log_rows() if "unblocked" in r["text"]]), 3)
 
-    @unittest.expectedFailure
+    @requirements('GL-4', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL4_an_external_block_check_is_bounded_to_60_seconds(self):
         """GL-4 / design step 2: an external check that clears a block runs at most 60 s."""
         self.prepare_goal()
@@ -169,7 +174,7 @@ class GL4BlocksWithoutLLM(GoalBase):
 
 
 class GL5AskOnce(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-5', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL5_off_list_kind_and_repeat_are_refused_and_the_next_step_is_picked(self):
         """GL-5 Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused;
         the step goes BLOCKED (owner) and the next step is picked in the same iteration."""
@@ -186,7 +191,7 @@ class GL5AskOnce(GoalBase):
         q = next(q for q in self.data()["questions"] if q["id"] == qid)
         self.assertEqual({"why": "live check needs it", "options": ["Yes", "Later"]}, {k: q[k] for k in ("why", "options")})
 
-    @unittest.expectedFailure
+    @requirements('GL-5', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL5_at_most_ten_open_questions(self):
         """GL-5 / caps: 10 owner questions open at once; the 11th is refused, not dropped."""
         self.prepare_goal()
@@ -201,7 +206,7 @@ class GL6Recurring(GoalBase):
         super().prepare_goal()
         self.new_goal(step("Work"), step("More work"))
 
-    @unittest.expectedFailure
+    @requirements('GL-6.G2', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL6_second_occurrence_in_14_days_inserts_step_0_and_holds_others(self):
         """GL-6 Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches
         from other steps until its analysis unit has started. Test: two failures with the same code; a third class once only."""
@@ -225,7 +230,7 @@ class GL6Recurring(GoalBase):
         self.assertEqual("opus", first["route"]["model"])
         self.assertEqual("recurring", first["route"]["reason"])
 
-    @unittest.expectedFailure
+    @requirements('GL-6.G2', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL6_outside_14_days_or_with_a_recurring_step_open_inserts_nothing(self):
         """GL-6: two occurrences more than 14 days apart insert nothing; a third while the recurring step is open inserts no
         second step; running work from other steps continues."""
@@ -243,7 +248,7 @@ class GL6Recurring(GoalBase):
 
 
 class GL7Ceiling(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-7', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL7_nine_runnable_units_six_start_then_one_more(self):
         """GL-7 Ceiling 6. Never more than 6 CoCoLo children plus native agents. Test: 9 runnable units; 6 start; one
         finishes; one more starts; a ceiling over 6 in `goal.update` is refused."""
@@ -258,7 +263,7 @@ class GL7Ceiling(GoalBase):
         self.assertEqual(7, len(self.launcher.launched_ids()))
         self.assertEqual("ceiling_over_6", self.refused(self.store.update, {"ceiling": 7}))
 
-    @unittest.expectedFailure
+    @requirements('GL-7', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL7_native_agents_count_against_the_ceiling(self):
         """GL-7: CoCoLo children plus native agents seen in the session never exceed 6."""
         self.prepare_goal()
@@ -270,7 +275,7 @@ class GL7Ceiling(GoalBase):
 
 
 class GL8Routing(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-8', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL8_routes_come_from_the_table_and_follow_a_profile_change(self):
         """GL-8 Routing only from setup. Every unit's route comes from routing.json by task kind; a proposed model is
         refused. Test: change the profile; new units follow it; running units keep theirs."""
@@ -285,7 +290,7 @@ class GL8Routing(GoalBase):
         self.assertEqual("gpt-6-luna", self.unit(second)["route"]["model"])
         self.assertEqual("gpt-6.1-sol", self.unit(first)["route"]["model"])   # running units keep theirs
 
-    @unittest.expectedFailure
+    @requirements('GL-8', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL8_a_proposed_model_or_unknown_task_kind_is_refused(self):
         """GL-8: a unit proposal that names a model, or a task kind the table lacks, is refused with a plain reason."""
         self.prepare_goal()
@@ -297,24 +302,28 @@ class GL8Routing(GoalBase):
 
 
 class GL9Reserve(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-9', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL9_windows_at_79_80_and_95(self):
         """GL-9 80% reserve. Test: fake windows at 79/80/95%; at 80% the fallback is used; all at 80% -> wait + one alert;
         the orchestrator still gets turns."""
         self.prepare_goal()
         self.new_goal(step("S"))
-        u = self.queue("S-1", "code", n=3)
+        u = self.queue("S-1", "code")
         self.windows.set("codex", 79)
         self.engine.iterate()
         self.assertEqual("codex", self.unit(u[0])["route"]["provider"])
         self.windows.set("codex", 80)
+        u += self.queue("S-1", "code")
         self.engine.iterate()
         self.assertEqual(("claude", "sonnet", "high"), tuple(self.unit(u[1])["route"][k] for k in ("provider", "model", "effort")))
+        self.launcher.finish(u[1], commit="fallback-finished", provider="claude")
         self.windows.set("codex", 95)
+        u += self.queue("S-1", "code")
         self.engine.iterate()
         self.assertEqual("claude", self.unit(u[2])["route"]["provider"])
+        self.assertEqual("codex", self.unit(u[0])["route"]["provider"])  # first running unit keeps its route
 
-    @unittest.expectedFailure
+    @requirements('GL-9', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL9_all_providers_at_80_children_wait_one_alert_orchestrator_still_gets_turns(self):
         """GL-9: all providers at 80%: children wait and the owner is told once; the orchestrator keeps its last 20%."""
         self.prepare_goal()
@@ -331,7 +340,7 @@ class GL9Reserve(GoalBase):
         self.engine.record_evidence("C-1", "test_green", "abc")
         self.assertTrue(self.engine.iterate()["messaged"] or self.session.messages)
 
-    @unittest.expectedFailure
+    @requirements('GL-9', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL9_orchestrator_uses_the_fallback_when_its_own_provider_passes_95(self):
         """GL-9 (design section 6): when the orchestrator's own provider passes 95% the next hand-off uses the routing row's
         fallback for the orchestrator."""
@@ -339,7 +348,7 @@ class GL9Reserve(GoalBase):
         self.windows.set("claude", 96)
         self.assertEqual("codex", self.engine.orchestrator_route()["provider"])
 
-    @unittest.expectedFailure
+    @requirements('GL-9', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL9_an_unreadable_window_allows_at_most_two_children_on_that_provider(self):
         """GL-9 (owner decision 4): an unreadable usage window fails closed: at most 2 children on that provider."""
         self.prepare_goal()
@@ -356,7 +365,7 @@ class GL10CrossReview(GoalBase):
         super().prepare_goal()
         self.new_goal(step("S"))
 
-    @unittest.expectedFailure
+    @requirements('GL-10', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL10_merge_needs_a_review_of_that_commit_by_another_provider(self):
         """GL-10 Review by another provider before merge. Test: a merge unit without a review of the exact commit by a
         different provider is refused; a review by the same provider does not count; findings create a fix unit."""
@@ -373,7 +382,7 @@ class GL10CrossReview(GoalBase):
         self.assertEqual("claude", self.unit(review["id"])["route"]["provider"])
         self.assertEqual("refused", self.engine.propose(merge)["state"])
 
-    @unittest.expectedFailure
+    @requirements('GL-10', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL10_a_review_by_the_other_provider_of_that_exact_commit_allows_the_merge(self):
         """GL-10: a review by another provider of the exact commit allows the merge; a review of an older commit does not;
         review findings create a fix unit (tests first)."""
@@ -393,7 +402,7 @@ class GL10CrossReview(GoalBase):
 
 
 class GL11EvidenceOnlyDone(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-11', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL11_no_evidence_never_done_and_a_failing_rerun_keeps_running(self):
         """GL-11 Evidence-only DONE. Test: a step with one check lacking evidence never shows DONE; a "check" kind is
         re-run by the runner and a failing re-run keeps it RUNNING; DONE writes a ledger `goal_evidence` record."""
@@ -413,7 +422,7 @@ class GL11EvidenceOnlyDone(GoalBase):
         self.assertIn("goal_evidence", self.ledger.types())
         self.assertIn(("pytest-x", 300), self.checker.calls)          # re-run bounded to 5 minutes
 
-    @unittest.expectedFailure
+    @requirements('GL-11', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL11_a_done_step_always_has_evidence_for_every_check(self):
         """GL-11: DONE is derived: every check of a DONE step has evidence of its kind; marking DONE by hand is refused."""
         self.prepare_goal()
@@ -423,7 +432,7 @@ class GL11EvidenceOnlyDone(GoalBase):
 
 
 class GL12Serial(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-12', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL12_opens_are_serialised_in_order(self):
         """GL-12 Serial rules. One CoCoLo open at a time, one Claude child per account, no heavy test while a review runs.
         Test: concurrent launch requests are serialised in order."""
@@ -442,7 +451,7 @@ class GL12Serial(GoalBase):
         self.assertEqual(ids[:3], self.launcher.launched_ids())
         self.assertEqual(1, self.launcher.max_opening)
 
-    @unittest.expectedFailure
+    @requirements('GL-12', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL12_one_claude_child_per_account(self):
         """GL-12: at most one Claude child at a time."""
         self.prepare_goal()
@@ -451,7 +460,7 @@ class GL12Serial(GoalBase):
         self.engine.iterate()
         self.assertEqual(1, len([row for row in self.launcher.launches if row["ok"] and row["route"]["provider"] == "claude"]))
 
-    @unittest.expectedFailure
+    @requirements('GL-12', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL12_no_heavy_check_runs_while_a_review_is_running(self):
         """GL-12: a re-run of a check command is deferred while a review child runs."""
         self.prepare_goal()
@@ -583,7 +592,7 @@ class GL17Proposals(GoalBase):
 
 class GL19Caps(GoalBase):
     __why_not_scenario__ = 'Record cap boundaries use isolated files and a fake clock.'
-    @unittest.expectedFailure
+    @requirements('GL-19', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL19_every_file_stays_bounded_at_3x_its_cap(self):
         """GL-19 Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries;
         the log rolls to summaries; evidence is never dropped while the goal lives."""
@@ -619,7 +628,7 @@ class GL19Caps(GoalBase):
             self.store.add_block("S-1", "owner", "Q-%d" % i)
         self.assertEqual("too_many_blocks", self.refused(self.store.add_block, "S-1", "owner", "Q-9"))
 
-    @unittest.expectedFailure
+    @requirements('GL-19', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL19_finished_units_beyond_200_become_one_line_rows(self):
         """GL-19: 200 units per goal in full; past that, finished units become one-line rows (never dropped)."""
         self.prepare_goal()
@@ -633,7 +642,7 @@ class GL19Caps(GoalBase):
         self.assertGreaterEqual(len(units), 260)
         self.assertLessEqual(len([u for u in units if "route" in u]), 200)
 
-    @unittest.expectedFailure
+    @requirements('GL-19', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL19_ended_goals_beyond_5_become_summaries(self):
         """GL-19: the last 5 ended goals stay full; older ones are reduced to a one-line summary."""
         self.prepare_goal()
@@ -721,7 +730,7 @@ class GL22Refusals(GoalBase):
         self.assertEqual("billing_probe_unavailable", self.unit(u)["failure_class"])
         self.assertEqual(3, self.data()["failures"]["billing_probe_unavailable"]["count"])   # each refusal is counted
 
-    @unittest.expectedFailure
+    @requirements('GL-6.G2', 'GL-22.G2', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL22_a_repeated_code_inserts_a_recurring_step(self):
         """GL-22: the code is a failure class, so a repeat triggers the recurring rule (GL-6)."""
         self.prepare_goal()
@@ -792,7 +801,7 @@ class GL24Peers(GoalBase):
                 row.pop("session", None)
         return data
 
-    @unittest.expectedFailure
+    @requirements('GL-24', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL24_the_claude_and_codex_adapters_give_the_same_records(self):
         """GL-24 Peers. Test: the same goal runs with the orchestrator on the Claude adapter and on the Codex adapter and
         gives the same step and unit records (fake sessions)."""
@@ -805,7 +814,7 @@ class GL24Peers(GoalBase):
 
 
 class GL26ImportExport(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-26', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL26_loop_file_imports_into_a_draft_goal_with_17_steps(self):
         """GL-26 Import and export. Test: LOOP-0.4.0-run.md imports into a draft goal with 17 steps and their statuses."""
         self.prepare_goal()
@@ -819,7 +828,7 @@ class GL26ImportExport(GoalBase):
         self.assertEqual(["BLOCKED", "BLOCKED"], [steps[10]["state"], steps[15]["state"]])
         self.assertTrue(all(s["checks"] for s in steps))                 # each step's "done when" became a check
 
-    @unittest.expectedFailure
+    @requirements('GL-26', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL26_the_readable_export_is_regenerated_and_never_read_back(self):
         """GL-26: GOAL-<id>.md regenerates from records and is never read back as the source."""
         self.prepare_goal()
@@ -837,7 +846,7 @@ class GL26ImportExport(GoalBase):
 
 
 class GL27PauseStop(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-27', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL27_pause_starts_nothing_and_keeps_the_session_quiet_running_units_finish(self):
         """GL-27 Pause and stop. Test: pause starts nothing new and keeps the session quiet; running units finish and are
         recorded; stop writes a stop record (code, plain reason, who, when, next)."""
@@ -859,7 +868,7 @@ class GL27PauseStop(GoalBase):
         self.engine.iterate()
         self.assertGreater(len(self.launcher.launched_ids()), 2)
 
-    @unittest.expectedFailure
+    @requirements('GL-27', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL27_stop_writes_a_stop_record_and_lets_running_units_finish(self):
         """GL-27: stop (owner only) ends the goal after running units finish; a stop record says why and what next."""
         self.prepare_goal()

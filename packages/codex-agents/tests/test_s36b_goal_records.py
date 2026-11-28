@@ -166,7 +166,7 @@ class GoalRecordsTests(unittest.TestCase):
     def test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files(self):
         source = self.root.resolve() / 'source.md'
         source.write_text('## Steps\n| 1 | One | TODO | check |')
-        link = self.root / 'link.md'
+        link = self.root.resolve() / 'link.md'
         link.symlink_to(source)
         for path in (link, self.root):
             with self.subTest(path=path):

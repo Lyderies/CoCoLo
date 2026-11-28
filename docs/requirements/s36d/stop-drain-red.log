@@ -1,0 +1,17 @@
+F
+======================================================================
+FAIL: test_stop_drain_cannot_be_resumed_into_new_launches (tests.test_s36d_goal_engine.EngineBoundaries.test_stop_drain_cannot_be_resumed_into_new_launches)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 248, in test_stop_drain_cannot_be_resumed_into_new_launches
+    self.assertEqual('goal_not_paused', self.refused(self.engine.resume))
+                                        ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/goal_support.py", line 308, in refused
+    with self.assertRaises(self.goal_mod.GoalRefused) as cm:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: GoalRefused not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.051s
+
+FAILED (failures=1)
