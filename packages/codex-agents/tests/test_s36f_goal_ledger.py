@@ -216,6 +216,18 @@ class AdditiveVocabulary(LedgerBase):
         self.assertEqual(0, self.rows("SELECT COUNT(*) FROM record_links WHERE project_id=?", self.pid)[0][0])
 
 
+class InstallerProducerMatrix(unittest.TestCase):
+    @requirements("S36F-VOCAB", why_not_scenario="The installer's static check of the shipped config; no runtime.")
+    def test_the_shipped_producer_matrix_matches_the_enforced_authority(self):
+        """Round 4 (integration regression): `install.py verify` refused "learning producer matrix does not match
+        enforced authority" because config/learning-producers.json lacked the goal types the lifecycle producer may
+        now write. The declared matrix is the installer's view of PRODUCER_AUTHORITY and must equal it."""
+        from codex_agents.validation import _validate_learning_producers
+        errors = []
+        _validate_learning_producers(ORCHESTRATION_ROOT.parent.parent, errors)
+        self.assertEqual([], errors)
+
+
 class StaleCollectorRules(GoalBase):
     def stale(self):
         self.prepare_goal()
