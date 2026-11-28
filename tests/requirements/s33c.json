@@ -1,0 +1,7 @@
+{
+ "authority": "docs/requirements/s33c/STATUS.md",
+ "requirements": [
+  {"id": "TERM-8", "statement": "Health reports plain reasons; pending preparation removal stays in the terminal warnings list while the service retries with bounded backoff (d309)."},
+  {"id": "TERM-9", "statement": "The terminal reports core-owned capacity counts and limits, plain bottleneck reasons, and unknown for unavailable capacity."}
+ ]
+}
