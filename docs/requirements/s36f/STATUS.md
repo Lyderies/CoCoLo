@@ -75,3 +75,21 @@ e2a_launch_record, collector_first_response, collector_stale, collector_exit, co
 project_start_more, project_service_startup, service_host, updfix, usage_report, rsf_s4_slots, learning_hook,
 signature_inputs): 71 units, 1224 tests, exit 0, 301 s wall, failed_units [], metadata_errors [], budget_failures [],
 over_budget [], requirement_failures []; catalogue regenerated twice byte-identical; ruff clean.
+
+## Round 4 (integration regression: install.py verify)
+
+Cause: S36f gave the lifecycle producer goal, goal_evidence and goal_decision in `PRODUCER_AUTHORITY` but the shipped
+declaration `config/learning-producers.json` (which `validation._validate_learning_producers` compares for equality)
+still listed only `promotion`, so `install.py verify` refused "learning producer matrix does not match enforced
+authority" (root:test_setup_wizard_direct_f, _j, _m). Fix: the declaration lists the same three types for lifecycle
+(additive). Red -> green: `InstallerProducerMatrix.test_the_shipped_producer_matrix_matches_the_enforced_authority`
+(S36F-VOCAB). No existing assertion changed. packages/PROVENANCE.json (historical 0.2.x digests, unchecked) untouched.
+Runs (clean env, TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1, 2 jobs):
+- every root setup_wizard_direct module (13), root test_generate_test_metadata, codex validation, b5a_validation_privacy,
+  validation_cli_client_boundary, s17c_installed_catalogue, goal_ledger, s36f_goal_ledger: 25 units, 149 tests, exit 0,
+  140 s; metadata_errors [], budget_failures [].
+- root attest, install, install_b/_c/_d, install_report_validation, install_claude_upgrade (8 modules), codex
+  installer, installer_2, providers: 24 units, 177 s; three units (test_install x2 shards, test_install_c) errored in
+  a snapshot copytree of a temporary target's `.git/objects` (files vanished mid-copy under parallel load, shutil.Error
+  ENOENT); rerun alone (`--jobs 1 --module root:test_install --module root:test_install_c`): exit 0, 65 s.
+Catalogue regenerated twice byte-identical; ruff clean.
