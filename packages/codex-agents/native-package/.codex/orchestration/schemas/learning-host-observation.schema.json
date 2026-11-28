@@ -23,7 +23,7 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$"
     },
     "terminal_state": {
-      "enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid"]
+      "enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid", "usage_exhausted"]
     },
     "result_attempts": {
       "type": "array",

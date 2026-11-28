@@ -582,6 +582,7 @@ def build_outcome(
     status_map = {
         "completed": "accepted" if accepted else "rejected",
         "failed": "failed",
+        "usage_exhausted": "failed",
         "timed_out": "failed",
         "invalid": "failed",
         "interrupted": "interrupted",
@@ -728,7 +729,7 @@ def build_host_result_records(
         delegation_overhead_tokens=0,
         no_progress_events=host_evidence["no_progress_events"],
         terminal_failure=host_axes["execution_state"] in {
-            "failed", "timed_out", "invalid", "interrupted", "cancelled"
+            "failed", "timed_out", "invalid", "interrupted", "cancelled", "usage_exhausted"
         },
         verifier_disagreement=False,
         accepted=False,
@@ -754,6 +755,7 @@ def build_host_result_records(
     event_code = {
         "completed": "item_completed",
         "failed": "turn_failed",
+        "usage_exhausted": "turn_failed",
         "timed_out": "turn_failed",
         "invalid": "turn_failed",
         "interrupted": "turn_interrupted",
@@ -762,6 +764,7 @@ def build_host_result_records(
     event_status = {
         "completed": "completed",
         "failed": "failed",
+        "usage_exhausted": "failed",
         "timed_out": "failed",
         "invalid": "failed",
         "interrupted": "interrupted",
@@ -770,6 +773,7 @@ def build_host_result_records(
     stop_reason = {
         "completed": "completed",
         "failed": "failed",
+        "usage_exhausted": "failed",
         "timed_out": "timeout",
         "invalid": "failed",
         "interrupted": "interrupted",

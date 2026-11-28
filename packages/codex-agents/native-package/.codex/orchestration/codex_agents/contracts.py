@@ -45,6 +45,7 @@ ACCEPTANCE_STRENGTHS = {
 }
 RESULT_STATUSES = {"completed", "failed", "blocked", "interrupted", "cancelled"}
 EXECUTION_STATES = {
+    "usage_exhausted",
     "completed",
     "failed",
     "timed_out",
@@ -851,6 +852,7 @@ def legacy_result_status(execution_state: str, semantic_verdict: str) -> str:
     if execution_state == "completed":
         return "blocked" if semantic_verdict == "blocked" else "completed"
     return {
+        "usage_exhausted": "failed",
         "failed": "failed",
         "timed_out": "failed",
         "interrupted": "interrupted",

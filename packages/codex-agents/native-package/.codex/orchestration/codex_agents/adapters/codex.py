@@ -226,6 +226,8 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
                         "reasoning_output_tokens",
                     )
                 }
+            if usage_cutoff_event(frame):
+                raise runtime._Abort('usage_exhausted')
             if kind in {"turn.failed", "error"}:
                 state["failed"] = True
             if activity is not None and not state["rerouted"] and not state["failed"]:
@@ -857,3 +859,11 @@ def _agent_candidate(
         "warnings": warnings,
     }
 
+
+
+def usage_cutoff_event(frame):
+    """Only a structured usage error can initiate S38 recovery; client prose is not authority."""
+    if type(frame) is not dict or frame.get('type') not in {'turn.failed', 'error'}:
+        return False
+    error = frame.get('error')
+    return type(error) is dict and error.get('code') in {'usage_limit_reached', 'rate_limit_exceeded'}

@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/s38/requirements.md",
+ "requirements": [
+  {
+   "id": "S38-1",
+   "statement": "A usage refusal waits as waiting_for_usage, displays the measured reset, and is resent after that reset through fresh routing and authoritative admission.",
+   "source": "tests/requirements/s38.json#S38-1"
+  },
+  {
+   "id": "S38-2",
+   "statement": "A run cut off by usage ends usage_exhausted, discards partial work, and permits one fresh resend after confirmed cleanup.",
+   "source": "tests/requirements/s38.json#S38-2"
+  },
+  {
+   "id": "S38-3",
+   "statement": "A waiting request stops after two reset opportunities, with a plain line; repeated polls do not count as resets.",
+   "source": "tests/requirements/s38.json#S38-3"
+  },
+  {
+   "id": "S38-4",
+   "statement": "Only CoCoLo or the owner resumes; the owner can cancel, and cancelled work is never resent.",
+   "source": "tests/requirements/s38.json#S38-4"
+  },
+  {
+   "id": "S38-5",
+   "statement": "Usage is per provider. Fresh routing may switch providers only when the routing row permits; no provider names are embedded in recovery logic.",
+   "source": "tests/requirements/s38.json#S38-5"
+  }
+ ]
+}

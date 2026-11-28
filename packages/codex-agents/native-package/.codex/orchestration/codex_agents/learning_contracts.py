@@ -173,7 +173,7 @@ OUTCOME_STATUSES = {
     "interrupted",
 }
 EXECUTION_STATES = {
-    "completed", "failed", "timed_out", "interrupted", "cancelled", "invalid"
+    "completed", "failed", "timed_out", "interrupted", "cancelled", "invalid", "usage_exhausted"
 }
 SEMANTIC_VERDICTS = {
     "pass", "ready", "ready-with-corrections", "not-ready", "blocked", "reject",

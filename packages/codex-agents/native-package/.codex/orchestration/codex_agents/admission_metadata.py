@@ -404,6 +404,19 @@ class ProviderStateSnapshot:
                 **({"recheck": deepcopy(self.recheck)} if self.recheck else {})}
 
 
+def usage_reset_at(route):
+    """S38: the earliest measured reset of candidates skipped for usage.
+
+    An unrelated provider's reset cannot wake this request. This is advisory:
+    the resend still needs fresh routing and authoritative account admission.
+    """
+    audit = route.get('availability', {})
+    providers = audit.get('providers', {})
+    resets = [providers.get(row.get('provider'), {}).get('next_reset_ms')
+              for row in audit.get('candidates', []) if row.get('skip') == 'usage']
+    return min((reset for reset in resets if type(reset) is int and reset >= 0), default=None)
+
+
 def _headroom_components(record):
     # Merges retain original chronology and reset provenance outside legacy windows.
     return record.get("restriction_provenance", [record])
