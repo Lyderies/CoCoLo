@@ -402,9 +402,11 @@ class RoundTwo(GoalBase):
         self.engine.iterate()
         self.assertEqual(1, len(self.alerts))
         self.windows.set('codex', 79)
+        self.windows.set('claude', 79)
         self.launcher.native_extra = 6
         self.engine.iterate()
         self.windows.set('codex', 80)
+        self.windows.set('claude', 80)
         self.launcher.native_extra = 0
         self.engine = self.make_engine()
         self.engine.iterate()
@@ -445,6 +447,85 @@ class RoundTwo(GoalBase):
                 self.engine = self.make_engine()
                 self.assertFalse(self.engine.iterate()['messaged'])
                 self.assertEqual(1, len(self.alerts))
+
+
+class RoundThree(GoalBase):
+    __why_not_scenario__ = 'Reviewer reserve and alert-cap probes use deterministic adapters and committed records.'
+
+    def waiting_review(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        uid = self.queue('S-1', 'code')[0]
+        self.engine.iterate()
+        self.windows.set('claude', 90)
+        self.launcher.finish(uid, commit='c1', provider='codex')
+
+    @requirements('S36D-R3-MED1')
+    def test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations(self):
+        self.waiting_review()
+        for _ in range(4):
+            self.engine.iterate()
+            self.engine = self.make_engine()
+        self.assertEqual(1, len(self.alerts))
+        self.assertEqual(1, sum('provider reserve reached' in r['text'] for r in self.store.log_rows()))
+        self.assertEqual([], [u for u in self.data()['units'] if u['task_kind'] == 'review' and u['state'] != 'queued'])
+
+    @requirements('S36D-R3-MED1')
+    def test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does(self):
+        self.waiting_review()
+        self.engine.iterate()
+        self.queue('S-1', 'mechanical')
+        self.engine.iterate()
+        self.engine.iterate()
+        self.assertEqual(1, len(self.alerts))
+        self.windows.set('codex', 90)
+        self.windows.set('claude', 20)
+        self.engine.iterate()
+        self.assertFalse(self.data()['goal']['reserve_alerted'])
+        self.queue('S-1', 'review')
+        self.windows.set('claude', 90)
+        self.engine.iterate()
+        self.assertEqual(2, len(self.alerts))
+
+    @requirements('S36D-R3-MED1')
+    def test_unknown_or_missing_provider_usage_does_not_end_a_wait(self):
+        self.waiting_review()
+        self.engine.iterate()
+        for value in (None, 90):
+            self.windows.set('claude', value)
+            self.windows.pct.pop('codex', None)
+            self.launcher.native_extra = 6
+            self.engine.iterate()
+            self.assertTrue(self.data()['goal']['reserve_alerted'])
+
+    @requirements('S36D-R3-LOW1')
+    def test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore(self):
+        self.prepare_goal()
+        self.new_goal(step('S'))
+        for start in (0, 750):
+            with self.store.transaction() as data:
+                for i in range(start, start + 750):
+                    self.engine._alert(data, 'alert-%d' % i)
+        pending = self.store._snapshot()['meta']['pending_alerts']
+        self.assertEqual(500, len(pending))
+        self.assertEqual(1001, pending[0]['count'])
+        self.assertTrue(pending[0]['summary'])
+        self.assertEqual(['alert-%d' % i for i in range(1001, 1500)], pending[1:])
+        archive = importlib.import_module('codex_agents.runner_archive')
+        backup = self.tmp / 'backup.json'
+        archive.backup(self.root.parent, backup)
+        restored = self.tmp / 'restored'
+        archive.restore(backup, restored)
+        store = self.goal_mod.GoalStore(restored / 'goal', self.clock)
+        store.upgrade()
+        engine = self.make_engine(store=store)
+        engine.iterate()
+        self.assertEqual(500, len(self.alerts))
+        self.assertEqual('Summary: 1001 earlier alerts.', self.alerts[0])
+        self.assertEqual(pending[1:], self.alerts[1:])
+        self.assertEqual([], store._snapshot()['meta']['pending_alerts'])
+        engine.iterate()
+        self.assertEqual(500, len(self.alerts))
 
 
 from tests.test_core_api_goal import GoalCase  # noqa: E402

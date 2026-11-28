@@ -429,7 +429,7 @@
    "red_observation": {
     "exception": "GoalRefused",
     "message": "evidence cap",
-    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal.py:463"
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal.py:470"
    },
    "fixture_decision_pending": "LOW4: evidence_cap is a known fixture defect, not proof of missing outbox capacity; proposed fixture in docs/requirements/s36d/assertions.md, no correction authorized."
   },
