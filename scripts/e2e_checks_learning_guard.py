@@ -54,7 +54,7 @@ FAULTS = {
          "old": "return {\"verified\": True, \"backup_sha256\": result[\"backup_sha256\"],",
          "new": "return {\"verified\": True, \"backup_sha256\": \"0\" * 64,"},
         # L13.1: a session that runs without its sandbox is no longer recognised.
-        {"module": "codex_agents.session_guard",
+        {"module": "codex_agents.adapters.session_guard",
          "old": "UNSANDBOXED_TYPES = frozenset({\"danger-full-access\"})",
          "new": "UNSANDBOXED_TYPES = frozenset()"},
         # L13.2: the own-project refusal loses its reason.
@@ -65,12 +65,12 @@ FAULTS = {
 FAULTS["guard_disabled_profile_refusal_removed"] = [
     # L13.1 only: the guard's own early refusal of a session that runs without its sandbox (Codex then omits the
     # filesystem entries) is removed; the later check on the sandbox kind remains, which an entries-less record never reaches.
-    {"module": "codex_agents.session_guard",
+    {"module": "codex_agents.adapters.session_guard",
      "old": "    if refuse_unsandboxed and sandbox_type in UNSANDBOXED_TYPES:\n",
      "new": "    if False and refuse_unsandboxed and sandbox_type in UNSANDBOXED_TYPES:\n"}]
 FAULTS["guard_project_parent_refusal_removed"] = [
     # L13.1 only: a session opened on a folder that holds the project (and not the home folder) is no longer refused.
-    {"module": "codex_agents.session_guard",
+    {"module": "codex_agents.adapters.session_guard",
      "old": "            key = _project_problem(written, project)\n",
      "new": "            key = None\n"}]
 FAULT_TARGETS = {"learning_guard_broken": S3_IDS, "guard_disabled_profile_refusal_removed": ("L13.1",),

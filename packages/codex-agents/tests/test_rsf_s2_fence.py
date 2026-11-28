@@ -14,6 +14,7 @@ from unittest import mock
 
 from test_framework import requirements
 from codex_agents import project_history
+from codex_agents.collector_contracts import LEDGER_SCHEMA_VERSION
 from codex_agents.history_contracts import HistoryError
 from codex_agents.learning_store import LearningLedger, LearningState, LedgerError
 from tests.learning_support import event_record
@@ -266,7 +267,7 @@ class FenceTests(unittest.TestCase):
                     self.assertEqual(1 if cut else 2, len(seen))  # the predecessor stage, then B4t
                     self.assertTrue(all(row == seen[0] for row in seen))  # one epoch throughout both stages
                     with sqlite3.connect(database) as connection:
-                        self.assertEqual(prior if cut else (18 if kind == 'ledger' else 23),
+                        self.assertEqual(prior if cut else (LEDGER_SCHEMA_VERSION if kind == 'ledger' else 23),
                                          connection.execute('PRAGMA user_version').fetchone()[0])
                         self.assertEqual(0 if cut else 1, connection.execute(
                             "SELECT COUNT(*) FROM sqlite_master WHERE name='runtime_takeover'").fetchone()[0])

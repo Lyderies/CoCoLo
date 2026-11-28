@@ -537,7 +537,7 @@ class FaultTests(SceneTest):
         for name, patches in lg.FAULTS.items():
             for patch in patches:
                 with self.subTest(fault=name, module=patch["module"], old=patch["old"][:50]):
-                    source = (ORCHESTRATION / (patch["module"].split(".")[-1] + ".py")).read_text()
+                    source = ORCHESTRATION.joinpath(*patch["module"].split(".")[1:]).with_suffix(".py").read_text()
                     self.assertEqual(1, source.count(patch["old"]))
                     self.assertNotEqual(patch["old"], patch["new"])
 
