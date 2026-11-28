@@ -2879,7 +2879,9 @@ def build_operational_qa_records(
 
     review = _is_review_slice(host["task_slice"])
 
-    def assessment(result: dict[str, Any]) -> tuple[set[str], bool, str, dict[str, str]]:
+    reasons = []
+
+    def assessment(result: dict[str, Any], side: str) -> tuple[set[str], bool, str, dict[str, str]]:
         axes = result_axes(result)
         outcomes = {
             item["criterion_id"]: (
@@ -2895,39 +2897,42 @@ def build_operational_qa_records(
         positive = axes["semantic_verdict"] in {
             "pass", "ready", "ready-with-corrections"
         }
-        if review:
-            # Judge the review, not the code: only a completed result that answers every
-            # criterion and has no unexpected unverified claim is complete.
-            complete = (
-                axes["execution_state"] == "completed"
-                and set(outcomes) == evaluator_criteria
-                and not [
-                    claim for claim in result["unverified_claims"]
-                    if not _is_expected_review_claim(claim)
-                ]
-            )
-            return passed, complete, axes["semantic_verdict"], outcomes
-        complete = (
-            axes["execution_state"] == "completed"
-            and set(outcomes) == evaluator_criteria
-            and not result["unverified_claims"]
-            and (not positive or (passed == evaluator_criteria and not result["remaining_risks"]))
-        )
-        return passed, complete, axes["semantic_verdict"], outcomes
+        incomplete = []
+        if axes['execution_state'] != 'completed':
+            incomplete.append('execution_state')
+        if set(outcomes) != evaluator_criteria or (not review and positive and passed != evaluator_criteria):
+            incomplete.append('required_criteria_coverage')
+        claims = [claim for claim in result['unverified_claims']
+                  if not review or not _is_expected_review_claim(claim)]
+        if claims:
+            incomplete.append('unverified_claims')
+        if not review and positive and result['remaining_risks']:
+            incomplete.append('remaining_risks')
+        reasons.extend(side + '.' + name for name in incomplete)
+        return passed, not incomplete, axes['semantic_verdict'], outcomes
 
     evaluator_passed, evaluator_complete, evaluator_verdict, evaluator_outcomes = (
-        assessment(evaluator_output)
+        assessment(evaluator_output, 'worker')
     )
     verifier_passed, verifier_complete, verifier_verdict, verifier_outcomes = (
-        assessment(verifier_output)
+        assessment(verifier_output, 'verifier')
     )
-    verifier_disagreement = (
-        evaluator_complete != verifier_complete
-        or (not review and _verdict_class(evaluator_verdict) != _verdict_class(verifier_verdict))
-        or evaluator_outcomes != verifier_outcomes
-        or host.get("semantic_verdict", "pass") != evaluator_verdict
-        or verifier_host.get("semantic_verdict", "pass") != verifier_verdict
-    )
+    disagreements = {
+        'completeness': evaluator_complete != verifier_complete,
+        'semantic_verdict': not review and _verdict_class(evaluator_verdict) != _verdict_class(verifier_verdict),
+        'criteria_outcomes': evaluator_outcomes != verifier_outcomes,
+        'worker_host_semantic_verdict': host.get('semantic_verdict', 'pass') != evaluator_verdict,
+        'verifier_host_semantic_verdict': verifier_host.get('semantic_verdict', 'pass') != verifier_verdict,
+    }
+    reasons.extend('disagreement.' + name for name, held in disagreements.items() if held)
+    verifier_disagreement = any(disagreements.values())
+    for side, outcome in (('worker', host), ('verifier', verifier_host)):
+        if outcome['status'] != 'unverified':
+            reasons.append(side + '.host_status')
+    if not deterministic_pass:
+        reasons.append('deterministic_checks')
+    if not security_pass:
+        reasons.append('security_checks')
     accepted = (
         host["status"] == "unverified"
         and verifier_host["status"] == "unverified"
@@ -2939,7 +2944,7 @@ def build_operational_qa_records(
     )
     required_passed = len(evaluator_passed & verifier_passed)
     qa_material = {
-        "schema_version": 1,
+        "schema_version": 2,
         "record_type": "operational_qa",
         "host_outcome_digest": content_digest(host),
         "evaluator_assignment_digest": evaluator_assignment_digest,
@@ -2955,6 +2960,7 @@ def build_operational_qa_records(
         "required_criteria_passed": required_passed,
         "verifier_disagreement": verifier_disagreement,
         "accepted": accepted,
+        "not_accepted_reasons": sorted(reasons),
         "observed_at_ms": observed_at_ms,
     }
     qa = {

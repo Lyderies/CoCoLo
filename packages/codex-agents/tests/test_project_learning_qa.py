@@ -113,6 +113,19 @@ class ProjectLearningQATests(unittest.TestCase):
     return tuple(self.store._connection.execute("SELECT COUNT(*) FROM " + name).fetchone()[0]
       for name in ("project_learning_qa_records", "project_learning_qa_chunks"))
 
+  def test_S37_R5a_current_and_legacy_reasons_survive_staging_reopen(self):
+    body = json.loads(self.rows[1]['content'])
+    body.update(schema_version=2, accepted=False, deterministic_pass=False,
+                not_accepted_reasons=['deterministic_checks', 'worker.remaining_risks'])
+    body.pop('record_id')
+    body['record_id'] = 'operational_qa:' + content_digest(body)
+    self.rows = sorted([self.rows[0], entry(body)], key=lambda row: row['qa_id'])
+    self.begin()
+    self.stage()
+    self.finish()
+    self.reopen()
+    self.assertEqual(tuple(self.rows), self.read())
+
   def test_original_negative_reopen_replay(self):
     started = self.begin()
     receipt = self.stage()

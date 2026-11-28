@@ -9,6 +9,7 @@ durations only, never task text, results or paths.
 from __future__ import annotations
 
 from .installed_catalogue import selected_model
+from .operational_qa_contracts import checked_operational_qa, qa_reasons, QA_REASON_TEXT
 
 import re
 
@@ -119,7 +120,7 @@ def orchestration_report(history, orchestration_id, runtime_digest=None):
         # Every attempt's lease expired: one still open could yet record a result.
         expired = {run_id for run_id, _, _, _ in opens if type(run_id) is str} - {
             run_id for run_id, _, _, state in opens if state != 'expired'}
-        outcomes, recorded_at, reviewed = {}, {}, {}
+        outcomes, recorded_at, reviewed, rejected_reasons = {}, {}, {}, {}
         if runs:
             names = ",".join("?" for _ in runs)
             # A run's first outcome is the host's; an accepted QA supersedes it with a verified
@@ -141,7 +142,10 @@ def orchestration_report(history, orchestration_id, runtime_digest=None):
                     "JOIN records r ON r.project_id=q.project_id AND r.record_id=q.outcome_record_id "
                     f"WHERE q.project_id=? AND json_extract(CAST(r.content AS TEXT),'$.run_id') IN ({names}) "
                     "LIMIT ?", (history.project_id, *runs, MAX_RUNS + 1)):
-                reviewed[run_id] = _json(history, qa).get("accepted") is True
+                record = checked_operational_qa(_json(history, qa), allow_legacy=True)
+                reviewed[run_id] = record['accepted']
+                if not record['accepted']:
+                    rejected_reasons[run_id] = qa_reasons(record)
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         raise HistoryError("history_incompatible") from None
     # B2-10: who recorded each outcome, what waits, what cannot be recorded (plain words in `lines`).
@@ -226,7 +230,13 @@ def orchestration_report(history, orchestration_id, runtime_digest=None):
         "outcome_status": dict(sorted(statuses.items())), "repairs": repairs,
         "no_progress_events": no_progress, "astra_runs": astra,
         "qa": {"passed": passed, "failed": failed, "pending": pending,
-               "attention_required": failed > 0 or pending > 0},
+               "attention_required": failed > 0 or pending > 0,
+               # S37-R5a: reasons appear only when a pair was not accepted; every other
+               # report keeps its earlier qa shape byte for byte.
+               **({"not_accepted_reasons": dict(sorted(rejected_reasons.items())),
+                   "lines": [run_id + ': ' + QA_REASON_TEXT[reason]
+                             for run_id, reasons in sorted(rejected_reasons.items()) for reason in reasons]}
+                  if rejected_reasons else {})},
         "run_duration_ms": {"total": sum(durations), "minimum": min(durations) if durations else None,
                             "maximum": max(durations) if durations else None},
         "usage": {"host_run_totals": totals, "unknown_runs": unknown,
