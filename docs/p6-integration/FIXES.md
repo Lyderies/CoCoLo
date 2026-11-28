@@ -1,0 +1,54 @@
+# P6 run-ahead integration: fixes of the full-run failures
+
+Worktree ~/Code/temp/cocolo-p6int, branch int/p6-runahead, from 33cf72bf (classification: RESULT.md). NOT a release,
+not merged into version/0.4.0; no push, install, VERSION bump or digest refresh. Each failure was reproduced natively on
+33cf72bf first (module runs: `scripts/parallel_tests.py --module ...`, COCOLO_SKIP_REAL_PODMAN=1, TMPDIR=/private/tmp/p6fix,
+PY=~/Code/temp/cocolo-tfvenv/bin/python). No existing assertion changed. Two true conflicts are left for a decision
+(CONFLICTS.md C4, C5).
+
+## Group A: S38's own (decisions 344, 661, 666) - commit 8e94e9cd
+
+| Failure | Cause | Fix | Red -> green |
+|---|---|---|---|
+| test_s38_usage_recovery_live#0 (S38-1, S38-5) "service did not become ready" | Not timing. The host's resend thread called the CLI client functions, which enroll under the process-wide "client" owner. In the same process another caller (the harness CLI polling learning-run-status) enrolled again under "client" for [c.sock, run.sock], replacing the resend's enrollment, so its result read on p.sock went out unenrolled: `service_refused_enrollment`, ~600 retries, no replacement handle. service_transport's own rule: a host that calls another service enrolls under its own owner. | `client_runtime.thread_enrollment(owner)`: inside it, `enroll_clients` on that thread installs under that owner and its provider answers only on that thread; other threads' providers answer nothing there. `RunDriver._usage_enrolled` wraps every usage-resend helper call (`_send_usage`, `_usage_reset`, the cancel's `run_control_client`) with a per-thread owner. New unit test `HostThreadEnrollmentTests` (no threads, thread-local only). | live test red on 33cf72bf (traced: EF service_refused_enrollment on p.sock) -> green (2 tests); new unit test red (no thread_enrollment) -> green |
+| test_lost_run_settlement#0 `RunDriver has no _usage_executor` | The test builds a driver with `__new__` (no `__init__`); S38's `settle_on_exit`/`close` shut `_usage_executor` unconditionally. | Class default `_usage_executor = None` (the `_removal_pool` pattern); shut it only when started. | red -> green |
+| test_lifetime_cap_guard (S15-O0C-GUARD) `_load_usage`, `_queue_usage`, `_queue_usage_cutoff` not listed | A real lifetime cap: nothing ever removed a usage recovery, so after MAX_RUNS (16) episodes (persisted in usage-recovery.json, so across restarts) every later wait was refused and every cut-off run dropped. | `RunDriver._room_for_usage`: at the bound, a finished recovery (resent and no longer running here, failed or cancelled, no send in flight) is forgotten, first listed first; live ones (waiting, cut off, resending, or a resent run still here, whose one-resend budget must hold) fill it and each ends by resend, failure or cancel. lifetime_caps.json: `project_driver.py::_room_for_usage` (count, ends + past-the-bound test) and `::_load_usage` (validation of the host's own journal). New tests `UsageBoundTests.test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones`, `test_S38_usage_cutoffs_past_the_bound_take_a_finished_recoverys_place_and_never_exceed_it`. | guard red -> green; both new tests red on 33cf72bf code (history_service_unavailable, KeyError) -> green |
+| test_s17c_installed_catalogue (PP-2.1, PP-4.1, PP-5.1) transcript gains usage_exhausted | S38 added `usage_exhausted` to `contracts.EXECUTION_STATES`, which the child prompt's contract guidance lists (as it lists the host-only `timed_out`). | Pinned fixture tests/fixtures/s17c-read-only-transcripts.json: the two `execution_states` lists gain `"usage_exhausted"` additively (old -> new in docs/requirements/s38/assertions.md). Nothing else in either transcript differs. | red (claude, codex) -> green |
+| test_bridge#5 `usage_exhausted`: 'result' != 'invalid_result' | TRUE CONFLICT: the bridge test requires every child-schema-valid execution state except `timed_out` to commit as `result`; S38-2/S38-4 (`UsageAuthorityTests`) require a child-reported `usage_exhausted` to be `invalid_result`. | Not changed: CONFLICTS.md C4, with the proposed assertion change. | still red (expected) |
+
+## Group B: S36f's own (decisions 601, 612) - commit f8216da3
+
+| Failure | Cause | Fix | Red -> green |
+|---|---|---|---|
+| test_health_monitor: FileExistsError on client-runtimes, then the 600 s hang | Not a race: S36F-WIRE-AUTH's collector start (`_start_goal_delivery`, before it reports ready) writes each active project's goal key into `<state>/client-runtimes/`, so the folder exists when the status harness's setUp plays the project host and makes it. The hang: `StatusTests.setUp` registered `harness.doCleanups` only AFTER `harness.setUp()`, so the failed setUp left six non-daemon collector threads running and the unit process never exited (600 s unit timeout). | test_health_monitor.py `StatusTests.setUp`: cleanup registered before the harness setUp (fixture order only). Checked with the folder fix reverted: 6 errors in 1.1 s, no thread left. | 600 s hang -> 6 tests green |
+| test_cli_status_client_boundary (12 tests in setUp) | Same folder: the fixture's `hint.parent.mkdir(mode=0o700)` assumed only the project host makes it. | setUp only: `mkdir(mode=0o700, exist_ok=True)`, as service_host makes it (then owner/mode checks). Old -> new in docs/requirements/s36f/assertions.md. No check reads the folder's absence. | red -> green |
+| test_account_claim_jobs#1 "deferred owner used SQL JSON parsing" | S36F-LINEAGE's `_backfill_goal_lineage_locked` ran a `json_extract` lookup on every append, the account claim owner's appends too (admission_decision, dispatch_intent). | The JSON lookup runs only when the project has a goal_evidence copy (one plain indexed probe first, records_type_project). S36F-LINEAGE unchanged (its tests green). Residual for the primary: in a project WITH goal evidence, claim appends still do one indexed JSON lookup each. | red -> green |
+
+## Group C: carried from older bases - commit 1bf0d743
+
+| Failure | Cause | Fix | Red -> green |
+|---|---|---|---|
+| test_health_ledger_fix#0 (S9-HM4-4) client_check.py:210, runner.py:766, runner.py:862 | Loaders added after fix/s32-json-depth that name only ValueError: client_check.py from S33g round 2 (bc94a6f5), runner.py from S36e (3e08a6c4, 268b1f3a). | Each handler also catches RecursionError, the way fix/s32-json-depth (b8bf7ec7) fixed the ten runner loaders. | red -> green |
+| test_service_ownership_audit KeyError 'boundary_conformant' | S32 (c64317c4, in base a74238da) took the audited runtime to 265 modules, past the audit's MAX_MODULES 256; `check --full --compact` answered `audit_source_limit`. | scripts/audit_service_ownership.py MAX_MODULES 256 -> 512 (finite; byte 6.75/8 MiB, AST, call, report budgets unchanged; the 2026-11-21 MAX_CALLS precedent). Note: the report's `boundary_conformant` is False, as the audit reports for the whole tree; the test checks only that the exit code follows it. | red -> green |
+| test_git_plumbing `test_every_call_disables_repository_helpers` | TRUE CONFLICT: S32's runner (c64317c4) runs porcelain git (`worktree list`, `status`, `log`, `diff`, raw `rev-parse`) without git_plumbing's hardening for its change view; the test allows only read-only plumbing {rev-parse, ls-tree, cat-file, config}. | Not changed: CONFLICTS.md C5, with two options. | still red (expected) |
+
+## Left alone (brief)
+
+- codex:tests.test_runtime_release: the known VERSION/digest batch step.
+- root:test_identifiers_parity: fails on the base too (this machine's provisioned private denylist).
+- Load-flake list: codex:tests.test_hold_lifecycle (C3 container stop under full-run load; passed alone with real
+  podman), and the budget overruns that passed alone (test_orch_16_goal, test_s36b_goal_records, test_collector_exit).
+  test_s36b_goal_records went 32.9 s / 30 once again in a 28-unit related run here and 36 s wall / in budget alone.
+
+## Runs (all native, named modules; nothing else ran)
+
+- Group A related: test_project_driver + test_bridge (38 units, 277 tests, 73 s; only test_bridge#5 = C4); 20
+  enrollment/driver/S38 modules (26 units, 504 tests, 58 s, all green).
+- Group B related: 23 modules (account claim, health, goal, learning_store, status, host commands; 28 units, 693
+  tests, 56 s; green, one load budget overrun rerun alone green).
+- Group C related: 23 codex modules (core_api, s32, s33g, s36e, audit, ledger fix) + root:test_s33g_setup (25 units,
+  517 tests, 35 s, green).
+- Final on 1bf0d743: every fixed module + test_git_plumbing + root:test_generate_test_metadata (16 units, 223 tests,
+  33 s): only test_git_plumbing (C5) fails; metadata_errors [], requirement_failures [].
+- scripts/test-requirements.json regenerated twice, byte-identical, equal to the committed file; `ruff check .` clean.
+- Full suite NOT run (the primary schedules it).
