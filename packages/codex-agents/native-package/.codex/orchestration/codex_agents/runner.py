@@ -397,6 +397,8 @@ class Runner:
             return None
         try:
             result = getattr(self.lifetime, method)(*args)
+            if method == 'handoff' and not result:
+                raise RuntimeOrchestrationError('handoff_not_committed')
         except (RuntimeOrchestrationError, OSError) as error:
             self._lifetime_retry_call = (method, args)
             self._lifetime_failures += 1
@@ -1384,8 +1386,6 @@ class Runner:
 
     def evaluate(self, force=False):
         """Check the triggers; runs the hand-off and the next start when due. Returns False when the runner must end."""
-        if self._pending_handoff is not None:
-            return True
         pd = self.state_dir / "PHASE_DONE"
         if pd.exists():
             self.phase_done = True
@@ -1395,6 +1395,8 @@ class Runner:
             return self.codex_blocked(blk)
         manual = (self.state_dir / "HANDOFF_NOW").exists()
         t = "manual" if manual else self.automatic_trigger()
+        if self._pending_handoff is not None:
+            return True
         if t is None:
             return True
         if self.paused():             # paused is fully quiet: a manual hand-off waits too (HANDOFF_NOW stays)
@@ -1578,6 +1580,8 @@ class Runner:
     def loop(self):
         pol = self.policy
         while not self.stopping():
+            if self._pending_handoff is not None and not self.evaluate():
+                break
             if self.lifetime is not None and self._lifetime_failures:
                 method, args = self._lifetime_retry_call
                 recovered = self._lifetime_call(method, *args)
