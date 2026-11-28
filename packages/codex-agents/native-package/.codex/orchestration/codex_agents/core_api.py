@@ -1941,7 +1941,9 @@ class CoreService:
                            for c in tree.get("commits", [])[:200] if isinstance(c, dict)]
                 trees.append({"name": _clip(tree.get("name"), 200), "branch": _clip(tree.get("branch"), 200),
                               "files": files, "commits": commits})
-            return {"worktrees": trees}
+            # Decision 676: the runner's plain note that contents are shown without git filters.
+            note = _plain(data.get("note"), 200)
+            return {"worktrees": trees, **({"note": note} if note else {})}
 
         @reading("changes.diff")
         def changes_diff(session, params, deadline):

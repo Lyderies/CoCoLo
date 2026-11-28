@@ -150,3 +150,58 @@ test_orch_16_goal, test_s36b_goal_records, test_collector_exit. Timings: /privat
 - Runs: test_s32_runner_git, test_git_plumbing, the S32 runner modules, core_api terminal/round4-6/reads,
   hardened_git, orch_16_goal, s36e_goal_runner, root metadata (20 units, 352 tests, 52 s): only test_git_plumbing
   fails, on the pending decision-669 allow-list edit alone. Requirements twice identical; ruff clean.
+
+## Round 4 (decision 676; Codex confirm reviews/040-p6-integration/RESULT-confirm2.md NOT-READY): C5 option (b)
+
+- HIGH: a check followed by a porcelain read is a race (an include written in between defines filter.late.clean and
+  info/attributes activates it). Fix: runner_core_records' change view no longer runs porcelain status, diff or log.
+  Helper-free plumbing only, each call through runner_proc.git (trusted executable, GIT_OPTIONS, the built
+  environment, the -c overrides): worktrees from `rev-parse --git-common-dir` + `<common>/worktrees/*/gitdir` (the
+  folder is read; `worktree list` is not run); `ls-tree -r -z --full-tree HEAD`; `ls-files -s -z`;
+  `ls-files -z --others --exclude-standard --directory --no-empty-directory`; `cat-file blob`; `rev-list -n N
+  --format=%h%x09%s HEAD`; `rev-parse --show-object-format/--abbrev-ref`. Working files are compared by stat
+  (cache) and hashed in Python as git blobs without filters (the result of `hash-object --no-filters`, with no extra
+  process; hash-object is not run). Staged/unstaged/untracked codes (porcelain's XY rule, staged first; U for
+  conflicts; submodules ignored) and the diff text (git's layout: diff --git/index/new/deleted/mode lines, context 3,
+  default function line, "\ No newline at end of file", "Binary files ... differ") are computed in Python
+  (difflib). changes.json gains `"note": "Contents are shown without git filters."`, passed on by core_api
+  changes.list; the shape is otherwise S32's. The decision-674 raw-byte preflight is KEPT (fail closed on
+  unoverridable names, now on the plumbing reads), but no longer carries the security of the view.
+- New bounds, listed in lifetime_caps.json (bytes): `_working` hashes at most HASH_BUDGET_BYTES (256 MiB) per update,
+  past it the view says "CoCoLo is still reading this repository's files; changes are shown on a later update" and
+  the next update goes on from the stat cache; `_diff` reads at most DIFF_MAX * 4 bytes of each side, a larger file
+  is listed without diff text (S32 showed the first 60 KB of its diff).
+- Known differences from S32 (no filters): a file whose only difference is a clean filter or eol conversion shows as
+  modified; the index line abbreviates to 7 hex digits (git may print more in very large repositories); rename
+  pairs are listed as delete + add; diff hunks can differ from git's algorithm on complex edits.
+- Red first on a82861f4: tests.test_s32_runner_git `test_a_filter_defined_after_every_check_still_never_runs` (the
+  late process filter ran: ['late-process']); tests.test_core_api_terminal `test_decision_676_the_no_filter_note_is_passed_on`
+  (no note). Green after. New guards green on both: `RunnerChangeViewEquivalenceTests`
+  (`test_the_plumbing_change_view_equals_s32s_for_staged_unstaged_untracked_diff_and_log`: a fixture with staged,
+  unstaged, both, deleted, staged delete, added, untracked file and folder, ignored, no-eol, binary, two commits;
+  the view and every diff text equal S32's porcelain output exactly; `test_linked_worktrees_are_listed_as_s32_listed_them`),
+  `test_hashing_past_its_budget_says_so_and_a_later_update_completes_the_view`,
+  `test_a_file_past_the_diff_read_bound_is_listed_without_diff_text`. Every earlier hostile test stays green.
+
+### Existing-assertion edits needed (owner question 670; NOT made)
+
+1. packages/codex-agents/tests/test_git_plumbing.py `RepositoryLayoutTests.test_every_call_disables_repository_helpers`:
+   before `special = ("hardened_git.py", "write_merge.py")` add
+   `runner = ("runner.py", "runner_core_records.py", "runner_records.py", "runner_proc.py")`, use
+   `source = "".join(path.read_text() for path in modules if path.name not in special + runner)`, and add
+   `runner_calls = re.findall(pattern, "".join((modules[0].parent / name).read_text() for name in runner))`,
+   `self.assertTrue(runner_calls)`,
+   `self.assertLessEqual(set(runner_calls), {"rev-parse", "ls-tree", "cat-file", "config", "ls-files", "hash-object", "rev-list"})`
+   (the decided set; today's calls are {rev-parse, ls-tree, cat-file, config, ls-files, rev-list}). Note: the scan's
+   regex `_git\(` does not see `self._git_raw(` calls (the ls-tree/ls-files/cat-file reads); their hardening is
+   pinned by tests.test_s32_runner_git instead. Today the test fails only with {rev-list} beyond the four.
+2. packages/codex-agents/tests/test_s32_runner_git.py
+   `test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment` (added by this fix step,
+   decision 669): old `{'rev-parse', 'worktree', 'status', 'log', 'diff'}` -> new
+   `{'rev-parse', 'ls-tree', 'ls-files', 'cat-file', 'rev-list'}` (the porcelain reads are gone by decision 676).
+   Its executable/options/environment checks are unchanged and pass.
+
+- Runs: test_s32_runner_git, test_git_plumbing, the S32 runner modules, core_api terminal/round3-6/reads/transport/
+  events/hardening/talk_control/goal, root test_e2e_core_api, hardened_git, lifetime_cap_guard, orch_16_goal,
+  s36e_goal_runner, root metadata (28 units, 553 tests, 50 s): the only failures are the two pending edits above.
+  Requirements twice identical; ruff clean.

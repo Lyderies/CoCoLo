@@ -393,7 +393,7 @@ _DRIVER_OFF = {
     b"diff": ("textconv=", "command=", "cachetextconv=false"),
     b"merge": ("driver=",),
 }
-_DRIVER_SUBCOMMANDS = frozenset({"status", "diff", "log"})
+_DRIVER_SUBCOMMANDS = frozenset({"status", "diff", "log", "ls-files", "ls-tree", "cat-file", "rev-list"})
 _CONFIG_MAX = 1 << 20
 UNSAFE_REASON = "CoCoLo cannot show changes for this repository safely"
 
