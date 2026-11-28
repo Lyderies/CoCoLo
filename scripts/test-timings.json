@@ -3431,5 +3431,6 @@
  "codex:tests.test_goal_ledger": 0.62,
  "codex:tests.test_s36a_pending": 0.44,
  "codex:tests.test_s36b_goal_records": 25.0,
- "codex:tests.test_s33c_core_reads": 1.0
+ "codex:tests.test_s33c_core_reads": 1.0,
+ "root:test_s33e_wizard": 0.1
 }

@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s33e/STATUS.md",
+ "requirements": [
+  {
+   "id": "TERM-10",
+   "statement": "Install gates close without complete evidence and show plain reasons; authoritative gates are rechecked by the reviewed wizard adapter."
+  },
+  {
+   "id": "TERM-11",
+   "statement": "The terminal updates and sets up projects only through the existing setup wizard."
+  },
+  {
+   "id": "TERM-12",
+   "statement": "The passphrase stays at the real prompt; the wizard inherits terminal descriptors with no capture or secret transfer."
+  },
+  {
+   "id": "TERM-14",
+   "statement": "Reviewed install is limited to the control project, reviewed builds and an owner-reviewed and allowed install script."
+  },
+  {
+   "id": "S33E-CLEANUP",
+   "statement": "Private verified launch copies are removed after use and abandoned leased copies on next launch, preserving active launches and unrelated files."
+  }
+ ]
+}

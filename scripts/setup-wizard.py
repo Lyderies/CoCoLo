@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))
 
-from setup_wizard import effects, flow, steps, terminal  # noqa: E402
+from setup_wizard import effects, flow, steps, terminal, terminal_actions  # noqa: E402
 
 
 def _bool(value: str) -> bool:
@@ -292,7 +292,7 @@ def tty_read(count: int, timeout):
             pass
 
 
-def main(argv: list[str]) -> int:
+def _wizard_main(argv: list[str]) -> int:
     answered = hidden(argv)
     if answered is not None:
         return answered
@@ -352,6 +352,10 @@ def main(argv: list[str]) -> int:
     finally:
         wizard.cleanup()
     return code
+
+
+def main(argv: list[str], *, reviewed=None) -> int:
+    return terminal_actions.dispatch(argv, wizard=_wizard_main, reviewed=reviewed)
 
 
 if __name__ == "__main__":

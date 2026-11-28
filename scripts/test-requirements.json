@@ -7301,6 +7301,17 @@
   "source": "tests/requirements/s32.json#S32-RECORDS",
   "statement": "Bounded runner records support legacy upgrade, atomic backup, checked restore and retention."
  },
+ "S33E-CLEANUP": {
+  "checks": [
+   "root:test_s33e_wizard.EntryBoundaryTests.test_package_entry_propagates_supervised_terminal_exit",
+   "root:test_s33e_wizard.LaunchCleanupTests.test_native_windows_can_share_lease_and_launcher_pins_wizard",
+   "root:test_s33e_wizard.LaunchCleanupTests.test_new_launcher_modules_have_no_import_time_file_io",
+   "root:test_s33e_wizard.LaunchCleanupTests.test_next_start_removes_abandoned_but_keeps_active_unrelated_and_links",
+   "root:test_s33e_wizard.LaunchCleanupTests.test_verified_copy_supervisor_cleans_on_exit_and_failure"
+  ],
+  "source": "tests/requirements/s33e.json#S33E-CLEANUP",
+  "statement": "Private verified launch copies are removed after use and abandoned leased copies on next launch, preserving active launches and unrelated files."
+ },
  "S34-1": {
   "checks": [
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_running_launch_counts_up_to_now_and_the_window_clips_old_time",
@@ -7856,10 +7867,50 @@
   "source": "tests/requirements/s32.json#SW-4",
   "statement": "Automatic replay-safe session and capacity rollover with no owner steps; children continue."
  },
+ "TERM-10": {
+  "checks": [
+   "root:test_s33e_wizard.EntryBoundaryTests.test_trusted_reviewed_adapter_runs_only_after_recheck_at_real_tty",
+   "root:test_s33e_wizard.TerminalActionsTests.test_reviewed_hook_rechecks_control_build_and_owner_allowance",
+   "root:test_s33e_wizard.TerminalActionsTests.test_reviewed_install_refuses_missing_trusted_integration"
+  ],
+  "source": "tests/requirements/s33e.json#TERM-10",
+  "statement": "Install gates close without complete evidence and show plain reasons; authoritative gates are rechecked by the reviewed wizard adapter."
+ },
+ "TERM-11": {
+  "checks": [
+   "root:test_s33e_wizard.EntryBoundaryTests.test_package_entry_propagates_supervised_terminal_exit",
+   "root:test_s33e_wizard.EntryBoundaryTests.test_real_entry_reaches_existing_wizard_with_update_and_setup",
+   "root:test_s33e_wizard.LaunchCleanupTests.test_native_windows_can_share_lease_and_launcher_pins_wizard",
+   "root:test_s33e_wizard.TerminalActionsTests.test_update_and_setup_stay_in_wizard"
+  ],
+  "source": "tests/requirements/s33e.json#TERM-11",
+  "statement": "The terminal updates and sets up projects only through the existing setup wizard."
+ },
+ "TERM-12": {
+  "checks": [
+   "root:test_s33e_wizard.EntryBoundaryTests.test_installer_failure_never_claims_nothing_was_installed",
+   "root:test_s33e_wizard.EntryBoundaryTests.test_real_entry_reaches_existing_wizard_with_update_and_setup",
+   "root:test_s33e_wizard.EntryBoundaryTests.test_trusted_reviewed_adapter_runs_only_after_recheck_at_real_tty",
+   "root:test_s33e_wizard.TerminalActionsTests.test_reviewed_hook_rechecks_control_build_and_owner_allowance",
+   "root:test_s33e_wizard.TerminalActionsTests.test_update_and_setup_stay_in_wizard"
+  ],
+  "source": "tests/requirements/s33e.json#TERM-12",
+  "statement": "The passphrase stays at the real prompt; the wizard inherits terminal descriptors with no capture or secret transfer."
+ },
  "TERM-13": {
   "checks": [],
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Authority tiers are enforced in the core, not the client."
+ },
+ "TERM-14": {
+  "checks": [
+   "root:test_s33e_wizard.EntryBoundaryTests.test_installer_failure_never_claims_nothing_was_installed",
+   "root:test_s33e_wizard.EntryBoundaryTests.test_trusted_reviewed_adapter_runs_only_after_recheck_at_real_tty",
+   "root:test_s33e_wizard.TerminalActionsTests.test_reviewed_hook_rechecks_control_build_and_owner_allowance",
+   "root:test_s33e_wizard.TerminalActionsTests.test_reviewed_install_refuses_missing_trusted_integration"
+  ],
+  "source": "tests/requirements/s33e.json#TERM-14",
+  "statement": "Reviewed install is limited to the control project, reviewed builds and an owner-reviewed and allowed install script."
  },
  "TERM-17": {
   "checks": [],
