@@ -7399,6 +7399,15 @@
   "source": "tests/requirements/s29a.json#S29a-8",
   "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
  },
+ "S32-GIT-HARDENED": {
+  "checks": [
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_branch_and_git_dir_reads_run_none_of_the_repositorys_helpers",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_change_view_runs_none_of_the_repositorys_helpers"
+  ],
+  "source": "tests/requirements/s32.json#S32-GIT-HARDENED",
+  "statement": "Every runner git call (its change view: worktrees, status, log, diff; its git-dir and branch reads) runs git_plumbing's trusted executable with GIT_OPTIONS and GIT_ENVIRONMENT, so a repository's own helpers (fsmonitor, pager, hooks, external diff, textconv, filters) never run when the runner reads its changes (decision 669)."
+ },
  "S32-R2-E2E": {
   "checks": [
    "codex:tests.test_s32_round2.Corrections.test_installed_row_accepts_exact_named_pass_only",

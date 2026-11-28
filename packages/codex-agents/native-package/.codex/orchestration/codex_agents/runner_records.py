@@ -167,7 +167,7 @@ class Records:
         """Best-effort branch and HEAD; never raises."""
         def git(*a):
             try:
-                r = orch_proc.run(["git", *a], cwd=cwd, timeout=5, limit=4096)
+                r = orch_proc.git(cwd, *a, timeout=5, limit=4096)  # decision 669: hardened
             except (OSError, ValueError):
                 return None
             return r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else None

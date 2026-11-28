@@ -114,7 +114,7 @@ class CoreRecords:
         more); None when git fails or times out. Git runs under orch_proc: its whole process group is ended at the
         timeout and on every exit path, so a helper holding the pipe cannot outlive it."""
         try:
-            r = orch_proc.run(["git", *args], cwd=cwd, timeout=GIT_TIMEOUT, limit=limit)
+            r = orch_proc.git(cwd, *args, timeout=GIT_TIMEOUT, limit=limit)  # decision 669: hardened
         except (OSError, ValueError):
             return None
         if r.timed_out or (r.returncode != 0 and not r.cut):

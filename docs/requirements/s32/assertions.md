@@ -39,3 +39,20 @@ cover S32-R4-1 and S32-R4-2. Before the baseline red run, new-fixture setup was
 corrected to create its PHASE_DONE directory and generate exactly 320/630 bytes;
 no assertion was edited. The original core assertions and R3 in-process harness
 remain unchanged. Socket-specific cases remain deferred, never counted as passes.
+
+## Decision 669 (primary; P6 integration fix step, resolves docs/p6-integration/CONFLICTS.md C5 option (a))
+
+- Product: every runner git call (runner_core_records `_git` for `_worktrees`/`_files`/`sync_changes`,
+  runner `_git_dir`, runner_records `snapshot_git`) goes through `runner_proc.git`: git_plumbing's trusted
+  executable, GIT_OPTIONS and GIT_ENVIRONMENT, plus attributes from the empty tree, no system/global attributes,
+  `diff.external=`, `--no-ext-diff --no-textconv` on diff, no signature check, no submodule recursion. S32's change
+  view (worktrees, status, log, diff) is kept.
+- New test module (additive) tests/test_s32_runner_git.py, requirement S32-GIT-HARDENED (tests/requirements/s32.json):
+  a real repository with a hostile core.fsmonitor, core.pager, diff.external, textconv, clean filter, gpg.program and
+  hooks. Red on the old code: the change view ran `clean`, `external`, `fsmonitor` and the `post-index-change` hook
+  (its diff came back empty) and the calls ran bare `git`; green after (nothing runs, the view is complete).
+- NOT APPLIED: the decided assertion change in packages/codex-agents/tests/test_git_plumbing.py
+  `RepositoryLayoutTests.test_every_call_disables_repository_helpers` (runner modules as a confined exception with
+  their own allow-list {rev-parse, worktree, status, log, diff}). The builder's permission check refused editing an
+  existing assertion on an agent's decision; it needs the owner's approval or the primary's own edit. Until then the
+  test stays red with {worktree, status, log, diff} beyond the four commands.

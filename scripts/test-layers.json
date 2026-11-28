@@ -596,5 +596,6 @@
  "codex:tests.test_review_binding": "component",
  "root:test_s33e_wizard": "unit",
  "codex:tests.test_s38_usage_recovery": "unit",
- "codex:tests.test_s38_usage_recovery_live": "scenario"
+ "codex:tests.test_s38_usage_recovery_live": "scenario",
+ "codex:tests.test_s32_runner_git": "scenario"
 }

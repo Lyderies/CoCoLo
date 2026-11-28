@@ -14,6 +14,7 @@ Each child is the leader of a new session, so its process group id is its pid. P
 import ctypes
 import ctypes.util
 import os
+from pathlib import Path
 import select
 import signal
 import subprocess
@@ -361,3 +362,31 @@ def run(argv, cwd=None, env=None, timeout=10.0, limit=1 << 20, stderr=False):
                 pass
     rc = None if (timed_out or not g.released) else g.returncode
     return Result(rc, bytes(out[:limit]), bytes(err), timed_out, cut)
+
+
+# Decision 669 (S32-GIT-HARDENED): the runner's git calls (its change view, git-dir and branch reads) run the trusted
+# git with git_plumbing's GIT_OPTIONS and GIT_ENVIRONMENT, so the repository's own helpers never run: no fsmonitor,
+# pager, hooks or credential helper (GIT_OPTIONS), no system or global configuration (GIT_ENVIRONMENT), and for the
+# porcelain reads no external diff, textconv, diff or merge driver, clean filter or signature check: attributes come
+# from an empty tree (GIT_ATTR_SOURCE, so no in-tree .gitattributes names a driver), none from system or global files.
+_EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+RUNNER_GIT_OPTIONS = (
+    "-c", "core.attributesFile=/dev/null",
+    "-c", "diff.external=",
+    "-c", "log.showSignature=false",
+    "-c", "submodule.recurse=false",
+    "-c", "status.submoduleSummary=false",
+)
+_RUNNER_GIT_ARGUMENTS = {"diff": ("--no-ext-diff", "--no-textconv")}
+
+
+def git(cwd, subcommand, *args, timeout=10.0, limit=1 << 20, stderr=False):
+    """`run` for one git read in `cwd`; raises OSError when no trusted git exists."""
+    from .git_plumbing import GIT_ENVIRONMENT, GIT_OPTIONS, git_executable
+    executable = git_executable((Path(cwd),))
+    if executable is None:
+        raise OSError("no trusted git")
+    environment = {**GIT_ENVIRONMENT, "GIT_ATTR_NOSYSTEM": "1", "GIT_ATTR_SOURCE": _EMPTY_TREE}
+    return run([executable, *GIT_OPTIONS, *RUNNER_GIT_OPTIONS, "-C", str(cwd), subcommand,
+                *_RUNNER_GIT_ARGUMENTS.get(subcommand, ()), *args],
+               cwd=cwd, env=environment, timeout=timeout, limit=limit, stderr=stderr)

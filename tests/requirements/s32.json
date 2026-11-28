@@ -80,6 +80,11 @@
    "id": "S32-RECORDS",
    "statement": "Bounded runner records support legacy upgrade, atomic backup, checked restore and retention.",
    "checks": []
+  },
+  {
+   "id": "S32-GIT-HARDENED",
+   "statement": "Every runner git call (its change view: worktrees, status, log, diff; its git-dir and branch reads) runs git_plumbing's trusted executable with GIT_OPTIONS and GIT_ENVIRONMENT, so a repository's own helpers (fsmonitor, pager, hooks, external diff, textconv, filters) never run when the runner reads its changes (decision 669).",
+   "checks": []
   }
  ]
 }
