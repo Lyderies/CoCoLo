@@ -5298,6 +5298,10 @@ class LearningLedger:
             return {"state": "rejected"}
         if checked["record_type"] not in self.GOAL_RECORD_TYPES:
             return {"state": "rejected"}
+        if checked["record_type"] == "goal_decision" and checked["answered_by"] != "owner":
+            # S36F-WIRE-AUTH: the runner records owner answers only (GoalStore.answer is owner-gated); nothing else
+            # may stand in the ledger as a goal decision.
+            return {"state": "rejected"}
         try:
             result = self.append(project_id, checked, producer="lifecycle", now_ms=now_ms)
         except LedgerError as error:
@@ -14274,6 +14278,10 @@ class CollectorServer:
             from .service_enrollment import issue_collector_owner
             from .collector_paths import CollectorPaths
             self._owner_verifier = issue_collector_owner(CollectorPaths(self.state.root))
+        # S36F-WIRE-AUTH: the goal runner's delivery credential; without it ingest_goal refuses every request.
+        self._goal_verifier = None
+        with contextlib.suppress(Exception):
+            self._goal_verifier = self._start_goal_delivery()
         # RS-E E2a-9: unknown projects are marked due before this collector reports ready (nothing starts here),
         # for at most WAKE_STARTUP_SECONDS; the wake thread finishes the rest at once.
         try:
@@ -14372,6 +14380,38 @@ class CollectorServer:
                 continue
             full, draining = False, outcome == "more"
             wait = SWEEP_BATCH_GAP_SECONDS if draining else min(SWEEP_IDLE_CHECK_SECONDS, due - time.monotonic())
+
+    def _start_goal_delivery(self):
+        """S36F-WIRE-AUTH: at the collector's start, a fresh goal delivery key per active project and the verifier
+        that knows them (service_enrollment, the wake key pattern). A project registered later gets its key at
+        `register`. Returns the verifier."""
+        from .service_enrollment import EnrollmentError, issue_collector_goal_verifier, issue_goal_capability
+        from .collector_paths import CollectorPaths
+        paths = CollectorPaths(self.state.root)
+        verifier = issue_collector_goal_verifier(paths)
+        for project_id, root in self.ledger.active_project_roots():
+            with contextlib.suppress(EnrollmentError):
+                issue_goal_capability(paths, Path(root), project_id)  # a project whose folder is gone cannot deliver
+        return verifier
+
+    def _goal_runner_project(self, request: dict[str, Any]) -> str | None:
+        """S36F-WIRE-AUTH: the project id bound to a valid goal delivery preamble for exactly this request (op,
+        project_root, record) whose subject is the request's root, or None. Only a goal key verifies it: a host,
+        account, owner or wake key, a preamble without its proof (a reader of the key that cannot write the state
+        root, as a sandboxed child) and a replay all fail the same way."""
+        verifier = getattr(self, "_goal_verifier", None)
+        line = request.get("runner")
+        if verifier is None or type(line) is not str or type(request.get("project_root")) is not str:
+            return None
+        try:
+            enrolled = verifier.verify(line.encode("ascii"))
+            message = canonical_json({name: request[name] for name in ("op", "project_root", "record")})
+        except Exception:
+            return None
+        if (enrolled.role != "project" or not enrolled.project_bound or enrolled.subject != request["project_root"]
+                or not hmac.compare_digest(enrolled.request_digest, hashlib.sha256(message).hexdigest())):
+            return None
+        return enrolled.bound_project
 
     def _owner_request(self, request: dict[str, Any], fields: tuple[str, ...]) -> bool:
         """E2a-3/11 (review round 1): whether the request carries the owner's proof for exactly these fields, its
@@ -14675,17 +14715,17 @@ class CollectorServer:
                     raise
                 return {"ok": True, **result}
             if request.get("op") == "ingest_goal" and set(request) == {
-                "protocol", "op", "project_root", "record",
+                "protocol", "op", "project_root", "record", "runner",
             }:
-                # S36F-WIRE (GL-20): the goal runner's outbox drain, one record per request. The same trust as
-                # event ingestion: the same-runtime gate above, then the caller's registered, active project
-                # (project_for_root never registers); the record type is limited to the three goal types and the
-                # producer is fixed here ("lifecycle"), never chosen by the caller. ingest_goal_record bounds the
-                # record (GOAL_RECORD_MAX_BYTES), validates it closed and stores a record_id once. The record's own
-                # outcome is `state` (stored, duplicate, summary, rejected); a refusal that may pass is ok: false.
-                if type(request["project_root"]) is not str:
+                # S36F-WIRE (GL-20): the goal runner's outbox drain, one record per request, after the same-runtime
+                # gate above. S36F-WIRE-AUTH (round 3): the runner's goal delivery preamble is checked FIRST, before
+                # anything is looked up; the project is the one its key was issued for (the verifier's, never the
+                # request's), and a request naming another root is refused. Every failure is the same refusal.
+                # ingest_goal_record then fixes the producer ("lifecycle"), bounds and validates the record, takes
+                # only owner answers, and stores a record_id once; the record's own outcome is `state`.
+                project_id = self._goal_runner_project(request)
+                if project_id is None or self.ledger.project_for_root(Path(request["project_root"])) != project_id:
                     return {"ok": False, "code": "operation_rejected"}
-                project_id = self.ledger.project_for_root(Path(request["project_root"]))
                 receipt = self.ledger.ingest_goal_record(project_id, request["record"])
                 return {"ok": True, "state": receipt["state"]}
             if request.get("op") == "issue_result_repair" and set(request) == {
@@ -14714,6 +14754,11 @@ class CollectorServer:
                     from .collector_paths import CollectorPaths
                     # UPDFIX-5 (L1.2): a valid key is kept, so registering again changes no file.
                     keep_wake_capability(CollectorPaths(self.state.root), Path(request["project_root"]), project_id)
+                with contextlib.suppress(Exception):
+                    from .service_enrollment import keep_goal_capability
+                    from .collector_paths import CollectorPaths
+                    # S36F-WIRE-AUTH: the project's goal delivery key (kept when valid, like the wake key).
+                    keep_goal_capability(CollectorPaths(self.state.root), Path(request["project_root"]), project_id)
                 return {"ok": True, "project_id": project_id}
             if request.get("op") == "launch_status" and set(request) == {"protocol", "op", "project_root", "owner"}:
                 # RS-E E2a-11: whether setup's launch record exists for this registered root (read only). Review

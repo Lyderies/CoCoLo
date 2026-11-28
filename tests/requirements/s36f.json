@@ -43,6 +43,10 @@
   {
    "id": "S36F-UNTRUSTED",
    "statement": "Goal record free text (goal summary, evidence ref, decision effect) is explicitly labelled untrusted: the runner's copies and every record the collector stores carry trust = untrusted, and any other trust value is refused."
+  },
+  {
+   "id": "S36F-WIRE-AUTH",
+   "statement": "ingest_goal acts only for the project whose goal delivery key (issued by the collector per active project, verified in memory, with a proof written in the collector's owner-only goal proof folder) signed exactly this request; the project is derived from that key and a request naming another root is refused; no other credential (host, account, owner, wake), a key reader without a proof, an unsigned request or a replay is accepted; a goal_decision is stored only as an owner answer."
   }
  ]
 }

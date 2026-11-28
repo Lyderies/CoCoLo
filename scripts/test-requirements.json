@@ -7805,6 +7805,15 @@
   "source": "tests/requirements/s36f.json#S36F-WIRE",
   "statement": "The collector accepts goal ledger records from the goal runner through the mutating op ingest_goal (same-runtime gate, the caller's registered active project, goal types only, producer fixed to lifecycle, at most 4096 canonical bytes, stored once per record_id) and its client GoalLedgerWriter answers the engine's ledger.write with the record's state or raises for a refusal that may pass."
  },
+ "S36F-WIRE-AUTH": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.GoalDeliveryAuthentication.test_a_child_or_reader_capability_is_refused",
+   "codex:tests.test_s36f_goal_ledger.GoalDeliveryAuthentication.test_the_reviewers_forgery_into_another_project_is_refused",
+   "codex:tests.test_s36f_goal_ledger.GoalDeliveryAuthentication.test_the_same_projects_runner_is_accepted_and_only_owner_answers_land"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-WIRE-AUTH",
+  "statement": "ingest_goal acts only for the project whose goal delivery key (issued by the collector per active project, verified in memory, with a proof written in the collector's owner-only goal proof folder) signed exactly this request; the project is derived from that key and a request naming another root is refused; no other credential (host, account, owner, wake), a key reader without a proof, an unsigned request or a replay is accepted; a goal_decision is stored only as an owner answer."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
