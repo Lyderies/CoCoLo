@@ -37,7 +37,7 @@ class SettingsReadTests(CoreCase):
         GoalStore(self.goal, self.clock).create('Secret goal text', [{'title': 'Ship'}],
                                                ask_list=['install', 'publish', 'design_choice'], ceiling=3)
         before = {p.relative_to(self.records): p.read_bytes() for p in self.records.rglob('*') if p.is_file()}
-        self.assertEqual({'owner_ask': ['install', 'publish', 'design_choice'],
+        self.assertEqual({'owner_ask': ['install', 'publish', 'design_choice'], 'goal_state': 'running',
                           'limits': {'goal_ceiling': 3, 'reserve_pct': 80, 'health': 'not available yet'}},
                          self.settings())
         after = {p.relative_to(self.records): p.read_bytes() for p in self.records.rglob('*') if p.is_file()}
@@ -50,16 +50,16 @@ class SettingsReadTests(CoreCase):
     def test_empty_and_changed_records_are_not_cached_or_defaulted(self):
         self.save(ask_list=[], ceiling=1, reserve_pct=72)
         self.assertEqual([], self.settings()['owner_ask'])
-        self.assertEqual(72, self.settings()['limits']['reserve_pct'])
+        self.assertEqual(80, self.settings()['limits']['reserve_pct'])
         self.save(ask_list=['merge'], ceiling=5)
         self.assertEqual(['merge'], self.settings()['owner_ask'])
         self.assertEqual(5, self.settings()['limits']['goal_ceiling'])
-        self.assertEqual('unknown', self.settings()['limits']['reserve_pct'])
+        self.assertEqual(80, self.settings()['limits']['reserve_pct'])
 
     @requirements('S33H-BOUND')
     def test_missing_damaged_oversized_and_unsafe_records_are_unknown(self):
         expected = {'owner_ask': 'unknown', 'limits': {
-            'goal_ceiling': 'unknown', 'reserve_pct': 'unknown', 'health': 'not available yet'}}
+            'goal_ceiling': 'unknown', 'reserve_pct': 80, 'health': 'not available yet'}}
         self.assertEqual(expected, self.settings())
         path = self.goal / 'goal.json'
         for content in ('{', '[]', 'null', ' ' * (self.mod.READ_MAX_BYTES + 1)):
@@ -82,15 +82,20 @@ class SettingsReadTests(CoreCase):
             self.assertEqual('unknown', self.settings()['limits']['goal_ceiling'])
         for value in (True, -1, 101, '80', {}, float('nan')):
             self.save(reserve_pct=value)
-            self.assertEqual('unknown', self.settings()['limits']['reserve_pct'])
-        for value in ('install', ['install'] * 21, ['x' * 81], [None],
-                      ['sk-abcdefghijk'], ['gpt-6.1-sol'], ['sonnet'], ['/private/secret'], ['api_key=hidden']):
+            self.assertEqual(80, self.settings()['limits']['reserve_pct'])
+        for value, expected, dropped in (
+                ('install', 'unknown', 0), (['install'] * 21, ['install'] * 21, 0),
+                (['x' * 81], [], 1), ([None], [], 1), (['sk-abcdefghijk'], [], 1),
+                (['gpt-6.1-sol'], ['gpt-6.1-sol'], 0), (['sonnet'], ['sonnet'], 0),
+                (['/private/secret'], [], 1), (['api_key=hidden'], [], 1)):
             self.save(ask_list=value)
-            self.assertEqual('unknown', self.settings()['owner_ask'])
+            settings = self.settings()
+            self.assertEqual(expected, settings['owner_ask'])
+            self.assertEqual(dropped, settings.get('owner_ask_dropped', 0))
         self.save(ask_list=['install'], ceiling=4, reserve_pct=75,
                   model='gpt-6.1-sol', api_key='hidden', budget_usd=123, text='/private/owner')
         self.assertEqual({'owner_ask': ['install'], 'limits': {
-            'goal_ceiling': 4, 'reserve_pct': 75, 'health': 'not available yet'}}, self.settings())
+            'goal_ceiling': 4, 'reserve_pct': 80, 'health': 'not available yet'}}, self.settings())
 
     @requirements('S33H-BOUND')
     def test_deadline_and_closed_parameter_allowlist(self):
@@ -123,3 +128,42 @@ class SettingsReadTests(CoreCase):
             return original(path, flags, *args, **kwargs)
         with mock.patch.object(self.mod, '_open_nofollow', side_effect=guarded):
             self.assertEqual('unknown', self.settings()['owner_ask'])
+
+    @requirements('S33H-READ', 'S33H-BOUND')
+    def test_writer_kinds_remain_readable_and_bad_entries_are_counted(self):
+        kinds = ['design-choice', 'Install', 'claude_login', 'review.v2:ready', '7question', 'sonnet']
+        owner = self.mod.in_process(self.service, self.mod._mint_token(self.records, 'owner'))
+        self.addCleanup(owner.close)
+        owner.call('initialize', {'protocol': '1.0'})
+        for method, params in (
+                ('goal.create', {'text': 'Inspect', 'ask_list': kinds}),
+                ('goal.update', {'id': 'G-1', 'change': {'ask_list': kinds}})):
+            self.save(id='G-1', state='running', ask_list=[])
+            try:
+                result = owner.call(method, params)
+            except self.mod.ApiError as error:
+                self.assertEqual('confirm_required', error.code)
+                result = owner.call(method, {**params, 'confirm_id': error.data['confirm_id']})
+            self.assertEqual('requested', result['outcome'])
+        self.save(state='running', ask_list=kinds + [None, '/private/path', 'api_key',
+                                                   'sk-abcdefghijk', 'a' * 24])
+        settings = self.settings()
+        self.assertEqual(kinds, settings['owner_ask'])
+        self.assertEqual(5, settings['owner_ask_dropped'])
+        self.assertEqual('running', settings['goal_state'])
+        self.save(ask_list=['kind-%d' % n for n in range(40)])
+        self.assertEqual(40, len(self.settings()['owner_ask']))
+        self.save(ask_list=[None, 'api_key'])
+        self.assertEqual([], self.settings()['owner_ask'])
+        self.assertEqual(2, self.settings()['owner_ask_dropped'])
+
+    @requirements('S33H-READ')
+    def test_engine_reserve_is_fixed_and_goal_state_is_bounded(self):
+        self.assertEqual(80, self.settings()['limits']['reserve_pct'])
+        for state in ('running', 'paused', 'stopped', 'done', 'draft'):
+            for reserve in (None, 72, 75, 80, 101, 'secret'):
+                self.save(state=state, reserve_pct=reserve)
+                self.assertEqual(80, self.settings()['limits']['reserve_pct'])
+                self.assertEqual(state, self.settings()['goal_state'])
+        self.save(state='secret state')
+        self.assertNotIn('secret state', json.dumps(self.settings()))

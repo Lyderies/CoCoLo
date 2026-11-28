@@ -1961,7 +1961,8 @@ class CoreService:
                 raise ApiError("invalid_params", "settings.get takes no parameters")
             # Nonmonetary goal budgets only. Never forward arbitrary goal/routing fields.
             settings = {"owner_ask": "unknown", "limits": {
-                "goal_ceiling": "unknown", "reserve_pct": "unknown", "health": "not available yet"}}
+                "goal_ceiling": "unknown", "reserve_pct": 80, "health": "not available yet"}}
+            # The engine uses a fixed 80% threshold in this version, not goal.reserve_pct.
             self._check(deadline)
             try:
                 with self._goal_directory() as directory:
@@ -1973,18 +1974,19 @@ class CoreService:
             self._check(deadline)
             if isinstance(goal, dict):
                 kinds = goal.get("ask_list")
-                # The runner's bounded kind identifiers, never free text, model names or paths.
-                if (isinstance(kinds, list) and len(kinds) <= 20
-                        and all(isinstance(k, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", k)
-                                and not SECRET_VALUE.search(k) and not SECRET_KEY.search(k)
-                                and not re.search(r"(?:^|_)(?:opus|sonnet|haiku|fable|gpt|claude|codex|gemini)(?:_|$)", k)
-                                for k in kinds)):
-                    settings["owner_ask"] = kinds
-                for key, source, low, high in (("goal_ceiling", "ceiling", 1, 6),
-                                                ("reserve_pct", "reserve_pct", 0, 100)):
-                    value = goal.get(source)
-                    if type(value) is int and low <= value <= high:
-                        settings["limits"][key] = value
+                # Match goal.create/update's names and bound; omit only unsafe entries.
+                if isinstance(kinds, list) and len(kinds) <= 40:
+                    safe = [k for k in kinds if isinstance(k, str) and SAFE_NAME.fullmatch(k)
+                            and not SECRET_VALUE.search(k) and not SECRET_KEY.search(k)]
+                    settings["owner_ask"] = safe
+                    if len(safe) != len(kinds):
+                        settings["owner_ask_dropped"] = len(kinds) - len(safe)
+                state = goal.get("state")
+                if isinstance(state, str) and state in {"draft", "running", "paused", "done", "stopped"}:
+                    settings["goal_state"] = state
+                ceiling = goal.get("ceiling")
+                if type(ceiling) is int and 1 <= ceiling <= 6:
+                    settings["limits"]["goal_ceiling"] = ceiling
             return {"settings": settings}
 
         @reading("routing.get")
