@@ -774,6 +774,24 @@ def stored_attempt_context(history, run_handle: str, attempt: int, *, host_class
     return _checked(history, row, binding, host_class)
 
 
+def stored_attempt_route(history, run_handle: str, attempt: int, *, host_class: str) -> HostResultContext:
+    """RS-B-B4t-2.1: a published attempt's stored context by run handle and attempt, for `history.stored_route`.
+
+    The stored host class is checked first, so every later refusal (not ready, expired, legacy) is about this
+    caller's own attempt. A host class that is not the caller's is named plainly only when the attempt's keyed
+    context confirms it (`history_unrecordable_host_class`); a context that cannot be verified is not authorized."""
+    row = _row(history, run_handle, attempt)
+    if row is None:
+        raise HistoryError("history_not_found")
+    if row["host_class"] != host_class:
+        try:
+            verified = row["state"] in FILE_STATES and _read(history, row)["host_class"] == row["host_class"]
+        except HistoryError:
+            verified = False
+        raise HistoryError("history_unrecordable_host_class" if verified else "history_not_authorized")
+    return stored_attempt_context(history, run_handle, attempt, host_class=host_class, inputs_digest=None)
+
+
 def committed_reference(history, binding: AttemptBinding) -> dict:
     """The published terminal of a committed attempt: its record and result digests."""
     _, reservation = history._result_row(binding)

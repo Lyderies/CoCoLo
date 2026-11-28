@@ -1606,7 +1606,8 @@ def bridged_run_owner(state_root, project_root, run_handle, *, host_client):
 def stored_run_route(state_root, project_root, run_handle, attempt, *, host_client):
     """RS-B-B4t-2.1: (owner, route) of a published attempt the project store keeps: ('owned', route it was opened
     with), ('owned', None) for this host class's attempt whose route cannot be given (not yet published, expired),
-    or (None, None) when the store keeps no such attempt for this host class or cannot be asked.
+    ('other', None) when its verified stored context names another host class, or (None, None) when the store
+    keeps no such attempt, it cannot be verified, or the store cannot be asked.
 
     A successor service (an update's hand-over, any restart) does not hold in memory a run that finished before it
     started, so `bridged_run_owner` cannot name its owner; the project store can. The service's own authorizer
@@ -1622,8 +1623,11 @@ def stored_run_route(state_root, project_root, run_handle, attempt, *, host_clie
         route = HistoryClient(result_endpoint, scope.project_id, scope.runtime_digest, timeout=10).stored_route(
             run_handle, attempt)
     except HistoryError as refused:
+        if refused.reason_code == 'history_unrecordable_host_class':
+            return 'other', None  # The attempt's verified stored context names another host class.
         # history_not_authorized is not proof of another owner (a context that does not verify is refused alike):
-        # the command goes on as before, where an unproven caller is refused.
+        # the command goes on as before, where an unproven caller is refused. The refusals below come only after
+        # the store matched the stored host class with this caller's (project_result_contexts.stored_attempt_route).
         if refused.reason_code in {'history_result_not_ready', 'history_result_expired',
                                    'history_worker_context_unavailable', 'history_conflict'}:
             return 'owned', None  # This host class's attempt: the record names why it cannot be recorded.

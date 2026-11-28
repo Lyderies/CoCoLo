@@ -255,6 +255,15 @@ def complete_takeovers(history):
                                     'AND successor_digest=?', (history._fence.digest,))
 
 
+def predecessor_custody(history, runtime_digest):
+    """RS-B-B4t-2.1: whether this store adopted `runtime_digest` along its own takeover chain (never itself).
+
+    Store-local: the chain is this project store's takeover records, catalogue-verified (successor_custody)."""
+    history._require_owner(read_only=True)
+    return (type(runtime_digest) is str and runtime_digest != history._fence.digest
+            and successor_custody(history._connection, runtime_digest, history._fence.digest, project=True))
+
+
 def adopted_orchestration_scope(history, scope, handle, host_class):
     """Current enrollment may continue an existing, sealed predecessor scope.
 

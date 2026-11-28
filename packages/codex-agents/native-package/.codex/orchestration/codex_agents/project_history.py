@@ -4222,8 +4222,7 @@ class ProjectHistory:
             raise HistoryError("history_result_unavailable")
         if not matches(run_handle, _RUN) or not valid_integer(attempt, minimum=1):
             raise HistoryError("history_invalid_input")
-        return project_result_contexts.stored_attempt_context(self, run_handle, attempt, host_class=host_class,
-                                                              inputs_digest=None)
+        return project_result_contexts.stored_attempt_route(self, run_handle, attempt, host_class=host_class)
 
     @functools.partial(_operation, read_only=True)
     def committed_result_reference(self, binding: AttemptBinding) -> dict:

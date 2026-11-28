@@ -905,11 +905,9 @@ class ResultPersistenceLane:
                                                            inputs_digest=inputs_digest)
 
     def predecessor_custody(self, runtime_digest):
-        """RS-B-B4t-2.1: whether this store's runtime took over `runtime_digest` (its takeover chain)."""
-        from .runtime_lineage import successor_custody
-        store = self._writer_store()
-        return (runtime_digest != store._fence.digest
-                and successor_custody(store._connection, runtime_digest, store._fence.digest, project=True))
+        """RS-B-B4t-2.1: whether this store adopted `runtime_digest` along its own takeover chain."""
+        from .project_takeover import predecessor_custody
+        return predecessor_custody(self._writer_store(), runtime_digest)
 
     def stored_attempt_route(self, run_handle, attempt, host_class):
         return self._writer_store().stored_attempt_route(run_handle, attempt, host_class=host_class)
