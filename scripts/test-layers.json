@@ -580,5 +580,7 @@
  "codex:tests.test_core_api_goal": "component",
  "codex:tests.test_goal_ledger": "component",
  "codex:tests.test_s36a_pending": "unit",
- "codex:tests.test_s36b_goal_records": "component"
+ "codex:tests.test_s36b_goal_records": "component",
+ "codex:tests.test_s33g_check_client": "unit",
+ "root:test_s33g_setup": "unit"
 }

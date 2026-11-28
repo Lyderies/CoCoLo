@@ -30,7 +30,7 @@ PLANT = 7654321
 ROUTING = {"profile": "p", "providers": ["a"], "rows": []}
 READS = {"schema.get", "state.get", "units.list", "units.get", "units.history", "runs.list", "usage.get",
          "usage.history", "ci.get", "versions.get", "history.list", "decisions.list", "queries.list", "queries.get",
-         "health.get", "events.subscribe", "query.ask", "units.activity", "changes.list", "changes.diff",
+         "health.get", "clients.get", "events.subscribe", "query.ask", "units.activity", "changes.list", "changes.diff",
          "messages.list", "routing.get", "commands.get", "commands.list",
          "goal.get", "goal.steps", "goal.step", "goal.log", "goal.list"}
 EXPECTED_SCOPES = {  # API-19 plus the owner decisions of 2026-11-21, written out by hand
@@ -657,7 +657,7 @@ class CoverageRound4(Helpers, CoreCase):
         "runs.list": ({}, "total"), "usage.get": ({}, "usage"), "usage.history": ({}, "samples"),
         "ci.get": ({}, "ci"), "versions.get": ({}, "versions"), "history.list": ({}, "history"),
         "decisions.list": ({}, "decisions"), "queries.list": ({}, "queries"), "queries.get": ({"id": "Q-0001"}, "query"),
-        "health.get": ({}, "findings"), "events.subscribe": ({"from_seq": 5, "limit": 1}, "subscribed"),
+        "health.get": ({}, "findings"), "clients.get": ({}, "clients"), "events.subscribe": ({"from_seq": 5, "limit": 1}, "subscribed"),
         "query.ask": ({"text": "What is the status?"}, "answered_by"), "units.activity": ({"id": "U-0001"}, "calls"),
         "changes.list": ({}, "worktrees"), "changes.diff": ({"path": "a.py"}, "diff"), "messages.list": ({}, "messages"),
         "routing.get": ({}, "routing"), "commands.get": ({"id": "C-0001"}, "command"), "commands.list": ({}, "commands"),

@@ -79,7 +79,7 @@ SCOPES = ("read", "agent", "orchestrator", "confirm", "owner")
 READ_METHODS = {
     "schema.get", "state.get", "units.list", "units.get", "units.history", "runs.list", "usage.get",
     "usage.history", "ci.get", "versions.get", "history.list", "decisions.list", "queries.list",
-    "queries.get", "health.get", "events.subscribe", "query.ask",
+    "queries.get", "health.get", "clients.get", "events.subscribe", "query.ask",
     "units.activity", "changes.list", "changes.diff", "messages.list", "routing.get",
     "commands.get", "commands.list",
     "goal.get", "goal.steps", "goal.step", "goal.log", "goal.list",
@@ -1813,6 +1813,11 @@ class CoreService:
             if _read_jsonl_cut(self.records / "inbox.jsonl")[2]:
                 raise ApiError("unavailable", "the inbox is too large to read whole; that query is unknown")
             raise ApiError("not_found", "no such query")
+
+        @reading("clients.get")
+        def clients_get(session, params, deadline):
+            from .client_check import recorded_clients
+            return recorded_clients(_read_json(self.records / "client-check.json"))
 
         @reading("health.get")
         def health_get(session, params, deadline):
