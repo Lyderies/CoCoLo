@@ -243,3 +243,215 @@ class ClientCheckTests(unittest.TestCase):
             report = adapter.check_client(deadline_ms=1000)
         probe.assert_not_called()
         self.assertEqual(report['checks'], {})
+
+    def recorded_stream_probe(self, info=None, invalid=False):
+        import time
+        api = self.api()
+        from codex_agents import bridge
+        from codex_agents.adapters import installed_adapters
+        from codex_agents.contracts import result_preflight
+        adapter = installed_adapters()['builtin.claude']
+        captured = {}
+        original = adapter.client_check_run
+        def capture(runtime, **kwargs):
+            captured.update(kwargs)
+            return original(runtime, **kwargs)
+        def child(argv, **kwargs):
+            model = argv[argv.index('--model')+1]
+            stream = json.loads((Path(__file__).parent / 'fixtures/s33g-healthy-stream.json').read_text())
+            stream[0]['model'] = model
+            if info is not None:
+                stream[1]['rate_limit_info'] = info
+            result = result_preflight(captured['assignment'])['template']
+            result['summary'] = 'Marker read'
+            result['evidence'][0].update(reference='marker.txt', details='CLIENT_CHECK_OK')
+            stream[-1]['structured_output'] = {} if invalid else result
+            for frame in stream:
+                try:
+                    kwargs['on_frame'](frame)
+                except bridge._Abort as exc:
+                    return {'returncode': -1, 'abort': str(exc)}
+            return {'returncode': 0, 'abort': None}
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(adapter, 'client_check_run', side_effect=capture), \
+             mock.patch.object(bridge, 'run_child', side_effect=child), \
+             mock.patch.object(bridge, 'private_workspace', return_value=Path(directory)), \
+             mock.patch.object(bridge, 'remove_private_directory'), \
+             mock.patch.object(adapter, 'managed_configuration_refusal', return_value=None), \
+             mock.patch.dict('os.environ', {}, clear=True):
+            return api.run_probe(adapter, '/fake/client', Path(directory), deadline=time.monotonic()+3)
+
+    @requirements('S33G-H1')
+    def test_recorded_healthy_subscription_stream_and_real_refusals(self):
+        self.assertTrue(all(self.recorded_stream_probe().values()))
+        for info in ({'status': 'rejected'}, {'status': 'allowed', 'isUsingOverage': True},
+                     {'status': 'allowed', 'overageStatus': 'allowed'}):
+            with self.subTest(info=info):
+                self.assertFalse(self.recorded_stream_probe(info)['frames'])
+
+    @requirements('S33G-M1')
+    def test_schema_failure_is_not_a_containment_failure(self):
+        checks = self.recorded_stream_probe(invalid=True)
+        self.assertFalse(checks['result_schema'])
+        self.assertIsNone(checks['containment'])
+        row = self.api()._row('third', self.context()[1].provider_policy['third'], '1.8.0', checks)
+        self.assertIn('Result schema failed', row['message'])
+        self.assertNotIn('Containment failed', row['message'])
+
+    @requirements('S33G-M2')
+    def test_record_binds_binary_date_and_owner_permissions(self):
+        import os
+        api = self.api()
+        from codex_agents import providers
+        context = self.context()
+        context[0].adapters['third'].check_client.return_value['executable_sha256'] = 'a'*64
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(api, 'installed_context', return_value=context), \
+             mock.patch.object(api, 'owner_terminal', return_value=True), \
+             mock.patch.object(providers, 'resolve_client', return_value=('/fake/client', 'a'*64)) as resolve:
+            records = Path(directory) / 'records'
+            report = api.owner_check(records)
+            path = records / 'client-check.json'
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(records.stat().st_mode & 0o777, 0o700)
+            row = api.read_recorded_clients(records)['clients'][0]
+            self.assertTrue(row['safe'])
+            self.assertEqual(row['executable_sha256'], 'a'*64)
+            self.assertEqual(row['checked_at'], report['checked_at'])
+            resolve.return_value = ('/fake/client', 'b'*64)
+            stale = api.read_recorded_clients(records)['clients'][0]
+            self.assertFalse(stale['safe'])
+            self.assertIn('not checked for this version', stale['message'])
+            resolve.return_value = ('/fake/client', 'a'*64)
+            for target in (path, records):
+                os.chmod(target, 0o644 if target == path else 0o755)
+                bad = api.read_recorded_clients(records)
+                self.assertFalse(bad['clients'][0]['safe'])
+                self.assertEqual(bad['record_integrity'], 'invalid')
+                os.chmod(target, 0o600 if target == path else 0o700)
+
+    @requirements('S33G-M3')
+    def test_advisory_containment_is_plain_and_can_be_ready(self):
+        api = self.api()
+        checks = dict.fromkeys(api.CHECKS, True) | {'containment': None}
+        with mock.patch.object(api, 'installed_context', return_value=self.context(checks=checks)), \
+             mock.patch.object(api, 'owner_terminal', return_value=True), \
+             tempfile.TemporaryDirectory() as directory:
+            report = api.owner_check(Path(directory) / 'records')
+        self.assertTrue(report['ready'])
+        row = report['clients'][0]
+        self.assertFalse(row['safe'])
+        self.assertIn('containment not proven yet', row['message'])
+        self.assertNotIn('do not use', json.dumps(row))
+
+    @requirements('S33G-L1', 'S33G-L2')
+    def test_single_minor_range_has_no_finite_top_and_bad_version_needs_patch(self):
+        api = self.api()
+        self.assertEqual(api.range_status('2.1.311', '>=2.1.0,<2.2.0')['status'], 'reviewed')
+        for version in ('2.1.4-beta', 'garbage'):
+            message = api.range_status(version, '>=2.1.0,<2.2.0')['message']
+            self.assertIn('COCOLO patch', message)
+            self.assertNotIn('run owner check-client', message)
+
+    @requirements('S33G-L4')
+    def test_resolvers_exclude_project_and_workspace_api_is_neutral(self):
+        import inspect
+        api = self.api()
+        from codex_agents import providers
+        context = self.context()
+        with mock.patch.object(api, 'installed_context', return_value=context), \
+             mock.patch.object(providers, 'resolve_client', return_value=('/fake/client', 'a'*64)) as resolve, \
+             mock.patch.object(providers, 'read_client_version', return_value='1.8.0'):
+            api.client_ranges()
+        self.assertIn(Path.cwd(), resolve.call_args.kwargs['untrusted'])
+        self.assertNotIn('claude=', inspect.getsource(api.run_probe))
+
+    @requirements('S33G-L5')
+    def test_cli_invalid_deadline_is_fixed_error(self):
+        import cli
+        api = self.api()
+        with mock.patch.object(api, 'owner_terminal', return_value=True), \
+             mock.patch.object(api, 'check_clients') as run, \
+             mock.patch('sys.argv', ['cli.py', 'check-client', '--records', '/unused', '--deadline-ms', '0']), \
+             mock.patch('sys.stdout'):
+            self.assertEqual(cli.main(), 2)
+        run.assert_not_called()
+
+    @requirements('S33G-M2')
+    def test_owner_record_directory_is_private_and_never_a_symlink(self):
+        api = self.api()
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(api, 'owner_terminal', return_value=True), \
+             mock.patch.object(api, 'check_clients', return_value={'clients': []}) as run:
+            root = Path(directory)
+            target = root / 'target'
+            target.mkdir(mode=0o755)
+            link = root / 'records'
+            link.symlink_to(target, target_is_directory=True)
+            report = api.owner_check(link)
+            self.assertFalse(report['ready'])
+            run.assert_not_called()
+            self.assertFalse((target / 'client-check.json').exists())
+            api.owner_check(target)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o700)
+
+    @requirements('S33G-M3')
+    def test_missing_containment_is_not_an_advisory_declaration(self):
+        api = self.api()
+        checks = {n: True for n in api.CHECKS if n != 'containment'}
+        row = api._row('third', self.context()[1].provider_policy['third'], '1.8.0', checks)
+        self.assertFalse(row['ready'])
+
+    @requirements('S33G-M2')
+    def test_clients_get_flags_bad_owner_proofs_without_running_provider(self):
+        # GUARD: actual read-scoped handler, including hostile files.
+        import os
+        api = self.api()
+        from codex_agents import core_api, providers
+        context = self.context()
+        context[0].adapters['third'].check_client.return_value['executable_sha256'] = 'a'*64
+        with tempfile.TemporaryDirectory() as directory, \
+             mock.patch.object(api, 'installed_context', return_value=context), \
+             mock.patch.object(api, 'owner_terminal', return_value=True), \
+             mock.patch.object(providers, 'resolve_client', return_value=('/fake/client', 'a'*64)), \
+             mock.patch.object(providers, 'read_client_version', side_effect=AssertionError('read launched provider')):
+            records = Path(directory) / 'records'
+            api.owner_check(records)
+            service = core_api.CoreService(records, records / 'NEVER.sock')
+            client = core_api.in_process(service, core_api._mint_token(records, 'read'))
+            self.addCleanup(client.close)
+            client.call('initialize', {'protocol': '1.0'})
+            self.assertTrue(client.call('clients.get')['clients'][0]['safe'])
+            context[0].adapters['third'].check_client.reset_mock()
+            path = records / 'client-check.json'
+            content = path.read_bytes()
+            for kind in ('mode', 'symlink', 'hardlink', 'malformed', 'oversized'):
+                with self.subTest(kind=kind):
+                    path.unlink()
+                    path.write_bytes(content)
+                    path.chmod(0o600)
+                    if kind == 'mode':
+                        path.chmod(0o644)
+                    elif kind in ('symlink', 'hardlink'):
+                        target = records / ('target-' + kind)
+                        path.rename(target)
+                        if kind == 'symlink':
+                            path.symlink_to(target)
+                        else:
+                            os.link(target, path)
+                    elif kind == 'malformed':
+                        path.write_text('{')
+                    else:
+                        path.write_bytes(b' ' * 1_048_577)
+                    report = client.call('clients.get')
+                    self.assertEqual(report['record_integrity'], 'invalid')
+                    self.assertFalse(report['clients'][0]['safe'])
+            context[0].adapters['third'].check_client.assert_not_called()
+
+    @requirements('S33G-M1')
+    def test_valid_frames_are_independent_of_result_schema_failure(self):
+        # GUARD: valid frames already remain independent of the result contract.
+        checks = self.recorded_stream_probe(invalid=True)
+        self.assertFalse(checks['result_schema'])
+        self.assertTrue(checks['frames'])
+        self.assertIsNone(checks['containment'])

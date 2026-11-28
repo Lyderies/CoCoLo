@@ -1816,8 +1816,8 @@ class CoreService:
 
         @reading("clients.get")
         def clients_get(session, params, deadline):
-            from .client_check import recorded_clients
-            return recorded_clients(_read_json(self.records / "client-check.json"))
+            from .client_check import read_recorded_clients
+            return read_recorded_clients(self.records)
 
         @reading("health.get")
         def health_get(session, params, deadline):

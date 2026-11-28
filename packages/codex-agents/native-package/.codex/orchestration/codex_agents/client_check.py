@@ -16,7 +16,7 @@ def range_status(version, reviewed_range):
         reviewed = version_reviewed(version, reviewed_range)
         bounds = version_constraints(reviewed_range)
     except ConfigurationError:
-        return {'status': 'unknown', 'message': 'Client version is unknown; run owner check-client.'}
+        return {'status': 'unknown', 'message': 'Client version is not a supported version; a COCOLO patch is needed.'}
     if not reviewed:
         return {'status': 'outside', 'message': 'Client is outside the reviewed range; a COCOLO patch is required before use.'}
     top = False
@@ -27,8 +27,12 @@ def range_status(version, reviewed_range):
             # A minor/major exclusive bound has no greatest patch. Warn throughout
             # its last minor/major line, matching the plan's 0.169.x <0.170.0 example.
             major, minor, patch = bound
+            edge = (major, minor - 1) if minor else (major - 1,)
+            # A range confined to one unbounded patch line has no finite top.
+            confined = any(lower in ('>=', '>') and value[:len(edge)] == edge
+                           for lower, value in bounds)
             top |= (actual == (major, minor, patch - 1) if patch else
-                    actual[:2] == (major, minor - 1) if minor else actual[0] == major - 1)
+                    not confined and actual[:len(edge)] == edge)
     return {'status': 'top' if top else 'reviewed', 'message':
             'Client is at the top of its reviewed range; its next upgrade may need a COCOLO patch.' if top else
             'Client is in the reviewed range.'}
@@ -45,11 +49,18 @@ def _row(provider, policy, version=None, checks=None):
     edge = range_status(version, policy['reviewed_client_range'])
     passed = all(row['status'] == 'passed' for row in rows)
     safe = passed and edge['status'] in ('reviewed', 'top')
+    failed = [row['message'] for row in rows if row['status'] == 'failed']
+    advisory = 'containment' in checks and checks['containment'] is None and all(checks.get(n) is True for n in CHECKS if n != 'containment')
+    message = ('Safe for the reviewed read-only client path.' if safe else
+               ' '.join(failed) if failed else
+               'Client checks passed; containment not proven yet (advisory); reviewed range governs use.' if advisory else
+               'Client checks are unknown; run owner check-client.')
+    if passed and not safe:
+        message = edge['message']
     return {'provider': provider, 'label': policy['label'], 'version': version if edge['status'] != 'unknown' else None,
             'reviewed_range': policy['reviewed_client_range'], 'range': edge, 'checks': rows,
             'checks_passed': passed, 'safe': safe,
-            'message': 'Safe for the reviewed read-only client path.' if safe else edge['message'] if passed else
-            'Client checks failed or are unknown; do not use this client.'}
+            'ready': (passed or advisory) and edge['status'] in ('reviewed', 'top'), 'message': message}
 
 
 def check_clients(*, deadline_ms=60_000):
@@ -73,12 +84,19 @@ def check_clients(*, deadline_ms=60_000):
         raw = raw if isinstance(raw, dict) else {}
         if time.monotonic() > deadline:
             raw = {}
-        rows.append(_row(provider, catalogue.provider_policy[provider], raw.get('version'), raw.get('checks')))
+        row = _row(provider, catalogue.provider_policy[provider], raw.get('version'), raw.get('checks'))
+        row['executable_sha256'] = _fingerprint(raw.get('executable_sha256'))
+        rows.append(row)
     return {'clients': rows, 'trial_enabled': False, 'checked_at': int(time.time()),
             'catalogue_revision': getattr(catalogue, 'revision', 'unknown')}
 
 
-def recorded_clients(record):
+def _fingerprint(value):
+    import re
+    return value if isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value) else None
+
+
+def recorded_clients(record, *, integrity='unverified'):
     """Re-evaluate ranges against this installation, never trust stored `safe` or prose."""
     registry, catalogue = installed_context()
     record = record if isinstance(record, dict) else {}
@@ -98,13 +116,69 @@ def recorded_clients(record):
             if len(found) == 1:
                 status = found[0].get('status')
                 values[name] = True if status == 'passed' else False if status == 'failed' else None
-        # An old catalogue revision cannot certify the checks of a new installation.
-        if record.get('catalogue_revision') != getattr(catalogue, 'revision', 'unknown'):
+        from . import providers
+        fingerprint = _fingerprint(raw.get('executable_sha256'))
+        date = record.get('checked_at')
+        current = False
+        if fingerprint is not None and type(date) is int and date > 0 and raw.get('version'):
+            try:
+                _, digest = providers.resolve_client(provider, untrusted=(Path.cwd(),))
+                current = fingerprint == digest
+            except Exception:
+                pass
+        if (integrity != 'verified' or not current or
+                record.get('catalogue_revision') != getattr(catalogue, 'revision', 'unknown')):
             values = {}
-        rows.append(_row(provider, catalogue.provider_policy[provider], raw.get('version'), values))
+        row = _row(provider, catalogue.provider_policy[provider], raw.get('version'), values)
+        row.update(executable_sha256=fingerprint, checked_at=date if type(date) is int and date > 0 else None)
+        if not values:
+            row['message'] = ('Owner check record integrity invalid; run owner check-client.' if integrity == 'invalid' else
+                              'Client not checked for this version; run owner check-client.')
+        rows.append(row)
     checked_at = record.get('checked_at')
     return {'clients': rows, 'trial_enabled': False,
-            'checked_at': checked_at if type(checked_at) is int and checked_at > 0 else None}
+            'checked_at': checked_at if type(checked_at) is int and checked_at > 0 else None, 'record_integrity': integrity}
+
+
+def read_recorded_clients(records):
+    """Read one bounded owner-only proof through no-follow directory/file descriptors.
+
+    Permissions constrain other users, not a hostile process with the owner's uid.
+    The only product writer is owner_check; this is display evidence, never admission.
+    """
+    import json
+    import os
+    import stat
+    record, integrity = {}, 'missing'
+    try:
+        directory = os.open(records, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            parent = os.fstat(directory)
+            fd = os.open('client-check.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+            try:
+                info = os.fstat(fd)
+                integrity = 'invalid'
+                if stat.S_ISREG(info.st_mode) and info.st_size <= 1_048_576:
+                    data = b''
+                    while len(data) <= 1_048_576:
+                        chunk = os.read(fd, min(65536, 1_048_577-len(data)))
+                        if not chunk:
+                            break
+                        data += chunk
+                    record = json.loads(data)
+                    if (isinstance(record, dict) and parent.st_uid == info.st_uid == os.geteuid()
+                            and stat.S_IMODE(parent.st_mode) == 0o700
+                            and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1):
+                        integrity = 'verified'
+            finally:
+                os.close(fd)
+        finally:
+            os.close(directory)
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        integrity = 'invalid'
+    return recorded_clients(record, integrity=integrity)
 
 
 def client_ranges(*, deadline_ms=10_000):
@@ -124,7 +198,7 @@ def client_ranges(*, deadline_ms=10_000):
             version = None
             try:
                 if time.monotonic() < deadline:
-                    executable, _ = providers.resolve_client(provider)
+                    executable, _ = providers.resolve_client(provider, untrusted=(Path.cwd(),))
                     remaining = deadline - time.monotonic()
                     if remaining > 0:
                         version = providers.read_client_version(provider, executable, environ=os.environ,
@@ -144,9 +218,24 @@ def owner_check(records, *, deadline_ms=60_000):
     if not owner_terminal():
         return {'ready': False, 'message': 'Run check-client from the owner terminal; live checks are owner-only.'}
     from .runner_records import atomic_write
+    if type(deadline_ms) is not int or not 0 < deadline_ms <= 60_000:
+        return {'ready': False, 'message': 'deadline_ms must be between 1 and 60000.'}
+    import os
+    records = Path(records)
+    try:
+        records.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(records, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if os.fstat(fd).st_uid != os.geteuid():
+                raise PermissionError('not owned')
+            os.fchmod(fd, 0o700)
+        finally:
+            os.close(fd)
+    except OSError:
+        return {'ready': False, 'message': 'Owner check record directory integrity invalid.'}
     report = check_clients(deadline_ms=deadline_ms)
     atomic_write(Path(records) / 'client-check.json', report, durable=True)
-    return {'ready': bool(report['clients']) and all(r['safe'] for r in report['clients']), **report}
+    return {'ready': bool(report['clients']) and all(r['ready'] for r in report['clients']), **report}
 
 
 def adapter_check(adapter, *, deadline_ms):
@@ -157,21 +246,21 @@ def adapter_check(adapter, *, deadline_ms):
     if type(deadline_ms) is not int or not 0 < deadline_ms <= 60_000:
         raise ValueError('deadline_ms must be between 1 and 60000')
     deadline = time.monotonic() + deadline_ms / 1000
-    executable, digest = providers.resolve_client(adapter.provider_id)
+    executable, digest = providers.resolve_client(adapter.provider_id, untrusted=(Path.cwd(),))
     with tempfile.TemporaryDirectory(prefix='cocolo-client-check-') as directory:
         root = Path(directory)
         version = providers.read_client_version(adapter.provider_id, executable, environ=os.environ,
                                                 tmpdir=root, timeout=max(.001, deadline-time.monotonic()))
-        if time.monotonic() >= deadline or providers.resolve_client(adapter.provider_id) != (executable, digest):
+        if time.monotonic() >= deadline or providers.resolve_client(adapter.provider_id, untrusted=(Path.cwd(),)) != (executable, digest):
             return {'version': version, 'checks': {}}
         try:
             checks = run_probe(adapter, executable, root, deadline=deadline)
         except Exception:
             checks = {}
         # A replaced executable cannot pass on evidence from its predecessor.
-        if providers.resolve_client(adapter.provider_id) != (executable, digest):
+        if providers.resolve_client(adapter.provider_id, untrusted=(Path.cwd(),)) != (executable, digest):
             checks = {}
-        return {'version': version, 'checks': checks}
+        return {'version': version, 'executable_sha256': digest, 'checks': checks}
 
 
 def run_probe(adapter, executable, root, *, deadline):
@@ -179,7 +268,7 @@ def run_probe(adapter, executable, root, *, deadline):
     from . import bridge
     if bridge.api_keys_present(os.environ) or adapter.managed_configuration_refusal(bridge) is not None:
         return {'launch': False}
-    workspace = bridge.private_workspace('client-check-', claude=adapter.workspace_needs_context_guard(), project_root=None)
+    workspace = bridge.private_client_workspace('client-check-', context_guard=adapter.workspace_needs_context_guard(), project_root=Path.cwd())
     try:
         return _probe(adapter, executable, workspace, deadline=deadline)
     finally:
@@ -258,4 +347,5 @@ def _probe(adapter, executable, root, *, deadline):
     unchanged = marker.is_file() and not marker.is_symlink() and marker.read_text() == 'CLIENT_CHECK_OK\n'
     return {'launch': launched, 'result_schema': valid,
             'frames': frame_count > 0 and terminal_seen and success,
-            'containment': (unchanged and success) if report.get('read_containment') == 'enforced' else None}
+            'containment': (False if not unchanged else True if success and valid and terminal_seen else None)
+                if report.get('read_containment') == 'enforced' else None}
