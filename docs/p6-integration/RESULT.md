@@ -1,0 +1,77 @@
+# P6 run-ahead integration: result
+
+Worktree ~/Code/temp/cocolo-p6int, branch int/p6-runahead, started at feat/s36e-goal-runner f5b61c5c.
+NOT a release and NOT merged into version/0.4.0 (the phase gate stays closed). No push, no install, no VERSION bump,
+no digest refresh. feat/s35-health-spiral is NOT merged (waiting on the owner).
+
+Status 2026-11-29: MERGES DONE except S33e (held, behaviour conflict). FULL RUN NOT STARTED: on hold until the
+primary says nothing else is running (owner rule: a full run never overlaps another test unit; S38 was running).
+
+## Merge commits (git merge --no-ff, in brief order)
+
+| # | Branch (tip) | Merge commit | Conflicts and resolution |
+|---|---|---|---|
+| 1 | feat/s36f-goal-ledger (ab5dbd3c) | ae0b2155 | code: orch_goal.py, orch_goal_engine.py (below); s36a.json; registries |
+| 2 | fix/s32-json-depth (b8bf7ec7) | 87073065 | none |
+| 3 | feat/s33c-core-reads (415044b2) | 1d2d5b32 | registries only |
+| 4 | feat/s33g-check-client (7be3f724) | 28641ae7 | registries only |
+| 5 | feat/s33h-settings-read (5782bd80) | b5984e2c | none |
+| 6 | feat/s33d-catalogue (7a714c96) | 6e801b14 | registries only |
+| - | feat/s33e-wizard (d8d6f403) | NOT MERGED (aborted) | true behaviour conflict with S33d: docs/p6-integration/CONFLICTS.md C1 |
+| 7 | feat/s37bcd-drain (de936ea4) | d9d0cb46 | registries + test-requirements.json |
+| 8 | feat/s37e-qa-reasons (6255b796) | fb35c99f | test-requirements.json |
+| 9 | feat/s37g-r8b (ce91c9d0) | da72f816 | code: client_runtime.py (below); lifetime_caps.json; registries |
+| 10 | feat/s37h-pool (eb832cd3) | 217483fd | registries + test-requirements.json |
+| 11 | feat/s25-review-binding (ed6303b1, local branch, from ~/Code/temp/cocolo-s25) | c6eac94e | lifetime_caps.json; registries |
+
+"registries" = scripts/test-layers.json, test-stages.json, test-timings.json. All JSON conflicts were resolved by a
+three-way key merge (base/ours/theirs: every addition from both sides kept, a removal by one side kept when the other
+side only edited the row); no value conflicts came up. scripts/test-requirements.json was never hand-merged: after every
+merge it was regenerated (`scripts/generate_test_metadata.py --catalogue`) twice, byte-identical (cmp).
+
+## Code conflicts (both sides' behaviour kept)
+
+1. S36f into S36e (S36e STATUS.md merge note, decisions 604 (4) and 612):
+   - orch_goal.py `create`: S36e's `_create_into` path, which now also writes S36f's running milestone
+     (`_copy_goal`) for a non-draft goal, so goal.create through the engine copies too (S36f GL-2/decision 601).
+   - orch_goal.py `_approve`: S36e's data-level approve (with its owner check) + S36f's `_copy_goal`.
+   - orch_goal.py `answer`: S36e's `apply=` effect + S36f's `_copy_decision` right after the decision row.
+     (`finish` merged cleanly with S36f's `_copy_goal`.)
+   - orch_goal_engine.py: import union (BLOCKS_MAX plus S36e's caps); S36f's batched `_deliver` (note: take it;
+     it drops `rejected` rows the same way); `iterate` keeps S36e's recovery commit -> pre-launch commit -> launch
+     commit split, with S36f's `_collector_digests()` after poll and `_stale_collector` feeding `_blocks(data, stale)`
+     in the pre-launch commit. (The note's "S36f moves _launch before _done" no longer applies: S36f's final
+     iterate keeps _done before _launch.)
+   - tests/requirements/s36a.json: of the 18 pending rows each side graduated 9 (S36e: GL-13/14/17/22/23; S36f:
+     GL-20/21); both removals kept, so pending_tests is empty and no expectedFailure marker remains.
+   - tests/test_orch_16_goal.py: `import unittest` became unused once both sides' markers were gone (ruff F401);
+     removed. Lint only, no assertion changed.
+2. S37g into S37e (client_runtime.py): S37g's new `read_earlier_runtimes` kept beside HEAD's
+   `enroll_clients(..., owner="client", proof_cleanup=None)` signature; the `orchestration_client` reply carries
+   both S37e's close-time `qa` field and S37g's `opened_before_update` flag.
+   For the primary (not changed, no guess): `_orchestration_qa` reads with the current `scope`, so for a close of an
+   orchestration opened before an update (S37g path, `actor` = earlier runtime digest) the advisory qa field may be
+   absent; S37e's tests do not cover that combination.
+
+Assertions changed or removed by this merge: NONE.
+
+## Checks on the merged head c6eac94e (before the full run)
+
+- `ruff check .` (cocolo-lintvenv, 0.16.3): All checks passed.
+- test-requirements.json regenerated twice, byte-identical, and equal to the committed file.
+- Module run (parallel_tests.py --module, COCOLO_SKIP_REAL_PODMAN=1, TMPDIR=/private/tmp/p6int), 16 units, 40.0 s:
+  root:test_generate_test_metadata, codex:tests.test_orch_16_goal, test_goal_ledger, test_s36d_goal_engine,
+  test_s36f_goal_ledger, test_s36e_goal_runner, test_project_learning_qa, test_project_operational_qa,
+  test_project_qa_commit, test_review_qa, test_s37_r8b_close_after_update, test_s37g_native_close_after_update,
+  test_service_host, test_s33c_core_reads -> failed_units [], budget_failures [], requirement_failures [],
+  metadata_errors [].
+
+## Full run (PENDING, waiting for the primary's go)
+
+Command, in ~/Code/temp/cocolo-p6int:
+
+    mkdir -p /private/tmp/p6int && TMPDIR=/private/tmp/p6int ~/Code/temp/cocolo-tfvenv/bin/python -B \
+      scripts/parallel_tests.py --base 9451a734 --save-timings /private/tmp/p6int/timings.json
+
+Expected known failure: root/runtime release test (test_runtime_release): the runtime file set changed without a
+VERSION bump (batch step), not to be fixed here.
