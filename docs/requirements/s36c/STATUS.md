@@ -1,5 +1,18 @@
 # S36c G4 — implemented; local checks green, primary gate pending
 
+Round 2 at 96d4e56a (decision 568), uncommitted: updated only the round4 scope
+expectations, exhaustive scope-union assertions, and goal matrix fixtures/effect
+checks; no runtime changes. Exact old → new is in assertions.md. Original schema
+test red: 2 tests, 1 failure, 0.031s (`R2-red.txt`); green: all 42 in-process
+round4 cases, 2.541s, including 48 methods × 5 scopes (`R2-green.txt`). The harness
+`R2-core-inprocess.py` uses S32 R3's fixture transport and blocks socket events.
+Six socket-specific cases are deferred to primary. Root Ruff and diff checks
+pass. No new test module or requirement ID; no catalogue changes needed.
+Primary must rerun the complete original module from packages/codex-agents:
+`COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_core_api_round4`
+with a short TMPDIR, plus the broader S36c socket gate in PRIMARY.md.
+No checks remain running. The round-one history below predates decision 568.
+
 Base: 168a7934, Phase 6 run-ahead; uncommitted, no gate merge.
 Authority: DESIGN-0.4.0-goal-loop.md §§2,4,7 and owner decisions;
 PLAN-0.4.0-v2.md S36c. Scope: core API only, no runner engine.

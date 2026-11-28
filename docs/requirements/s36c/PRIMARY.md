@@ -27,12 +27,12 @@ The parallel runner provides short temporary directories and its clean worker
 environment. Also include root:test_e2e_core_api in the primary's normal lifecycle
 gate when sockets are available. No broad/full test run was started here.
 
-Known primary decision: the round4 exhaustive schema assertion pins the old
-owner-only method universe, which excludes all goal methods and cannot represent
-orchestrator-only goal.propose. It is left untouched. See assertions.md for the
-exact old → proposed assertion and design line references. A static comparison,
-without starting a socket, confirms the thirteen added methods in
-assertion-verification.txt. No G0 assertions need correction.
+Decision 568 is implemented in round 2: round4's exhaustive schema and CALLS
+assertions now use the union of scope sets, and its matrix covers all thirteen
+goal methods with valid records/params and recorded allowed writes. See
+assertions.md for exact old → new and R2-green.txt for the 42 passing in-process
+cases (2.541s). Six socket-specific round4 cases remain deferred; rerun the
+complete original module as part of the gate above. No G0 assertions changed.
 
 S36b/S36e interface contract: G0's goal files are read as documented in the
 test_core_api_goal module header. Commands carry full goal method action + params;
