@@ -319,6 +319,10 @@ def _print(data: object) -> None:
         from codex_agents.refusal_steps import next_step
         # Fixed refusal text, with a validated cooldown retry time rendered in the caller's timezone.
         data = {**data, "next_step": next_step(data["reason_code"], data.get("retry_at"))}
+    if _PRINT_PROJECT.root is not None:
+        from codex_agents.setup_command import qualify_reply
+        # SUW-3b: every bare `./setup.sh --update` this command prints names its project, shell-quoted.
+        data = qualify_reply(data, _PRINT_PROJECT.root)
     print(json.dumps(data, indent=2, sort_keys=True))
 
 
@@ -1303,7 +1307,9 @@ def _require_protected_runtime(args: argparse.Namespace) -> None:
         raise HostCommandError("a protected runtime copy runs only the primary-host commands")
     if args.command == "learning-serve":
         return
-    if runtime_copy_problem(ORCHESTRATION_ROOT.parent.parent, BUNDLE_ROOT) is not None:
+    # S13H-S9j: hash checks only (source, external install record, exact inventory, pyc digests); never a fresh
+    # compile per command. This entry already activated its verified bytes before this gate; setup's proof compiles.
+    if runtime_copy_problem(ORCHESTRATION_ROOT.parent.parent, BUNDLE_ROOT, check_bytecode=False) is not None:
         raise HostCommandError(
             "the project's installed runtime differs from its protected copy; ask the "
             "owner to run ./setup.sh (Codex commands step)"
@@ -2690,7 +2696,8 @@ def main() -> int:
     args = build_parser().parse_args()
     global _EXPLICIT_HOST_CLIENT, _COLLECTOR_UNREACHED
     _EXPLICIT_HOST_CLIENT = args.host_client
-    _PRINT_PROJECT.root = getattr(args, "project_root", None)
+    project = getattr(args, "project_root", None)
+    _PRINT_PROJECT.root = None if project is None else _resolved(project)
     _COLLECTOR_UNREACHED = False
     try:
         _require_protected_runtime(args)

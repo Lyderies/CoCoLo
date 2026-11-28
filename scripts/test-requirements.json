@@ -4338,9 +4338,12 @@
  },
  "S13H-S9e": {
   "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3c_the_status_bytecode_line_quotes_the_project",
+   "codex:tests.test_host_commands_cli.HostCommandCliTests.test_a_copy_whose_cache_a_failed_proof_removed_still_serves_from_source",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_record_left_by_an_earlier_run_is_proven_first",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_record_is_on_disk_before_the_first_persisting_command_starts",
    "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_record_is_removed_only_by_a_passed_proof",
+   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_status_names_the_fix_while_the_record_exists",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_unproven_record_is_private_atomic_and_needs_the_account_home",
    "codex:tests.test_verified_bytecode.VerifiedBytecodeTests.test_unproven_record_makes_a_protected_copy_and_the_clone_run_from_source"
@@ -4371,6 +4374,21 @@
   ],
   "source": "tests/requirements/s13h.json#S13H-S9h",
   "statement": "## S13H-S9h \u2014 The proof is bounded and can be stopped (LOW-C)\n\nThe proof process has a bounded wall-clock limit (300 seconds); when it is reached the wizard stops its process group (SIGTERM, then SIGKILL) and treats the proof as \"could not be checked\" (fail closed: the record stays, the exit fails plainly). The proof process starts with SIGINT, SIGTERM and SIGHUP at their default action, never inheriting the wizard's ignored signals, so `kill -TERM` ends it."
+ },
+ "S13H-S9i": {
+  "checks": [
+   "codex:tests.test_host_commands_cli.HostCommandCliTests.test_a_copy_whose_cache_a_failed_proof_removed_still_serves_from_source",
+   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S9i",
+  "statement": "## S13H-S9i \u2014 A missing bytecode folder means verified source-only operation, and setup repairs it (merge MED-1)\n\nA protected launch copy whose `.cocolo-bytecode` folder is absent altogether (a failed proof removed it, S13H-S9a/S9f, or it was never built) is a source-only copy, as S13H-3 and S13H-S9e promise: every other check still runs (location, binding, exact source bytes, manifest, no extra entries) and, when they pass, the protected CLI gate, launch-target verification (with or without a launch-record bytecode digest) and automatic service starts accept it, and `activate()` runs it from source. A folder that is present but damaged, partial, foreign, symlinked or for another source digest still refuses (S13H-S1, S13H-U1). Candidate preparation (`./setup.sh --update PROJECT`, installer prepare-bytecode) and the commands step rebuild the current interpreter's folder in that copy, freshly verify it and record its trusted install record, so the setup run's proof passes and clears the unproven record. Evidence: after a failed proof removed the copy's cache, a real protected command runs (no \"differs from its protected copy\" refusal) and the copy activates from source; prepare-bytecode for the same release succeeds and rebuilds the folder; the next proof passes and the record is cleared."
+ },
+ "S13H-S9j": {
+  "checks": [
+   "codex:tests.test_host_commands_cli.HostCommandCliTests.test_a_protected_command_verifies_the_copy_without_compiling"
+  ],
+  "source": "tests/requirements/s13h.json#S13H-S9j",
+  "statement": "## S13H-S9j \u2014 Protected commands verify persisted bytecode, never compile it (merge MED-2)\n\nThe protected CLI gate (every primary-host command run from the protected copy) checks the copy with hash checks only: source bytes, the external trusted install record, the exact cache inventory and each persisted pyc's digest against its manifest. It performs zero fresh compilations of runtime or standard-library sources. Fresh compilation stays in setup only (preparation, reuse of an existing folder, launch recording and the final proof, S13H-S1/S6/S9). Evidence: a real protected command compiles nothing (count of compile requests = 0, red before the fix); wall time of a real protected command before/after is recorded in docs/requirements/s13h/STATUS.md."
  },
  "S13H-U1": {
   "checks": [
@@ -5254,6 +5272,11 @@
  },
  "SUW-3": {
   "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3a_a_hand_over_that_fails_without_its_own_words_prints_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3a_an_install_failure_after_the_hand_over_prints_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3a_an_update_stopped_by_an_unfinished_hand_over_prints_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3c_the_status_bytecode_line_quotes_the_project",
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_a_left_journal_notice_names_a_rerun_command_that_works_as_printed",
    "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_every_bare_update_command_in_a_printed_message_gets_the_project_path",
    "root:test_setup_update_suw_stopped.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command",
@@ -5261,6 +5284,29 @@
   ],
   "source": "tests/requirements/setup-update-warn.json#SUW-3",
   "statement": "Every printed update rerun command includes the project path, shell-quoted, so it works as printed."
+ },
+ "SUW-3a": {
+  "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3a_a_hand_over_that_fails_without_its_own_words_prints_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3a_an_install_failure_after_the_hand_over_prints_the_quoted_project",
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3a_an_update_stopped_by_an_unfinished_hand_over_prints_the_quoted_project"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-3a",
+  "statement": "The wizard's own rerun lines (hand-over not finished before the install, the --update stop when the hand-over does not finish, the install failure after a completed hand-over) print ./setup.sh --update with the project path, shell-quoted."
+ },
+ "SUW-3b": {
+  "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-3b",
+  "statement": "Every JSON reply the CLI prints for a command run with --project-root carries each bare ./setup.sh --update or bash setup.sh --update (messages, refusals, next_step) with that project's resolved path, shell-quoted."
+ },
+ "SUW-3c": {
+  "checks": [
+   "codex:tests.test_b4t_takeover_owner.SetupRerunCommandTests.test_SUW_3c_the_status_bytecode_line_quotes_the_project"
+  ],
+  "source": "tests/requirements/setup-update-warn.json#SUW-3c",
+  "statement": "The status bytecode line (S13H-S9e) names the project path shell-quoted: Run ./setup.sh --update PROJECT_PATH."
  },
  "SUW-4": {
   "checks": [
