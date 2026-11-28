@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 # Isolated Python intentionally excludes the script directory.
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from setup_wizard import terminal_release  # noqa: E402
 
 

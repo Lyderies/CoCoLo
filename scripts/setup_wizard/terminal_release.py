@@ -15,7 +15,7 @@ from . import terminal_launch_cleanup as cleanup
 SOURCE_REPOSITORY = 'UNCONFIGURED'
 SOURCE_COMMIT = 'ecfa2a5fc3a839fc3e1d93bb614c353895ae5fdd'
 GO_VERSION = '1.27.4'
-CATALOGUE_PATH = Path(__file__).parents[2] / 'packages/terminal/catalogue.json'
+# Resolve the module itself when reading, preserving import-time I/O isolation.
 
 TARGETS = ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64')
 
@@ -87,7 +87,8 @@ def install(binary, destination, target):
 
 def read_catalogue():
     """Trust only the catalogue shipped inside the installed reviewed package tree."""
-    with CATALOGUE_PATH.open(encoding='utf-8') as stream:
+    path = Path(__file__).resolve().parents[2] / 'packages/terminal/catalogue.json'
+    with path.open(encoding='utf-8') as stream:
         release = json.load(stream)
     if (release.get('schema') != 1
             or release.get('source_repository') != SOURCE_REPOSITORY

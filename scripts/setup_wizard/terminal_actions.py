@@ -6,10 +6,11 @@ closed. No CLI flag, answers file, environment variable or gate report can grant
 """
 from dataclasses import dataclass
 import os
+import re
 from pathlib import Path
 import sys
 
-GATES = ('clean_clone', 'digest', 'verdict', 'suite', 'no_child', 'owner_allowed')
+GATES = ('clean_clone', 'digest', 'verdict', 'suite', 'no_child', 'owner_allowed', 'newer_version')
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,19 @@ class ReviewedStatus:
     reviewed_build: str
     owner_allowed: bool
     gates: dict
+    installed_version: str = ''
+    reviewed_version: str = ''
+
+
+def newer_version(reviewed, installed):
+    """Accept only canonical numeric package versions; other formats close install."""
+    pattern = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+    if not all(isinstance(v, str) and re.fullmatch(pattern, v) for v in (reviewed, installed)):
+        return False
+    r, i = (tuple(int(part) for part in v.split('.')) for v in (reviewed, installed))
+    if any(part > 2**64 - 1 for part in (*r, *i)):
+        return False
+    return r > i
 
 
 def reviewed_install(project, *, inspect, install):
@@ -34,6 +48,8 @@ def reviewed_install(project, *, inspect, install):
             reason = 'Reviewed install is available for the control project only.'
         elif not report.reviewed_build:
             reason = 'No reviewed build is available.'
+        elif not newer_version(report.reviewed_version, report.installed_version):
+            reason = 'The reviewed version must be newer than the installed version. Equal, older or unknown versions cannot be installed.'
         elif report.owner_allowed is not True:
             reason = 'The owner must review and allow the install script first.'
         elif not isinstance(report.gates, dict) or any(report.gates.get(name) is not True for name in GATES):
