@@ -549,6 +549,13 @@ class PatchOutTests(unittest.TestCase):
         (self.repo / 'note.txt').write_bytes(b'data = "' + base64.b64encode(b'ordinary text' * 4) + b'"')
         self.good(self.extract())
 
+    @requirements('S23-8b')
+    def test_verifier_inputs_digest_distinguishes_fullwidth_slash(self):
+        (self.repo / 'note.txt').write_bytes(b'changed')
+        one = json.loads(self.good(self.extract(verifier_inputs=('a\uff0fb',))).envelope)
+        two = json.loads(self.good(self.extract(verifier_inputs=('a/b',))).envelope)
+        self.assertNotEqual(one['verifier_inputs_digest'], two['verifier_inputs_digest'])
+
     @requirements('S23-8a')
     def test_envelope_binds_child_workspace_verifier_and_policy(self):
         m = patch_out()
@@ -556,7 +563,7 @@ class PatchOutTests(unittest.TestCase):
         raw = json.loads(self.good(self.extract(verifier_inputs=('Checks', 'checks', 'other'))).envelope)
         self.assertEqual('patch-child', raw['child_id'])
         self.assertEqual(list(self.ws.identity), raw['workspace_identity'])
-        self.assertEqual(hashlib.sha256(m._json(['checks', 'other'])).hexdigest(), raw['verifier_inputs_digest'])
+        self.assertEqual(hashlib.sha256(m._json([['checks'], ['other']])).hexdigest(), raw['verifier_inputs_digest'])
         self.assertEqual(hashlib.sha256(m._json([])).hexdigest(), raw['allowlist_digest'])
         with mock.patch.object(m, 'OWNER_EXECUTABLE_ALLOWLIST', frozenset({'z', 'a'})):
             changed = json.loads(self.good(self.extract(verifier_inputs=('other', 'CHECKS'))).envelope)
