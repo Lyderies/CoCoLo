@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s37h.md",
+ "requirements": [
+  {
+   "id": "S37-POOL-1",
+   "statement": "With 4, 5 and 6 runs of one project dispatched together, three children launch and the rest are refused with preparation_full (never dispatch_invalid_response); a cancel stops that child's process group only, every dispatch of a cancelled child ends cancelled, and no child process is left.",
+   "source": "tests/requirements/s37h.json#S37-POOL-1"
+  }
+ ]
+}
