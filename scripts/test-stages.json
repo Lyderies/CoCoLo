@@ -592,5 +592,6 @@
  "codex:tests.test_s37bcd": "integration",
  "codex:tests.test_s37_r8b_close_after_update": "integration",
  "codex:tests.test_s37g_native_close_after_update": "integration",
- "codex:tests.test_s37h_project_pool": "integration"
+ "codex:tests.test_s37h_project_pool": "integration",
+ "codex:tests.test_review_binding": "integration"
 }

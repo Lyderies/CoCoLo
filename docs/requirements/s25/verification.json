@@ -1,0 +1,70 @@
+{
+ "final_units": [
+  {
+   "names": [
+    "tests.test_review_binding"
+   ],
+   "outcomes": {
+    "codex:tests.test_review_binding.ReviewBindingTests.test_body_cap_and_retention_allow_later_work": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_changed_undo_input_refuses": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_consented_upgrade_keeps_bundle_and_before_copy": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_crash_before_body_and_before_commit": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_dormant_shipped_and_inert": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_each_binding_mismatch_refuses": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_envelope_receipt_and_base_tamper_refuse": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_finished_builder_need_not_still_be_enabled": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_no_other_provider_is_held": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_no_selected_reviewer_with_no_other_provider_is_held": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_private_copy_restore_keeps_bundle_and_older_result": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_provider_identity_is_catalogue_owned": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_restart_keeps_all_records_and_retry_identity": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_same_provider_is_not_independent": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_type_confusion_and_malformed_inputs_refuse": "passed",
+    "codex:tests.test_review_binding.ReviewBindingTests.test_undo_is_exact_reverse": "passed"
+   },
+   "log_tail": "................\n----------------------------------------------------------------------\nRan 16 tests in 0.526s\n\nOK"
+  },
+  {
+   "names": [
+    "tests.test_lifetime_cap_guard"
+   ],
+   "outcomes": {
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_a_listed_function_gaining_a_limit_is_caught": "passed",
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_a_listed_test_must_exist": "passed",
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_a_new_limit_is_caught": "passed",
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_every_count_based_limit_in_the_runtime_is_listed_with_its_end": "passed",
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_every_registry_entry_requires_nonempty_end_and_test_even_if_not_a_current_site": "passed",
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_kinds_require_bounds_only_for_count_bytes_and_time": "passed",
+    "codex:tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_overlisted_and_zero_site_check_counts_are_caught": "passed"
+   },
+   "log_tail": ".......\n----------------------------------------------------------------------\nRan 7 tests in 0.746s\n\nOK"
+  },
+  {
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "outcomes": {
+    "root:test_generate_test_metadata.GeneratorTests.test_L8_3_hand_registered_check_is_preserved": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_output_is_deterministic_and_sorted": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_regenerating_is_a_noop_and_keeps_hand_registered_checks": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included": "passed"
+   },
+   "log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 6.129s\n\nOK"
+  }
+ ],
+ "metadata_errors": [],
+ "ruff": "passed",
+ "git_diff_check": "passed",
+ "assertions_changed": [],
+ "ledger_shape_changed": false,
+ "uncommitted": true,
+ "branch": "feat/s25-review-binding",
+ "base": "9451a734",
+ "module_worker_seconds": {
+  "codex:tests.test_lifetime_cap_guard": 0.8773071669274941,
+  "codex:tests.test_review_binding": 0.8789948750054464,
+  "root:test_generate_test_metadata": 6.234181042062119
+ },
+ "elapsed_seconds": 6.237428624997847,
+ "job_seconds": 7.990483083995059
+}

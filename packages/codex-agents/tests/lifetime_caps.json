@@ -3829,6 +3829,12 @@
    "kind": "count",
    "ends": "Only close after other_scope tries at most 16 candidate status calls. Each exchange retains the existing 10-second timeout; history_not_authorized advances, every other refusal stops.",
    "test": "test_R8b_4_candidate_budget_and_other_reasons"
+  },
+  "review_binding.py::publish_review": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "The single private result body is capped at the existing RS-D 1 MiB limit before publication. RS-D live capacity and original retention retire the whole bundle; freed capacity serves later work.",
+   "test": "test_body_cap_and_retention_allow_later_work"
   }
  }
 }
