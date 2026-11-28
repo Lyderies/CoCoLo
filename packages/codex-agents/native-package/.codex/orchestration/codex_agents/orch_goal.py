@@ -104,7 +104,10 @@ def _jsonl(rows, previous, array=None):
     Their lines are kept only when the one-call encoding of the whole list equals '[' + the kept lines and the new
     rows' encodings joined by ',' + ']': a JSON array has exactly one split into its values, so that equality proves
     every kept line is the encoding of its row. Anything else (a rolled log, a changed row) is encoded row by row.
+    Decision 689: only a list or tuple takes these paths; any other iterable is written exactly as 780adfd2 wrote it.
     """
+    if type(rows) not in (list, tuple):
+        return ''.join(_encode(row) + '\n' for row in rows)
     if not rows:
         return ''
     if previous:
@@ -211,10 +214,8 @@ class GoalStore:
             result[key + '.jsonl'] = _jsonl(data[key], previous.get(key + '.jsonl'), parts.get(key))
         return result
 
-    def _publish(self, data):
-        # Decision 685: the records' encodings _save just made (one call each), used once, by this publish only.
-        pending, self._parts = self._parts, None
-        parts = pending[1] if pending is not None and pending[0] is data else None
+    def _prepare(self, data, parts=None):
+        """(texts known from this transaction's read, the current JSON Lines texts, every file's new text)."""
         known, current = self._texts is not None, dict(self._texts or {})
         if not known:
             for key in JSONL:
@@ -222,10 +223,19 @@ class GoalStore:
                     current[key + '.jsonl'] = (self.root / (key + '.jsonl')).read_text(encoding='utf-8')
                 except FileNotFoundError:
                     pass
+        # Decision 686: kept lines come only from texts this transaction itself read (each line parsed alone).
+        return known, current, self._flat(data, current if known else {}, parts)
+
+    def _publish(self, data):
+        # Decision 685/689: the files' texts _save prepared before it wrote the journal, used once, for that data only.
+        pending, self._parts = self._parts, None
+        if pending is not None and pending[0] is data:
+            known, current, flat = pending[1]
+        else:
+            known, current, flat = self._prepare(data)
         self._texts = None
         written = {}
-        # Decision 686: kept lines come only from texts this transaction itself read (each line parsed alone).
-        for name, text in self._flat(data, current if known else {}, parts).items():
+        for name, text in flat.items():
             path = self.root / name
             try:
                 if name in current:
@@ -258,8 +268,11 @@ class GoalStore:
         except GoalRefused as exc:
             self._save_pause(exc.code)
             raise
+        # Decision 689: every file's text is made before the journal is committed, so nothing of the encoding can
+        # fail after it (what follows is only writing the prepared texts).
+        prepared = self._prepare(data, parts)
         atomic_write(self.root / 'transaction.json', text, durable=True)
-        self._parts = (data, parts)
+        self._parts = (data, prepared)
         self._publish(data)
 
     def _save_pause(self, code):
