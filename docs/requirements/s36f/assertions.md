@@ -53,23 +53,23 @@ Authority: PLAN-0.4.0-v2.md S36f "Inherited (decision 589)". One existing test c
    milestone before the test seeds its 1500 rows, so the outbox stands for 1501 rows. Every other assertion of the test
    is unchanged (500 rows, first is a summary, no evidence growth, 500 delivered, empty after).
 
-## NOT changed: three more S36d assertions that decision 601 breaks (primary decision needed)
+## Changed by decision 606 (ACCEPTED decision 606, follows 601)
 
-Decision 601 named only line 467, so these are left as they were and FAIL on this commit. Each pins that the fake
-ledger received ONLY the evidence copy; with the running milestone the owner's `create` queues (GL-2: an owner-created
-goal is approved at once; design section 2: ledger record `goal` on approve and end), the ledger also receives the goal
-record, first. Proposed (old -> new), same reason, decision 601:
+The primary accepted these three proposals as direct follow-ons of decision 601 (the running milestone an owner-created
+goal writes is a design requirement; these are S36d's own round-2 tests). Each now pins that the fake ledger got the
+evidence copy AND the running milestone first:
 
 - `test_s36d_goal_engine.py:410` `RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash` (3 subtests):
-  `self.assertEqual(['goal_evidence'], self.ledger.types())` -> `self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())`
-- same test, line 413: `self.assertEqual(1, len(self.ledger.records))` -> `self.assertEqual(2, len(self.ledger.records))`
-  (still "each delivered once": the extra iteration delivers nothing again)
+  old `self.assertEqual(['goal_evidence'], self.ledger.types())` -> new `self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())`.
+  ACCEPTED decision 606, follows 601.
+- same test, line 413: old `self.assertEqual(1, len(self.ledger.records))` -> new `self.assertEqual(2, len(self.ledger.records))`
+  (still each delivered once: the extra iteration delivers nothing again). ACCEPTED decision 606, follows 601.
 - `test_s36d_goal_engine.py:453` `RoundTwo.test_pending_outbox_survives_backup_restore_upgrade`:
-  `self.assertEqual(['goal_evidence'], self.ledger.types())` -> `self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())`
+  old `self.assertEqual(['goal_evidence'], self.ledger.types())` -> new `self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())`.
+  ACCEPTED decision 606, follows 601.
 
-No faithful alternative keeps them: any running milestone written for an owner-created goal reaches the same fake
-ledger before the evidence copy. Not writing it reopens the MED and also makes GL20's first test unpassable under the
-restored design order without changing its assertions.
+Checked (read-only probe, not a test change): at every one of these 7 assertion points (3 subtests x 2 + 1) the fake
+ledger held exactly one `goal` record, `goal-G-1-running` with state `running`, and nothing else beside the evidence copy.
 
 ## Round-1 S36f tests (this branch, never accepted): fixture-only changes
 
@@ -85,3 +85,10 @@ restored design order without changing its assertions.
 G0 tests (`test_goal_ledger.py`, `test_orch_16_goal.py`): nothing changed. The `trust` label is optional in the
 validators (only value "untrusted"; the collector's ingestion adds it), so G0's closed record shapes and the
 round-1 literal records still validate unchanged.
+
+## ACCEPTED decision 606 (follows 601: owner-start running milestone record)
+
+- test_s36d_goal_engine.py ~:410 (3 subtests): OLD `assertEqual(['goal_evidence'], self.ledger.types())` NEW `assertEqual(['goal', 'goal_evidence'], ...)`.
+- test_s36d_goal_engine.py ~:413: OLD `assertEqual(1, len(self.ledger.records))` NEW `assertEqual(2, ...)`.
+- test_s36d_goal_engine.py ~:453: OLD `assertEqual(['goal_evidence'], self.ledger.types())` NEW `assertEqual(['goal', 'goal_evidence'], ...)`.
+- Reason: the added 'goal' record is the running milestone an owner-created goal writes when it starts (decision 601, DESIGN GL-2/GL-20); nothing else changed.

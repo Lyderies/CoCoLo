@@ -407,10 +407,10 @@ class RoundTwo(GoalBase):
                 self.assertIn('goal_evidence', outbox.read_text())
                 self.engine = self.make_engine()
                 self.engine.iterate()
-                self.assertEqual(['goal_evidence'], self.ledger.types())
+                self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())  # decision 606 (follows 601)
                 self.assertEqual('', outbox.read_text())
                 self.engine.iterate()
-                self.assertEqual(1, len(self.ledger.records))
+                self.assertEqual(2, len(self.ledger.records))  # decision 606 (follows 601)
 
     @requirements('S36D-MED3')
     def test_failure_report_is_in_result_commit_even_if_postcommit_crashes(self):
@@ -450,7 +450,7 @@ class RoundTwo(GoalBase):
         store.upgrade()
         self.ledger.accept = True
         self.make_engine(store=store).iterate()
-        self.assertEqual(['goal_evidence'], self.ledger.types())
+        self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())  # decision 606 (follows 601)
         self.assertEqual('', (store.root / 'ledger-outbox.jsonl').read_text())
 
     @requirements('S36D-MED3')
