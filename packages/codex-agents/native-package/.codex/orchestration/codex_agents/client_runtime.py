@@ -1472,7 +1472,8 @@ def _orchestration_qa(endpoint, scope, snapshot):
     try:
         report = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=10).orchestration_report(
             snapshot['orchestration_id'])
-        if type(report) is dict and type(report.get('qa')) is dict:
+        # Only a not-accepted pair adds a field; every other reply keeps its earlier shape.
+        if type(report) is dict and type(report.get('qa')) is dict and report['qa'].get('not_accepted_reasons'):
             return {'qa': report['qa']}
     except (HistoryError, DispatchError, StateError, OSError):
         pass

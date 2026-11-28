@@ -1,4 +1,4 @@
-S37-R5a implemented, uncommitted; primary native gate pending. Worktree: cocolo-s37e, feat/s37e-qa-reasons, base 9451a734 (0.8.77). Authority: PLAN-0.4.0.md R5, PLAN-0.4.0-v2.md S37e, reviews/040-s37a/INVENTORY.md section 4. No VERSION/release digest changes, worktree .git writes, provider CLI, network or real podman.
+S37-R5a implemented and committed (c6e5a791); fix round 2 (native regressions) below. Worktree: cocolo-s37e, feat/s37e-qa-reasons, base 9451a734 (0.8.77). Authority: PLAN-0.4.0.md R5, PLAN-0.4.0-v2.md S37e, reviews/040-s37a/INVENTORY.md section 4. No VERSION/release digest changes, worktree .git writes, provider CLI, network or real podman.
 
 New operational QA schema_version=2 stores sorted, unique `not_accepted_reasons` from an additive 17-name vocabulary: four incomplete conditions on each side, each side's host status, five disagreement conditions, deterministic/security checks. The assessment predicates and review exceptions are unchanged. Neither private result text nor criterion text enters the reasons. A golden vocabulary test prevents code removal. New writes/validation are strict. Explicit legacy readers accept only the exact schema-1 shape, preserve bytes/digests/seals and never reread retired private bodies; old rejected reports say reasons were not stored. No SQL layout/version change is needed.
 
@@ -28,3 +28,23 @@ Full socket/process modules for the primary to rerun natively (codex:tests. pref
 Primary should also run the changed/record modules listed above natively before review (builder rule decision 649). Use repeated --module codex:tests.<name> arguments and COCOLO_SKIP_REAL_PODMAN=1; no --affected or full suite in this builder worktree. No test process remains intentionally running at handoff; final checks recorded below.
 
 Final handoff checks: all launched test runs are finished; ruff check . and git diff --check pass. Requirements catalogue cmp remains byte-identical to the second final generation. Implementation ready for the primary native gate; the two migration CLI failures above remain unresolved here.
+
+## Fix round 2 (native regressions found by the primary on c6e5a791)
+Reproduced natively first (test_project_driver + test_project_qa_commit, 31 units / 192.9 s, 3 failed):
+1. test_project_driver Host(Claude)VerificationTests.test_owner_learning_commands_work_on_a_project_whose_learning_lives_in_its_own_store:
+   the orchestration report's `qa` block always carried new `not_accepted_reasons: {}` and `lines: []`. Fix
+   (project_orchestration_report.py): both fields are added only when at least one pair was not accepted; any report without
+   one keeps its earlier qa shape byte for byte. client_runtime._orchestration_qa likewise adds `qa` to status/close replies
+   only when the report has not-accepted reasons, so status/close replies without one keep their earlier shape.
+2. test_project_qa_commit ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa:
+   not production code. The separate fixture-writer child imports tests.test_project_qa_commit with only the package folder on
+   its path; S37e added a top-level `from test_framework import requirements` there (test_framework lives in scripts/). Fix:
+   the module puts <repo>/scripts on sys.path before that import (same pattern as test_b7b_budgets). No production module
+   imports test_framework (grep of native-package is empty).
+No existing assertion changed. After the fix the two modules: 31 units / 187.9 s, failed_units=[], metadata_errors=[].
+Catalogue regenerated twice: byte-identical and identical to the committed scripts/test-requirements.json. ruff check . and git diff --check pass.
+Full native rerun after the fix (--jobs 3, COCOLO_SKIP_REAL_PODMAN=1, TMPDIR=/private/tmp/s37er2): every socket/process module
+listed above except test_reply_shape_live, all record/vocabulary modules listed above, and root:test_generate_test_metadata:
+79 units, 1051 tests (codex 1047, root 4), failed_units=[], metadata_errors=[], requirement_failures=[], 263.7 s elapsed
+(788.7 job-seconds). This includes test_learning_migration, whose two CLI failures in the sandbox pass natively.
+No test process left running at hand-off.
