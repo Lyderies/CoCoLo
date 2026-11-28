@@ -3673,6 +3673,32 @@
    "kind": "bytes",
    "test": "test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files",
    "ends": "Read at most 128 KiB plus one byte from a regular file using no-symlink descriptor opens; reject overflow before decoding or mutating records. Close all descriptors on return/refusal."
+  },
+  "core_api.py::_goal_read": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "Each call reads only the newest 2000 log rows and returns at most 200; the runner owns rolling retention. No record is written by a read."
+  },
+  "core_api.py::_validate_goal_write": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "Per-request UTF-8 bounds; refused requests retain no goal intake. A proposal is at most 8192 serialized bytes, import text at most 256 KiB."
+  },
+  "core_api.py::_goal_propose": {
+   "checks": 3,
+   "kind": "count",
+   "ends": "Only 100 open proposals count; runner application/refusal releases the slot under the shared records lock. On the next intake at most 100 terminal rows remain; ids.json preserves the high-water mark across retirement and archives. Per-token acceptance times expire after 60 seconds; drained proposals do not replenish the time window, reconnects share it, and empty/revoked token windows are removed on intake.",
+   "test": "test_proposals_continue_after_runner_applies_more_than_three_caps"
+  },
+  "core_api.py::_goal_input_tree": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "Per-request iterative depth (16) and node (4096) caps refuse before serialization; traversal memory ends on return."
+  },
+  "core_api.py::_goal_view": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "Each reply neutralizes at bounded depth; over-deep values become null and mark the call incomplete. No persistent state accumulates."
   }
  }
 }
