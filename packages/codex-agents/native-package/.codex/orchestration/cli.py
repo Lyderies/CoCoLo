@@ -3283,7 +3283,19 @@ def main() -> int:
             policy = load_effective_policy(args.project_root,
                 ORCHESTRATION_ROOT / "config" / "routing-policy.json",
                 ORCHESTRATION_ROOT / "config" / "discovery-policy.json")
-            current_route = _installed_route(args, task)
+            try:
+                current_route = _installed_route(args, task)
+            except RouteUnsatisfied as error:
+                if error.route.get('cause') != 'provider_exhausted' or not _host_driven(supplied_route):
+                    raise
+                from codex_agents.client_runtime import wait_usage_client
+                from codex_agents.admission_metadata import usage_reset_at
+                _start_project_host(args)
+                report = wait_usage_client(args.state_root, args.project_root, args.orchestration_handle,
+                    task, supplied_route, assignment, parent_grant, host_client=_host_client(),
+                    reset_at_ms=usage_reset_at(error.route))
+                _print_command_report(args, report)
+                return 0
             if args.fallback_receipt is None and not _same_route(supplied_route, current_route):
                 # A changed worker/verifier provider invalidates advertised execution
                 # settings. Only the fresh installed route supplies their replacements;
@@ -3391,6 +3403,15 @@ def main() -> int:
             recovered = open_routed_task(task, policy, project_id=None, snapshot=snapshot,
                 resolve_route=resolve, open_route=open_route, primary_provider=_host_primary_provider())
             if not recovered["ready"]:
+                if recovered['reason_code'] in {'provider_exhausted', 'no_provider_allowance', 'no_eligible_provider'}:
+                    from codex_agents.client_runtime import wait_usage_client
+                    from codex_agents.admission_metadata import usage_reset_at
+                    _start_project_host(args)
+                    report = wait_usage_client(args.state_root, args.project_root, args.orchestration_handle,
+                        task, supplied_route, assignment, parent_grant, host_client=_host_client(),
+                        reset_at_ms=usage_reset_at(recovered['route']))
+                    _print_command_report(args, report)
+                    return 0
                 if recovered["route"].get("status") == "unsatisfied":
                     raise RouteUnsatisfied(recovered["route"])
                 raise AdmissionDenied(recovered["reason_code"])

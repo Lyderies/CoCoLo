@@ -9344,6 +9344,8 @@ class LearningLedger:
         timestamp = now_ms if now_ms is not None else time.time_ns() // 1_000_000
         trusted_handle = checked_observation.get("run_handle")
         if trusted_handle is not None:
+            if axes['execution_state'] == 'usage_exhausted' and terminal_state != 'usage_exhausted':
+                raise LedgerError('usage-exhausted result requires an authoritative host fact')
             if axes["execution_state"] == "timed_out" and terminal_state != "timed_out":
                 raise LedgerError("timed-out result requires an authoritative host fact")
             handle_digest = keyed_digest(self.state.digest_key(), trusted_handle)

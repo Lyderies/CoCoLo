@@ -1125,7 +1125,7 @@ def narrow_verifier_schema(schema: dict[str, Any]) -> dict[str, Any]:
             properties["admission_state"]["enum"] = ["unverified"]
         execution = properties.get("execution_state")
         if isinstance(execution, dict) and isinstance(execution.get("enum"), list):
-            execution["enum"] = [state for state in execution["enum"] if state != "timed_out"]
+            execution["enum"] = [state for state in execution["enum"] if state not in {"timed_out", "usage_exhausted"}]
     return narrowed
 
 
@@ -1676,6 +1676,11 @@ def prepare_dispatch_result(assignment, result, report):
     caller, process-cleanup or account-release authority.
     """
     reviewed = True
+    # S38: a usage cutoff retains no partial child work. The host's fixed
+    # terminal is the only result that can reach persistence or a verifier.
+    if report.get('outcome') in {'provider_rejected', 'usage_exhausted'}:
+        result = None
+        report.pop('result_validation_reason_code', None)
     # Owner decision 26 (VF-INV-d): a verifier's admission and status are the host's to set.
     result, host_set = _host_set_verifier_fields(assignment, result)
     if host_set:
@@ -1715,6 +1720,7 @@ def prepare_dispatch_result(assignment, result, report):
         report["result_validation_reason_code"] = result_validation_reason_code
     if result is None:
         state = {"timed_out": "timed_out", "startup_silence": "timed_out",
+                 "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
     fenced = report["outcome"] != "result"
@@ -1747,6 +1753,8 @@ def _unrecordable(
         return "invalid_result", "child_set_admission"
     if axes["execution_state"] == "timed_out":
         return "invalid_result", "child_set_timeout"
+    if axes['execution_state'] == 'usage_exhausted':
+        return 'invalid_result', 'contract_validation_failed'
     # Host outcomes keep one digest per criterion plus the assignment/result
     # bindings. Fence before binding if that existing durable limit cannot fit.
     if len(result["evidence"]) + 2 > MAX_OUTCOME_EVIDENCE_DIGESTS:

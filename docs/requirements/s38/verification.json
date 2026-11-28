@@ -1,0 +1,49 @@
+{
+ "elapsed_seconds": 0.5149885000428185,
+ "job_seconds": 0.511026208056137,
+ "discovery_seconds": 2.8249437919585034,
+ "preflight_seconds": 9.451277500018477,
+ "metadata_errors": [],
+ "budget_failures": [],
+ "partial": false,
+ "workers": [
+  {
+   "suite": "codex",
+   "names": [
+    "tests.test_s38_usage_recovery"
+   ],
+   "returncode": 0,
+   "seconds": 0.511026208056137,
+   "tests": 18,
+   "log_tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 0.103s\n\nOK",
+   "outcomes": {
+    "codex:tests.test_s38_usage_recovery.AdapterUsageCutoffTests.test_usage_errors_require_structured_error_code": "passed",
+    "codex:tests.test_s38_usage_recovery.CancelBeforeLaunchTests.test_cancelled_recovery_cannot_prepare_its_newly_opened_run": "passed",
+    "codex:tests.test_s38_usage_recovery.CutoffQueueTests.test_released_cutoff_is_queued_without_partial_work": "passed",
+    "codex:tests.test_s38_usage_recovery.RecoveryRoutingTests.test_resend_uses_fresh_routing_and_only_the_routing_rows_candidate": "passed",
+    "codex:tests.test_s38_usage_recovery.RecoveryRoutingTests.test_reset_comes_only_from_usage_blocked_candidates": "passed",
+    "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff": "passed",
+    "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_usage_terminal_fences_and_discards_even_a_partial_result": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_wait_register_describe_cancel_and_foreign_caller": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageQueueTests.test_host_sweep_resumes_due_requests_once_and_cancellation_stops_waiting": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_mid_run_discards_partial_and_resends_fresh_once_after_cleanup": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_only_owner_or_cocolo_resumes_and_owner_can_cancel": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_refused_waits_shows_reset_and_resends_only_after_it": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_round_trip_preserves_reset_budget_and_original_task": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_two_resets_give_up_with_plain_line": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_unknown_reset_never_spins_or_invents_a_reset": "passed",
+    "codex:tests.test_s38_usage_recovery.UsageReplyShapeTests.test_wait_reply_is_closed_and_has_scoped_handles": "passed"
+   }
+  }
+ ],
+ "command": "TMPDIR=/private/tmp/s38-tests COCOLO_SKIP_REAL_PODMAN=1 $PY -B scripts/parallel_tests.py --module codex:tests.test_s38_usage_recovery --jobs 1",
+ "requirements_twice_byte_identical": true,
+ "root_metadata": {
+  "tests": 4,
+  "seconds": 6.173,
+  "result": "passed"
+ },
+ "ruff": "passed: ruff check ."
+}

@@ -462,7 +462,7 @@ class VerifierInvalidResultTests(unittest.TestCase):
         properties = narrowed["properties"]
         self.assertEqual(["unverified"], properties["admission_state"]["enum"])
         self.assertEqual([state for state in original["properties"]["execution_state"]["enum"]
-                          if state != "timed_out"], properties["execution_state"]["enum"])
+                          if state not in {"timed_out", "usage_exhausted"}], properties["execution_state"]["enum"])
         for name in ("status", "semantic_verdict", "evidence", "retry"):
             self.assertEqual(original["properties"][name], properties[name])
         self.assertEqual(original["required"], narrowed["required"])

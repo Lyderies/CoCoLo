@@ -3416,5 +3416,7 @@
  "codex:tests.test_claude_gate_transport": 0.15,
  "codex:tests.test_codex_gate_transport": 0.15,
  "codex:tests.test_gate_socket": 0.2,
- "codex:tests.test_s18_security_corrections": 3.0
+ "codex:tests.test_s18_security_corrections": 3.0,
+ "codex:tests.test_s38_usage_recovery": 0.5,
+ "codex:tests.test_s38_usage_recovery_live": 90.0
 }

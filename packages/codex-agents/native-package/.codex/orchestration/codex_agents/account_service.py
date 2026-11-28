@@ -63,6 +63,7 @@ from .account_observation_failure import record_observation_failure, recheck_obs
 from .billing_probe_contracts import PROBE_STEP_REASONS, ProbeAdmissionError
 from .open_withdrawal import WithdrawError
 from .admission_capture_content import unpack_content
+from .admission_metadata import usage_reset_at as usage_reset_at
 
 # B3: the ledger's withdrawal refusals, as public reasons. An exact replay presented by another caller scope, and a
 # request whose run id, inputs digest or caller scope is not the open's, are not authorized, whatever they name.

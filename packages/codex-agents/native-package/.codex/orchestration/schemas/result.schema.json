@@ -16,7 +16,7 @@
   "properties": {
     "assignment_id": {"type": "string", "minLength": 1},
     "status": {"enum": ["completed", "failed", "blocked", "interrupted", "cancelled"]},
-    "execution_state": {"enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid"]},
+    "execution_state": {"enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid", "usage_exhausted"]},
     "semantic_verdict": {"enum": ["pass", "ready", "ready-with-corrections", "not-ready", "blocked", "reject", "not-applicable"]},
     "admission_state": {"enum": ["unverified", "accepted", "rejected", "pending"]},
     "retry": {
