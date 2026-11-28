@@ -23,7 +23,8 @@ All 80 methods and their original intent remain. [coverage.md](coverage.md) maps
 GL-1..24, GL-26 and GL-27 (26 of 27 design IDs) to pending tests and owners.
 GL-25's Go tests at c0c71fd are excluded: they remain S36g's input after the separate
 S33a terminal fixes. S36h's lifecycle and live stretch remain future work.
-The original eight runner fakes and byte-identical 17-step LOOP fixture are retained.
+The original eight runner fakes and 17-step LOOP fixture are retained. The fixture is
+identical except a home-path placeholder on line 140 written with ~.
 
 ## Pending-red convention
 
@@ -32,14 +33,16 @@ explicit per-method `unittest.expectedFailure` marker. Unexpected success fails 
 module. The registry at `tests/requirements/s36a.json` names every method, GL ID(s),
 source commit, owner step, dependencies, expected missing behavior and source
 assertion fingerprint. `tests.test_s36a_pending` checks marker/registry equality,
-owners/IDs and assertion preservation. Graduated tests must have normal GL metadata.
+owners/IDs and assertion preservation, then calls `check_pending` from
+`scripts/check_s36a_pending.py` to check every pending test's missing-behavior failure reason.
+Graduated tests must have normal GL metadata.
 
 TF-5 deliberately treats linked expected failures as failed requirement proofs.
 Therefore pending GL links live in the separate registry, and GL-1..27 are registered
 in the normal generated catalogue with empty executable `checks`. They report
 `unchecked`, never passed; no framework semantics were changed. The normal metadata
 gate passes with these tests executed. The passing S36A-REGISTRY check proves only
-registry consistency, not goal-loop behavior.
+registry consistency and expected missing-behavior reasons, not goal-loop behavior.
 
 The owner of each implementation step must:
 1. Make the original assertions pass; remove that method's expectedFailure marker
@@ -118,3 +121,39 @@ No owner decision is needed for this port. Implementation owners must choose no
 new module aliases silently: the planned package names are explicitly
 `codex_agents.orch_goal` and `codex_agents.orch_goal_engine` (mapping.md).
 The primary still owns review and the subsequent full-suite/merge gate.
+
+## Round 2 review corrections (2026-11-29, head 6839c3c6)
+
+Changes remain uncommitted. MED-1 restores GL3's source per-case reset: each case
+calls `setUp()` followed by `prepare_goal()`. An instrumented execution of the
+unchanged table body reproduced `goal_active` on case 2 before the fix (one store);
+afterward all four cases completed with four fresh stores. No existing assertion
+was changed or removed; all 243 source assertion fingerprints still match.
+
+MED-2 connects the audit's `check_pending` callable to the existing
+`tests.test_s36a_pending` registry check. The callable disables and restores pending
+markers, runs all 80 bodies, and checks their reasons with `RedResult`/
+`reason_matches`. `RedResult.addSubTest` now checks table failures too, retaining
+one result per parent and rejecting it if any subcase fails for a wrong reason.
+The final gate runs in process within the unit layer's normal guards.
+
+Wrong-reason proof used disposable copies under `/private/tmp`, with no changes to
+assertions or registry fingerprints. Before the gate fix, injecting each of
+`ModuleNotFoundError`, `FileNotFoundError` and `AttributeError` at the start of
+`GL1GoalRecords.test_GL1_one_active_goal_and_agents_cannot_create` still let
+`tests.test_s36a_pending` exit 0, although the standalone audit exited 1. After the
+fix, all three copies failed the registry test (exit 1, `verified: false`), and the
+unmodified copy passed (exit 0). A separate copy injected `AttributeError` only
+into GL3's second subcase: the gate rejected it despite the other three subcases
+having valid missing-module reasons. All broken copies were removed.
+
+The five requested modules were rerun through `scripts/parallel_tests.py --jobs 2`
+using the exact module selection above: 85 tests, 80 expected failures, five passes;
+`metadata_errors: []`, no failed units, requirement failures or budget overruns.
+Worker wall time was 6.519 s; summed worker time 8.386 s. Per-module seconds:
+runner 0.165, core API 0.223, ledger 0.676, pending gate 0.805, root metadata 6.516.
+The root generator verified two byte-identical regenerations matching the catalogue.
+The earlier evidence files and timing table above describe the initial port run.
+`~/Code/temp/cocolo-lintvenv/bin/ruff check .` passed after these corrections.
+LOW's fixture descriptions now disclose the line-140 home-path placeholder written
+with ~. No owner decision is needed.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run S36a's pending tests WITHOUT expectedFailure; reject unrelated failures/passes.
 
-Run only these named modules, in a separate process from ordinary tests. The default
-output is stdout; --output writes durable per-test raw-red evidence. No import-time I/O.
+Run only these named modules. The CLI defaults to stdout; --output writes durable
+per-test raw-red evidence. check_pending is also used by the registry gate. No import-time I/O.
 """
 import argparse
 import json
@@ -70,11 +70,23 @@ class RedResult(unittest.TestResult):
         # setUp/tearDown/cleanup failures cannot qualify as a red behavior proof.
         in_body = any(name == test._testMethodName for _, name, _ in frames)
         leaf, function, line = frames[-1]
-        self.rows.append({'test': test.id(), 'raw_outcome': outcome, 'exception': kind.__name__,
+        row = {'test': test.id(), 'raw_outcome': outcome, 'exception': kind.__name__,
                           'reason': row['red_reason'], 'verified': in_body and reason_matches(row, error),
                           'api_code': getattr(error, 'code', None), 'missing_module': getattr(error, 'name', None) or getattr(error.__context__, 'name', None),
                           'failure_site': f'{leaf.relative_to(self.root)}:{line}' if leaf.is_relative_to(self.root) else leaf.name,
-                          'failure_function': function})
+                          'failure_function': function}
+        # A table can fail in multiple subtests; any wrong reason rejects its parent.
+        previous = next((item for item in self.rows if item['test'] == test.id()), None)
+        if previous is None:
+            self.rows.append(row)
+        elif not row['verified']:
+            previous.update(row)
+
+    def addSubTest(self, test, subtest, err):
+        if err is not None:
+            outcome = 'failure' if issubclass(err[0], test.failureException) else 'error'
+            self.record(test, err, outcome)
+        super().addSubTest(test, subtest, err)
 
     def addError(self, test, err):
         self.record(test, err, 'error')
@@ -93,17 +105,8 @@ class RedResult(unittest.TestResult):
         super().addSkip(test, reason)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path)
-    args = parser.parse_args()
-    root = Path(__file__).resolve().parents[1]
-    sys.path.insert(0, str(root / 'packages/codex-agents'))
-    from tests.goal_pending_support import cases, read_registry, validate_registry
-    registry = read_registry(root)
-    errors = validate_registry(root, registry)
-    if errors:
-        raise SystemExit('\n'.join(errors))
+def check_pending(root, registry):
+    from tests.goal_pending_support import cases
     pending = {row['test']: row for row in registry['pending_tests']}
     selected = [case for case in cases() if case.id() in pending]
     marked = [getattr(type(case), case._testMethodName) for case in selected]
@@ -119,17 +122,31 @@ def main():
     verified = (len(result.rows) == len(pending) == result.testsRun and
                 {row['test'] for row in result.rows} == set(pending) and
                 all(row['verified'] for row in result.rows))
-    report = {'base': 'a6d5a41a', 'tests': result.testsRun, 'all_genuinely_red': verified,
-              'seconds': round(time.monotonic() - start, 3),
-              'module_seconds': {key: round(value, 3) for key, value in result.module_seconds.items()},
-              'results': result.rows}
+    return {'base': 'a6d5a41a', 'tests': result.testsRun, 'all_genuinely_red': verified,
+            'seconds': round(time.monotonic() - start, 3),
+            'module_seconds': {key: round(value, 3) for key, value in result.module_seconds.items()},
+            'results': result.rows}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / 'packages/codex-agents'))
+    from tests.goal_pending_support import read_registry, validate_registry
+    registry = read_registry(root)
+    errors = validate_registry(root, registry)
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    report = check_pending(root, registry)
     encoded = json.dumps(report, indent=1) + '\n'
     if args.output:
         args.output.write_text(encoded)
         print(json.dumps({key: value for key, value in report.items() if key != 'results'}))
     else:
         print(encoded, end='')
-    return 0 if verified else 1
+    return 0 if report['all_genuinely_red'] else 1
 
 
 if __name__ == '__main__':
