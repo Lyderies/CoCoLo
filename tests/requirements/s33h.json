@@ -1,0 +1,7 @@
+{
+ "authority": "docs/requirements/s33h/requirements.md",
+ "requirements": [
+  {"id": "S33H-READ", "statement": "Read-scoped settings.get projects canonical owner-ask kinds and nonmonetary goal limits without defaults or writes."},
+  {"id": "S33H-BOUND", "statement": "Settings reads are bounded, deadline-limited, no-follow, regular-file-only and expose no secrets, money, paths or model fields."}
+ ]
+}

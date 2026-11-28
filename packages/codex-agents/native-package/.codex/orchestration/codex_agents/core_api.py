@@ -79,7 +79,7 @@ SCOPES = ("read", "agent", "orchestrator", "confirm", "owner")
 READ_METHODS = {
     "schema.get", "state.get", "units.list", "units.get", "units.history", "runs.list", "usage.get",
     "usage.history", "ci.get", "versions.get", "history.list", "decisions.list", "queries.list",
-    "queries.get", "health.get", "clients.get", "events.subscribe", "query.ask",
+    "queries.get", "health.get", "clients.get", "settings.get", "events.subscribe", "query.ask",
     "units.activity", "changes.list", "changes.diff", "messages.list", "routing.get",
     "commands.get", "commands.list",
     "goal.get", "goal.steps", "goal.step", "goal.log", "goal.list",
@@ -528,10 +528,13 @@ def _read_jsonl_file(path):
     return rows, bad, cut
 
 
-def _read_json(path):
+def _read_json(path, *, regular=False):
     """Return the parsed object, or None when missing or unreadable."""
     try:
-        with os.fdopen(_open_nofollow(path, os.O_RDONLY), "rb") as handle:
+        flags = os.O_RDONLY | (os.O_NONBLOCK if regular else 0)
+        with os.fdopen(_open_nofollow(path, flags), "rb") as handle:
+            if regular and not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return None
             data = handle.read(READ_MAX_BYTES + 1)
         if len(data) > READ_MAX_BYTES:
             return None
@@ -1951,6 +1954,38 @@ class CoreService:
                 rows = [r for r in rows if isinstance(r.get("ts"), (int, float)) and r["ts"] > since]
             return {"messages": [{k: _clip(r[k], 2000) for k in ("id", "ts", "role", "text", "unit_id") if k in r}
                                  for r in rows[-limit:]]}
+
+        @reading("settings.get")
+        def settings_get(session, params, deadline):
+            if params:
+                raise ApiError("invalid_params", "settings.get takes no parameters")
+            # Nonmonetary goal budgets only. Never forward arbitrary goal/routing fields.
+            settings = {"owner_ask": "unknown", "limits": {
+                "goal_ceiling": "unknown", "reserve_pct": "unknown", "health": "not available yet"}}
+            self._check(deadline)
+            try:
+                with self._goal_directory() as directory:
+                    goal = _read_json(directory / "goal.json", regular=True)
+            except ApiError as error:
+                if error.code != "unavailable":
+                    raise
+                goal = None
+            self._check(deadline)
+            if isinstance(goal, dict):
+                kinds = goal.get("ask_list")
+                # The runner's bounded kind identifiers, never free text, model names or paths.
+                if (isinstance(kinds, list) and len(kinds) <= 20
+                        and all(isinstance(k, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", k)
+                                and not SECRET_VALUE.search(k) and not SECRET_KEY.search(k)
+                                and not re.search(r"(?:^|_)(?:opus|sonnet|haiku|fable|gpt|claude|codex|gemini)(?:_|$)", k)
+                                for k in kinds)):
+                    settings["owner_ask"] = kinds
+                for key, source, low, high in (("goal_ceiling", "ceiling", 1, 6),
+                                                ("reserve_pct", "reserve_pct", 0, 100)):
+                    value = goal.get(source)
+                    if type(value) is int and low <= value <= high:
+                        settings["limits"][key] = value
+            return {"settings": settings}
 
         @reading("routing.get")
         def routing_get(session, params, deadline):

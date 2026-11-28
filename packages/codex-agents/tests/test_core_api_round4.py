@@ -31,7 +31,7 @@ ROUTING = {"profile": "p", "providers": ["a"], "rows": []}
 READS = {"schema.get", "state.get", "units.list", "units.get", "units.history", "runs.list", "usage.get",
          "usage.history", "ci.get", "versions.get", "history.list", "decisions.list", "queries.list", "queries.get",
          "health.get", "clients.get", "events.subscribe", "query.ask", "units.activity", "changes.list", "changes.diff",
-         "messages.list", "routing.get", "commands.get", "commands.list",
+         "messages.list", "routing.get", "settings.get", "commands.get", "commands.list",
          "goal.get", "goal.steps", "goal.step", "goal.log", "goal.list"}
 EXPECTED_SCOPES = {  # API-19 plus the owner decisions of 2026-11-21, written out by hand
     "read": READS,
@@ -660,7 +660,8 @@ class CoverageRound4(Helpers, CoreCase):
         "health.get": ({}, "findings"), "clients.get": ({}, "clients"), "events.subscribe": ({"from_seq": 5, "limit": 1}, "subscribed"),
         "query.ask": ({"text": "What is the status?"}, "answered_by"), "units.activity": ({"id": "U-0001"}, "calls"),
         "changes.list": ({}, "worktrees"), "changes.diff": ({"path": "a.py"}, "diff"), "messages.list": ({}, "messages"),
-        "routing.get": ({}, "routing"), "commands.get": ({"id": "C-0001"}, "command"), "commands.list": ({}, "commands"),
+        "routing.get": ({}, "routing"), "settings.get": ({}, "settings"),
+        "commands.get": ({"id": "C-0001"}, "command"), "commands.list": ({}, "commands"),
         "context.push": ({"kind": "note", "text": "x"}, "push_id"),
         "query.reply": ({"query_id": "Q-0001", "text": "ok"}, "outcome"),
         "control.pause": ({}, "confirm_required"), "control.resume": ({}, "confirm_required"),

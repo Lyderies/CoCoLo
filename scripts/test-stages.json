@@ -582,5 +582,6 @@
  "codex:tests.test_s36a_pending": "unit",
  "codex:tests.test_s36b_goal_records": "integration",
  "codex:tests.test_s33g_check_client": "unit",
- "root:test_s33g_setup": "unit"
+ "root:test_s33g_setup": "unit",
+ "codex:tests.test_s33h_settings": "unit"
 }

@@ -3432,5 +3432,6 @@
  "codex:tests.test_s36a_pending": 0.44,
  "codex:tests.test_s36b_goal_records": 25.0,
  "codex:tests.test_s33g_check_client": 0.5,
- "root:test_s33g_setup": 0.5
+ "root:test_s33g_setup": 0.5,
+ "codex:tests.test_s33h_settings": 0.3
 }
