@@ -3450,5 +3450,7 @@
  "codex:tests.test_s32_runner_git": 2.0,
  "codex:tests.test_orch_16_goal_caps": 18.68,
  "codex:tests.test_orch_16_goal_outbox": 10.51,
- "codex:tests.test_s36b_goal_log_bounds": 15.04
+ "codex:tests.test_s36b_goal_log_bounds": 15.04,
+ "codex:tests.test_s37h2_pool_proof": 45.0,
+ "codex:tests.test_s37h2_plain_input_errors": 4.5
 }
