@@ -1,0 +1,1358 @@
+{
+ "authority": "docs/requirements/s36a/STATUS.md",
+ "convention": "Per-method unittest.expectedFailure. GL IDs have no executable coverage links while pending (TF-5); owner removes marker and pending row, then adds normal requirement metadata.",
+ "requirements": [
+  {
+   "id": "GL-1",
+   "statement": "Goal records. One active goal; atomic writes; restart reads the same state. Test: kill between writes at each point; reload equals the last complete write."
+  },
+  {
+   "id": "GL-2",
+   "statement": "Owner-only start (owner decision 2026-11-21, below). A goal created at the owner's request starts at once, with no extra confirm; an imported or drafted goal runs only after `goal.approve`, owner + confirm. Only the owner's request can start a goal. Test: agent and orchestrator tokens get forbidden on create and approve; owner create starts at once; a draft/import without confirm gets confirm_required and nothing runs before approval."
+  },
+  {
+   "id": "GL-3",
+   "statement": "Pick order. The first step not DONE and not BLOCKED; recurring steps first. Test: table-driven step sets."
+  },
+  {
+   "id": "GL-4",
+   "statement": "Blocks re-checked every iteration without an LLM turn. Test: answer Q-n, mark S-n DONE, pass an external check; each step returns to its place next iteration; the fake session receives no message for it."
+  },
+  {
+   "id": "GL-5",
+   "statement": "Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused; the step goes BLOCKED (owner) and the next step is picked in the same iteration."
+  },
+  {
+   "id": "GL-6",
+   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
+  },
+  {
+   "id": "GL-7",
+   "statement": "Ceiling 6. Never more than 6 CoCoLo children plus native agents. Test: 9 runnable units; 6 start; one finishes; one more starts; a ceiling over 6 in `goal.update` is refused."
+  },
+  {
+   "id": "GL-8",
+   "statement": "Routing only from setup. Every unit's route comes from routing.json by task kind; a proposed model is refused. Test: change the profile; new units follow it; running units keep theirs."
+  },
+  {
+   "id": "GL-9",
+   "statement": "80% reserve. Test: fake windows at 79/80/95%; at 80% the fallback is used; all at 80% -> wait + one alert; the orchestrator still gets turns."
+  },
+  {
+   "id": "GL-10",
+   "statement": "Review by another provider before merge. Test: a merge unit without a review of the exact commit by a different provider is refused; a review by the same provider does not count; findings create a fix unit."
+  },
+  {
+   "id": "GL-11",
+   "statement": "Evidence-only DONE. Test: a step with one check lacking evidence never shows DONE; a \"check\" kind is re-run by the runner and a failing re-run keeps it RUNNING; DONE writes a ledger `goal_evidence` record."
+  },
+  {
+   "id": "GL-12",
+   "statement": "Serial rules. One CoCoLo open at a time, one Claude child per account, no heavy test while a review runs. Test: concurrent launch requests are serialised in order."
+  },
+  {
+   "id": "GL-13",
+   "statement": "Hand-off at iteration boundaries. Test: fake context at 205k hands off at the next iteration end; 255k at the next safe point; the next session resumes with the goal digest; CoCoLo children keep running; the owner sees one plain line and no question."
+  },
+  {
+   "id": "GL-14",
+   "statement": "Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."
+  },
+  {
+   "id": "GL-15",
+   "statement": "Core read methods. Test: goal.get/steps/step/log/list equal the record files field for field; log pages are bounded."
+  },
+  {
+   "id": "GL-16",
+   "statement": "Scopes. Test: the scope matrix for every goal method (read, agent, orchestrator, confirm, owner)."
+  },
+  {
+   "id": "GL-17",
+   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
+  },
+  {
+   "id": "GL-18",
+   "statement": "Events. Test: each new kind carries only its allow-listed fields; no transcript text or secret appears."
+  },
+  {
+   "id": "GL-19",
+   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
+  },
+  {
+   "id": "GL-20",
+   "statement": "Ledger copy without a schema change. Test: goal, goal_evidence, goal_decision ingest into `records` with links; schema stays 15; a ledger refusal goes to the outbox and drains later."
+  },
+  {
+   "id": "GL-21",
+   "statement": "Stale collector. Test: a fake collector digest older than the merged one blocks live checks, asks the install question once, and clears after the digest matches."
+  },
+  {
+   "id": "GL-22",
+   "statement": "Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code becomes `silent_refusal`."
+  },
+  {
+   "id": "GL-23",
+   "statement": "Crash recovery. Test: kill the runner mid-iteration and mid-launch; restart reattaches live children, re-queues a lost native unit once, and never double-starts a unit."
+  },
+  {
+   "id": "GL-24",
+   "statement": "Peers. Test: the same goal runs with the orchestrator on the Claude adapter and on the Codex adapter and gives the same step and unit records (fake sessions)."
+  },
+  {
+   "id": "GL-25",
+   "statement": "Terminal screens. Test: snapshot tests of Goal, Step and Decisions inbox in truecolour, 16 colours and no colour; green appears only on evidence-complete steps; no money or model choice on these screens."
+  },
+  {
+   "id": "GL-26",
+   "statement": "Import and export. Test: LOOP-0.4.0-run.md imports into a draft goal with 17 steps and their statuses; GOAL-<id>.md regenerates from records and is never read back as the source."
+  },
+  {
+   "id": "GL-27",
+   "statement": "Pause and stop. Test: pause starts nothing new and keeps the session quiet; running units finish and are recorded; stop writes a stop record (code, plain reason, who, when, next)."
+  },
+  {
+   "id": "S36A-REGISTRY",
+   "statement": "Every pending S36a test has one expectedFailure marker, GL IDs, an owning implementation step, and unchanged source assertions except the two documented schema pins."
+  }
+ ],
+ "pending_tests": [
+  {
+   "test": "tests.test_core_api_goal.GL15Reads.test_GL15_get_steps_step_equal_the_record_files_field_for_field",
+   "gl_ids": [
+    "GL-15"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 5,
+   "assertions_sha256": "a4ef94360f34543b04401ef8f592a425f80d67bda053bb0f9449327bcb283cb3"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL15Reads.test_GL15_goal_get_reports_progress_and_slots",
+   "gl_ids": [
+    "GL-15"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 4,
+   "assertions_sha256": "e618efd903682f99e51066255b65a601d17ee6fd6c91d1a81306738eca975551"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL15Reads.test_GL15_list_is_active_plus_last_5_plus_summaries",
+   "gl_ids": [
+    "GL-15"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 3,
+   "assertions_sha256": "113c97f8066e84e663ff10db153a589ba6084b0c0d3c8daa3be7ac990c121c85"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL15Reads.test_GL15_log_pages_are_bounded",
+   "gl_ids": [
+    "GL-15"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 3,
+   "assertions_sha256": "6209c86ee4d83c38e34b884285fffff64075b07b3a8f987eefdb81b2f89ba4a2"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL15Reads.test_GL15_unit_routes_are_neutral_under_extra",
+   "gl_ids": [
+    "GL-15"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 3,
+   "assertions_sha256": "be1646bca7cb0bda3139c361e36eeac564d37d025fc65fa9818c77b8f76df730"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL16Scopes.test_GL16_agent_scope_reads_and_context_push_only",
+   "gl_ids": [
+    "GL-16"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "38f1595373f169b5d7c1a06b10f937a08905e6dc77f1279aea53aa185dd26748"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL16Scopes.test_GL16_confirm_scope_pauses_and_resumes_through_a_confirm",
+   "gl_ids": [
+    "GL-16"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "4ba697eef4b4bf7f18e9487205bbd97359d0425fc2075b7190a48b6179d59d29"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL16Scopes.test_GL16_goal_actions_are_never_run_by_the_core_itself",
+   "gl_ids": [
+    "GL-16"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 3,
+   "assertions_sha256": "ca88df53a4bd41c1f78f5464c09c0b91435292c49e0969241ad6511db0c3ca1f"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL16Scopes.test_GL16_orchestrator_scope_may_propose_and_nothing_that_changes_the_goal",
+   "gl_ids": [
+    "GL-16"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "38f1595373f169b5d7c1a06b10f937a08905e6dc77f1279aea53aa185dd26748"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL16Scopes.test_GL16_owner_scope_runs_the_owner_methods_behind_a_confirm",
+   "gl_ids": [
+    "GL-16"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "d8f945f1da8f697c62e3891351270c398c977821ad956cbf60e13960535fc07a"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL16Scopes.test_GL16_read_scope_reads_only",
+   "gl_ids": [
+    "GL-16"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "38f1595373f169b5d7c1a06b10f937a08905e6dc77f1279aea53aa185dd26748"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL17Proposals.test_GL17_a_proposal_lands_in_proposals_jsonl",
+   "gl_ids": [
+    "GL-17"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 3,
+   "assertions_sha256": "2e2bb9f3fcbacafab1c16e85bdf550756885512bd08e357a467b84f2825d71ad"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL17Proposals.test_GL17_an_unknown_kind_or_a_named_model_is_invalid",
+   "gl_ids": [
+    "GL-8",
+    "GL-17"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "94c4e73ef9c4566d27cde908edc9de9f07e753fd8af356c2b81adc82a72afd5b"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL17Proposals.test_GL17_open_proposals_are_capped_at_100",
+   "gl_ids": [
+    "GL-17",
+    "GL-19"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "5b03c5565c4b7898cf20277e43b9ea812eaa5c78f1487266de3bdd4870e04c63"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL18Events.test_GL18_each_new_kind_carries_only_its_allow_listed_fields",
+   "gl_ids": [
+    "GL-18"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_event_kinds",
+   "assertion_calls": 3,
+   "assertions_sha256": "d66d4a50f38342e85138fe18666702356b91f37a874b6703e530168fb9e7f502"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL18Events.test_GL18_the_new_kinds_are_published_in_the_event_kinds",
+   "gl_ids": [
+    "GL-18"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_event_kinds",
+   "assertion_calls": 2,
+   "assertions_sha256": "b8f6bf20950b6315082af8a515367496112a9abeff3c7e24cc608b39ddcea36b"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL19Bounds.test_GL19_a_goal_with_3x_the_log_cap_still_reads_bounded",
+   "gl_ids": [
+    "GL-19"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "d96ba2347d3583691d129950e81e131b62fa2ccb5e1b55cd5135078596853e45"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL19Bounds.test_GL19_step_text_and_checks_are_clipped_on_read",
+   "gl_ids": [
+    "GL-19"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "85a1c39f605697e3ceacd4431be83d13ba59b3e02f32549a1fe94ad17aded423"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL26Import.test_GL26_an_oversized_import_is_too_large",
+   "gl_ids": [
+    "GL-26"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "816fab929aec198534ce3e8e2e10f2e4b5914ad3f605ad0ffd8007773699c885"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL26Import.test_GL26_import_asks_the_runner_for_a_draft_and_the_core_writes_no_goal_file",
+   "gl_ids": [
+    "GL-26"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 3,
+   "assertions_sha256": "c0eb1ebd1d98a2eb97f534db9dba4fb4361ff09485a3439c409fb20e5f0ac41d"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL27PauseStop.test_GL27_a_goal_stop_record_is_served_by_history",
+   "gl_ids": [
+    "GL-27"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_stop_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "541c75e93955a84c292382658a494ccdb04a868807fbf3eb7d836f04ca17c619"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL27PauseStop.test_GL27_pause_is_a_command_the_runner_acks",
+   "gl_ids": [
+    "GL-27"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 2,
+   "assertions_sha256": "48227a13b67fc086cec9c5508887c39bf7de175a3241de50eb1bb0ec8f5c3e61"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL27PauseStop.test_GL27_stop_is_owner_only_and_needs_a_plain_reason",
+   "gl_ids": [
+    "GL-27"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 4,
+   "assertions_sha256": "8719fc40133b548134eba41146e11cccdfce4c7a6678c808a619d394a17593a8"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_only_the_owner_starts_a_goal_and_nothing_runs_before_approval",
+   "gl_ids": [
+    "GL-2"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 6,
+   "assertions_sha256": "abe1ea460b64c8c0e187ff77481337791885358124339f74698d25f3d37fd7fd"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL2OwnerOnlyStart.test_GL2_owner_create_needs_no_confirm",
+   "gl_ids": [
+    "GL-2"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "ceb68468621adef301637acbfec5cd781384575ad5501273657e2830bf3041e5"
+  },
+  {
+   "test": "tests.test_core_api_goal.GL7CeilingCap.test_GL7_a_ceiling_over_6_in_goal_update_is_refused",
+   "gl_ids": [
+    "GL-7"
+   ],
+   "owner_step": "S36c",
+   "dependencies": [],
+   "source_repo": "core",
+   "source_commit": "73bf0fce",
+   "source_path": "packages/codex-agents/tests/test_core_api_goal.py",
+   "red_reason": "missing_goal_api_method",
+   "assertion_calls": 1,
+   "assertions_sha256": "00153572501d97fd4db46cb441e3f301b0e3359f1a4169c7fcc88cda2235dcfe"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerContracts.test_GL20_goal_records_are_closed_and_clipped",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [],
+   "source_repo": "ledger",
+   "source_commit": "319c870f",
+   "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
+   "red_reason": "unsupported_goal_record_type",
+   "assertion_calls": 2,
+   "assertions_sha256": "fc081ad5ca72f3d7b6124a365f3f9dc02b8c108995ef3a2413f6bae7ddc200de"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerContracts.test_GL20_the_three_goal_record_types_exist_and_validate",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [],
+   "source_repo": "ledger",
+   "source_commit": "319c870f",
+   "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
+   "red_reason": "unsupported_goal_record_type",
+   "assertion_calls": 2,
+   "assertions_sha256": "ac71755f3f825bcab78e01a8ccff79996225d86ba36bdd9308a79a6d9185a9f4"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_a_repeated_record_is_stored_once",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [],
+   "source_repo": "ledger",
+   "source_commit": "319c870f",
+   "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
+   "red_reason": "unsupported_goal_record_type",
+   "assertion_calls": 2,
+   "assertions_sha256": "05527b2ec8d758794bcf5210168e211a00343a7756797a5eac2ea85d10c7e432"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_milestones_take_the_90_day_learning_window",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [],
+   "source_repo": "ledger",
+   "source_commit": "319c870f",
+   "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
+   "red_reason": "unsupported_goal_record_type",
+   "assertion_calls": 1,
+   "assertions_sha256": "ab82d20162cd54551509a9fdd2b455ee2218472e185bf487157e9c2f19d61dec"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_records_ingest_into_records_with_links_and_schema_stays_15",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [],
+   "source_repo": "ledger",
+   "source_commit": "319c870f",
+   "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
+   "red_reason": "unsupported_goal_record_type",
+   "assertion_calls": 5,
+   "assertions_sha256": "c55fbe0326d07169fefc4bca6ef8f23f79484ca15ca6082b119fcbbe754d6c05"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_only_the_lifecycle_producer_may_write_goal_records",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [],
+   "source_repo": "ledger",
+   "source_commit": "319c870f",
+   "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
+   "red_reason": "unsupported_goal_record_type",
+   "assertion_calls": 1,
+   "assertions_sha256": "0e804d9851dfc0ea2c8ae1e63bd81ee7276dcb8b4f087a9583c7865cd5b9a039"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL10CrossReview.test_GL10_a_review_by_the_other_provider_of_that_exact_commit_allows_the_merge",
+   "gl_ids": [
+    "GL-10"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "e2a7ecc969f6d566e0afb594a44c0ede5b4e63ee9c8ffb552877b460544f8458"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL10CrossReview.test_GL10_merge_needs_a_review_of_that_commit_by_another_provider",
+   "gl_ids": [
+    "GL-10"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "c0aed64246b13363c7acb1885534e88f44e64ba8521dba3246bdd9d71121f8d1"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL11EvidenceOnlyDone.test_GL11_a_done_step_always_has_evidence_for_every_check",
+   "gl_ids": [
+    "GL-11"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "c3e974b956b522b118080dafaab6b8a7366955614a401daa10b74f5e2f50d23e"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL11EvidenceOnlyDone.test_GL11_no_evidence_never_done_and_a_failing_rerun_keeps_running",
+   "gl_ids": [
+    "GL-11"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 6,
+   "assertions_sha256": "6445dfbb2b4b6855d47ca83f49c527ad391167465f5c42d520994362e452651c"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL12Serial.test_GL12_no_heavy_check_runs_while_a_review_is_running",
+   "gl_ids": [
+    "GL-12"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "300111a23c1bad17771aa468514b8b6ac7932b7f2d3847f734dfff44c3cc677e"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL12Serial.test_GL12_one_claude_child_per_account",
+   "gl_ids": [
+    "GL-12"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "27c8bf8a9bc706b1fed24455f9cf13cdec8bc748af3e5d75f89cd141e5825301"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL12Serial.test_GL12_opens_are_serialised_in_order",
+   "gl_ids": [
+    "GL-12"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "9cfa753a00537c9393fe3193768be2ada5617e350dbcd2d5634bdb09b67aafff"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL13Handoff.test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end",
+   "gl_ids": [
+    "GL-13"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 9,
+   "assertions_sha256": "720aef1af6a8df5c0d27836c94f01f75b6ce94f0985ec54c3600af70ca9a32cd"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL13Handoff.test_GL13_at_255k_the_hand_off_happens_at_the_next_safe_point",
+   "gl_ids": [
+    "GL-13"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "d41b6a46cbf56744c4d3612afac5f5f4314087231621e7946efb7cc26c7c26f6"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL14NoIdleTurns.test_GL14_two_hours_of_nothing_sends_the_session_no_message",
+   "gl_ids": [
+    "GL-14"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "51af4ffff46ecfa2bbfd3f8a9f1cc7a6fcb48d8f6507dbcda55f80d85b14164a"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL17Proposals.test_GL17_ten_refused_proposals_pause_the_goal_and_alert",
+   "gl_ids": [
+    "GL-17"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "4aa5cb27da418080250bc2596f6926b277ee935e768700b33119c2f44ed18fd4"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL17Proposals.test_GL17_unit_proposals_apply_goal_changes_become_questions",
+   "gl_ids": [
+    "GL-17"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "5759e8de0875ced959c5c78d99a8266c2a69d9f2eb6928acb2e562bbf0b9119b"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL19Caps.test_GL19_ended_goals_beyond_5_become_summaries",
+   "gl_ids": [
+    "GL-19"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "dda63151d34edf1b83969f145107762ae59d49658bc9f3061672e79151b827cc"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL19Caps.test_GL19_every_file_stays_bounded_at_3x_its_cap",
+   "gl_ids": [
+    "GL-19"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 7,
+   "assertions_sha256": "04eb8465f3a132ba4d650405cd79d269e11a36500b66ed7fd56f5666e7c92407"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL19Caps.test_GL19_finished_units_beyond_200_become_one_line_rows",
+   "gl_ids": [
+    "GL-19"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "03db12f15af77b08ddefcee26a765128d24da9a15eb8e96fa735cdcc0cc96d68"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL19Caps.test_GL19_step_check_block_and_text_caps",
+   "gl_ids": [
+    "GL-19"
+   ],
+   "owner_step": "S36b",
+   "dependencies": [],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 7,
+   "assertions_sha256": "84aa1c3a75bc14d337caf18deb7b3a7bb37d2b0546bd6c75f819b6f07bab1e68"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL1GoalRecords.test_GL1_kill_between_writes_reload_equals_a_complete_write",
+   "gl_ids": [
+    "GL-1"
+   ],
+   "owner_step": "S36b",
+   "dependencies": [],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "5cbd0812e8ec8ceabb2676cb537fc8c94b23e7cf75c7666b3b006fa557560d31"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL1GoalRecords.test_GL1_one_active_goal_and_agents_cannot_create",
+   "gl_ids": [
+    "GL-1"
+   ],
+   "owner_step": "S36b",
+   "dependencies": [],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 5,
+   "assertions_sha256": "a70109a8636015c06facc73c21d50c389248649f4a84ba498b4ff00b912a3223"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL20Outbox.test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "4b25e46a05653cb0c06d31874eba1f18d998341023bd9fe1e83addbe1bc89824"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL20Outbox.test_GL20_the_outbox_is_capped_at_500_oldest_summarised",
+   "gl_ids": [
+    "GL-20"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "572b5cae8e8b0844668a266ce39e867b1ec316b79e6240903b199ead88102f7a"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL21StaleCollector.test_GL21_an_older_collector_blocks_live_checks_and_asks_once",
+   "gl_ids": [
+    "GL-21"
+   ],
+   "owner_step": "S36f",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 6,
+   "assertions_sha256": "7fa4e5176dc818280399f7319968c08152469b271bcbf5248cc46d80204bf15d"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class",
+   "gl_ids": [
+    "GL-6",
+    "GL-22"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "cb022296f1ae0f84e46afeb970f49a84a832265dc758075ae6ec851c93f20a04"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL22Refusals.test_GL22_a_refusal_without_a_code_is_silent_refusal",
+   "gl_ids": [
+    "GL-22"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "f8ceec82b553257ba58361f45632a1d0d5171162d3ac596dad07918c564816fc"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL22Refusals.test_GL22_a_repeated_code_inserts_a_recurring_step",
+   "gl_ids": [
+    "GL-6",
+    "GL-22"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "f543107024a34a9cd0bff18b30282f421f8487611573dda5f1ff743d44aae898"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL23CrashRecovery.test_GL23_a_crash_mid_launch_reattaches_and_never_double_starts",
+   "gl_ids": [
+    "GL-23"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "998a2e06e9e51366211853b4e48c4dbebcfffb28f46abd1b6ae96e44a1481e53"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL23CrashRecovery.test_GL23_a_lost_native_unit_is_requeued_once_then_unit_lost",
+   "gl_ids": [
+    "GL-23"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "abe7efffb45c296ac7d7183851c61b17ce3635393cb0631f0e55c74304c31479"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL24Peers.test_GL24_the_claude_and_codex_adapters_give_the_same_records",
+   "gl_ids": [
+    "GL-24"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "be597b39be0e3cfefea03c57e9f07416bf503812fb2f3a3005ca8954e601a5e6"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL26ImportExport.test_GL26_loop_file_imports_into_a_draft_goal_with_17_steps",
+   "gl_ids": [
+    "GL-26"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 6,
+   "assertions_sha256": "4cf617f768eba2da8d20b9a5ab78b26112e3a93e4844724f4ea701f3fd5ea81c"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL26ImportExport.test_GL26_the_readable_export_is_regenerated_and_never_read_back",
+   "gl_ids": [
+    "GL-26"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "7c8b9e1ed9413c3fe0e6d4a0540f5bedb756661cf0b1a9037a003d365c5eed46"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL27PauseStop.test_GL27_pause_starts_nothing_and_keeps_the_session_quiet_running_units_finish",
+   "gl_ids": [
+    "GL-27"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 5,
+   "assertions_sha256": "0fe79609fcb9a8c54c2196e1e1c16fe13c6d4ca28ddbee9ade583fe85ed5c4f9"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL27PauseStop.test_GL27_stop_writes_a_stop_record_and_lets_running_units_finish",
+   "gl_ids": [
+    "GL-27"
+   ],
+   "owner_step": "S36e",
+   "dependencies": [
+    "S36b",
+    "S36d"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 6,
+   "assertions_sha256": "08fa2ed111ca090524e99c306263d6b94ef813d78a0748678c3b0e792fb21c73"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_a_draft_runs_nothing_until_approved",
+   "gl_ids": [
+    "GL-2"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "e0e16a0d159e2d607bcab6b288a9bf537f95cca5c938975eed0561a40c522e1d"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_an_owner_request_starts_a_goal_at_once",
+   "gl_ids": [
+    "GL-2"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "d72ce5394d6db7a95bc3ddd7a4cccc98840bbd7549f9fc72518fd5299493456f"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL3PickOrder.test_GL3_pick_order_table",
+   "gl_ids": [
+    "GL-3"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "d0b84d12b1e9c0e413aa163571a9cceda5122d0c21f6b2d0c0c4fdf60508b682"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL4BlocksWithoutLLM.test_GL4_an_external_block_check_is_bounded_to_60_seconds",
+   "gl_ids": [
+    "GL-4"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "bbfd518b6550219d2dd6590b710281f3dc40cff68542bbd6861a2cefc11a7285"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL4BlocksWithoutLLM.test_GL4_cleared_blocks_return_next_iteration_with_no_session_message",
+   "gl_ids": [
+    "GL-4"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 4,
+   "assertions_sha256": "b465f199d22a3a55c1ad460bf7cebe1796da3f5a4bf1fb6dae78097cffbe5934"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL5AskOnce.test_GL5_at_most_ten_open_questions",
+   "gl_ids": [
+    "GL-5"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "4765e58c5078b25abade9237d93f6c1a1210d9dad2386613b619d48d2d3bf216"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL5AskOnce.test_GL5_off_list_kind_and_repeat_are_refused_and_the_next_step_is_picked",
+   "gl_ids": [
+    "GL-5"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 8,
+   "assertions_sha256": "00bc7c50f1a40e895802f5ad7ab934d798d246041680b9a1b9a98feb278be388"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL6Recurring.test_GL6_outside_14_days_or_with_a_recurring_step_open_inserts_nothing",
+   "gl_ids": [
+    "GL-6"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "34d495f9e3440aac2b8545d376e6e2c089df33b077f8c674da3e14c1068b128e"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL6Recurring.test_GL6_second_occurrence_in_14_days_inserts_step_0_and_holds_others",
+   "gl_ids": [
+    "GL-6"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 8,
+   "assertions_sha256": "caa7d4377a64614448f6e0d16078f682ad7f592ca4fb197348852ff50da4c02e"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL7Ceiling.test_GL7_native_agents_count_against_the_ceiling",
+   "gl_ids": [
+    "GL-7"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "8f839df56f6638d513db1b2c80601ecdf117ec9768200468a8595119f28df3c0"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL7Ceiling.test_GL7_nine_runnable_units_six_start_then_one_more",
+   "gl_ids": [
+    "GL-7"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 5,
+   "assertions_sha256": "163055af2a4bc367d1e4d43939225e68412287550ff6ec59b58d6c934b3f30b2"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL8Routing.test_GL8_a_proposed_model_or_unknown_task_kind_is_refused",
+   "gl_ids": [
+    "GL-8"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 2,
+   "assertions_sha256": "d42251ac02d9534936a51671105d2916070015e07a97a742331b6752567c7192"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL8Routing.test_GL8_routes_come_from_the_table_and_follow_a_profile_change",
+   "gl_ids": [
+    "GL-8"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "d13ae557e89116cd1c6d1240f362aee9af25d53517daefdfb7912bc01664b352"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL9Reserve.test_GL9_all_providers_at_80_children_wait_one_alert_orchestrator_still_gets_turns",
+   "gl_ids": [
+    "GL-9"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "21be3444405f2fe16a6673198bdcc052cc081fd86d9e3e3085f7cd49bf004739"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL9Reserve.test_GL9_an_unreadable_window_allows_at_most_two_children_on_that_provider",
+   "gl_ids": [
+    "GL-9"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "04f1e53f0a4e5434b7dfc1898fa7463ba6e5a0e6533d9db7fdceeb358bc42fa1"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL9Reserve.test_GL9_orchestrator_uses_the_fallback_when_its_own_provider_passes_95",
+   "gl_ids": [
+    "GL-9"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 1,
+   "assertions_sha256": "79813397fa60d4e4d0464d806bd593206bf091bfcc4e9b2362e83e1a2d2065a3"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL9Reserve.test_GL9_windows_at_79_80_and_95",
+   "gl_ids": [
+    "GL-9"
+   ],
+   "owner_step": "S36d",
+   "dependencies": [
+    "S36b"
+   ],
+   "source_repo": "runner",
+   "source_commit": "5c3678d",
+   "source_path": "tests/test_orch_16_goal.py",
+   "red_reason": "missing_packaged_goal_module",
+   "assertion_calls": 3,
+   "assertions_sha256": "501226d70619484ccfef2f0af0e2795c7167f4d408203410035374dde00211ac"
+  }
+ ],
+ "terminal_input": {
+  "commit": "c0c71fd",
+  "owner_step": "S36g",
+  "gl_ids": [
+   "GL-25"
+  ],
+  "scope": "excluded; terminal remains in its S33a fix round"
+ }
+}

@@ -575,5 +575,9 @@
  "codex:tests.test_s34_priority_drift": "integration",
  "codex:tests.test_s32_round2": "integration",
  "codex:tests.test_s32_round3": "integration",
- "codex:tests.test_s32_round4": "integration"
+ "codex:tests.test_s32_round4": "integration",
+ "codex:tests.test_orch_16_goal": "integration",
+ "codex:tests.test_core_api_goal": "integration",
+ "codex:tests.test_goal_ledger": "integration",
+ "codex:tests.test_s36a_pending": "unit"
 }
