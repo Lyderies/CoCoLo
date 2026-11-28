@@ -3715,8 +3715,19 @@
   "orch_goal_engine.py::_stale_collector": {
    "checks": 2,
    "kind": "count",
-   "ends": "At most five blocks per step and ten open questions per goal; the stale-collector block clears when the collector digest matches the merged one, and its install question closes with it.",
+   "ends": "At most five blocks per step and ten open questions per goal; with ten open the install question waits and is asked once one closes (S36F-ASK-LATER); the stale-collector block clears only when the collector digest is seen equal to the merged one, and its install question closes with it.",
    "test": "test_stale_collector_with_full_blocks_and_questions_adds_nothing"
+  },
+  "learning_store.py::ingest_goal_record": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "S36F-WIRE: one goal ledger record is at most GOAL_RECORD_MAX_BYTES (4096) canonical bytes; a larger one is answered rejected and the runner drops that one row. Nothing accumulates."
+  },
+  "learning_store.py::sweep_goal_retention": {
+   "checks": 3,
+   "kind": "count",
+   "ends": "S36F-RETENTION: a bounded batch per collector sweep cycle (default 100 records, expired goals oldest first); records past the batch are removed by the next cycles. A goal's copies go 90 days after its newest record.",
+   "test": "test_a_sweep_past_its_batch_leaves_the_rest_for_the_next_cycle"
   },
   "orch_goal_engine.py::_collect": {
    "checks": 1,

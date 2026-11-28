@@ -1,48 +1,60 @@
 # S36f G5 ledger records, ingestion, outbox drain, stale-collector check
 
-2026-11-29, base 0fb3f9da, branch feat/s36f-goal-ledger (cocolo-s36f). Phase 6 run-ahead, not merged. Goes live only with
-the next installed version (IP-E): an older collector does not know the three new record types. No provider CLI, network,
-podman, install or push was used; the live ledger and the control project were not touched. VERSION and runtime digest
-pins are NOT refreshed (primary's combined batch).
+Branch feat/s36f-goal-ledger (cocolo-s36f), base 0fb3f9da. Phase 6 run-ahead, not merged. Goes live only with the next
+installed version (IP-E): an older collector does not know the three record types or the `ingest_goal` op. No provider
+CLI, network, podman, install or push was used; the live ledger and the control project were not touched. VERSION and
+runtime digest pins are NOT refreshed (primary's combined batch).
 
-## Requirement evidence
+- Round 1 (Claude Sonnet, f557928e): types, validators, ingestion, outbox drain, stale check. Codex review NOT-READY
+  (reviews/040-s36f-build/RESULT-codex-review.md): 4 HIGH, 3 MED, untrusted labelling unproven.
+- Round 2 (Claude Opus, decision 601): every finding fixed with a red test first (red on f557928e: [red-r2.md](red-r2.md)).
 
-| ID | Green tests | Was red |
+## Round 2: finding -> requirement -> test (all in tests/test_s36f_goal_ledger.py)
+
+| Finding | ID | Test (red on f557928e -> green) |
 | --- | --- | --- |
-| GL-20 | six tests in `test_goal_ledger.py`; `GL20Outbox` x2 | S36a pending rows (S36f), markers removed |
-| GL-21 | `GL21StaleCollector` | S36a pending row, marker removed |
-| S36F-INGEST / S36F-VOCAB / S36F-STALE | `test_s36f_goal_ledger.py` (14 probes) | new, red first against the missing `ingest_goal_record` / stale rules |
+| HIGH engine:510 launch before done | S36F-ORDER | DesignIterationOrder.test_a_running_step_proven_done_launches_nothing_more |
+| HIGH store:5212 no collector wire op | S36F-WIRE | CollectorWireOp x2 (op scope/dedupe/size/shape; client writer drains the engine outbox) |
+| HIGH goal:229 source dropped; store:11723 no backfill | S36F-LINEAGE | EvidenceLineage x2 |
+| HIGH engine:191 unknown digests clear known stale | S36F-STALE-KEEP | KnownStaleStaysStale |
+| MED engine:212 ask latched with ten open questions | S36F-ASK-LATER | InstallQuestionAskedWhenCapacityFrees |
+| MED goal:429 no running milestone at owner create | S36F-MILESTONE | OwnerStartMilestone x2 (decision 601) |
+| MED contracts:2204 no automatic 90-day sweep | S36F-RETENTION | GoalRetentionSweep x3 (incl. through `_sweep_cycle`, past-batch) |
+| untrusted labelling unproven | S36F-UNTRUSTED | UntrustedGoalText |
 
-Registry: nine rows removed from `tests/requirements/s36a.json`; four remaining pending rows (GL22, GL23) only had
-their pinned `failure_site` line numbers moved. New IDs in `tests/requirements/s36f.json`. Catalogue regenerated twice,
-byte-identical. Module registered in test-layers, test-stages, test-timings. Lifetime-cap registry has the
-`_stale_collector` entry.
+GL-20 and GL-21 tests (test_goal_ledger.py, test_orch_16_goal.py GL20Outbox/GL21StaleCollector) pass with NO change:
+GL20's first test passes under the restored design order because the owner-created goal's running milestone (601) is
+the row the outage keeps. `picked` fallback (GL-3) kept.
+
+## OPEN for the primary (blocks green)
+
+Decision 601 breaks three more S36d assertions than the one it names (line 467, changed). They are NOT changed and fail
+on this commit: test_s36d_goal_engine.py:410 and :413 (`test_done_outbox_survives_outage_refusal_and_postcommit_crash`,
+3 subtests) and :453 (`test_pending_outbox_survives_backup_restore_upgrade`); each expects the fake ledger to hold only
+the evidence copy, and now the running milestone arrives first. Proposed old -> new in [assertions.md](assertions.md).
 
 ## Where things are
 
-- Ledger vocabulary and validators: `codex_agents/learning_contracts.py` (types, closed validators, lifecycle rights).
-- Ingestion, links, dedupe: `codex_agents/learning_store.py` (`_link_goal_records_locked`, `ingest_goal_record`). Schema
-  stays 19; retention is the default 90 days; duplicate record_id is stored once.
-- Runner side: `orch_goal.py` (`_copy_*` outbox rows, queued in the transaction of DONE / approve / finish / answer),
-  `orch_goal_engine.py` (`_deliver` drain, `_stale_collector`, `_done` copies proofs, `picked` fallback, `_done` after
-  `_launch`).
-- Details and the one changed fixture: [assertions.md](assertions.md), [records-upgrade.md](records-upgrade.md).
+- Vocabulary/validators: `learning_contracts.py` (goal types, optional `trust` label, `GOAL_UNTRUSTED_TEXT_FIELDS`).
+- Ledger: `learning_store.py` `ingest_goal_record` (bounds, label, dedupe), `_link_goal_records_locked`,
+  `_backfill_goal_lineage_locked`, `sweep_goal_retention` (+ `_sweep_cycle`), `CollectorServer._dispatch` op `ingest_goal`.
+- Wire: `collector_contracts.py` (op in COLLECTOR_MUTATING_OPERATIONS), `collector_client.py` (`CollectorClient.ingest_goal`,
+  `GoalLedgerWriter`); interface for S36e in [WIRE.md](WIRE.md).
+- Runner: `orch_goal.py` (`_copy_*`, milestone at create, evidence source, trust), `orch_goal_engine.py` (`_deliver`,
+  `_stale_collector`, design order restored, `picked` fallback).
+- Record shapes and retention: [records-upgrade.md](records-upgrade.md). Assertion changes: [assertions.md](assertions.md).
+- Registry: IDs in tests/requirements/s36f.json (8 new), catalogue regenerated twice byte-identical; lifetime caps
+  entries `ingest_goal_record` (validation), `sweep_goal_retention` (count), `_stale_collector` ends updated.
 
-## Open for the primary
+## Validation (round 2)
 
-1. No collector wire op yet: the runner's `ledger` adapter that calls `ingest_goal_record` through the collector client is
-   runner integration (G3/IP-E). Nothing in S36f's red tests required it.
-2. The `running` goal record of an owner-created goal is not queued (S36d's 1,500-row pin forbids a row at `create`);
-   approve (drafts) and the end write goal records.
-3. `iterate` order changed (`_done` after `_launch`) and `picked` names the first pickable step when nothing launched, so
-   two pinned G0 tests could pass; see assertions.md. No assertion was edited.
-4. Relation word for evidence -> source record is `derived_from` (existing), not `derived`.
-
-## Validation (named modules, two jobs, 121 s wall, COCOLO_SKIP_REAL_PODMAN=1)
-
-37 modules: the goal modules, the record/ledger/backup/restore/upgrade/migration modules (learning contracts, store,
-retention, event/run retention, large project backups, chunk upgrade/membership, source image, project history, history
-api, corpus, live, legacy history, admission metadata, collector read scope, runner records, s15 caps, learning
-migration, qa upgrade, history service upgrade, s14b upgrade indexes, upgrade handover, analysis, engine) and root
-`test_generate_test_metadata`. Result: exit 0, metadata_errors [], budget_failures [], over_budget [], requirement_failures
-[]. Ruff clean. Slowest goal module: test_orch_16_goal ~40 s (fixture change adds ~11 s).
+`scripts/parallel_tests.py --jobs 2` with 46 named codex modules + root:test_generate_test_metadata, clean env,
+TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1: 53 units, 933 tests, 172 s wall; metadata_errors [],
+budget_failures [], over_budget []; failed only test_s36d_goal_engine (the 4 failures above, requirement S36D-MED3).
+Modules: the goal modules (s36f, goal_ledger, orch_16_goal, s36d, s36a_pending, core_api_goal), lifetime_cap_guard,
+learning contracts/store/engine/analysis/live/migration/qa upgrade/retention/source image (+legacy)/chunk upgrade and
+membership, event retention, run retention (+integration), large project backups, owner backup streamed (a, b),
+backup installed project, backup reply private, account observation backup, project history, history api, history
+service upgrade, legacy history compatibility, project learning corpus/live, admission metadata, collector read scope,
+rsf_s1 ingress (+socket), ledger lock limits, ledger owner wiring, lockhold, health contention, s14b upgrade indexes,
+s15 owner caps, s32 runner records, upgrade handover. Ruff clean.

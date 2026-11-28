@@ -36,7 +36,52 @@ Authority: PLAN-0.4.0-v2.md S36f "Inherited (decision 589)". One existing test c
   valid `goal_evidence` copies of the step's proving evidence, queued in the same commit as DONE (not at evidence time:
   `GL11EvidenceOnlyDone` asserts no `goal_evidence` reaches the ledger while a re-run fails). `test_done_outbox_survives_*`
   and the other S36D-MED3 tests keep every assertion and pass.
-- `GL20Outbox.test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later` records evidence, queues a unit and runs ONE
-  iteration, then expects the outbox non-empty. S36d ran `_done` before `_launch`, so the step was still TODO and could
-  not be DONE in that iteration. `iterate` now runs `_done` after `_launch` (a step launched in an iteration may be
-  proven DONE in it). No assertion edited; every S36d, GL and core test still passes.
+- ROUND 1 ONLY, UNDONE IN ROUND 2: round 1 ran `_done` after `_launch` so that
+  `GL20Outbox.test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later` could pass. The review (HIGH) rejected it;
+  round 2 restores the design order gates -> done -> launch (S36F-ORDER). That GL20 test now passes unchanged another
+  faithful way: decision 601's running milestone (queued at the owner's create) is the row the outage keeps in the
+  first iteration; the second iteration delivers it and the evidence copy of the step launched in the first.
+
+# Round 2 (review reviews/040-s36f-build/RESULT-codex-review.md; decision 601)
+
+## Existing assertions changed
+
+1. `tests/test_s36d_goal_engine.py` `RoundTwo.test_outbox_past_500_summarises_then_drains_without_evidence_growth`
+   line 467 -- **decision 601** (the one change the brief names):
+   old `self.assertEqual(1500, sum(r.get('count', 1) for r in outbox))`
+   new `self.assertEqual(1501, sum(r.get('count', 1) for r in outbox))`. The owner's `create` now queues the goal's running
+   milestone before the test seeds its 1500 rows, so the outbox stands for 1501 rows. Every other assertion of the test
+   is unchanged (500 rows, first is a summary, no evidence growth, 500 delivered, empty after).
+
+## NOT changed: three more S36d assertions that decision 601 breaks (primary decision needed)
+
+Decision 601 named only line 467, so these are left as they were and FAIL on this commit. Each pins that the fake
+ledger received ONLY the evidence copy; with the running milestone the owner's `create` queues (GL-2: an owner-created
+goal is approved at once; design section 2: ledger record `goal` on approve and end), the ledger also receives the goal
+record, first. Proposed (old -> new), same reason, decision 601:
+
+- `test_s36d_goal_engine.py:410` `RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash` (3 subtests):
+  `self.assertEqual(['goal_evidence'], self.ledger.types())` -> `self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())`
+- same test, line 413: `self.assertEqual(1, len(self.ledger.records))` -> `self.assertEqual(2, len(self.ledger.records))`
+  (still "each delivered once": the extra iteration delivers nothing again)
+- `test_s36d_goal_engine.py:453` `RoundTwo.test_pending_outbox_survives_backup_restore_upgrade`:
+  `self.assertEqual(['goal_evidence'], self.ledger.types())` -> `self.assertEqual(['goal', 'goal_evidence'], self.ledger.types())`
+
+No faithful alternative keeps them: any running milestone written for an owner-created goal reaches the same fake
+ledger before the evidence copy. Not writing it reopens the MED and also makes GL20's first test unpassable under the
+restored design order without changing its assertions.
+
+## Round-1 S36f tests (this branch, never accepted): fixture-only changes
+
+`tests/test_s36f_goal_ledger.py` (round-1 classes):
+- `RunnerRowsReachTheLedger.test_every_queued_row_is_a_valid_record_and_lands_with_links`: one extra `engine.iterate()`
+  before the `["DONE", "DONE"]` assertion. With the design order S-1 (owner block answered, unit queued) is unblocked and
+  launched in the first iteration and proven DONE in the second; round 1's reorder had done both in one. Assertions
+  unchanged.
+- `RunnerRowsReachTheLedger.test_a_rejected_row_is_dropped_and_the_rows_behind_it_still_drain`: `self.queue("S-1", "code")`
+  -> `self.store.set_step_state("S-1", "RUNNING")` (the step must be RUNNING for the done check; same reason). Assertions
+  unchanged.
+
+G0 tests (`test_goal_ledger.py`, `test_orch_16_goal.py`): nothing changed. The `trust` label is optional in the
+validators (only value "untrusted"; the collector's ingestion adds it), so G0's closed record shapes and the
+round-1 literal records still validate unchanged.

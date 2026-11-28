@@ -7712,6 +7712,13 @@
   "source": "tests/requirements/s36d-round4.json#S36D-R4-PLUGGABLE",
   "statement": "Goal reviews accept every installed catalogue provider except commit authors, and per-account child limits come only from optional positive-integer provider policy."
  },
+ "S36F-ASK-LATER": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.InstallQuestionAskedWhenCapacityFrees.test_ten_open_questions_defer_the_install_question_until_one_closes"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-ASK-LATER",
+  "statement": "The stale-collector notice and the install question are tracked separately: with ten open questions the owner is told once and the install question is asked once when capacity frees."
+ },
  "S36F-INGEST": {
   "checks": [
    "codex:tests.test_s36f_goal_ledger.RunnerRowsReachTheLedger.test_a_changed_record_under_a_stored_id_and_foreign_types_are_rejected_not_retried",
@@ -7725,6 +7732,38 @@
   "source": "tests/requirements/s36f.json#S36F-INGEST",
   "statement": "Every ledger row the goal runner queues is a record the real ledger accepts; the ledger's goal ingestion answers stored, duplicate, summary or rejected so a resend after a lost acknowledgement stores once, a record the ledger will never take is dropped, and a transient refusal keeps the row."
  },
+ "S36F-LINEAGE": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.EvidenceLineage.test_a_source_arriving_after_its_evidence_copy_is_linked",
+   "codex:tests.test_s36f_goal_ledger.EvidenceLineage.test_the_evidence_copy_keeps_its_source"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-LINEAGE",
+  "statement": "A goal_evidence copy keeps its evidence's source record id; the ledger links source -> evidence (derived_from) at ingestion when the source exists, and again when the source record is stored later."
+ },
+ "S36F-MILESTONE": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.OwnerStartMilestone.test_a_draft_writes_no_milestone_until_approved",
+   "codex:tests.test_s36f_goal_ledger.OwnerStartMilestone.test_an_owner_created_goal_writes_its_running_milestone_and_evidence_has_a_parent"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-MILESTONE",
+  "statement": "An owner-created goal that starts at once (implicitly approved, GL-2) queues its running milestone goal record at creation, so its evidence copies have a parent goal record; a draft queues it at approval (decision 601)."
+ },
+ "S36F-ORDER": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.DesignIterationOrder.test_a_running_step_proven_done_launches_nothing_more"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-ORDER",
+  "statement": "The goal iteration runs in the design order (section 3 steps 5-7): gates, then the done check, then launch; a RUNNING step whose evidence already passes becomes DONE before launching and its queued unit is not started."
+ },
+ "S36F-RETENTION": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.GoalRetentionSweep.test_a_sweep_past_its_batch_leaves_the_rest_for_the_next_cycle",
+   "codex:tests.test_s36f_goal_ledger.GoalRetentionSweep.test_the_collector_sweep_removes_a_goal_90_days_after_its_last_record",
+   "codex:tests.test_s36f_goal_ledger.GoalRetentionSweep.test_the_sweep_runs_in_the_collector_cycle"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-RETENTION",
+  "statement": "Goal ledger copies enter the collector's automatic sweep cycle: a goal's goal, goal_evidence and goal_decision records are removed, with their record links, once the newest of them is past its 90-day expiry, in bounded batches."
+ },
  "S36F-STALE": {
   "checks": [
    "codex:tests.test_s36f_goal_ledger.StaleCollectorRules.test_a_later_merge_asks_again_but_one_merge_asks_once_and_a_cleared_question_closes",
@@ -7736,6 +7775,20 @@
   "source": "tests/requirements/s36f.json#S36F-STALE",
   "statement": "A collector running older code than the merged build blocks only steps with an unfinished live check, asks the install question once per merged digest when the ask-list allows it, never blocks on unknown digests, and respects the block and open-question caps."
  },
+ "S36F-STALE-KEEP": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.KnownStaleStaysStale.test_unreadable_or_absent_digests_never_clear_a_known_stale_collector"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-STALE-KEEP",
+  "statement": "A collector once seen stale stays stale (live checks blocked, the install question kept) until its digest is seen equal to the merged one; unknown, unreadable or absent digests never clear it."
+ },
+ "S36F-UNTRUSTED": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.UntrustedGoalText.test_goal_record_free_text_is_labelled_untrusted"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-UNTRUSTED",
+  "statement": "Goal record free text (goal summary, evidence ref, decision effect) is explicitly labelled untrusted: the runner's copies and every record the collector stores carry trust = untrusted, and any other trust value is refused."
+ },
  "S36F-VOCAB": {
   "checks": [
    "codex:tests.test_s36f_goal_ledger.AdditiveVocabulary.test_goal_records_survive_a_project_backup_and_expire_with_the_learning_window",
@@ -7743,6 +7796,14 @@
   ],
   "source": "tests/requirements/s36f.json#S36F-VOCAB",
   "statement": "The goal, goal_evidence and goal_decision record types are added to the ledger vocabulary without removing any earlier type or producer right, without a schema change (schema stays 19), keeping the strict default; they survive a project backup and expire with the 90-day learning window."
+ },
+ "S36F-WIRE": {
+  "checks": [
+   "codex:tests.test_s36f_goal_ledger.CollectorWireOp.test_the_client_writer_drains_the_runner_outbox_through_the_op",
+   "codex:tests.test_s36f_goal_ledger.CollectorWireOp.test_the_op_stores_once_rejects_foreign_or_oversized_records_and_is_scoped"
+  ],
+  "source": "tests/requirements/s36f.json#S36F-WIRE",
+  "statement": "The collector accepts goal ledger records from the goal runner through the mutating op ingest_goal (same-runtime gate, the caller's registered active project, goal types only, producer fixed to lifecycle, at most 4096 canonical bytes, stored once per record_id) and its client GoalLedgerWriter answers the engine's ledger.write with the record's state or raises for a refusal that may pass."
  },
  "S44A-1": {
   "checks": [
