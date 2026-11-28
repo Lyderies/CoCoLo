@@ -110,3 +110,14 @@ into the package", in a74238da and every later S32/S33/S36 base); passes on 9451
   (b) keep the assertion, rebuild the runner's change sync on plumbing only (worktrees from `rev-parse
       --git-common-dir` + the worktrees folder, log from `cat-file commit` walks, diff from `cat-file blob` +
       difflib, status from `ls-tree -r` + blob hashing): S32 behaviour change (untracked/ignored and staged state lost).
+
+## Decision 669 (primary): C4 and C5 resolved; status of the two assertion edits
+
+- C4: the proposed resolution with the existing reason codes (usage_exhausted treated like timed_out; reason
+  contract_validation_failed; no new code). NOT APPLIED by the fix step: editing that existing assertion in
+  tests/test_bridge.py was refused by the builder's permission check (an agent's decision is not the owner's
+  approval for an assertion change). The exact edit is in FIXES.md "Decision 669"; test_bridge#5 stays red until the
+  primary or the owner applies it.
+- C5: option (a). The product half is done (commit 4da82af9: every runner git call hardened, new
+  tests.test_s32_runner_git red -> green). The test_git_plumbing allow-list half is NOT APPLIED for the same reason
+  (docs/requirements/s32/assertions.md "Decision 669"); that test stays red with {worktree, status, log, diff}.

@@ -151,3 +151,9 @@ Timings saved to /private/tmp/p6int/timings.json (temporary; not committed).
 Fixes of the classified failures: FIXES.md (commits 8e94e9cd group A S38, f8216da3 group B S36f, 1bf0d743 group C
 older bases). Two true conflicts left for a decision: CONFLICTS.md C4 (test_bridge#5 vs S38-2/S38-4) and C5
 (test_git_plumbing vs the S32 runner's porcelain git). A new full run is the primary's step.
+
+## Full run 2 (decision 669) on 4da82af9: 792.0 s, 5 failed units
+
+test_bridge#5 and test_git_plumbing (decided assertion edits not applied: permission), test_runtime_release
+(batch step), test_identifiers_parity (base), test_s37_r8b_close_after_update (load flake, green alone).
+Details: FIXES.md "Full run 2".
