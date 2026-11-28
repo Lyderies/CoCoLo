@@ -59,6 +59,7 @@ class ResultPersistenceHandle:
 
 REPORT_SLOTS = 8  # S1-R6-7: reporting writes queued at once, beside the lane's own room
 EARLIER_SLOTS = 4  # S1-R6-14: earlier-lease requests (list, settle, expire) queued at once
+WRITER_READ_SECONDS = 5  # S37-R8b-8a: how long the owner thread waits for one queued writer read
 
 
 @dataclass(repr=False)
@@ -75,7 +76,7 @@ class _EarlierLeases:
     state: str = 'queued'
     result: object = None
     reason: str | None = None
-    arguments: tuple = ()  # `register` / `failed_before_open` (S1-R6)
+    arguments: tuple = ()  # `register` / `failed_before_open` (S1-R6); `read`: the host's store read (S37-R8b-8a)
     skipped: int = 0  # `list`: leases that could not be read this time (O10 E2)
     lease_pass_pending: bool = False  # `expire`: full start pass or rows backed off (RS-B section 12)
 
@@ -886,6 +887,29 @@ class ResultPersistenceLane:
         with self._lock:
             return self._fault
 
+    def read_on_writer(self, read):
+        """S37-R8b-8a: a trusted host read of the project store (`read(lane)`), always run on this writer thread, the
+        store's only owner. The service authorizers already run here and read directly. The owner thread (the host's
+        startup publication of its runtime hint) queues the read as one bounded writer request and waits for it:
+        `history_writer_busy` past WRITER_READ_SECONDS or when no room is left. Off the writer, a store read would
+        only raise `history_wrong_owner`, which a host read turns into a silent refusal."""
+        if threading.current_thread() is self._writer:
+            return read(self)
+        self._check_owner()
+        request = self._queue_counted(_EarlierLeases('read', arguments=(read,)), '_earlier_held', EARLIER_SLOTS)
+        end = time.monotonic() + WRITER_READ_SECONDS
+        while True:
+            with self._lock:
+                state, result, reason = request.state, request.result, request.reason
+            if state != 'queued':
+                break
+            if time.monotonic() >= end:
+                raise HistoryError('history_writer_busy')
+            time.sleep(0.002)
+        if state != 'done':
+            raise HistoryError(reason or 'history_service_unavailable')
+        return result
+
     # D1 (RS-D-2): the service's authorizers read a run's record context from the store, never from the driver's
     # memory. They run on this writer thread, inside its own services' requests, so they use its store directly.
     def _writer_store(self):
@@ -899,6 +923,10 @@ class ResultPersistenceLane:
     def adopted_orchestration_scope(self, scope, handle, host_class):
         from .project_takeover import adopted_orchestration_scope
         return adopted_orchestration_scope(self._writer_store(), scope, handle, host_class)
+
+    def earlier_runtimes(self):
+        from .project_takeover import earlier_runtime_chain
+        return earlier_runtime_chain(self._writer_store())
 
     def stored_worker_context(self, outcome_digest, host_class, *, orchestration_handle=None):
         return self._writer_store().stored_worker_context(outcome_digest, host_class=host_class,
@@ -1328,6 +1356,9 @@ class ResultPersistenceLane:
                 result = getattr(memory_holds, operation)(history, *arguments)
                 if operation == 'recover':
                     self._memory_journal.memory_instances = result
+            elif request.kind == 'read':
+                (read,) = request.arguments
+                result = read(self)  # S37-R8b-8a: on this writer, so `_writer_store` is the store's owner
             elif request.kind in {'open_binding', 'settlement'}:
                 operation, arguments, options = request.arguments
                 result = getattr(history, operation)(*arguments, **options)

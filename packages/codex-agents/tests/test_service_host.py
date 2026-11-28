@@ -271,7 +271,7 @@ class ServiceHostTests(unittest.TestCase):
         self.start(generation=2)
         orphaned = self.cli('learning-orchestration-status', '--orchestration-handle', opened['orchestration_handle'],
                             expected=2)
-        # R8a: the cause is named now (it was reported as host_client_mismatch); closing it after an update is R8b.
+        # R8a names the cause. R8b closes verified runtime predecessors only; generation succession stays a gap.
         self.assertEqual('history_orchestration_other_scope', orphaned['reason_code'])
 
     def test_restart_replaces_the_capability_and_keeps_history(self):

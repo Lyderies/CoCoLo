@@ -44,6 +44,7 @@ from .learning_contracts import parse_bounded_json
 from .open_scope_contracts import OpenScopeContext
 from .service_enrollment import MAX_CONTEXT_BYTES
 from .project_runtime import ProjectRuntime, ProjectRuntimeLimits
+from .result_persistence import ResultPersistenceLane
 from .service_enrollment import (
     MAX_NONCES, MAX_PREAMBLE_BYTES, MAX_WINDOW_MS, Enrolled, EnrollmentError, EnrollmentVerifier,
     account_endpoint_path, issue_capability, prepare_proof_directory, proof_directory, prune_proofs, revoke_capability,
@@ -502,6 +503,9 @@ class ProjectServiceHost:
             'project_root_digest': keyed_digest(self._state.digest_key(), str(self._project_root)),
             'scope': self._scope.as_data(), 'dispatch_endpoint': str(self._endpoints['control']),
             'result_endpoint': str(self._endpoints['project'])}
+        earlier = self._stored(lambda lane: lane.earlier_runtimes())
+        if earlier:
+            value['earlier_runtime_digests'] = earlier
         account = account_endpoint_path(self._state)
         try:
             # Name the account endpoint only while one exists; it is a hint either way.
@@ -530,14 +534,17 @@ class ProjectServiceHost:
                 or entry.enrolled.host_client == OWNER_CLIENT):
             return None
         scope = self._scope
+        operations = ORCHESTRATION_OPERATIONS
         if request.scope != scope:
             if (request.operation == 'orchestration.open' or not self._stored(lambda lane:
                     lane.adopted_orchestration_scope(request.scope, request.payload.get('orchestration_handle'),
                                                     entry.enrolled.host_client))):
                 return None
             scope = request.scope
+            from .project_takeover import ADOPTED_ORCHESTRATION_OPERATIONS
+            operations = ADOPTED_ORCHESTRATION_OPERATIONS
         return OrchestrationAuthorization(scope, orchestration_request_digest(request),
-                                          entry.enrolled.host_client, ORCHESTRATION_OPERATIONS)
+                                          entry.enrolled.host_client, operations)
 
     def _stored(self, read, *, plain=False):
         """D1 (RS-D-2): a run's record context, read from the project store on the writer thread (where every
@@ -545,8 +552,10 @@ class ProjectServiceHost:
         host class's or does not verify; with `plain`, a refusal worth naming is raised as it is."""
         if self._driver is None or self._runtime is None:
             return None
+        lane = self._runtime.persistence
         try:
-            return read(self._runtime.persistence)
+            # S37-R8b-8a: on the writer thread, also when asked from the owner thread (the hint's publication).
+            return lane.read_on_writer(read) if type(lane) is ResultPersistenceLane else read(lane)
         except HistoryError as error:
             if plain and error.reason_code in (_PLAIN_CONTEXT_REFUSALS if plain is True else plain):
                 raise
