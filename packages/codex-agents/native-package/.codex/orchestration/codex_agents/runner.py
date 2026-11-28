@@ -630,7 +630,8 @@ class Runner:
     def _git_dir(self):
         """(known, git dir or None). known is False when git could not give a clear answer (fail closed)."""
         try:
-            r = orch_proc.run(["git", "rev-parse", "--git-dir"], cwd=self.project, env=dict(os.environ, LC_ALL="C"),
+            # Decision 669: hardened (git_plumbing's executable, options and environment; LC_ALL is C.UTF-8 there).
+            r = orch_proc.git(self.project, "rev-parse", "--git-dir",
                               timeout=self.policy.get("git_timeout_s", 10), limit=8192, stderr=True)
         except (OSError, ValueError):
             return False, None
