@@ -344,7 +344,7 @@
    "codex:tests.test_bridge.BridgeCliLifecycleTests.test_codex_primary_bridges_a_codex_child_through_the_cli",
    "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_records_exact_original_codex_terminal_through_project_api",
    "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_records_exact_original_terminal_through_project_api",
-   "codex:tests.test_lost_run_settlement.LostRunAfterStopTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
+   "codex:tests.test_lost_run_settlement_c.LostRunAfterStopTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
    "codex:tests.test_open_withdrawal_successor.SuccessorWithdrawalTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
    "codex:tests.test_project_driver.ClaudePrimaryDriverTests.test_the_host_prepares_claims_dispatches_and_releases_a_bridged_codex_run",
    "codex:tests.test_project_driver.LifecycleBoundaryTests.test_an_invalid_result_is_fenced_with_its_reason_and_recorded_exactly_once",
@@ -2948,7 +2948,7 @@
  "RS-B-5": {
   "checks": [
    "codex:tests.test_hold_lifecycle.HoldLifecycleTests.test_B0_1_a_run_refused_before_launch_frees_its_account_binding_by_itself",
-   "codex:tests.test_lost_run_settlement.LostRunAfterStopTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
+   "codex:tests.test_lost_run_settlement_c.LostRunAfterStopTests.test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next",
    "codex:tests.test_open_withdrawal.DriverWithdrawalTests.test_L2_a_failed_deferral_submission_keeps_the_batch_and_the_failed_rows_duty",
    "codex:tests.test_open_withdrawal.DriverWithdrawalTests.test_M1_a_withdrawal_the_account_keeps_refusing_does_not_block_a_later_one",
    "codex:tests.test_open_withdrawal.DriverWithdrawalTests.test_M7_a_registration_refused_after_the_binding_exists_withdraws_the_open",

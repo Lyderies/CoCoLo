@@ -281,7 +281,7 @@ class LedgerReadHelperTests(LostRunHarness):
                 self.assertEqual(1, len(seen))
 
 
-class LostRunAfterStopTests(LostRunHarness):
+class LostRunAfterStopTestsBase(LostRunHarness):
     """The project host stops (as on SIGTERM) with a run in each state, then a new one starts."""
 
     def setUp(self):
@@ -394,38 +394,33 @@ class LostRunAfterStopTests(LostRunHarness):
         self.assertEqual(0, code, reply)
         return reply
 
-    @__import__('test_framework').requirements('B2-OUTCOME', 'RS-B-5', why_not_scenario='Real CLI and service boundaries check stored-result recheck refusals, immediate recording or orchestration counts after recovery (B2, decision 119 A).')
-    def test_C3_a_refused_claim_an_earlier_host_could_not_fence_is_fenced_by_the_next(self):
-        # 0.3.3 requirement C3 (owner): on 0.8.22, a live project's refused claim could
-        # not be fenced (C2), so its run kept its lease, and with it one of the project's places for
-        # unfinished results, for good; no command settled it. The next project service fences every
-        # such lease of an earlier instance by itself: the run's binding ends abandoned, its result
-        # place is free again, and the abandonment command says the run is already closed.
-        from codex_agents import project_service
-        orchestration, run_handle = self.leave_a_refused_claim_unfenced()
-        # The next service has room for one unfinished result only: the next run can start only once
-        # the earlier lease no longer holds it.
-        with mock.patch.object(project_service, 'MAX_ACTIVE_ATTEMPTS', 1):
-            self.start_host()
-            self.wait_for(lambda: self.bindings() == ['abandoned'], seconds=30)
-            # LRS-1/LRS-6: `run_settling` is the service's documented not-final answer ("ask again
-            # shortly") while it still lists earlier leases or closes an earlier fence (C3d): ask again
-            # until it is final, within the same bound as the binding wait above.
-            end, closed = time.monotonic() + 30, None
-            while closed is None:
-                closed = self.cli_until_not_settling('learning-classify-host-run-abandoned', '--run-handle',
-                                                     run_handle, '--reason', 'recovery_unavailable', end=end)
-            self.assertEqual(('already_closed', 'never_claimed'), (closed['classification'], closed['capacity_state']))
-            self.assertEqual('result', self.next_run(orchestration, 'after')['bridge_report']['outcome'])
-        # C7: the report counts the closed run as abandoned, not pending; B2 (decision 92 A / 119 A): the
-        # service records the next run's result itself, so nothing is pending or active.
-        status = self.cli('learning-orchestration-status', '--orchestration-handle', orchestration)
-        report = self.cli('learning-orchestration-report', '--orchestration-id', status['orchestration_id'])
-        self.assertEqual((1, 0, 0), (report['runs']['abandoned'], report['runs']['pending'],
-                                     report['runs']['current_active']), report['runs'])
-        # Its usage is not known either: abandoned is never counted as fully attributed.
-        self.assertNotEqual('complete', report['usage']['child_attribution'])
-        self.assertEqual(1, report['usage']['unknown_runs']['input_tokens'])  # B2 (119 A): the recorded run's usage is known
+    def closes_after_restart(self, run_handle, orchestration):
+        """The next service closes the run: abandoned, already_closed, and its result place free."""
+        self.wait_for(lambda: self.bindings()[0] == 'abandoned', seconds=60)
+        # The account's fence comes first and the lease's expiry after: until then the run is still
+        # being closed (C3d), and the command says so.
+        replies = []
+        self.wait_for(lambda: replies.append(self.cli_reply(
+            'learning-classify-host-run-abandoned', '--run-handle', run_handle, '--reason', 'recovery_unavailable'))
+            or replies[-1].get('ready'), seconds=60)
+        self.assertEqual(('already_closed', 'never_claimed'),
+                         (replies[-1]['classification'], replies[-1]['capacity_state']))
+        self.assertTrue(all(reply.get('ready') or reply.get('reason_code') == 'run_settling' for reply in replies))
+
+    def cli_reply(self, command, *arguments):
+        import contextlib
+        import io
+        from tests.test_bridge import cli as cli_module
+        stdout = io.StringIO()
+        argv = ["cli.py", command, "--state-root", str(self.state.root), "--project-root", str(self.project),
+                *arguments]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(cli_module, "BUNDLE_ROOT", self.bundle), \
+                contextlib.redirect_stdout(stdout):
+            cli_module.main()
+        return json.loads(stdout.getvalue())
+
+
+class LostRunAfterStopTests(LostRunAfterStopTestsBase):
 
     def test_C3_the_next_service_never_fences_a_claim_request_its_run_was_not_observed_for(self):
         # The account takes the fence's identity from the run's launch observation and checks the
@@ -459,143 +454,6 @@ class LostRunAfterStopTests(LostRunHarness):
         finally:
             connection.close()
 
-    def closes_after_restart(self, run_handle, orchestration):
-        """The next service closes the run: abandoned, already_closed, and its result place free."""
-        self.wait_for(lambda: self.bindings()[0] == 'abandoned', seconds=60)
-        # The account's fence comes first and the lease's expiry after: until then the run is still
-        # being closed (C3d), and the command says so.
-        replies = []
-        self.wait_for(lambda: replies.append(self.cli_reply(
-            'learning-classify-host-run-abandoned', '--run-handle', run_handle, '--reason', 'recovery_unavailable'))
-            or replies[-1].get('ready'), seconds=60)
-        self.assertEqual(('already_closed', 'never_claimed'),
-                         (replies[-1]['classification'], replies[-1]['capacity_state']))
-        self.assertTrue(all(reply.get('ready') or reply.get('reason_code') == 'run_settling' for reply in replies))
-
-    def test_C3a_a_failed_history_request_is_asked_again(self):
-        from codex_agents import result_persistence
-        orchestration, run_handle = self.leave_a_refused_claim_unfenced()
-        original, failed = result_persistence.ResultPersistenceLane._earlier, {'list': 0, 'settle': 0}
-
-        def once(lane, request):
-            # Fixture fix for 0.3.4 R2: the lane also takes the service's 'expire' requests now; only the
-            # two kinds under test fail once.
-            if request.kind in failed and failed[request.kind] == 0:
-                failed[request.kind] += 1
-                with lane._lock:
-                    request.state, request.reason = 'failed', 'history_unavailable'
-                return
-            return original(lane, request)
-        with mock.patch.object(result_persistence.ResultPersistenceLane, '_earlier', autospec=True, side_effect=once):
-            self.start_host()
-            self.closes_after_restart(run_handle, orchestration)
-        self.assertEqual({'list': 1, 'settle': 1}, failed)
-
-    def test_C3b_every_earlier_lease_is_found_whatever_the_next_services_capacity(self):
-        # The review: the listing refused outright when there were more earlier leases than the
-        # next service may hold entries, and the sweep stopped. Two leases, a service of one entry.
-        from codex_agents import project_service
-        from codex_agents.result_contracts import ResultCapacity
-        self.leave_a_refused_claim_unfenced(count=2)
-        small = project_service._result_capacity()
-        with mock.patch.object(project_service, '_result_capacity', return_value=ResultCapacity(
-                1, small.max_reserved_bytes, small.reservation_ms, small.retention_ms)):
-            self.start_host()
-            self.wait_for(lambda: self.bindings() == ['abandoned', 'abandoned'], seconds=60)
-
-    def test_C3e_a_lease_the_sweep_cannot_read_never_stops_the_others(self):
-        # A live project on 0.8.23: one earlier lease whose orchestration could not be read failed the
-        # whole listing, and no run was closed. Two runs in two orchestrations; one record removed.
-        import sqlite3
-        self.leave_a_refused_claim_unfenced(count=2)
-        history = self.state.root / 'projects' / self.project_id / 'history.sqlite3'
-        connection = sqlite3.connect(history, timeout=30)
-        with connection:
-            first = connection.execute("SELECT orchestration_handle FROM project_orchestrations "
-                                       "ORDER BY rowid LIMIT 1").fetchone()[0]
-            connection.execute("DELETE FROM project_orchestration_checkpoints WHERE orchestration_handle=?", (first,))
-            connection.execute("DELETE FROM project_orchestrations WHERE orchestration_handle=?", (first,))
-            # B6 (RS-B-B6-1): its register row goes too (a 0.8.23 store had none; one left held is refused at open).
-            connection.execute("DELETE FROM project_holds WHERE kind='orchestration' AND identity=?", (first,))
-        connection.close()
-        self.start_host()
-        self.wait_for(lambda: self.bindings() == ['pending', 'abandoned'], seconds=60)
-
-    def test_C3f_a_lease_an_earlier_version_left_is_closed_by_the_next_version(self):
-        # The owner's read-only check: the live project's lease was readable and the only
-        # pending one, yet it stayed open. It named 0.8.22's runtime; the account takes requests only
-        # under its own, so every fence was refused. Here the first services run as an earlier
-        # version (another runtime digest throughout), and the next ones as this version.
-        import importlib
-        earlier = 'e' * 64
-        modules = [importlib.import_module('codex_agents.' + name) for name in (
-            'account_host', 'account_service', 'client_runtime', 'collector_client', 'collector_runtime',
-            'learning_store', 'project_driver', 'project_host_client', 'project_runtime', 'project_service',
-            'service_host')] + [sys.modules[name] for name in ('cli', 'tests.test_bridge') if name in sys.modules
-                                and hasattr(sys.modules[name], 'COLLECTOR_RUNTIME_DIGEST')]
-        self.stop_services()
-        with contextlib.ExitStack() as stack:
-            for module in modules:
-                if hasattr(module, 'COLLECTOR_RUNTIME_DIGEST'):
-                    stack.enter_context(mock.patch.object(module, 'COLLECTOR_RUNTIME_DIGEST', earlier))
-            self.start_services()
-            orchestration, run_handle = self.leave_a_refused_claim_unfenced(stop=self.stop_services)
-        self.start_services()
-        self.closes_after_restart(run_handle, orchestration)
-
-    def test_C3c_an_unreachable_account_does_not_use_up_the_refusal_retries(self):
-        from codex_agents.account_api import AccountError
-        orchestration, run_handle = self.leave_a_refused_claim_unfenced()
-        original, calls = AccountClient.fence_claim, []
-
-        def flaky(client, fence, **options):
-            calls.append(1)
-            if len(calls) <= project_driver.MAX_FENCE_ATTEMPTS + 1:
-                raise AccountError('account_unavailable')
-            if len(calls) == project_driver.MAX_FENCE_ATTEMPTS + 2:
-                raise AccountError('claim_busy')
-            return original(client, fence, **options)
-        with mock.patch.object(project_driver, 'FENCE_RETRY_SECONDS', 0.01), \
-                mock.patch.object(project_driver, 'FENCE_RETRY_MAX_SECONDS', 0.05), \
-                mock.patch.object(AccountClient, 'fence_claim', autospec=True, side_effect=flaky):
-            self.start_host()
-            self.closes_after_restart(run_handle, orchestration)
-
-    def test_O10_E1_an_account_that_stops_mid_fence_does_not_use_up_the_refusal_retries(self):
-        from codex_agents.account_api import AccountError
-        orchestration, run_handle = self.leave_a_refused_claim_unfenced()
-        original, calls = AccountClient.fence_claim, []
-        stops = ('account_closed_without_reply', 'service_refused_busy', 'service_refused_unavailable',
-                 'service_refused_late')
-
-        def stopping(client, fence, **options):
-            calls.append(1)
-            if len(calls) <= project_driver.MAX_FENCE_ATTEMPTS + 1:
-                raise AccountError(stops[len(calls) % len(stops)])
-            return original(client, fence, **options)
-        with mock.patch.object(project_driver, 'FENCE_RETRY_SECONDS', 0.01), \
-                mock.patch.object(project_driver, 'FENCE_RETRY_MAX_SECONDS', 0.05), \
-                mock.patch.object(AccountClient, 'fence_claim', autospec=True, side_effect=stopping):
-            self.start_host()
-            self.closes_after_restart(run_handle, orchestration)
-
-    def test_O10_E2_a_lease_the_listing_could_not_read_yet_is_listed_again_and_fenced(self):
-        from codex_agents.history_contracts import HistoryError
-        from codex_agents.orchestration_store import OrchestrationOwner
-        self.leave_a_refused_claim_unfenced(count=2)
-        original, calls = OrchestrationOwner.metadata_for, []
-
-        def not_yet(owner, binding):
-            calls.append(1)
-            if len(calls) <= 3:
-                raise HistoryError('history_service_unavailable')
-            return original(owner, binding)
-        with mock.patch.object(project_driver, 'FENCE_RETRY_SECONDS', 0.01), \
-                mock.patch.object(project_driver, 'FENCE_RETRY_MAX_SECONDS', 0.05), \
-                mock.patch.object(OrchestrationOwner, 'metadata_for', autospec=True, side_effect=not_yet):
-            self.start_host()
-            self.wait_for(lambda: self.bindings() == ['abandoned', 'abandoned'], seconds=60)
-
     def test_C3d_a_run_still_being_closed_says_so(self):
         import threading as threads
         orchestration, run_handle = self.leave_a_refused_claim_unfenced()
@@ -611,95 +469,6 @@ class LostRunAfterStopTests(LostRunHarness):
                           == 'run_settling', seconds=30)
             release.set()
             self.closes_after_restart(run_handle, orchestration)
-
-    def cli_reply(self, command, *arguments):
-        import contextlib
-        import io
-        from tests.test_bridge import cli as cli_module
-        stdout = io.StringIO()
-        argv = ["cli.py", command, "--state-root", str(self.state.root), "--project-root", str(self.project),
-                *arguments]
-        with mock.patch.object(sys, "argv", argv), mock.patch.object(cli_module, "BUNDLE_ROOT", self.bundle), \
-                contextlib.redirect_stdout(stdout):
-            cli_module.main()
-        return json.loads(stdout.getvalue())
-
-    def test_a_run_preparing_when_its_host_stops_holds_nothing_afterwards(self):
-        self.stopped_in('preparing', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}], settled=False)
-        self.assertEqual(1, len(self.launches()))
-
-    def test_a_claimed_run_not_yet_launched_when_its_host_stops_is_settled(self):
-        orchestration, run_handle = self.stopped_in('consuming', [
-            {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        self.assertEqual(1, len(self.launches()))  # Only the next run's child; the claimed one never started.
-        self.assertEqual(('abandoned', 'service_lost', 1), self.claimed_bindings()[0])
-        self.assert_lost_status(orchestration, run_handle, 'released')
-
-    def test_a_running_child_when_its_host_stops_is_settled(self):
-        orchestration, run_handle = self.stopped_in('ready', [
-            {'type': 'thread.started', 'thread_id': 'orphan'}, {'sleep': 30},
-            {'type': 'turn.completed', 'usage': {'input_tokens': 1}}], reached=self.launches)
-        self.assertEqual(2, len(self.launches()))
-        self.assert_process_gone(self.launches()[0])
-        self.assertEqual(('abandoned', 'service_lost', 1), self.claimed_bindings()[0])
-
-    def test_a_finished_child_not_yet_reported_when_its_host_stops_is_settled(self):
-        self.stopped_in('reporting', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        self.assertEqual(2, len(self.launches()))
-
-    def test_a_run_whose_terminal_was_sent_when_its_host_stops_is_settled(self):
-        self.stopped_in('terminal', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-
-    def test_a_run_releasing_when_its_host_stops_is_released_once(self):
-        self.stopped_in('releasing', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        # Released by its own host or settled by the next: either way it no longer counts, once.
-        first = self.claimed_bindings()[0]
-        self.assertIn(first, {('pending', None, 1), ('abandoned', 'service_lost', 1)})
-
-    def test_a_lost_reply_and_repeated_restarts_settle_the_run_exactly_once(self):
-        replies, original = [], AccountClient.settle_lost_run
-
-        def lossy(client, *args, **options):
-            reply = original(client, *args, **options)
-            replies.append(reply)
-            if len(replies) == 1:
-                raise AccountError('account_unavailable')  # Committed, but the reply never arrived.
-            return reply
-
-        with mock.patch.object(AccountClient, 'settle_lost_run', lossy):
-            context, route_path, orchestration, run_handle = self.open_run()
-            self.frames('codex', [{'type': 'thread.started', 'thread_id': 'orphan'}, {'sleep': 30},
-                                  {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-            (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-            dispatch = self.separate_dispatch(context, route_path, run_handle)
-            self.wait_for(self.launches, seconds=30)
-            self.restart_host()
-            dispatch.communicate(timeout=30)
-            self.wait_for(lambda: len(replies) >= 2, seconds=30)
-            # B4s (RS-B-B4-4): the run is settled once its journal says so (after the closure is recorded and the
-            # workspace removed); a stop before that replays the identical request, by design.
-            self.wait_for(lambda: self.journal_states() in ([], ['settled']), seconds=30)
-            for _ in range(2):
-                self.restart_host()
-        self.assertEqual([False, True], [reply['known'] for reply in replies[:2]])
-        self.assertEqual(1, len({reply['receipt_digest'] for reply in replies}))
-        self.assertEqual(2, len(replies))  # Settled runs are never sent again.
-        self.assertEqual(0, self.counted())
-        self.assertEqual([('abandoned', 'service_lost', 1)], self.claimed_bindings())
-        self.assert_lost_status(orchestration, run_handle, 'released')
-        self.assertEqual('result', self.next_run(orchestration, 'again')['bridge_report']['outcome'])
-        self.assertEqual(2, len(self.launches()))
-
-    def test_a_released_run_leaves_no_launch_evidence_behind(self):
-        context, route_path, orchestration, run_handle = self.open_run()
-        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
-        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
-        self.assertEqual('result', self.cli('dispatch', *context, '--route', route_path,
-                                            '--run-handle', run_handle)['bridge_report']['outcome'])
-        self.wait_for(lambda: self.claimed_bindings()[0][2] == 1, seconds=30)
-        self.wait_for(lambda: not [p for p in self.journal().iterdir() if p.name.startswith('brg_')], seconds=10)
-        self.restart_host()
-        self.assertEqual([('pending', None, 1)], self.claimed_bindings())
 
 
 class LostRunAuthorityTests(LostRunHarness):
