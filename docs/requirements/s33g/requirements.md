@@ -25,3 +25,7 @@ must enumerate the newly authorized read method while retaining every existing a
 - S33G-L2: Unsupported versions require a patch, not an ineffective check-client rerun.
 - S33G-L4: Generic diagnostics use neutral workspace API and exclude the project from executable resolution.
 - S33G-L5: Invalid check-client deadlines produce a fixed error without a traceback.
+
+## Round 3 review sub-requirements
+- S33G-M5: Read diagnostics use a bounded executable digest cache keyed by resolved path and stat identity (device, inode, size, mtime_ns, ctime_ns). Only owner check-client creates hash evidence. Reads never hash, including on identity changes or cache misses; changed identities say not checked for this version. Persisted owner identities support service restarts. Record reads and provider iteration obey the call deadline.
+- S33G-L6: Advisory rows outside the reviewed range plainly say they are outside; they never say reviewed range governs use.

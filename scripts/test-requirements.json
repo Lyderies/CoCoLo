@@ -7349,6 +7349,13 @@
   "source": "tests/requirements/s33g.json#S33G-L5",
   "statement": "Invalid check-client deadlines produce a fixed error without a traceback."
  },
+ "S33G-L6": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_outside_advisory_row_plainly_names_reviewed_range"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L6",
+  "statement": "Advisory diagnostics outside the reviewed range plainly say outside and never claim the reviewed range governs use."
+ },
  "S33G-M1": {
   "checks": [
    "codex:tests.test_s33g_check_client.ClientCheckTests.test_schema_failure_is_not_a_containment_failure",
@@ -7380,6 +7387,17 @@
   ],
   "source": "tests/requirements/s33g.json#S33G-M4",
   "statement": "Every wizard test client diagnostic uses guarded fake executables, including client-ranges."
+ },
+ "S33G-M5": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_changed_stat_identity_is_unchecked_without_hashing",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_digest_cache_is_bounded_and_restart_uses_owner_identity",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_read_deadline_does_not_wait_for_executable_hash",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_read_stops_before_resolution_when_deadline_expires",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_repeated_reads_never_hash_executable"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M5",
+  "statement": "Read diagnostics use a bounded executable digest cache keyed by resolved stat identity; unchanged or changed reads never hash and obey the call deadline."
  },
  "S33G-OWNER": {
   "checks": [

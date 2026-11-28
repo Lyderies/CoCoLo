@@ -1,5 +1,6 @@
 """TERM-15: catalogue-driven client diagnostics; no subprocess or socket is opened."""
 import importlib
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import tempfile
@@ -308,7 +309,8 @@ class ClientCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
              mock.patch.object(api, 'installed_context', return_value=context), \
              mock.patch.object(api, 'owner_terminal', return_value=True), \
-             mock.patch.object(providers, 'resolve_client', return_value=('/fake/client', 'a'*64)) as resolve:
+             mock.patch.object(providers, 'resolve_client', return_value=('/fake/client', 'a'*64)) as resolve, \
+             mock.patch.object(api, '_executable_identity', return_value=('/fake/client', 1, 2, 3, 4, 5)) as identity:
             records = Path(directory) / 'records'
             report = api.owner_check(records)
             path = records / 'client-check.json'
@@ -319,10 +321,12 @@ class ClientCheckTests(unittest.TestCase):
             self.assertEqual(row['executable_sha256'], 'a'*64)
             self.assertEqual(row['checked_at'], report['checked_at'])
             resolve.return_value = ('/fake/client', 'b'*64)
+            identity.return_value = ('/fake/client', 1, 2, 3, 4, 6)
             stale = api.read_recorded_clients(records)['clients'][0]
             self.assertFalse(stale['safe'])
             self.assertIn('not checked for this version', stale['message'])
             resolve.return_value = ('/fake/client', 'a'*64)
+            identity.return_value = ('/fake/client', 1, 2, 3, 4, 5)
             for target in (path, records):
                 os.chmod(target, 0o644 if target == path else 0o755)
                 bad = api.read_recorded_clients(records)
@@ -414,7 +418,8 @@ class ClientCheckTests(unittest.TestCase):
              mock.patch.object(api, 'installed_context', return_value=context), \
              mock.patch.object(api, 'owner_terminal', return_value=True), \
              mock.patch.object(providers, 'resolve_client', return_value=('/fake/client', 'a'*64)), \
-             mock.patch.object(providers, 'read_client_version', side_effect=AssertionError('read launched provider')):
+             mock.patch.object(providers, 'read_client_version', side_effect=AssertionError('read launched provider')), \
+             mock.patch.object(api, '_executable_identity', return_value=('/fake/client', 1, 2, 3, 4, 5)):
             records = Path(directory) / 'records'
             api.owner_check(records)
             service = core_api.CoreService(records, records / 'NEVER.sock')
@@ -455,3 +460,125 @@ class ClientCheckTests(unittest.TestCase):
         self.assertFalse(checks['result_schema'])
         self.assertTrue(checks['frames'])
         self.assertIsNone(checks['containment'])
+
+
+    @contextmanager
+    def fake_owner_record(self):
+        import os
+        from codex_agents import core_api, providers
+        api = self.api()
+        context = self.context()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            executable = root / 'third'
+            executable.write_bytes(b'fake client binary')
+            executable.chmod(0o700)
+            def check_client(**kwargs):
+                _, digest = providers.resolve_client('third', untrusted=(Path.cwd(),))
+                return {'version': '1.8.0', 'executable_sha256': digest,
+                        'checks': dict.fromkeys(api.CHECKS, True)}
+            context[0].adapters['third'].check_client.side_effect = check_client
+            with mock.patch.object(api, 'installed_context', return_value=context), \
+                 mock.patch.object(api, 'owner_terminal', return_value=True), \
+                 mock.patch.object(providers, 'trusted_search_path', return_value=os.fspath(root)), \
+                 mock.patch.object(providers, 'executable_location_problem', return_value=None):
+                records = root / 'records'
+                api.owner_check(records)
+                service = core_api.CoreService(records, records / 'NEVER.sock', method_seconds=.1)
+                client = core_api.in_process(service, core_api._mint_token(records, 'read'))
+                try:
+                    client.call('initialize', {'protocol': '1.0'})
+                    yield executable, client
+                finally:
+                    client.close()
+
+    @requirements('S33G-M5')
+    def test_repeated_reads_never_hash_executable(self):
+        from codex_agents import providers
+        with self.fake_owner_record() as (_, client), \
+             mock.patch.object(providers.hashlib, 'sha256', wraps=providers.hashlib.sha256) as digest:
+            for _ in range(5):
+                self.assertTrue(client.call('clients.get')['clients'][0]['safe'])
+            self.assertEqual(digest.call_count, 0)
+
+    @requirements('S33G-M5')
+    def test_changed_stat_identity_is_unchecked_without_hashing(self):
+        import os
+        from codex_agents import providers
+        for field in ('st_dev', 'st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns'):
+            with self.subTest(field=field), self.fake_owner_record() as (executable, client):
+                original = os.stat
+                def changed(path, *args, **kwargs):
+                    info = original(path, *args, **kwargs)
+                    if Path(path) == executable:
+                        values = {name: getattr(info, name) for name in dir(info) if name.startswith('st_')}
+                        values[field] += 1
+                        return SimpleNamespace(**values)
+                    return info
+                with mock.patch.object(os, 'stat', side_effect=changed), \
+                     mock.patch.object(providers.hashlib, 'sha256', wraps=providers.hashlib.sha256) as digest:
+                    row = client.call('clients.get')['clients'][0]
+                self.assertFalse(row['safe'])
+                self.assertIn('not checked for this version', row['message'])
+                self.assertEqual(digest.call_count, 0)
+
+    @requirements('S33G-M5')
+    def test_read_deadline_does_not_wait_for_executable_hash(self):
+        import time
+        from codex_agents import providers
+        original = providers.hashlib.sha256
+        def slow_digest(*args, **kwargs):
+            time.sleep(.2)
+            return original(*args, **kwargs)
+        with self.fake_owner_record() as (_, client), \
+             mock.patch.object(providers.hashlib, 'sha256', side_effect=slow_digest) as digest:
+            started = time.monotonic()
+            self.assertTrue(client.call('clients.get')['clients'][0]['safe'])
+            self.assertLess(time.monotonic() - started, .1)
+            self.assertEqual(digest.call_count, 0)
+
+    @requirements('S33G-L6')
+    def test_outside_advisory_row_plainly_names_reviewed_range(self):
+        api = self.api()
+        row = api._row('third', self.context()[1].provider_policy['third'], '1.10.0',
+                       dict.fromkeys(api.CHECKS, True) | {'containment': None})
+        self.assertFalse(row['ready'])
+        self.assertIn('outside the reviewed range', row['message'])
+        self.assertNotIn('reviewed range governs use', row['message'])
+
+
+    @requirements('S33G-M5')
+    def test_digest_cache_is_bounded_and_restart_uses_owner_identity(self):
+        api = self.api()
+        from codex_agents import providers
+        with self.fake_owner_record() as (_, client), \
+             mock.patch.object(providers.hashlib, 'sha256', wraps=providers.hashlib.sha256) as digest:
+            # Evict the live executable, then simulate a fresh service's empty cache.
+            for number in range(api._DIGEST_CACHE_LIMIT + 1):
+                api._cache_digest(('/fake/client', 1, number, 3, 4, 5), 'a'*64)
+                self.assertLessEqual(len(api._EXECUTABLE_DIGESTS), api._DIGEST_CACHE_LIMIT)
+            self.assertTrue(client.call('clients.get')['clients'][0]['safe'])
+            api._EXECUTABLE_DIGESTS.clear()
+            self.assertTrue(client.call('clients.get')['clients'][0]['safe'])
+            self.assertEqual(digest.call_count, 0)
+
+    @requirements('S33G-M5')
+    def test_read_stops_before_resolution_when_deadline_expires(self):
+        api = self.api()
+        from codex_agents import core_api
+        with self.fake_owner_record() as (_, client), \
+             mock.patch.object(api, '_executable_identity') as identity:
+            # Expire the absolute call deadline after the record read starts.
+            original = core_api.CoreService._check
+            calls = 0
+            def check(deadline):
+                nonlocal calls
+                calls += 1
+                if calls == 3:
+                    raise core_api.ApiError('timeout', 'the method took too long')
+                return original(deadline)
+            with mock.patch.object(core_api.CoreService, '_check', side_effect=check):
+                with self.assertRaises(core_api.ApiError) as caught:
+                    client.call('clients.get')
+            self.assertEqual(caught.exception.code, 'timeout')
+            identity.assert_not_called()

@@ -56,6 +56,14 @@
   {
    "id": "S33G-L5",
    "statement": "Invalid check-client deadlines produce a fixed error without a traceback."
+  },
+  {
+   "id": "S33G-M5",
+   "statement": "Read diagnostics use a bounded executable digest cache keyed by resolved stat identity; unchanged or changed reads never hash and obey the call deadline."
+  },
+  {
+   "id": "S33G-L6",
+   "statement": "Advisory diagnostics outside the reviewed range plainly say outside and never claim the reviewed range governs use."
   }
  ]
 }

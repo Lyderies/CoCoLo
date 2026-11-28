@@ -1,10 +1,17 @@
 """Owner-run diagnostics and pure recorded views. Importing this module performs no I/O."""
+from collections import OrderedDict
 from pathlib import Path
 import time
 
 from .installed_catalogue import installed_context
 from .model_catalogue import version_constraints, version_reviewed, version_tuple
 from .provider_registry import ConfigurationError
+
+# Only owner checks create digest evidence. Reads may restore it from the private
+# owner record, keyed by the resolved executable and all replacement/change fields.
+_DIGEST_CACHE_LIMIT = 32
+_EXECUTABLE_DIGESTS = OrderedDict()
+
 
 CHECKS = ('launch', 'result_schema', 'containment', 'frames')
 _NAMES = {'launch': 'Launch', 'result_schema': 'Result schema', 'containment': 'Containment', 'frames': 'Frames'}
@@ -55,7 +62,7 @@ def _row(provider, policy, version=None, checks=None):
                ' '.join(failed) if failed else
                'Client checks passed; containment not proven yet (advisory); reviewed range governs use.' if advisory else
                'Client checks are unknown; run owner check-client.')
-    if passed and not safe:
+    if (passed or advisory) and edge['status'] not in ('reviewed', 'top'):
         message = edge['message']
     return {'provider': provider, 'label': policy['label'], 'version': version if edge['status'] != 'unknown' else None,
             'reviewed_range': policy['reviewed_client_range'], 'range': edge, 'checks': rows,
@@ -96,8 +103,39 @@ def _fingerprint(value):
     return value if isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value) else None
 
 
-def recorded_clients(record, *, integrity='unverified'):
+def _executable_identity(provider):
+    from . import providers
+    real = providers.resolve_client_path(provider, untrusted=(Path.cwd(),))
+    info = Path(real).stat()
+    return (real, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _cache_digest(identity, fingerprint):
+    _EXECUTABLE_DIGESTS[identity] = fingerprint
+    _EXECUTABLE_DIGESTS.move_to_end(identity)
+    while len(_EXECUTABLE_DIGESTS) > _DIGEST_CACHE_LIMIT:
+        _EXECUTABLE_DIGESTS.popitem(last=False)
+
+
+def _current_digest(provider, raw, fingerprint):
+    """Stat only: a cache miss never authorizes hashing on the read path.
+
+    Persisted owner identities let a restarted service restore the bounded cache.
+    Like the rest of the record, they are display evidence with a same-uid limit.
+    """
+    identity = _executable_identity(provider)
+    stored = raw.get('executable_identity')
+    if (not isinstance(stored, list) or len(stored) != 5 or
+            any(type(value) is not int for value in stored) or tuple(stored) != identity[1:]):
+        return False
+    if _EXECUTABLE_DIGESTS.get(identity) != fingerprint:
+        _cache_digest(identity, fingerprint)
+    return _EXECUTABLE_DIGESTS.get(identity) == fingerprint
+
+
+def recorded_clients(record, *, integrity='unverified', check_deadline=lambda: None):
     """Re-evaluate ranges against this installation, never trust stored `safe` or prose."""
+    check_deadline()
     registry, catalogue = installed_context()
     record = record if isinstance(record, dict) else {}
     stored = record.get('clients')
@@ -116,16 +154,17 @@ def recorded_clients(record, *, integrity='unverified'):
             if len(found) == 1:
                 status = found[0].get('status')
                 values[name] = True if status == 'passed' else False if status == 'failed' else None
-        from . import providers
+        check_deadline()
         fingerprint = _fingerprint(raw.get('executable_sha256'))
         date = record.get('checked_at')
         current = False
-        if fingerprint is not None and type(date) is int and date > 0 and raw.get('version'):
+        if integrity == 'verified' and fingerprint is not None and type(date) is int and date > 0 and raw.get('version'):
             try:
-                _, digest = providers.resolve_client(provider, untrusted=(Path.cwd(),))
-                current = fingerprint == digest
+                current = _current_digest(provider, raw, fingerprint)
             except Exception:
+                # Resolution errors may contain private paths.
                 pass
+        check_deadline()
         if (integrity != 'verified' or not current or
                 record.get('catalogue_revision') != getattr(catalogue, 'revision', 'unknown')):
             values = {}
@@ -140,7 +179,7 @@ def recorded_clients(record, *, integrity='unverified'):
             'checked_at': checked_at if type(checked_at) is int and checked_at > 0 else None, 'record_integrity': integrity}
 
 
-def read_recorded_clients(records):
+def read_recorded_clients(records, *, check_deadline=lambda: None):
     """Read one bounded owner-only proof through no-follow directory/file descriptors.
 
     Permissions constrain other users, not a hostile process with the owner's uid.
@@ -150,6 +189,7 @@ def read_recorded_clients(records):
     import os
     import stat
     record, integrity = {}, 'missing'
+    check_deadline()
     try:
         directory = os.open(records, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
@@ -161,10 +201,12 @@ def read_recorded_clients(records):
                 if stat.S_ISREG(info.st_mode) and info.st_size <= 1_048_576:
                     data = b''
                     while len(data) <= 1_048_576:
+                        check_deadline()
                         chunk = os.read(fd, min(65536, 1_048_577-len(data)))
                         if not chunk:
                             break
                         data += chunk
+                    check_deadline()
                     record = json.loads(data)
                     if (isinstance(record, dict) and parent.st_uid == info.st_uid == os.geteuid()
                             and stat.S_IMODE(parent.st_mode) == 0o700
@@ -178,7 +220,8 @@ def read_recorded_clients(records):
         pass
     except (OSError, ValueError):
         integrity = 'invalid'
-    return recorded_clients(record, integrity=integrity)
+    check_deadline()
+    return recorded_clients(record, integrity=integrity, check_deadline=check_deadline)
 
 
 def client_ranges(*, deadline_ms=10_000):
@@ -233,7 +276,24 @@ def owner_check(records, *, deadline_ms=60_000):
             os.close(fd)
     except OSError:
         return {'ready': False, 'message': 'Owner check record directory integrity invalid.'}
+    registry, _ = installed_context()
+    identities = {}
+    for provider, entry in registry.providers.items():
+        if entry['enabled']:
+            try:
+                identities[provider] = _executable_identity(provider)
+            except Exception:
+                pass
     report = check_clients(deadline_ms=deadline_ms)
+    for row in report['clients']:
+        try:
+            identity = _executable_identity(row['provider'])
+            fingerprint = _fingerprint(row.get('executable_sha256'))
+            if identity == identities.get(row['provider']) and fingerprint is not None:
+                row['executable_identity'] = list(identity[1:])
+                _cache_digest(identity, fingerprint)
+        except Exception:
+            pass
     atomic_write(Path(records) / 'client-check.json', report, durable=True)
     return {'ready': bool(report['clients']) and all(r['ready'] for r in report['clients']), **report}
 
