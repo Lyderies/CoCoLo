@@ -197,7 +197,8 @@ class CoreRecords:
         if data is None and cached is not None and cached[0] == stamp:
             return kind, cached[1], None
         if data is None:
-            if self._hash_budget - info.st_size < 0:
+            # Each update hashes at least one file, so a file larger than the budget never stalls the view.
+            if self._hash_budget != HASH_BUDGET_BYTES and self._hash_budget - info.st_size < 0:
                 raise _HashBudget()
             self._hash_budget -= info.st_size
             try:

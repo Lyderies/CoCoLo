@@ -362,7 +362,7 @@ class RunnerChangeViewEquivalenceTests(unittest.TestCase):
         big = self.project / 'big.txt'
         big.write_text('line\n' * (DIFF_MAX * 4 // 5 + 10))
         self.porcelain('add', 'big.txt')
-        self.porcelain('commit', '-q', '-m', 'big')
+        self.porcelain('commit', '-q', '-m', 'big', '--', 'big.txt')  # only big.txt; the fixture's staged changes stay
         big.write_text('changed\n' + big.read_text())
         records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
         self.assertTrue(records.sync_changes(self.project))
