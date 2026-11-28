@@ -1,4 +1,4 @@
-# S33e T5 F4 — in progress (uncommitted)
+# S33e T5 F4 — round 2 corrections ready for review (uncommitted)
 
 Authority: PLAN-0.4.0-v2.md S33e T5; PLAN-0.4.0-terminal.md §2 and TERM-10/11/12/14;
 BUILDER-RULES-0.4.0.md; owner Install script / User-friendly first; decision 578.
@@ -73,3 +73,56 @@ Missing production integration (not silently declared complete):
 Primary Go socket reruns: terminal docs/s33e/socket-tests.txt lists all 83 reserved cases; use the terminal's
 existing docs/s33c/check_go.py --sockets [--race] outside this sandbox, with a short native TMPDIR.
 Everything is uncommitted. No .git writes or live-project changes. No background test pass remains running.
+
+## Round 2 accepted requirements — decision 603 (before tests/code)
+
+- TERM-14.R2.CONTROL: refuse plain Update on the control project with “The control project updates only through a reviewed install”; point to action 3. Ordinary projects still use the wizard; unknown control identity closes Update.
+- TERM-14.R2.VERSION: require a newer-version gate and authoritative installed/reviewed versions; equal versions (including changed digests), older/missing/invalid versions refuse plainly. Numeric major.minor.patch versions only; unsupported version formats close the gate.
+- TERM-11.R2.PATH: resolve the entry script and catalogue module's own symlink before selecting package code/catalogue; catalogue resolution stays lazy to preserve no import-time I/O.
+- TERM-11.R2.ABSOLUTE: normalize --project to an absolute path before connection and refuse any relative update target.
+- TERM-14.R2.DISCONNECTED: missing reviewed integration says it is not connected yet.
+- S33E-CLEANUP.R2.CLOEXEC: after taking its own shared lease, Go marks every matching inherited launch lease close-on-exec, preserving the native terminal's protection but preventing wizard/native-app descendants from retaining it.
+- TERM-12.R2.SMOKE: owner real-TTY check includes the library's 500 ms stuck-input-reader edge; no real terminal is exercised by automated tests.
+
+Every changed behavior gets a new failing test first. Existing assertions remain unchanged; fixture setup may supply newly required version evidence or make the old update target an ordinary project. No real tools, wizard/setup/installer, sockets, network or .git writes.
+
+## Round 2 result — decision 603 and review corrections
+
+Requirement -> new red -> green (Round2Tests in existing root:test_s33e_wizard):
+- TERM-14.R2.VERSION / MED-3: test_equal_changed_digest_older_and_unknown_versions_refuse and
+  test_newer_version_and_gate_are_both_required. RED-round2.log shows the absent version fields;
+  RED-round2-version-behavior.log then demonstrates actual equal/older/missing version installs and
+  missing gate reaching the fake installer (2 != 0 / 2 != 130). Both checks pass after the guard.
+  ReviewedStatus has separate installed_version/reviewed_version and immutable reviewed_build.
+  Numeric major.minor.patch only (uint64 components); unsupported/missing versions close install.
+  The adapter's true newer_version gate AND the numeric comparison are required on each invocation.
+- TERM-11.R2.PATH / MED-2: test_symlink_entry_loads_real_package_code fails on the decoy module
+  by the symlink and now loads real package code. test_symlink_catalogue_module_reads_real_package_catalogue
+  previously reads the alias tree and now reads the real module's package catalogue. `.resolve()` is
+  restored for entry imports and at catalogue read time, preserving the existing no-import-I/O test.
+- S33E-CLEANUP.R2.CLOEXEC / LOW-4: test_supervisor_identifies_inherited_lease_for_go first fails
+  for missing descriptor identity; supervisor now passes COCOLO_TERMINAL_LEASE_FD in a copied child
+  environment. Go verifies that descriptor belongs to its acquired lease, then marks it CLOEXEC.
+  Existing pass_fds/stdio assertions are preserved; no real subprocess is started by these tests.
+
+GREEN-round2-targeted.log: 16/16 tests, 0.042 s. METADATA-REGRESSION-round2.log: named modules
+root:test_s33e_wizard, root:test_setup_wizard_source, root:test_setup_wizard_terminal,
+root:test_generate_test_metadata; 60 tests, 7.4 s runner elapsed / 8.183 job seconds; metadata_errors=[],
+failed_units=[], requirement_failures=[], budget_failures=[]. Pre-existing unmeasured global budget
+warnings remain warnings. The S33e module was already registered in layers/stages/timings; all three
+new Python requirement sub-IDs are in tests/requirements/s33e.json and scripts/test-requirements.json.
+Requirements regenerated twice byte-identically, SHA-256 f3b363247a2524fc27a2b97e38fd187f2d9a91820bfb08b036c08c603162754c
+(requirements-round2-proof.txt). RUFF-round2.log: whole repo lint clean. Both worktrees diff-check clean.
+
+Existing assertions changed/removed: NONE. Existing ReviewedStatus fixtures only gained valid version
+evidence; their build identities, expected events and refusal/TTY/failure assertions are unchanged.
+No persisted/core/API record schema changed; these fields belong only to the unwired in-process adapter.
+Terminal Go regression/race runs pass (4.084 / 7.497 s), zero host-tool shim attempts. All 83 socket
+cases remain listed for primary native execution in terminal docs/s33e/socket-tests.txt.
+
+LOW-1 / TERM-12.R2.SMOKE: owner native smoke must include the 500 ms stuck-input-reader edge,
+first-keystroke delivery at the wizard's own passphrase prompt, and success/failure/cancel resume.
+That check is intentionally unperformed under this task's prohibition on real prompts/tools/installers.
+Trusted install adapter/install.get source still need primary wiring and owner review/allowance.
+Changes remain uncommitted. No real wizard/setup/install step, host tool, provider/Podman, socket,
+network, .git write or live-project mutation occurred. No background test pass remains running.

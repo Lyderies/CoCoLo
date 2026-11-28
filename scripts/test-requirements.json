@@ -7312,6 +7312,13 @@
   "source": "tests/requirements/s33e.json#S33E-CLEANUP",
   "statement": "Private verified launch copies are removed after use and abandoned leased copies on next launch, preserving active launches and unrelated files."
  },
+ "S33E-CLEANUP.R2.CLOEXEC": {
+  "checks": [
+   "root:test_s33e_wizard.Round2Tests.test_supervisor_identifies_inherited_lease_for_go"
+  ],
+  "source": "tests/requirements/s33e.json#S33E-CLEANUP.R2.CLOEXEC",
+  "statement": "Identify the inherited private launch lease for Go to mark close-on-exec after acquiring its own shared lease."
+ },
  "S34-1": {
   "checks": [
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_running_launch_counts_up_to_now_and_the_window_clips_old_time",
@@ -7886,6 +7893,14 @@
   "source": "tests/requirements/s33e.json#TERM-11",
   "statement": "The terminal updates and sets up projects only through the existing setup wizard."
  },
+ "TERM-11.R2.PATH": {
+  "checks": [
+   "root:test_s33e_wizard.Round2Tests.test_symlink_catalogue_module_reads_real_package_catalogue",
+   "root:test_s33e_wizard.Round2Tests.test_symlink_entry_loads_real_package_code"
+  ],
+  "source": "tests/requirements/s33e.json#TERM-11.R2.PATH",
+  "statement": "Resolve the entry and catalogue module own symlink before loading package code or catalogue, without import-time filesystem I/O."
+ },
  "TERM-12": {
   "checks": [
    "root:test_s33e_wizard.EntryBoundaryTests.test_installer_failure_never_claims_nothing_was_installed",
@@ -7911,6 +7926,14 @@
   ],
   "source": "tests/requirements/s33e.json#TERM-14",
   "statement": "Reviewed install is limited to the control project, reviewed builds and an owner-reviewed and allowed install script."
+ },
+ "TERM-14.R2.VERSION": {
+  "checks": [
+   "root:test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse",
+   "root:test_s33e_wizard.Round2Tests.test_newer_version_and_gate_are_both_required"
+  ],
+  "source": "tests/requirements/s33e.json#TERM-14.R2.VERSION",
+  "statement": "Decision 603: reviewed installs require authoritative installed/reviewed versions and a newer_version gate; equal versions, changed digests, older or unknown versions refuse plainly."
  },
  "TERM-17": {
   "checks": [],

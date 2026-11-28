@@ -1,0 +1,3 @@
+Existing test methods compared to HEAD: 11
+Existing assertion AST changes/removals: 0
+Only fixture version evidence changed in existing methods.
