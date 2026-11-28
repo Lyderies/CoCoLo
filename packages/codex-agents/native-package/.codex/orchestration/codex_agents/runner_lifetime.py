@@ -45,6 +45,7 @@ class Lifetime:
     def __init__(self, path, endpoint):
         self.path, self.endpoint = Path(path), endpoint
         self.state = None
+        self._resume_state = None
 
     def _save(self):
         if len(json.dumps(self.state).encode()) > STATE_MAX:
@@ -57,8 +58,14 @@ class Lifetime:
         if result.get('rolled_over'):
             self.state['session_id'] = pending['payload']['next_session_id']
         self.state['pending'] = None
+        if pending['operation'] == 'orchestration.checkpoint':
+            self._resume_state = pending['payload']['resume_state']
         self._save()
         return result
+
+    def _reconcile(self):
+        if self.state is not None and self.state['pending'] is not None:
+            return self._apply(self.state['pending'])
 
     def _call(self, operation, payload):
         if self.state['pending'] is not None:
@@ -92,18 +99,18 @@ class Lifetime:
     def capacity(self):
         if self.state is None:
             self.start()
+        self._reconcile()
         sid = self.state['session_id']
         result = self._call('orchestration.rollover', {**self._target(), 'session_id': sid,
                              'next_session_id': sid, 'cause': 'capacity'})
         return result.get('note') is None
 
     def checkpoint(self, state):
-        if not self.capacity():
-            return False
-        previous = self.packet()['resume_state']
+        self._reconcile()
+        previous = self._resume_state if self._resume_state is not None else self.packet()['resume_state']
         # Only bounded continuation data goes on the existing 2048-byte S3 record.
         # Full pending owner messages remain in the durable runner intake record.
-        resume = dict(previous)
+        resume = json.loads(json.dumps(previous))
         def clip(value, limit):
             return value.encode()[:limit].decode('utf-8', 'ignore') if isinstance(value, str) else value
         for name, limit in (('step', 200), ('activity', 100), ('children', 300)):
@@ -122,12 +129,19 @@ class Lifetime:
                 resume['decisions'].pop(0)
             else:
                 raise ValueError('runner resume state exceeds S3 bound')
+        if resume == previous:
+            return True
+        if not self.capacity():
+            return False
         snap = self.state['snapshot']
         self._call('orchestration.checkpoint', {**self._target(), 'goal_tokens_used': snap['goal_tokens_used'],
                    'goal_time_used_seconds': snap['goal_time_used_seconds'], 'resume_state': resume})
         return True
 
     def handoff(self, selection, state):
+        pending = self.state['pending']
+        if pending and pending['operation'] == 'orchestration.rollover' and pending['payload'].get('cause') == 'session':
+            return self._apply(pending)['rolled_over']
         if not self.checkpoint({**state, 'next': selection}):
             return False
         result = self._call('orchestration.rollover', {**self._target(), 'session_id': self.state['session_id'],
@@ -135,9 +149,13 @@ class Lifetime:
         return result['rolled_over']
 
     def packet(self):
-        return self.endpoint.exchange('orchestration.packet',
+        self._reconcile()
+        packet = self.endpoint.exchange('orchestration.packet',
                    {'orchestration_handle': self.state['snapshot']['orchestration_handle']},
                    'packet-' + secrets.token_hex(16))
+        self._resume_state = packet['resume_state']
+        return packet
 
     def reports(self):
+        self._reconcile()
         return self.endpoint.reports(self.state['snapshot'])

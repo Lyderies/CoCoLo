@@ -6871,6 +6871,113 @@
   "source": "tests/requirements/s29a.json#S29a-8",
   "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
  },
+ "S32-R2-E2E": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_installed_row_accepts_exact_named_pass_only",
+   "codex:tests.test_s32_round2.Corrections.test_installed_row_rejects_successful_skipped_or_missing_test"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-E2E",
+  "statement": "Installed S32 e2e rows prove each named test ran and passed without skips."
+ },
+ "S32-R2-H1": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_long_utf8_reply_has_plain_truncation_marker",
+   "codex:tests.test_s32_round2.Corrections.test_refused_reply_is_recoverable_after_restart"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-H1",
+  "statement": "Runner replies fit QUERY_MAX_BYTES, refusals do not kill the runner, and unanswered delivered queries recover."
+ },
+ "S32-R2-H2": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_change_audit_append_holds_records_lock",
+   "codex:tests.test_s32_round2.Corrections.test_compact_keeps_audit_bytes_inode_and_id_history"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-H2",
+  "statement": "Command intake never rewrites the API-23 audit trail; all audit appends use the records lock."
+ },
+ "S32-R2-L1": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_report_projection_takes_shared_state_lock"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L1",
+  "statement": "Report projection updates records state under its records lock."
+ },
+ "S32-R2-L2": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_bad_thread_cannot_reach_argv_or_glob",
+   "codex:tests.test_s32_round2.Corrections.test_malformed_stream_thread_never_becomes_session_identity"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L2",
+  "statement": "Codex thread identifiers are UUID-shaped before use in argv or globs."
+ },
+ "S32-R2-L3": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_policy_file_rejects_permissions_sandbox_and_commands"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L3",
+  "statement": "Policy files accept only allowed permission, sandbox and provider command values."
+ },
+ "S32-R2-L4": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_legacy_helper_policy_has_explicit_migration_error"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L4",
+  "statement": "Legacy orch helper placeholders are rejected explicitly with an installed-runtime migration path."
+ },
+ "S32-R2-L5": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_emit_preserves_unrelated_call_read_cache"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L5",
+  "statement": "Emitting events preserves unrelated per-call read cache entries."
+ },
+ "S32-R2-L6": {
+  "checks": [
+   "codex:tests.test_s32_round2.LifetimeCorrections.test_checkpoint_ignores_updated_timestamp",
+   "codex:tests.test_s32_round2.LifetimeCorrections.test_identical_checkpoint_performs_no_exchange"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L6",
+  "statement": "Unchanged continuation state causes no checkpoint or capacity exchange."
+ },
+ "S32-R2-L7": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_duplicate_runner_reply_is_idempotent",
+   "codex:tests.test_s32_round2.Corrections.test_refused_reply_is_recoverable_after_restart"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-L7",
+  "statement": "At-least-once delivery and duplicate replies are harmless."
+ },
+ "S32-R2-M1": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_lifetime_outages_hold_dispatch_and_back_off",
+   "codex:tests.test_s32_round2.LifetimeCorrections.test_failed_exchange_reconciles_without_restart",
+   "codex:tests.test_s32_round2.LifetimeCorrections.test_fake_runner_retries_capacity_checkpoint_reports_and_committed_handoff"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-M1",
+  "statement": "Project-service outages back off, reconcile exact pending exchanges and hold dispatch without losing the session."
+ },
+ "S32-R2-M2": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_resume_preamble_precedes_untrusted_quoted_data"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-M2",
+  "statement": "Resume instructions precede bounded untrusted quoted continuation data."
+ },
+ "S32-R2-M3": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_two_askers_get_separate_turns_and_answers"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-M3",
+  "statement": "Each API query receives only its own model turn answer."
+ },
+ "S32-R2-REG": {
+  "checks": [
+   "codex:tests.test_s32_round2.Corrections.test_busy_stream_preserves_event_and_end",
+   "codex:tests.test_s32_round2.Corrections.test_initialize_ignores_busy_event_lock"
+  ],
+  "source": "tests/requirements/s32-r2.json#S32-R2-REG",
+  "statement": "Initialize and bounded event streams never wait for event catch-up locks."
+ },
  "S32-RECORDS": {
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_consumed_owner_inbox_is_retired_and_restart_keeps_held_text",

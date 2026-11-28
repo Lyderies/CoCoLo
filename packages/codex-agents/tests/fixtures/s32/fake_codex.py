@@ -110,7 +110,7 @@ def main():
         # `exec resume [flags] <thread_id> -` : the id is the positional before "-"
         thread = rest[rest.index("-") - 1] if "-" in rest else None
     else:
-        thread = "01fake00-0000-7000-8000-%012d" % os.getpid()
+        thread = "01face00-0000-7000-8000-%012d" % os.getpid()
     if os.environ.get("FAKE_NOREAD"):
         time.sleep(120)
     prompt = sys.stdin.read()

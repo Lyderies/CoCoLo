@@ -1,5 +1,6 @@
 """RT-18/19 Codex session transport, ported from a92d479."""
 import glob
+import re
 import os
 import json
 import signal
@@ -8,6 +9,10 @@ import time
 from .. import runner_proc as orch_proc
 from .runner_transport import Adapter
 from . import runner_usage as orch_codex_usage
+
+def valid_thread_id(value):
+    return isinstance(value, str) and re.fullmatch(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', value) is not None
+
 
 SCRUBBED_ENV = ("CLAUDE_CODE_EFFORT_LEVEL",)
 class CodexTransport(Adapter):
@@ -55,6 +60,8 @@ class CodexTransport(Adapter):
         self._cleanup_retry_s = policy.get("cleanup_retry_s", 2.0)   # a turn group that would not empty: retry period          # most a turn may run on after the window is reached
 
     def argv_for(self, model, effort, thread_id=None):
+        if thread_id is not None and not valid_thread_id(thread_id):
+            raise ValueError('invalid Codex thread UUID')
         pol = self.policy
         argv = list(pol.get("codex_command") or ["codex"])
         argv += ["exec"] + (["resume"] if thread_id else []) + ["--json", "-m", model,
@@ -174,7 +181,7 @@ class CodexTransport(Adapter):
                 return
 
     def _find_rollout(self):
-        if not self.thread_id:
+        if not valid_thread_id(self.thread_id):
             return None
         home = self._env.get("CODEX_HOME") or os.path.expanduser("~/.codex")
         hits = glob.glob(os.path.join(home, "sessions", "*", "*", "*", "rollout-*-%s.jsonl" % self.thread_id))
@@ -269,6 +276,9 @@ class CodexTransport(Adapter):
                     continue
                 t = ev.get("type")
                 if t == "thread.started" and isinstance(ev.get("thread_id"), str) and not self.thread_id:
+                    if not valid_thread_id(ev['thread_id']):
+                        error = 'invalid Codex thread UUID'
+                        break
                     self.thread_id = ev["thread_id"]
                 elif t == "item.completed" and isinstance(ev.get("item"), dict):
                     it = ev["item"]

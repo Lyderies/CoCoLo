@@ -1,3 +1,42 @@
+# S32 round 2 — security corrections implemented; primary reruns pending
+
+Head c64317c4; all changes deliberately uncommitted. No install, provider CLI,
+Podman, network or socket use. Fake-only Phase 6 run-ahead remains within the
+builder constraint; no live release or measurement is claimed.
+
+Accepted S32-R2-* sub-IDs and test mapping: [R2.md](R2.md). The first 18 tests
+were red before runtime edits, with output in [R2-red.txt](R2-red.txt). Both exact
+round3/round4 lock regression bodies were red against c64317c4 and green against
+current code through the real in-process adapter; [harness](R2-lock-regressions.py),
+[red](R2-lock-red.txt), [green](R2-lock-green.txt). Existing assertions changed: none.
+
+Implemented reply byte bounds/refusal recovery/idempotence; append-only command
+audit with shared append locking; retry/backoff and exact pending exchange replay;
+bounded quoted resume data after the preamble; one API query per runner turn;
+locked report projection; validated Codex UUIDs; policy-file command and containment
+allow-lists; explicit legacy helper migration rejection; preserved unrelated emit
+read caches; and checkpoints only when bounded continuation data changes.
+Installed e2e rows require exact named starts/passes and zero skips.
+
+Final registered verification: **102 tests, eight modules, 19.8 seconds**, zero
+metadata, requirement, budget or unit failures. Modules: test_s32_round2,
+test_s32_runner, test_s32_runner_lifetime, test_s32_runner_records,
+test_s32_runner_usage, test_lifetime_cap_guard, test_health_holds, and root
+ test_generate_test_metadata. [Full output](R2-verification.txt). The requirement
+catalogue regenerated twice byte-identically, SHA-256
+`256fa04418abc5765a61db7f19fd3672ebb1fec18430efbb038717632e5d0d5c`.
+Ruff and git diff --check pass. No test process remains in flight.
+
+The ten package core-API socket modules, root:test_e2e_core_api, S32 socket proof
+and installed lifecycle rows remain primary reruns: [R2-PRIMARY.md](R2-PRIMARY.md).
+The socket-free root DeclaredTests subset has six passes and one inherited stale
+DEFERRED failure ([output](R2-root-static.txt)); c64317c4 already activates the five
+rows that assertion still requires to be deferred. That assertion was preserved.
+L4 explicitly rejects legacy {orch} policies rather than silently returning unknown;
+configure an installed child reader using {runtime}, or set children_check=null.
+
+---
+
 # S32 build round 1 — implementation built, primary/owner gates pending
 
 Branch `feat/s32-runner-package`, base 9451a734 / 0.8.77. Changes are deliberately

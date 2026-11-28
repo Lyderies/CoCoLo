@@ -231,41 +231,18 @@ class CommandLedger:
                 self._seal(buf, start, fh)
 
     def compact(self):
-        """Retire consumed commands after their state and acknowledgements are durable.
+        """Bound replay-id memory without rewriting the append-only API-23 audit file.
 
-        A directory lock also covers the core's command append. Unread bytes are
-        streamed into an exclusive temporary file. A crash after rename is safe:
-        the saved fingerprint detects the new generation before trusting offset.
+        The durable offset and fingerprint protect consumed bytes. Keep the previous
+        logical window of ids as well; the file inode and all audit rows stay intact.
         """
-        if self.pending or not self.stream or not (self.full or self.offset >= READ_MAX):
+        if self.pending or not self.stream or not self.full:
             return False
-        import shutil
-        from .core_api import _records_lock
-        from .runner_records import _exclusive_temp
-        with _records_lock(self.path.parent):
-            with open(self.path, 'rb') as source:
-                st = os.fstat(source.fileno())
-                start = max(0, self.offset - TAIL_MAX)
-                source.seek(start)
-                tail = source.read(self.offset - start)
-                if not self._same_stream(source, st, tail, start):
-                    return False
-                source.seek(self.offset)
-                fd, tmp = _exclusive_temp(self.path)
-                try:
-                    with os.fdopen(fd, 'wb') as target:
-                        shutil.copyfileobj(source, target, 65536)
-                        target.flush()
-                        os.fsync(target.fileno())
-                    os.replace(tmp, self.path)
-                    directory = os.open(self.path.parent, os.O_RDONLY)
-                    try:
-                        os.fsync(directory)
-                    finally:
-                        os.close(directory)
-                finally:
-                    tmp.unlink(missing_ok=True)
+        previous = self.ids.get(self.generation, set())
+        self.generation += 1
+        self.ids = {self.generation - 1: previous, self.generation: set()}
         self.full = False
+        self.dirty = True
         return True
 
 

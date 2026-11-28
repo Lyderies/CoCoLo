@@ -1,7 +1,7 @@
 # Assertion changes
 
 No pre-existing test assertion was changed or removed. Existing tests and fixture
-assertions remain intact. All S32 tests are additive.
+assertions remain intact. All S32 test assertions are additive.
 
 Early new-fixture corrections: use the core's actual `confirm` forwarding scope;
 query with `mode=forward`; fake transports return concrete `metered`/`unsent`
@@ -9,3 +9,19 @@ values; read orchestration status through its sealed snapshot/report rather than
 assuming a SQL `status` column. Lost-reply injection targets the session rollover,
 not its preceding capacity check. These correct fixture setup; no product
 expectation was weakened.
+
+## Round 2
+
+No assertion present at c64317c4 was changed or removed, including the stale root
+DEFERRED assertion described in R2-PRIMARY.md. New R2 tests use the core's `reply`
+field (the `text` field is the original question); this new-fixture correction was
+made before the recorded baseline red run. Existing fake Codex fixture data changed
+`01fake00` to `01face00` so its identifier has the UUID shape required by L2.
+The lifetime-cap registry removes the obsolete file-compaction bound, describes
+logical id-window retirement, and registers reply truncation; no test assertion changed.
+
+## Primary exception (decision 550)
+
+- tests/test_e2e_core_api.py DEFERRED: OLD {API-1, API-3, API-16, API-17, API-26, API-27, TERM-5, TERM-6, TERM-7, TERM-17}; NEW {API-3, API-26, API-27, TERM-5,
+  TERM-17}. S32's requirement is exactly to move API-1/16/17 and TERM-6/7 from deferred to real checks (PLAN-0.4.0-v2 S32 "RQ API-1/16/17 and TERM-6/7 move
+  from deferred to checks"); the remaining five stay deferred and the test still requires each to carry a reason.
