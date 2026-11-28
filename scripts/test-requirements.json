@@ -7437,7 +7437,8 @@
    "codex:tests.test_s33h_settings.SettingsReadTests.test_deadline_and_closed_parameter_allowlist",
    "codex:tests.test_s33h_settings.SettingsReadTests.test_missing_damaged_oversized_and_unsafe_records_are_unknown",
    "codex:tests.test_s33h_settings.SettingsReadTests.test_real_goal_records_round_trip_read_only_without_extra_fields",
-   "codex:tests.test_s33h_settings.SettingsReadTests.test_special_record_cannot_block_the_reader"
+   "codex:tests.test_s33h_settings.SettingsReadTests.test_special_record_cannot_block_the_reader",
+   "codex:tests.test_s33h_settings.SettingsReadTests.test_writer_kinds_remain_readable_and_bad_entries_are_counted"
   ],
   "source": "tests/requirements/s33h.json#S33H-BOUND",
   "statement": "Settings reads are bounded, deadline-limited, no-follow, regular-file-only and expose no secrets, money, paths or model fields."
@@ -7445,7 +7446,9 @@
  "S33H-READ": {
   "checks": [
    "codex:tests.test_s33h_settings.SettingsReadTests.test_empty_and_changed_records_are_not_cached_or_defaulted",
-   "codex:tests.test_s33h_settings.SettingsReadTests.test_real_goal_records_round_trip_read_only_without_extra_fields"
+   "codex:tests.test_s33h_settings.SettingsReadTests.test_engine_reserve_is_fixed_and_goal_state_is_bounded",
+   "codex:tests.test_s33h_settings.SettingsReadTests.test_real_goal_records_round_trip_read_only_without_extra_fields",
+   "codex:tests.test_s33h_settings.SettingsReadTests.test_writer_kinds_remain_readable_and_bad_entries_are_counted"
   ],
   "source": "tests/requirements/s33h.json#S33H-READ",
   "statement": "Read-scoped settings.get projects canonical owner-ask kinds and nonmonetary goal limits without defaults or writes."

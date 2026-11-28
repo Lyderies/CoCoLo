@@ -19,3 +19,20 @@ owner decisions 616, 341, 568 and 621. Work is read-only; limit writers remain T
   VERSION bump, digest update, sockets, provider CLI or .git writes.
 
 Wire names use `limits` for nonmonetary budgets, preserving the existing global money filter.
+
+Micro round 2 (owner decision 644, supersedes the earlier projection details):
+- S33H-READ: accept the goal writer's SAFE_NAME kinds and its 40-entry bound,
+  with SECRET_KEY/SECRET_VALUE checks, without provider/model-name deny-lists.
+  Drop individual invalid entries, retain readable kinds, and report their count
+  as `owner_ask_dropped` when nonzero. Project a recognized `goal_state` for F5.
+- S33H-READ / S33H-UI: reserve is the engine's fixed 80%, independent of any
+  stored reserve_pct, including missing/damaged records. F5 says it is fixed in
+  this version. Only a running goal gets "The goal may ask..." wording; other
+  states show the listed rules without implying that the goal can act.
+- Keep every existing assertion intact, including superseded expectations;
+  record their failures separately from the new red-to-green regressions.
+
+Micro round 3 (decision 646): the four rejected round-1 Python expectations and
+one Go 75% expectation are authorized to change to decision 644; this supersedes
+the round-2 preservation instruction only for those expectations. Keep every other
+assertion and record each old -> new in assertions.md.
