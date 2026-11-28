@@ -1366,7 +1366,13 @@ def record_codex_result_client(state_root, project_root, task, route, assignment
                 raise RuntimeResultError('recheck_inputs_mismatch') from None  # B2-5: said by name
             raise
         binding = AttemptBinding(**found['binding'])
-        current = OrchestrationClient(result_endpoint, OrchestrationScope(**vars(scope)), timeout=10).call(
+        orchestration_scope = OrchestrationScope(**vars(scope))
+        if binding.runtime_digest != scope.runtime_digest:
+            # RS-B-B4t-2.1: an attempt an earlier runtime dispatched: its orchestration keeps the scope it was opened
+            # in, which the service serves only along its own takeover chain (adopted_orchestration_scope).
+            from .orchestration_api import SCOPE_FIELDS
+            orchestration_scope = OrchestrationScope(**{name: getattr(binding, name) for name in SCOPE_FIELDS})
+        current = OrchestrationClient(result_endpoint, orchestration_scope, timeout=10).call(
             'orchestration.status', {'orchestration_handle': binding.orchestration_handle})
         if current['current']['snapshot']['client_version'] != host_client:
             raise HostClientMismatch('host_client_mismatch')
@@ -1597,6 +1603,40 @@ def bridged_run_owner(state_root, project_root, run_handle, *, host_client):
     if reply['state'] == 'refused':
         return 'other' if reply['reason_code'] == 'history_not_authorized' else None
     return 'owned'
+
+
+def stored_run_route(state_root, project_root, run_handle, attempt, *, host_client):
+    """RS-B-B4t-2.1: (owner, route) of a published attempt the project store keeps: ('owned', route it was opened
+    with), ('owned', None) for this host class's attempt whose route cannot be given (not yet published, expired),
+    ('other', None) when its verified stored context names another host class, or (None, None) when the store
+    keeps no such attempt, it cannot be verified, or the store cannot be asked.
+
+    A successor service (an update's hand-over, any restart) does not hold in memory a run that finished before it
+    started, so `bridged_run_owner` cannot name its owner; the project store can. The service's own authorizer
+    compares the host class the attempt's stored context names with this caller's enrolled one (D1), so the owner is
+    proven from durable records, never taken from the caller. The route is the stored one, so the record is judged
+    against the route the run ran under, whatever package is installed now. Nothing is written; the record that
+    follows checks the stored context, its inputs, its orchestration's owner and its result again.
+    """
+    try:
+        state = CollectorPaths(state_root)
+        scope, _, result_endpoint = read_runtime_hint(state, project_root)
+        enroll_clients(state, project_root, scope, (result_endpoint,), host_client=host_client)
+        route = HistoryClient(result_endpoint, scope.project_id, scope.runtime_digest, timeout=10).stored_route(
+            run_handle, attempt)
+    except HistoryError as refused:
+        if refused.reason_code == 'history_unrecordable_host_class':
+            return 'other', None  # The attempt's verified stored context names another host class.
+        # history_not_authorized is not proof of another owner (a context that does not verify is refused alike):
+        # the command goes on as before, where an unproven caller is refused. The refusals below come only after
+        # the store matched the stored host class with this caller's (project_result_contexts.stored_attempt_route).
+        if refused.reason_code in {'history_result_not_ready', 'history_result_expired',
+                                   'history_worker_context_unavailable', 'history_conflict'}:
+            return 'owned', None  # This host class's attempt: the record names why it cannot be recorded.
+        return None, None
+    except Exception:
+        return None, None
+    return 'owned', route
 
 
 def abandon_bridged_run(state_root, project_root, run_handle, reason, *, host_client):

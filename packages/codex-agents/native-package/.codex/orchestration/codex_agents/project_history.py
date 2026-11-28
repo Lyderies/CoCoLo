@@ -4220,6 +4220,15 @@ class ProjectHistory:
                                                               inputs_digest=inputs_digest)
 
     @functools.partial(_operation, read_only=True)
+    def stored_attempt_route(self, run_handle: str, attempt: int, *, host_class: str):
+        """RS-B-B4t-2.1: a published attempt's stored context, by run handle and attempt, for its own host class."""
+        if self._result_key is None:
+            raise HistoryError("history_result_unavailable")
+        if not matches(run_handle, _RUN) or not valid_integer(attempt, minimum=1):
+            raise HistoryError("history_invalid_input")
+        return project_result_contexts.stored_attempt_route(self, run_handle, attempt, host_class=host_class)
+
+    @functools.partial(_operation, read_only=True)
     def committed_result_reference(self, binding: AttemptBinding) -> dict:
         """The published terminal of this committed attempt: its binding, record and result digests."""
         if self._result_key is None:

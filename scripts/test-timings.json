@@ -3230,6 +3230,7 @@
  "codex:tests.test_learning_cli_keys_upgrade": 13.23,
  "codex:tests.test_b4t_takeover_store": 10.77,
  "codex:tests.test_b4t_takeover_owner": 2.24,
+ "codex:tests.test_b4t_record_after_handover": 17.03,
  "codex:tests.test_rsf_s3_resumable_project_kill": 4.1,
  "codex:tests.test_rsf_s3_resumable_project_last": 3.8,
  "codex:tests.test_rsf_s3_resumable_account": 5.6,
