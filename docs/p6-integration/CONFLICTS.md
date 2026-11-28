@@ -1,8 +1,15 @@
 # P6 run-ahead integration: behaviour conflicts (not guessed)
 
-Branch int/p6-runahead in ~/Code/temp/cocolo-p6int. The feat/s33e-wizard merge (d8d6f403) was ABORTED after
-feat/s33d-catalogue (7a714c96) had merged (merge commit 6e801b14). S33e is not in int/p6-runahead.
-Everything before and after it merged (see RESULT.md).
+Branch int/p6-runahead in ~/Code/temp/cocolo-p6int. The first feat/s33e-wizard merge (d8d6f403) was ABORTED after
+feat/s33d-catalogue (7a714c96) had merged (merge commit 6e801b14), on C1 below.
+
+RESOLVED by DECISION 664 (primary, 2026-11-29): S33e merged last as 43526e3c.
+- C1: S33e's supervised launch wins (child, never os.execve; copy removed afterwards). TERM-39.MED-2 kept by starting
+  the same verified private copy. Only S33d's syscall assertion changed, to the security property (old -> new in
+  docs/requirements/s33d/assertions.md, "decision 664"). Red before the change: OSError Exec format error; green after.
+- C2: applied as proposed (lazy module `__getattr__('CATALOGUE_PATH')`, a module-level value wins in read_catalogue()).
+- C3: S33d's top-level terminal_plain import kept (S33d's test patches entry.terminal_plain) + S33e's return code.
+The original analysis follows.
 
 ## C1. scripts/setup_wizard/terminal_release.py `execute()`: exec in place vs supervised child (TRUE CONFLICT)
 
@@ -43,3 +50,11 @@ Both branches add the file (add/add). S33e's copy is S33d 7a714c96 plus the deci
 S33d imports `terminal_plain` at top level and ignores `execute()`'s result; S33e imports it lazily (it was absent
 on its branch) and returns `execute()`'s exit code (S33e RED-entry-exit -> GREEN). With S33d merged the lazy
 import is unnecessary but harmless; `return terminal_release.execute(...)` follows S33e and does not affect S33d's tests.
+
+## F1. Follow-up (later step, NOT fixed in this merge; primary, decision 664)
+
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py `orchestration_client`
+(S37e x S37g, merge da72f816): the close reply's advisory `qa` field comes from `_orchestration_qa(endpoint, scope,
+snapshot)`, which reads with the CURRENT runtime `scope`. On a close of an orchestration opened before an update
+(S37g's path: `actor` carries the earlier runtime digest, reply has `opened_before_update`), that read may be refused
+and the `qa` field silently missing. Neither branch's tests cover the combination.
