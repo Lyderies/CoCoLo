@@ -65,7 +65,9 @@ class StatusCliClientBoundaryTests(unittest.TestCase):
         self.started = self.client.health(self.project)['started_at_ms']
         state = CollectorPaths(self.state.root)
         hint = runtime_hint_path(state, self.project)
-        hint.parent.mkdir(mode=0o700)
+        # S36F-WIRE-AUTH: the collector's start already made this owner-only folder for the project's goal key
+        # (service_host makes it the same way, exist_ok, and checks its owner and mode).
+        hint.parent.mkdir(mode=0o700, exist_ok=True)
         scope = ControlScope(project_id=self.project_id, primary_session_id='status-session',
                              runtime_digest=COLLECTOR_RUNTIME_DIGEST,
                              supervisor_instance_id='status-supervisor', supervisor_generation=1)

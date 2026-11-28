@@ -103,3 +103,21 @@ stored/duplicate/rejected/summary/operation_invalid/upgrade expectation is uncha
   `{"ok": False, "code": "operation_rejected"}`. Reason: authentication now runs first and that root has no goal key, so
   the refusal is the same one every failed credential gets (S36F-WIRE-AUTH: "every failure is the same refusal"),
   before any registry lookup. Nothing is stored either way.
+
+# P6 integration fix step (int/p6-runahead, docs/p6-integration/FIXES.md group B)
+
+No assertion changed. Two test FIXTURE lines changed (setUp only), for the primary to read against the originals:
+- `packages/codex-agents/tests/test_cli_status_client_boundary.py` `StatusCliClientBoundaryTests.setUp` (locate by
+  `runtime_hint_path`): old `hint.parent.mkdir(mode=0o700)` -> new `hint.parent.mkdir(mode=0o700, exist_ok=True)`.
+  Reason: S36F-WIRE-AUTH (WIRE.md, accepted) has the collector issue each active project's goal key into
+  `<state>/client-runtimes/` at its start, so the folder exists before this fixture plays the project host; the product
+  host (service_host.py) makes it the same way (exist_ok, then owner and mode checks). No check reads the folder's
+  absence. Red before (FileExistsError in setUp, 12 tests), green after.
+- `packages/codex-agents/tests/test_health_monitor.py` `StatusTests.setUp`: `self.addCleanup(self.harness.doCleanups)`
+  moved BEFORE `self.harness.setUp()` (was after). Reason: a harness setUp that failed part way left its started
+  collector threads (non-daemon) running, so the unit process never exited (the 600 s unit timeout, "hang"). With the
+  order fixed, the same setUp failure ends in 1 s with no thread left (checked with the mkdir fix reverted).
+Product change (no test change): learning_store `_backfill_goal_lineage_locked` runs its JSON lookup only when the
+project has a goal_evidence copy (one plain indexed probe first): test_account_claim_jobs
+`test_complete_admission_parsing_is_off_owner_and_legacy_json_paths_are_unused` red ("deferred owner used SQL JSON
+parsing") -> green; S36F-LINEAGE tests unchanged and green.

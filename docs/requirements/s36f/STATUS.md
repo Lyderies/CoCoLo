@@ -93,3 +93,10 @@ Runs (clean env, TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1, 2 jobs)
   a snapshot copytree of a temporary target's `.git/objects` (files vanished mid-copy under parallel load, shutil.Error
   ENOENT); rerun alone (`--jobs 1 --module root:test_install --module root:test_install_c`): exit 0, 65 s.
 Catalogue regenerated twice byte-identical; ruff clean.
+
+## P6 integration fix step (int/p6-runahead, docs/p6-integration/FIXES.md group B)
+
+Fixed on the integration head: lineage backfill parsed JSON in SQL on every append, also on the account claim
+owner (now only for a project with goal evidence); the status harness's folder precondition (the collector now
+makes client-runtimes for goal keys) and the health monitor's late cleanup registration (leaked collector threads,
+600 s hang). Details and the two fixture lines: assertions.md, "P6 integration fix step".

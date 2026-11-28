@@ -11798,7 +11798,15 @@ class LearningLedger:
         stored evidence copy that names it ("derived_from", as at ingestion). Raw hook and app-server events and
         summaries never are a goal source and skip this lookup (GOAL_LINEAGE_SKIP_TYPES), so event ingestion pays
         nothing; the lookup reads only this project's goal_evidence rows (at most 400 per goal on the runner side, gone
-        with the goal's 90-day sweep), and links each copy that names this record."""
+        with the goal's 90-day sweep), and links each copy that names this record.
+
+        P6 integration fix: the JSON lookup runs only when the project has a goal_evidence copy at all (one plain
+        indexed probe first, records_type_project), so a project without goals, such as the account claim owner's
+        appends (test_account_claim_jobs: no SQL JSON parsing on the deferred owner), parses no JSON on append."""
+        if self._connection.execute(
+            "SELECT 1 FROM records WHERE record_type='goal_evidence' AND project_id=? LIMIT 1", (project_id,),
+        ).fetchone() is None:
+            return
         rows = self._connection.execute(
             "SELECT record_id FROM records WHERE project_id=? AND record_type='goal_evidence' "
             "AND CASE WHEN json_valid(CAST(content AS TEXT)) THEN "

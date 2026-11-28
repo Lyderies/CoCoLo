@@ -418,8 +418,10 @@ class StatusTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(health_workspaces.WorkspaceCheck, '_container_path', lambda check: None))  # not the machine's real scratch folder
         self.harness = status_tests.StatusCliClientBoundaryTests(methodName='runTest')
-        self.harness.setUp()
+        # Before its setUp: a setUp that fails part way must still stop what it started (its collector threads
+        # otherwise keep the unit process alive until the 600 s unit timeout).
         self.addCleanup(self.harness.doCleanups)
+        self.harness.setUp()
         self.monitor = self.harness.collector.health_monitor
         clean = {name: self.harness.lane() for name in ('signature', 'claims', 'observations', 'ingress', 'billing',
                                                         'probe_worker')}
