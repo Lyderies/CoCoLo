@@ -205,3 +205,20 @@ test_orch_16_goal, test_s36b_goal_records, test_collector_exit. Timings: /privat
   events/hardening/talk_control/goal, root test_e2e_core_api, hardened_git, lifetime_cap_guard, orch_16_goal,
   s36e_goal_runner, root metadata (28 units, 553 tests, 50 s): the only failures are the two pending edits above.
   Requirements twice identical; ruff clean.
+
+## Decision 678
+
+- Builder's own test updated (f8aab665): tests.test_s32_runner_git
+  `test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment` set old
+  {rev-parse, worktree, status, log, diff} -> new {rev-parse, ls-tree, ls-files, cat-file, rev-list}
+  (docs/requirements/s32/assertions.md "Decision 678"). test_git_plumbing unchanged (owner question 670).
+- Merged fix/p6-load-flakes 0f5c110d (F5, GL13 test timing) --no-ff.
+- Correction to round 4: two of round 4's own new tests were red and that run's report missed it. (a) A product bug:
+  a single file larger than the per-update hash budget could never be hashed, so the view stayed "still reading";
+  now each update hashes at least one file (`_working`). (b) A fixture bug in
+  `test_a_file_past_the_diff_read_bound_is_listed_without_diff_text`: its `commit -m big` also committed the
+  fixture's staged changes; it now commits big.txt only (`-- big.txt`), with no assertion changed. Both green now
+  (test_s32_runner_git 3 runs before the fix: the same two red each time).
+- Native rerun: test_s32_runner_git, test_orch_16_goal, test_git_plumbing, test_bridge, the S32 runner modules,
+  core_api terminal/reads/round4-6, lifetime_cap_guard, root metadata (28 units, 465 tests): only test_git_plumbing
+  and test_bridge#5 fail (pending owner edits). Requirements twice identical; ruff clean.
