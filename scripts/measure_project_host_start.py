@@ -48,12 +48,17 @@ print(json.dumps({'passed': result.wasSuccessful(), 'test_seconds': time.monoton
 '''
 
 
+# The old load was test_install and test_setup_wizard_direct; 0.8.75 (decision 490) split each into parts, all of which run here.
+LOAD_MODULES = (['root:test_install'] + [f'root:test_install_{part}' for part in 'bcd']
+                + ['root:test_setup_wizard_direct'] + [f'root:test_setup_wizard_direct_{part}' for part in 'bcdefg'])
+
+
 def run(repo, samples, load):
     # Only the explicitly named load modules; wait for their run before returning.
     with tempfile.TemporaryFile(mode='w+') as log:
         background = subprocess.Popen(
             [sys.executable, '-B', 'scripts/parallel_tests.py', '--jobs', '16',
-             '--module', 'root:test_install', '--module', 'root:test_setup_wizard_direct'],
+             *[argument for module in LOAD_MODULES for argument in ('--module', module)]],
             cwd=repo, stdout=log, stderr=log) if load else None
         rows = []
         try:

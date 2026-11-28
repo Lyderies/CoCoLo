@@ -1,4 +1,4 @@
-"""S1: one-step update and scripted setup, part update (split from test_setup_update by test class, decision 423 precedent).
+"""S1: one-step update and scripted setup, part setup_update (split from test_setup_update by test class, decision 423 precedent; split again by test in 0.8.75, decision 490).
 
 See setup_update_support.py for the shared helpers; this module runs only the tests defined here.
 """
@@ -13,27 +13,6 @@ from setup_update_support import REGISTERED, SetupUpdateSupport  # noqa: E402
 
 class SetupUpdateTests(SetupUpdateSupport):
 
-    def test_U1_an_installed_project_is_updated_with_no_menu_and_only_the_attestation_asks(self):
-        project = self.installed()
-        commits = self.commit_count(project)
-        code, screen = self.update(project)
-        self.assertEqual(0, code, screen[-1500:])
-        self.assertNotIn("Enter select", screen)  # no menu was shown
-        self.assertNotIn("Press Enter to continue", screen)
-        self.assertEqual(1, self.attested())  # attest.py ran once: the only prompt is its own
-        for step in ("Checks", "Project", "Providers", "Install", "Collector", "Billing"):
-            self.assertRegex(screen, rf"OK\s+\d\. {step}:", step)
-        self.assertEqual(commits, self.commit_count(project))  # nothing changed, so nothing committed
-
-
-    def test_U1_the_update_reuses_the_projects_provider_choices(self):
-        project = self.installed()
-        routing = project / ".codex" / "orchestration" / "provider-routing.json"
-        before = routing.read_bytes()
-        code, screen = self.update(project)
-        self.assertEqual(0, code, screen[-1500:])
-        self.assertEqual(before, routing.read_bytes())
-        self.assertIn("Keeping the existing provider configuration", screen)
 
 
     def test_U1_a_project_without_an_install_is_refused_before_anything_changes(self):
