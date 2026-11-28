@@ -6771,6 +6771,15 @@
   "source": "tests/requirements/s29a.json#S29a-8",
   "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
  },
+ "S37-POOL-1": {
+  "checks": [
+   "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_five_children_of_one_project",
+   "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_four_children_of_one_project",
+   "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_six_children_of_one_project"
+  ],
+  "source": "tests/requirements/s37h.json#S37-POOL-1",
+  "statement": "With 4, 5 and 6 runs of one project dispatched together, three children launch and the rest are refused with preparation_full (never dispatch_invalid_response); a cancel stops that child's process group only, every dispatch of a cancelled child ends cancelled, and no child process is left."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
