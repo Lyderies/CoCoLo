@@ -30,3 +30,11 @@ No VERSION bump, no digest refresh. No assertion was changed to make a merge pas
   (test_health_holds passes). The past-limit test bound to count/bytes entries is an existing S18 test:
   `test_item_message_and_byte_caps_and_duplicate_requests` (codex_gate) and
   `test_capacity_private_journal_and_lifetime` (gate_server). The primary/S18 owner may want to confirm these ends.
+
+## Bump to 0.8.77
+VERSION 0.8.77; runtime-releases gains 0.8.77 = 06f2cc18800c2d187f44c3ae2a16f703358b1fd2eb1bc8bbe7a0f13a8a6ed7a8 (0.8.75 and 0.8.76 entries untouched);
+previous-releases.json gains the 0.8.76 Claude bundle record (source 15b39b74, same bundle eb34209d); packaging pin comment, CHANGELOG,
+b4t fixtures README, catalogue count 36 -> 37, takeover floor tests 0.8.76 -> 0.8.77. Stored record shapes: none changed (S24 and S18 touch no
+ledger, history or schema file; S18's journal is dedicated per-attempt storage). The floor rule is unchanged (floor = the build's own
+PACKAGE_VERSION), so its value follows the version and 0.8.76 and older builds refuse a store this build wrote. test-requirements.json
+regenerated twice, byte-identical, with the renamed floor test registered in place of the old name.
