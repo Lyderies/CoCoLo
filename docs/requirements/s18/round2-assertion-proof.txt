@@ -1,0 +1,2 @@
+packages/codex-agents/tests/test_claude_gate_transport.py: all 25 original assertion ASTs preserved
+packages/codex-agents/tests/test_s17c_provider_adapters.py: all 92 original assertion ASTs preserved

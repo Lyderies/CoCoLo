@@ -1,0 +1,269 @@
+{
+  "budget_failures": [],
+  "discovery_seconds": 2.6206379160284996,
+  "elapsed_seconds": 6.188811208936386,
+  "job_seconds": 12.537779290927574,
+  "metadata_errors": [],
+  "modules": {
+    "codex:tests.test_claude_gate_transport": 0.5837000829633325,
+    "codex:tests.test_codex_gate_transport": 0.3005664999363944,
+    "codex:tests.test_gate_policy": 0.24422633403446525,
+    "codex:tests.test_gate_server": 0.3027103329077363,
+    "codex:tests.test_hook_config": 1.6101646249881014,
+    "codex:tests.test_s17c_installed_catalogue": 0.7041371250525117,
+    "codex:tests.test_s17c_provider_adapters": 0.9363840830046684,
+    "root:test_entrypoint_inventory": 1.6700178750324994,
+    "root:test_generate_test_metadata": 6.185872333007865
+  },
+  "preflight_seconds": 8.763475792016834,
+  "s18_requirements": {
+    "S18-1": "passed",
+    "S18-10": "passed",
+    "S18-11": "passed",
+    "S18-12": "not_run",
+    "S18-2": "not_run",
+    "S18-3": "passed",
+    "S18-4": "not_run",
+    "S18-5": "passed",
+    "S18-6": "not_run",
+    "S18-7": "passed",
+    "S18-8": "passed",
+    "S18-9": "passed"
+  },
+  "schema": 1,
+  "workers": [
+    {
+      "log_tail": "....................................................................\n----------------------------------------------------------------------\nRan 68 tests in 0.051s\n\nOK",
+      "names": [
+        "tests.test_gate_policy"
+      ],
+      "outcomes": {
+        "codex:tests.test_gate_policy.CodexPatches.test_patch_headers_are_parsed_strictly": "passed",
+        "codex:tests.test_gate_policy.K01InScopeAllowed.test_writes_reads_and_commands_inside_scope_are_allowed": "passed",
+        "codex:tests.test_gate_policy.K02OutOfScope.test_odd_names_and_malformed_requests_are_refused": "passed",
+        "codex:tests.test_gate_policy.K02OutOfScope.test_outside_the_workspace_is_refused": "passed",
+        "codex:tests.test_gate_policy.K02OutOfScope.test_owner_review_categories_escalate_inside_scope": "passed",
+        "codex:tests.test_gate_policy.K02OutOfScope.test_path_traversal_is_refused_before_anything_else": "passed",
+        "codex:tests.test_gate_policy.K02OutOfScope.test_unlisted_actions_escalate_by_default_and_refuse_when_the_owner_says_so": "passed",
+        "codex:tests.test_gate_policy.K03DenyClasses.test_a_conditional_grant_alone_does_not_make_a_path_writable": "passed",
+        "codex:tests.test_gate_policy.K03DenyClasses.test_a_grant_cannot_open_an_always_denied_path": "passed",
+        "codex:tests.test_gate_policy.K03DenyClasses.test_commands_always_denied": "passed",
+        "codex:tests.test_gate_policy.K03DenyClasses.test_deny_classes_hold_with_escalation_off_and_reads_recorded": "passed",
+        "codex:tests.test_gate_policy.K03DenyClasses.test_each_deny_class_is_refused": "passed",
+        "codex:tests.test_gate_policy.K04CompoundCommands.test_compound_commands_need_every_part_allowed": "passed",
+        "codex:tests.test_gate_policy.K04CompoundCommands.test_malformed_commands_are_refused": "passed",
+        "codex:tests.test_gate_policy.K04CompoundCommands.test_shell_constructs_that_cannot_be_checked_are_refused": "passed",
+        "codex:tests.test_gate_policy.K05Interpreters.test_a_listed_sed_runs_only_scripts_that_cannot_write_or_execute": "passed",
+        "codex:tests.test_gate_policy.K05Interpreters.test_bare_or_interactive_interpreters_and_shells_are_refused_even_when_listed": "passed",
+        "codex:tests.test_gate_policy.K05Interpreters.test_listed_interpreter_running_a_script_follows_the_rules": "passed",
+        "codex:tests.test_gate_policy.K06RecordRow.test_codex_call_id_and_patch_paths": "passed",
+        "codex:tests.test_gate_policy.K06RecordRow.test_decide_is_pure": "passed",
+        "codex:tests.test_gate_policy.K06RecordRow.test_malformed_requests_still_make_a_row": "passed",
+        "codex:tests.test_gate_policy.K06RecordRow.test_the_row_matches_the_client_ids_and_bounds_the_subject": "passed",
+        "codex:tests.test_gate_policy.M32Intersection.test_a01_no_owner_policy_refuses_writes_and_commands": "passed",
+        "codex:tests.test_gate_policy.M32Intersection.test_a04_a_changed_owner_policy_never_widens": "passed",
+        "codex:tests.test_gate_policy.M32Intersection.test_command_rules_intersect_to_the_narrower_prefix": "passed",
+        "codex:tests.test_gate_policy.M32Intersection.test_invalid_grants_and_policies_are_rejected": "passed",
+        "codex:tests.test_gate_policy.M32Intersection.test_owner_write_paths_narrow_the_request": "passed",
+        "codex:tests.test_gate_policy.M32Intersection.test_the_effective_policy_is_never_wider_than_the_request_or_the_owner": "passed",
+        "codex:tests.test_gate_policy.OwnerChoices.test_partial_escalation_choice": "passed",
+        "codex:tests.test_gate_policy.OwnerChoices.test_reads_are_recorded_only_when_the_owner_chooses": "passed",
+        "codex:tests.test_gate_policy.OwnerChoices.test_recommended_defaults_are_the_research_recommendation": "passed",
+        "codex:tests.test_gate_policy.OwnerChoices.test_the_policy_digest_changes_with_every_choice": "passed",
+        "codex:tests.test_gate_policy.R00RootCause.test_a_program_without_a_grammar_runs_only_as_listed_exactly": "passed",
+        "codex:tests.test_gate_policy.R00RootCause.test_an_argument_naming_an_always_denied_path_is_refused_whatever_the_program": "passed",
+        "codex:tests.test_gate_policy.R00RootCause.test_an_option_the_gate_does_not_know_escalates_and_never_allows": "passed",
+        "codex:tests.test_gate_policy.R01DenyClassWritesThroughListedPrograms.test_an_output_option_is_a_write_checked_like_any_other": "passed",
+        "codex:tests.test_gate_policy.R01DenyClassWritesThroughListedPrograms.test_option_values_and_suffixes_that_write_into_a_deny_class_are_refused": "passed",
+        "codex:tests.test_gate_policy.R02GitGlobalOptions.test_git_global_options_other_than_the_known_ones_are_refused": "passed",
+        "codex:tests.test_gate_policy.R03AbbreviatedOptions.test_an_abbreviation_of_a_refused_option_is_refused": "passed",
+        "codex:tests.test_gate_policy.R03AbbreviatedOptions.test_an_abbreviation_of_an_allowed_option_escalates": "passed",
+        "codex:tests.test_gate_policy.R04CodeFromInput.test_stdin_scripts_repl_modules_and_debuggers_are_refused": "passed",
+        "codex:tests.test_gate_policy.R05InlineCode.test_inline_code_through_modules_and_loader_options_is_refused": "passed",
+        "codex:tests.test_gate_policy.R06Runners.test_the_inner_command_of_a_runner_is_checked": "passed",
+        "codex:tests.test_gate_policy.R07GrantOnlyPaths.test_folder_copies_and_moves_cannot_plant_what_the_gate_cannot_see": "passed",
+        "codex:tests.test_gate_policy.R07GrantOnlyPaths.test_more_code_that_runs_later_is_grant_only": "passed",
+        "codex:tests.test_gate_policy.R08AllEscalationsShown.test_every_escalation_reason_and_the_full_command_are_shown": "passed",
+        "codex:tests.test_gate_policy.R09CodexFields.test_codex_fields_are_checked_and_unknown_fields_refused": "passed",
+        "codex:tests.test_gate_policy.R10SmallerGaps.test_the_smaller_gaps_are_closed": "passed",
+        "codex:tests.test_gate_policy.R11ReviewHarness.test_no_review_case_is_allowed": "passed",
+        "codex:tests.test_gate_policy.R12ShellOptionsAndAssignments.test_a_shell_or_eval_runs_its_command_only_when_it_is_listed": "passed",
+        "codex:tests.test_gate_policy.R12ShellOptionsAndAssignments.test_an_assignment_shaped_argument_is_refused_after_any_command_name": "passed",
+        "codex:tests.test_gate_policy.R12ShellOptionsAndAssignments.test_shell_options_outside_a_fixed_set_are_refused": "passed",
+        "codex:tests.test_gate_policy.R12ShellOptionsAndAssignments.test_the_fixed_shell_options_still_run": "passed",
+        "codex:tests.test_gate_policy.R13ArgumentFiles.test_argument_files_are_refused": "passed",
+        "codex:tests.test_gate_policy.R14ValueOnlyWithEquals.test_a_separate_value_that_looks_like_an_option_is_not_taken_as_the_value": "passed",
+        "codex:tests.test_gate_policy.R14ValueOnlyWithEquals.test_format_takes_its_value_only_after_equals": "passed",
+        "codex:tests.test_gate_policy.R15OnlyReadableShells.test_shells_other_than_bash_sh_and_dash_are_refused": "passed",
+        "codex:tests.test_gate_policy.R16MoreGrantOnlyNames.test_more_config_and_build_files_are_grant_only": "passed",
+        "codex:tests.test_gate_policy.R17CopiesThatMakeLinks.test_copies_that_keep_links_are_refused": "passed",
+        "codex:tests.test_gate_policy.R18PythonDashX.test_x_options_are_a_fixed_list_and_writing_ones_are_refused": "passed",
+        "codex:tests.test_gate_policy.R19ReviewHarnessRound2.test_no_round_two_case_is_allowed": "passed",
+        "codex:tests.test_gate_policy.R20GrantOnlyByPattern.test_named_and_patterned_configs_are_grant_only": "passed",
+        "codex:tests.test_gate_policy.R20GrantOnlyByPattern.test_ordinary_source_stays_writable": "passed",
+        "codex:tests.test_gate_policy.R21PreserveAbbreviations.test_any_preserve_value_that_can_mean_links_or_all_is_refused": "passed",
+        "codex:tests.test_gate_policy.R22MovesAsTrees.test_a_move_always_asks_as_a_tree": "passed",
+        "codex:tests.test_gate_policy.R23PythonXValues.test_x_values_are_read_by_the_x_list": "passed",
+        "codex:tests.test_gate_policy.S18InterimPolicyTests.test_autoapproved_read_recognizer_is_narrow": "passed",
+        "codex:tests.test_gate_policy.S18InterimPolicyTests.test_interim_choices_have_one_closed_config_point_each": "passed"
+      }
+    },
+    {
+      "log_tail": "........\n----------------------------------------------------------------------\nRan 8 tests in 0.117s\n\nOK",
+      "names": [
+        "tests.test_gate_server"
+      ],
+      "outcomes": {
+        "codex:tests.test_gate_server.GateServerTests.test_capacity_private_journal_and_lifetime": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_journal_fsync_failure_and_silent_recorder_never_publish": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_missing_record_failure_forgery_and_expiry": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_owner_exact_question_600_seconds_and_explicit_answer": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_record_before_allow_single_use_and_attempt_binding": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_registered_gate_checks_attempt_and_never_trusts_json_allow": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority": "passed",
+        "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket": "passed"
+      }
+    },
+    {
+      "log_tail": ".............\n----------------------------------------------------------------------\nRan 13 tests in 0.104s\n\nOK",
+      "names": [
+        "tests.test_codex_gate_transport"
+      ],
+      "outcomes": {
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_autoapproved_read_record_and_unapproved_write_completion": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_closed_startup_metadata_and_inert_reasoning_are_validated": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_failed_selfapproved_read_is_still_recorded": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_file_content_binding_and_forbidden_amendments_on_wire": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_item_message_and_byte_caps_and_duplicate_requests": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_matrix_command_edit_refuse_escalate_mcp_network_and_wire": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_partial_frames_and_eof": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_real_pipe_reader_timeout_on_fake_owned_process": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_silent_approver_and_missing_gate_reply_kill_and_reap": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval": "passed",
+        "codex:tests.test_codex_gate_transport.CodexGateTests.test_untrusted_executable_and_start_failure_close_gate_before_effect": "passed"
+      }
+    },
+    {
+      "log_tail": "......\n----------------------------------------------------------------------\nRan 6 tests in 0.409s\n\nOK",
+      "names": [
+        "tests.test_claude_gate_transport"
+      ],
+      "outcomes": {
+        "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_adapter_interface_requires_bound_gate_and_consumes_once": "passed",
+        "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_hook_entrypoint_isolated_help_and_malformed_input_block": "passed",
+        "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_matrix_permitted_refused_escalated_command_edit_mcp_network": "passed",
+        "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal": "passed",
+        "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_synchronous_hook_config_no_shell_and_writes_disabled": "passed",
+        "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_workspace_reads_not_recorded_and_hook_client_failure_blocks": "passed"
+      }
+    },
+    {
+      "log_tail": ".............................\n----------------------------------------------------------------------\nRan 29 tests in 0.482s\n\nOK",
+      "names": [
+        "tests.test_s17c_installed_catalogue"
+      ],
+      "outcomes": {
+        "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_cross_provider_client_model_alias_is_rejected_before_effects": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity": "passed",
+        "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation": "passed",
+        "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one": "passed",
+        "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients": "passed",
+        "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low1_final_check_maps_the_real_sandbox_mode": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low1_real_sandbox_mode_is_not_downgraded": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low2_forged_allow_never_reaches_transport": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_capture_preserves_unobserved_identity_and_terminal_state": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_dispatch_calls_registered_launch_and_capture": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_production_admission_calls_registered_boundary": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low4_admission_range_comes_from_catalogue": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low4_health_private_scratch_is_removed": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low5_disabled_markers_still_make_mixed_host_unknown": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low6_probe_route_requires_declared_probe_model": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med1_literal_inventory_matches_adapters": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med1_takeover_literal_eval_without_predecessor_import": "passed",
+        "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med2_changed_installed_role_map_is_reported": "passed"
+      }
+    },
+    {
+      "log_tail": ".........................\n----------------------------------------------------------------------\nRan 25 tests in 0.771s\n\nOK",
+      "names": [
+        "tests.test_s17c_provider_adapters"
+      ],
+      "outcomes": {
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_ast_matcher_covers_aliases_regex_membership_split_and_roles": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_catalogue_rejects_duplicate_unknown_and_incompatible_input": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_claude_only_install_routes": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_codex_only_install_routes": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_registry_rejects_invalid_format_before_effects": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_routes_roles_and_explicit_fallback_configuration_drive_selection": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_shared_ast_has_no_model_prefix_provider_inference": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_single_provider_refuses_other_provider_capability_and_independent_reviewer": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unknown_disabled_and_unknown_model_refuse_without_fallback": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch": "passed",
+        "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue": "passed"
+      }
+    },
+    {
+      "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 1.463s\n\nOK",
+      "names": [
+        "tests.test_hook_config"
+      ],
+      "outcomes": {
+        "codex:tests.test_hook_config.PlantedModuleTests.test_a_planted_socket_or_secrets_module_is_never_imported": "passed",
+        "codex:tests.test_hook_config.PlantedPathTests.test_planted_python_and_git_never_run": "passed",
+        "codex:tests.test_hook_config.RenderTests.test_local_record_round_trips_and_rejects_other_shapes": "passed",
+        "codex:tests.test_hook_config.RenderTests.test_paths_with_spaces_and_double_quotes_render_exactly": "passed",
+        "codex:tests.test_hook_config.RenderTests.test_unquotable_paths_are_refused": "passed"
+      }
+    },
+    {
+      "log_tail": "...\n----------------------------------------------------------------------\nRan 3 tests in 1.559s\n\nOK",
+      "names": [
+        "test_entrypoint_inventory"
+      ],
+      "outcomes": {
+        "root:test_entrypoint_inventory.EntryPointTests.test_argparse_entrypoints_start_in_real_stdlib_only_processes": "passed",
+        "root:test_entrypoint_inventory.EntryPointTests.test_inventory_rejects_missing_entry_points_and_missing_real_checks": "passed",
+        "root:test_entrypoint_inventory.EntryPointTests.test_job_reader_process_refuses_unbound_invocation_without_output": "passed"
+      }
+    },
+    {
+      "log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 6.074s\n\nOK",
+      "names": [
+        "test_generate_test_metadata"
+      ],
+      "outcomes": {
+        "root:test_generate_test_metadata.GeneratorTests.test_L8_3_hand_registered_check_is_preserved": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_output_is_deterministic_and_sorted": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_regenerating_is_a_noop_and_keeps_hand_registered_checks": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included": "passed"
+      }
+    }
+  ]
+}

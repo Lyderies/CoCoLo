@@ -1982,7 +1982,7 @@ def open_routed_task(task, policy, *, project_id, snapshot, open_route, primary_
 
 def route_registered(request, *, registry, catalogue):
     """Select only explicit catalogue entries; fallbacks require a named selector."""
-    from .provider_registry import ConfigurationError, thaw
+    from .provider_registry import ConfigurationError, thaw, write_gate_ready
 
     provider = request.get('provider', 'unknown') if isinstance(request, dict) else 'unknown'
 
@@ -1992,7 +1992,7 @@ def route_registered(request, *, registry, catalogue):
     if not isinstance(request, dict):
         return deny('field_unknown', 'request must be an object')
     allowed = {'provider', 'model', 'effort', 'mode', 'route_name', 'role', 'independent_of',
-               'adapter_version', 'client_version', 'egress_host'}
+               'adapter_version', 'client_version', 'egress_host', 'run_id', 'attempt_id'}
     if request.keys() - allowed:
         return deny('field_unknown', f'unknown request fields: {sorted(request.keys() - allowed)}')
     selectors = [key for key in ('route_name', 'role') if key in request]
@@ -2035,11 +2035,14 @@ def route_registered(request, *, registry, catalogue):
                 or effort not in adapter.efforts or not isinstance(mode, str)
                 or mode not in entry['modes'] or mode not in adapter.modes):
             return deny('capability_unsupported', f'unsupported effort/mode: {effort!r}/{mode!r}')
-        if mode == 'contained-write' and not callable(getattr(adapter, 'gate', None)):
+        if mode == 'contained-write' and (not isinstance(request.get('run_id'), str)
+                or not isinstance(request.get('attempt_id'), str)
+                or not write_gate_ready(adapter, run_id=request['run_id'], attempt_id=request['attempt_id'])):
             return deny('capability_unsupported', 'pre-effect write gate unavailable')
         host, client_model = next(iter(entry['client_aliases'].items()))
         return {'provider': provider, 'model': identifier, 'effort': effort, 'mode': mode,
                 'host_client': host, 'client_model': client_model, 'adapter_version': adapter.version,
                 'registry_revision': registry.revision, 'catalogue_revision': catalogue.revision,
-                'provider_policy': thaw(catalogue.provider_policy[provider])}
+                'provider_policy': thaw(catalogue.provider_policy[provider]),
+                **({key: request[key] for key in ('run_id', 'attempt_id')} if mode == 'contained-write' else {})}
     return failure

@@ -169,6 +169,8 @@ def registered_gate(route, effect, decision, *, now_ms, registry, catalogue):
         return {'decision': 'deny', 'reason_code': code, 'message': f'{provider}: {code}'}
 
     fields = {'run_id', 'effect_id', 'request_digest'}
+    if isinstance(effect, dict) and 'attempt_id' in effect:
+        fields.add('attempt_id')
     if (not isinstance(effect, dict) or effect.keys() != fields
             or any(not isinstance(value, str) or not value for value in effect.values())
             or re.fullmatch(r'[0-9a-f]{64}', effect['request_digest']) is None):
@@ -198,3 +200,20 @@ def registered_gate(route, effect, decision, *, now_ms, registry, catalogue):
     if reply != {'decision': 'allow'}:
         return deny('gate_transport_invalid')
     return {'decision': 'allow'}
+
+
+def render_gate_hooks(interpreter, script, socket_path, run_id, attempt_id, token_file):
+    """Separate synchronous Claude gate config, never observational learning hooks."""
+    from .gate_server import identifier
+    if not identifier(run_id) or not identifier(attempt_id):
+        raise HookConfigError('invalid gate binding')
+    paths = [str(value) for value in (interpreter, script, socket_path, token_file)]
+    for value in paths:
+        if path_problem(value):
+            raise HookConfigError('unquotable gate path')
+    command = ' '.join([_quoted(paths[0], 'interpreter'), *PYTHON_ISOLATION_FLAGS,
+                        _quoted(paths[1], 'gate script'), '--socket', _quoted(paths[2], 'socket'),
+                        '--run-id', "'" + run_id + "'", '--attempt-id', "'" + attempt_id + "'",
+                        '--token-file', _quoted(paths[3], 'token')])
+    return (json.dumps({'permissions': {'defaultMode': 'dontAsk', 'allow': []}, 'hooks': {'PreToolUse': [{'matcher': '.*', 'hooks': [
+        {'type': 'command', 'command': command, 'timeout': 601}]}]}}, sort_keys=True) + '\n').encode()

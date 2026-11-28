@@ -28,7 +28,8 @@ class InstalledCatalogueTests(unittest.TestCase):
                     self.assertIs(adapter.run_read_only(**arguments), result)
                     runner.assert_called_once_with(**arguments)
                 self.assertEqual(adapter.modes, ('read-only',))
-                self.assertFalse(callable(getattr(adapter, 'gate', None)))
+                self.assertTrue(callable(getattr(adapter, 'gate', None)))
+                self.assertEqual(adapter.gate({}, {}, now_ms=0), {'decision': 'deny'})
                 with self.assertRaises(ValueError):
                     adapter.prepare({'mode': 'contained-write', 'dispatch_context': {}})
 
