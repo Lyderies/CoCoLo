@@ -284,3 +284,30 @@ test_bridge#5 (C4) remains pending an owner edit.
 - Runs: the five goal modules, test_s32_runner_git, core_api terminal/reads/round4-6/goal, root test_e2e_core_api,
   goal ledger/engine/runner/S36a-f, s32 runner/records, lifetime_cap_guard, root metadata (22 units): all green,
   budget_failures [], metadata_errors []. Requirements twice identical; ruff clean.
+
+## Fourth full run (da63837a): S9-HM4-4 regression and decision 685
+
+- Regression from the 683 change: `orch_goal._lines` caught ValueError around json.loads but not RecursionError
+  (test_health_ledger_fix flagged orch_goal.py:89; S9-HM4-4). Fix: `orch_goal._loads` refuses deep nesting as
+  malformed input (RecursionError -> ValueError), the fix/s32-json-depth pattern; every goal record read (JSON and
+  JSON Lines, fast and per-line) uses it. (learning_contracts.parse_bounded_json_value was not used: it also refuses
+  duplicate keys and non-finite numbers and decodes through a Python hook per object, a behaviour and speed change.)
+  Red first: tests.test_s36b_goal_records `test_deeply_nested_goal_records_are_malformed_input_not_a_crash` (3
+  subtests: deep nesting in a JSONL line after a good one, a JSONL file, goal.json; RecursionError escaped) -> green;
+  test_health_ledger_fix green.
+- Decision 685 (test_s36b_goal_log_bounds 31.1 s / 30 in the full run): more goal store speed, same bytes, no
+  assertion changed. `_save` encodes each record once and assembles the journal from those encodings (a JSON object's
+  encoding is its members' encodings joined in order; checked equal); `_publish` reuses the JSON Lines texts its own
+  transaction read under the same lock (`_texts`) and the journal's encodings (`_parts`, used only for the same data
+  object); `_jsonl` keeps the lines a file already holds when the one-call encoding of the whole list equals the kept
+  lines plus the new rows' encodings (a JSON array splits into its values in exactly one way), else encodes row by
+  row (a rolled log). Note on exactness: the one-call JSONL read and the kept-lines write are exact for files the
+  store writes (one value per line); a hand-crafted file whose JSON values span lines could be read differently
+  from the per-line read, which adds no capability (whoever can write the file can write any record).
+- Seconds (19-unit concurrent native run): test_s36b_goal_log_bounds 13.24 (alone 9.6; was 31.1 in the full run,
+  21.9 alone originally), test_orch_16_goal_caps 18.44, test_orch_16_goal_outbox 10.51, test_orch_16_goal 3.14,
+  test_s36b_goal_records 4.41. The full-run figure for log_bounds is expected near 16-19 s (load factor ~1.5-2);
+  the primary's next full run confirms it against the 18 s target.
+- Runs: test_health_ledger_fix, the five goal modules, s36a/d/e/f, goal_ledger, core_api_goal, s32 runner/records/
+  runner_git, lifetime_cap_guard, root metadata: all green, budget_failures [], metadata_errors []. Requirements
+  twice identical; ruff clean.

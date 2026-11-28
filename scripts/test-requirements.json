@@ -8811,7 +8811,8 @@
    "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_and_initial_status",
    "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
    "codex:tests.test_health_ledger_fix.LedgerFixTests.test_shared_settings_typed_bounds_and_no_import_io",
-   "codex:tests.test_s20_security.SecurityTests.test_deeply_nested_tmpfs_probe_output_is_refused_plainly"
+   "codex:tests.test_s20_security.SecurityTests.test_deeply_nested_tmpfs_probe_output_is_refused_plainly",
+   "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_deeply_nested_goal_records_are_malformed_input_not_a_crash"
   ],
   "source": "tests/requirements/s9.json#S9-HM4-4",
   "statement": "Reload configurable warning thresholds and show the effective defaults or changed values in status."
