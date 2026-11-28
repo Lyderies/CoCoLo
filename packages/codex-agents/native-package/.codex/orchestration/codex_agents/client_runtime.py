@@ -1830,3 +1830,22 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
     finally:
         for signum, handler in old.items():
             signal.signal(signum, handler)
+
+
+def runner_exchange_client(state_root, project_root, operation, payload, *, host_client, request_id):
+    """Enrolled runner journal exchange; identity and payload are durably owned by its caller."""
+    if operation not in {'orchestration.open', 'orchestration.checkpoint', 'orchestration.packet'}:
+        raise RuntimeOrchestrationError('history_invalid_request')
+    try:
+        state = CollectorPaths(state_root)
+        scope, control, endpoint = read_runtime_hint(state, project_root)
+        enroll_clients(state, project_root, scope, (control, endpoint), host_client=host_client)
+        client = OrchestrationClient(endpoint, OrchestrationScope(**vars(scope)), timeout=10)
+        result = client.call(operation, payload, request_id=request_id)
+        if result['current']['snapshot']['client_version'] != host_client:
+            raise HostClientMismatch('host_client_mismatch')
+        return result
+    except DispatchError:
+        raise RuntimeOrchestrationError('orchestration_client_unavailable', request_id=request_id) from None
+    except (HistoryError, HostClientMismatch) as error:
+        raise RuntimeOrchestrationError(error.reason_code, request_id=request_id) from None

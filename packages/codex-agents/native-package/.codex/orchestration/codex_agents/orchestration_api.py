@@ -138,7 +138,7 @@ def encode_orchestration_request(request):
                 raise ValueError()
             if operation in {'orchestration.checkpoint', 'orchestration.close'}:
                 for name in ('goal_tokens_used', 'goal_time_used_seconds'):
-                    if not (operation == 'orchestration.close' and payload[name] is None) and not valid_integer(payload[name]):
+                    if payload[name] is not None and not valid_integer(payload[name]):
                         raise ValueError()
         raw = canonical_json({'protocol_version': 1, 'operation': operation, 'request_id': request.request_id,
                               'scope': scope, 'payload': payload})

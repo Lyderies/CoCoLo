@@ -40,6 +40,10 @@ class GatedLaunch:
 
 
 class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
+    def open_runner_session(self, policy):
+        from .claude_runner import ClaudeTransport
+        return ClaudeTransport(policy)
+
     provider_id = 'claude'
     expected_role_map = MappingProxyType({'inventory': 'claude_agents_researcher', 'research': 'claude_agents_researcher', 'planning': 'claude_agents_planner', 'coding': 'claude_agents_implementation_worker', 'security': 'claude_agents_security_reviewer', 'verification': 'claude_agents_verification_worker'})
     version = '1.0.0'

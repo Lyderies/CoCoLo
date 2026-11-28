@@ -1046,6 +1046,7 @@ class CoreService:
         self._lock = _TimedLock(lock_seconds, _limit, fresh_reads=True)  # the records lock; obeys the deadline
         self._audit_lock = _TimedLock(lock_seconds, lambda: _limit(audit=True))  # audit rows; never waits on _lock
         self._seq = 0
+        self._event_stamp = None
         self._subs = []
         self._connections = set()
         self._confirms = {}
@@ -1378,6 +1379,7 @@ class CoreService:
         _CALL.after, _CALL.op, _CALL.reads, _CALL.incomplete = False, None, {}, False
         try:
             try:
+                self.poll_record_events()
                 result = self._run(session, method, params, known)
                 mutation = method in AUDITED and not (method == "query.ask" and result.get("answered_by") != "queued")
                 if not mutation and method not in ("initialize", "events.subscribe") and _late(_CALL.deadline):
@@ -1716,6 +1718,11 @@ class CoreService:
 
         @reading("runs.list")
         def runs_list(session, params, deadline):
+            state = self._state() or {}
+            if 'run_counts' in state:
+                counts = state['run_counts']
+                return {'total': counts.get('admitted', 'unknown') if isinstance(counts, dict) else 'unknown',
+                        'counts': _clean(counts), 'runs': [self._neutral_unit(u) for u in self._latest_units()]}
             if self._units_rows() is None:
                 return {"total": "unknown", "counts": "unknown", "runs": "unknown"}
             runs = [self._neutral_unit(u) for u in self._latest_units()]
@@ -2002,7 +2009,8 @@ class CoreService:
         """Append the runner's command record (one line, one write); raises `unavailable` if it cannot be written."""
         with self._lock:
             command_id = self._allocate_id("C")
-            self._write_or_unavailable(self.records / "commands.jsonl", {
+            with _records_lock(self.records):
+                self._write_or_unavailable(self.records / "commands.jsonl", {
                 "type": "command", "command_id": command_id, "action": COMMAND_ACTIONS[method], "unit_id": unit_id,
                 "caller": session.caller, "ts": self.clock(), "v": 1, "state": "requested", "op": _CALL.op,
                 **(extra or {})})
@@ -2147,10 +2155,36 @@ class CoreService:
                 out[key] = event[key]
         return _clean(out)
 
+    def _ingest_record_events(self, events):
+        """Under _lock: catch up subscribers before advancing this core's cursor."""
+        for event in events:
+            if event['seq'] > self._seq:
+                for sub in list(self._subs):
+                    try:
+                        sub.offer(event)
+                    except Exception:
+                        sub.close()
+                self._seq = event['seq']
+
+    def poll_record_events(self):
+        """The runner is an independent writer; subscription readers tail its durable events."""
+        with self._lock:
+            try:
+                info = (self.records / 'events.jsonl').stat()
+            except FileNotFoundError:
+                return
+            stamp = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+            if stamp != self._event_stamp:
+                self._ingest_record_events(self._events_in_file())
+                self._event_stamp = stamp
+
     def emit(self, kind, data=None, unit_id=None, session=None):
         """Append one event to events.jsonl and offer it to subscribers; never blocks on a subscriber."""
-        with self._lock:
-            next_seq = max(self._seq, self._last_seq_in_file()) + 1  # advanced only after the append succeeds
+        with self._lock, _records_lock(self.records):
+            if _CALL.reads is not None:
+                _CALL.reads.clear()
+            self._ingest_record_events(self._events_in_file())
+            next_seq = self._seq + 1  # advanced only after the append succeeds
             event = {"seq": next_seq, "ts": self.clock(), "kind": kind, "data": self._event_data(kind, data), "v": 1}
             if unit_id is not None:
                 event["unit_id"] = unit_id
@@ -2190,6 +2224,7 @@ class CoreService:
             if sum(1 for s in self._subs if s.session.token_id == session.token_id) >= self.max_subscriptions_per_token:
                 raise ApiError("too_many_subscriptions", "this token has too many subscriptions")
             events = self._events_in_file()
+            self._ingest_record_events(events)
             seq_at = max(self._seq, events[-1]["seq"] if events else 0)
             from_seq = params.get("from_seq")
             if from_seq is None:
@@ -2235,11 +2270,10 @@ class CoreService:
         end = {"jsonrpc": "2.0", "method": "events.end", "params": {}}
         try:
             while True:
+                self.poll_record_events()  # outside sub.cond: emit takes the service lock before that condition
                 with sub.cond:
-                    while not (sub.replay or sub.live or sub.dropped or sub.closed):
+                    if not (sub.replay or sub.live or sub.dropped or sub.closed):
                         sub.cond.wait(0.5)
-                        if not self._stream_authorized(sub):  # an idle stream notices a revoked token too
-                            break
                     if sub.closed:
                         return
                 if not self._stream_authorized(sub):
@@ -2585,7 +2619,11 @@ class CoreService:
                 "ttl": QUERY_TTL_SECONDS, "expires": now + QUERY_TTL_SECONDS, "op": _CALL.op})
         return {"push_id": push_id}
 
-    def deliver_at_safe_point(self):
+    def deliver_at_safe_point_to(self, sender):
+        """Runner-owned safe point: acknowledge only a block accepted by its session."""
+        return bool(self.deliver_at_safe_point(sender=sender)['text'])
+
+    def deliver_at_safe_point(self, *, sender=None):
         """One capped block of queued, unexpired, untrusted messages for the model; marks them delivered.
 
         Each message is one JSON object on its own line (id, from, text, truncated, offset), so quotes, newlines
@@ -2623,6 +2661,8 @@ class CoreService:
                 else:
                     parts[row_id] = start + len(cut.encode("utf-8"))
                     break  # the block is full
+            if sender is not None and (ids or parts) and not sender(text):
+                return {'text': '', 'trust': 'untrusted', 'query_ids': [], 'push_ids': []}
             if ids or parts or skipped:
                 self._write_or_unavailable(self.records / "deliveries.jsonl",
                                            {"ids": ids, "parts": parts, "skipped": skipped, "ts": now})
@@ -2650,6 +2690,12 @@ class CoreService:
         if low == 0:
             return None, None
         return line(rest[:low]), rest[:low]
+
+    def runner_reply(self, query_id, text, tokens_used=0):
+        """Local runner entry; the wire still requires an authenticated orchestrator token."""
+        session = Session(scope='orchestrator', caller='runner')
+        session.initialized = True
+        return self.handle(session, 'query.reply', {'query_id': query_id, 'text': text, 'tokens_used': tokens_used})
 
     def _reply(self, session, params):
         query_id = self._need_str(params, "query_id")

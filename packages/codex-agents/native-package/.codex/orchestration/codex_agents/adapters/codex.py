@@ -11,6 +11,12 @@ import tomllib
 
 
 class CodexAdapter(GateAdapter, ReadOnlyAdapter):
+    def open_runner_session(self, policy):
+        from .codex_runner import CodexTransport
+        return CodexTransport(policy)
+
+    runner_weighted_usage = True
+
     provider_id = 'codex'
     expected_role_map = MappingProxyType({'inventory': 'codex_agents_researcher', 'research': 'codex_agents_researcher', 'planning': 'codex_agents_planner', 'coding': 'codex_agents_implementation_worker', 'security': 'codex_agents_security_reviewer', 'verification': 'codex_agents_verification_worker'})
     version = '1.0.0'
