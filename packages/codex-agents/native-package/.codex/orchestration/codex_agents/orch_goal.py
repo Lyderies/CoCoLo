@@ -381,19 +381,29 @@ class GoalStore:
                     'ask_list': list(dict.fromkeys(str(k)[:80] for k in (ask_list or [])[:20])),
                     'ceiling': ceiling, 'reserve_pct': 80, 'iteration': 0, 'checks': checks}
             data.update(goal=goal, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
-            # Step/check/unit ids are local to the goal; goal ids never reset.
-            data['meta']['ids'] = {'G': data['meta']['ids']['G'], 'S': len(rows), 'C': len(checks)}
+            # Step/check/unit ids are local to the goal; goal and question ids never reset (an owner question is
+            # shown to the owner as a core decision under its id, so a later goal must not reuse one).
+            data['meta']['ids'] = self._fresh_ids(data, rows, checks)
         return copy.deepcopy(goal)
 
+    @staticmethod
+    def _fresh_ids(data, rows, checks):
+        ids = data['meta']['ids']
+        return {'G': ids['G'], 'S': len(rows), 'C': len(checks), **({'Q': ids['Q']} if 'Q' in ids else {})}
+
     def approve(self, goal_id, by='owner'):
-        self._owner(by)
         with self.transaction() as data:
-            goal = data['goal']
-            if not goal or goal['id'] != goal_id:
-                raise GoalRefused('goal_not_found')
-            if goal['state'] != 'draft':
-                raise GoalRefused('not_draft')
-            goal.update(state='running', approved_by=by)
+            self._approve(data, goal_id, by)
+
+    def _approve(self, data, goal_id, by='owner'):
+        """Inside the caller's transaction (the engine's goal.approve command commits it with the command id)."""
+        self._owner(by)
+        goal = data['goal']
+        if not goal or goal['id'] != goal_id:
+            raise GoalRefused('goal_not_found')
+        if goal['state'] != 'draft':
+            raise GoalRefused('not_draft')
+        goal.update(state='running', approved_by=by)
 
     def update(self, change, by='owner'):
         self._owner(by)
@@ -402,12 +412,23 @@ class GoalStore:
         if 'ceiling' in change:
             self._ceiling(change['ceiling'])
         with self.transaction() as data:
-            if not data['goal']:
-                raise GoalRefused('goal_not_found')
-            goal = data['goal']
-            for key, value in change.items():
-                goal[key] = (str(value)[:TEXT_MAX] if key == 'text' else
-                             list(dict.fromkeys(str(k)[:80] for k in value[:20])) if key == 'ask_list' else value)
+            self._update(data, change, by)
+
+    def _update(self, data, change, by='owner'):
+        """Inside the caller's transaction: text, ask-list and ceiling."""
+        self._owner(by)
+        if set(change) - {'text', 'ask_list', 'ceiling'}:
+            raise GoalRefused('invalid_change')
+        if 'ceiling' in change:
+            self._ceiling(change['ceiling'])
+        if 'ask_list' in change and not isinstance(change['ask_list'], list):
+            raise GoalRefused('invalid_change')
+        if not data['goal']:
+            raise GoalRefused('goal_not_found')
+        goal = data['goal']
+        for key, value in change.items():
+            goal[key] = (str(value)[:TEXT_MAX] if key == 'text' else
+                         list(dict.fromkeys(str(k)[:80] for k in value[:20])) if key == 'ask_list' else value)
 
     @staticmethod
     def _step(data, step_id):
@@ -470,8 +491,11 @@ class GoalStore:
             raise GoalRefused('evidence_cap')
         return eid
 
-    def answer(self, question_id, choice, by='owner'):
+    def answer(self, question_id, choice, by='owner', apply=None):
+        """Record the owner's answer. `apply(data, question, choice) -> effect` runs in the same transaction (the engine
+        applies an approved goal change there); the effect is stored with the decision and returned."""
         self._owner(by)
+        effect = 'recheck_block'
         refused = False
         with self.transaction() as data:
             question = next((q for q in data['questions'] if q['id'] == question_id), None)
@@ -488,12 +512,15 @@ class GoalStore:
                 self._pause(data, 'decision_cap')
                 refused = True
             else:
+                if apply is not None:
+                    effect = str(apply(data, question, choice))[:FIELD_MAX]
                 data['decisions'].append({'id': question_id, 'question': question, 'answer': str(choice)[:FIELD_MAX],
-                                          'by': by, 'ts': self.clock(), 'effect': 'recheck_block'})
+                                          'by': by, 'ts': self.clock(), 'effect': effect})
                 question['state'] = 'answered'
                 self._log(data, 'answered ' + question_id, question.get('step'))
         if refused:
             raise GoalRefused('decision_cap')
+        return effect
 
     def _log(self, data, text, step=None):
         row = {'ts': self.clock(), 'n': (data['goal'] or {}).get('iteration', 0), 'text': str(text).split('\n')[0][:FIELD_MAX]}
@@ -512,8 +539,10 @@ class GoalStore:
         with self.transaction() as data:
             self._record_failure(data, code, step)
 
-    def _record_failure(self, data, code, step=None):
-        """Record within an existing result transaction, without a second commit."""
+    def _record_failure(self, data, code, step=None, retry=False):
+        """Record within an existing result transaction, without a second commit. `retry`: the same unit hit the same
+        refusal again while retrying (GL-22); it counts in the history, and bins keep how many of their events were such
+        retries (optional `retries`), so the recurring rule counts occurrences, not one unit's retries (GL-6)."""
         now = self.clock()
         code = str(code)[:80]
         rec = data['failures'].setdefault(code, {'first': now, 'last': now, 'count': 0, 'steps': [], 'seen': []})
@@ -523,12 +552,14 @@ class GoalStore:
         # when the earliest event crosses the window (decision 576). Counts
         # may retain older events by at most one bounded bin (~3h24m).
         # Also coalesces legacy per-timestamp histories on their next write.
-        for entry in rec['seen'] + [{'ts': now, 'count': 1}]:
+        for entry in rec['seen'] + [{'ts': now, 'count': 1, **({'retries': 1} if retry else {})}]:
             if now - entry['ts'] <= WINDOW_SECONDS:
                 key = int(entry['ts'] // FAILURE_BIN_SECONDS)
                 bucket = bins.setdefault(key, {'ts': entry['ts'], 'count': 0})
                 bucket['ts'] = max(bucket['ts'], entry['ts'])
                 bucket['count'] += entry['count']
+                if entry.get('retries'):
+                    bucket['retries'] = bucket.get('retries', 0) + entry['retries']
         rec['seen'] = [bins[key] for key in sorted(bins)][-FAILURE_BINS_MAX:]
         rec.update(first=rec['seen'][0]['ts'], last=now, count=sum(e['count'] for e in rec['seen']))
         if step and step not in rec['steps']:
@@ -631,7 +662,7 @@ class GoalStore:
         data.update(goal={'id': gid, 'text': text[:TEXT_MAX], 'state': 'draft', 'created': self.clock(),
                           'approved_by': None, 'ask_list': [], 'ceiling': 6, 'reserve_pct': 80, 'iteration': 0,
                           'checks': checks}, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
-        data['meta']['ids'] = {'G': data['meta']['ids']['G'], 'S': len(rows), 'C': len(checks)}
+        data['meta']['ids'] = self._fresh_ids(data, rows, checks)
         self._save(data)
         return gid
 

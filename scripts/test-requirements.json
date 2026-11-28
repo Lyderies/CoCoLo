@@ -1058,7 +1058,8 @@
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_legacy_upgrade_continues_ids_and_restore_rejects_future_goals",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_readers_and_writers_share_a_lock_and_never_read_partial_projections",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_recovery_repairs_all_flat_files_after_interrupted_publication",
-   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_import_has_no_io"
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_import_has_no_io",
+   "codex:tests.test_s36e_goal_runner.Round2Archive.test_the_round_two_fields_survive_backup_restore_and_upgrade"
   ],
   "source": "tests/requirements/s36a.json#GL-1",
   "statement": "Goal records. One active goal; atomic writes; restart reads the same state. Test: kill between writes at each point; reload equals the last complete write."
@@ -1119,7 +1120,10 @@
    "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_collects_a_result_and_the_digest_is_held_for_the_gate",
    "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_ticks_each_minute_and_only_an_event_starts_an_iteration",
    "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_idle_sweep_runs_at_most_every_five_minutes_and_only_while_busy",
-   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_message_is_one_bounded_digest_and_names_each_result_once"
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_message_is_one_bounded_digest_and_names_each_result_once",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_step_to_split_is_named_on_approval_and_session_start",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_child_text_in_the_message_is_labelled_quoted_data_and_bounded",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_results_keep_their_share_of_the_message_and_wait_until_delivered"
   ],
   "source": "tests/requirements/s36a.json#GL-14",
   "statement": "Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."
@@ -1163,7 +1167,12 @@
    "codex:tests.test_s36e_goal_runner.ProposalKinds.test_a_goal_change_question_does_not_block_the_step_and_is_asked_once",
    "codex:tests.test_s36e_goal_runner.ProposalKinds.test_a_new_session_counts_refused_proposals_from_zero",
    "codex:tests.test_s36e_goal_runner.ProposalKinds.test_open_questions_waiting_never_pause_the_goal",
-   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_question_and_failure_proposals_use_the_engine_rules"
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_question_and_failure_proposals_use_the_engine_rules",
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_check_proposal_adds_the_executable_check",
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_step_proposal_adds_the_step_and_declining_changes_nothing",
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_the_runner_shows_goal_questions_as_decisions_and_relays_the_owners_answer",
+   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_crash_between_applying_and_closing_the_row_never_duplicates_the_unit",
+   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_proposal_is_applied_once_by_its_id"
   ],
   "source": "tests/requirements/s36a.json#GL-17",
   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
@@ -1204,7 +1213,9 @@
    "codex:tests.test_orch_16_goal.GL19Caps.test_GL19_every_file_stays_bounded_at_3x_its_cap",
    "codex:tests.test_orch_16_goal.GL19Caps.test_GL19_finished_units_beyond_200_become_one_line_rows",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
-   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain"
+   "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain",
+   "codex:tests.test_s36e_goal_runner.Round2Archive.test_the_round_two_fields_survive_backup_restore_and_upgrade",
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs"
   ],
   "source": "tests/requirements/s36a.json#GL-19",
   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
@@ -1247,7 +1258,8 @@
  "GL-2": {
   "checks": [
    "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_a_draft_runs_nothing_until_approved",
-   "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_an_owner_request_starts_a_goal_at_once"
+   "codex:tests.test_orch_16_goal.GL2OwnerApproval.test_GL2_an_owner_request_starts_a_goal_at_once",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_goal_approve_runs_a_draft_and_owner_only_controls_refuse_other_callers"
   ],
   "source": "tests/requirements/s36a.json#GL-2",
   "statement": "Owner-only start (owner decision 2026-11-21, below). A goal created at the owner's request starts at once, with no extra confirm; an imported or drafted goal runs only after `goal.approve`, owner + confirm. Only the owner's request can start a goal. Test: agent and orchestrator tokens get forbidden on create and approve; owner create starts at once; a draft/import without confirm gets confirm_required and nothing runs before approval."
@@ -1262,7 +1274,9 @@
   "statement": "G4 core API proofs for GL-2; the whole requirement remains unchecked while its S36a engine tests are pending."
  },
  "GL-20": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id"
+  ],
   "source": "tests/requirements/s36a.json#GL-20",
   "statement": "Ledger copy without a schema change. Test: goal, goal_evidence, goal_decision ingest into `records` with links; schema stays 15; a ledger refusal goes to the outbox and drains later."
  },
@@ -1275,7 +1289,11 @@
   "checks": [
    "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class",
    "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_refusal_without_a_code_is_silent_refusal",
-   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_refusal_backoff_survives_a_restart_and_a_silent_refusal_is_not_retried"
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_refusal_backoff_survives_a_restart_and_a_silent_refusal_is_not_retried",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_refusal_holds_only_its_own_route",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_backoff_ends_with_the_terminal_failure"
   ],
   "source": "tests/requirements/s36a.json#GL-22",
   "statement": "Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code becomes `silent_refusal`."
@@ -1294,7 +1312,9 @@
    "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_child_that_finished_before_the_restart_is_recorded_not_started_again",
    "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_lost_unit_that_actually_finished_is_a_result_not_a_loss",
    "codex:tests.test_s36e_goal_runner.CrashSafety.test_results_taken_before_a_crashing_launch_are_not_lost",
-   "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_collects_a_result_and_the_digest_is_held_for_the_gate"
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_collects_a_result_and_the_digest_is_held_for_the_gate",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_recurring_unit_is_committed_before_its_launch",
+   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_crash_between_applying_and_closing_the_row_never_duplicates_the_unit"
   ],
   "source": "tests/requirements/s36a.json#GL-23",
   "statement": "Crash recovery. Test: kill the runner mid-iteration and mid-launch; restart reattaches live children, re-queues a lost native unit once, and never double-starts a unit."
@@ -1344,7 +1364,9 @@
  "GL-27": {
   "checks": [
    "codex:tests.test_orch_16_goal.GL27PauseStop.test_GL27_pause_starts_nothing_and_keeps_the_session_quiet_running_units_finish",
-   "codex:tests.test_orch_16_goal.GL27PauseStop.test_GL27_stop_writes_a_stop_record_and_lets_running_units_finish"
+   "codex:tests.test_orch_16_goal.GL27PauseStop.test_GL27_stop_writes_a_stop_record_and_lets_running_units_finish",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_all_five_goal_controls_are_consumed_and_acked_done",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_update_changes_checks_and_step_order_and_refuses_unknown_steps"
   ],
   "source": "tests/requirements/s36a.json#GL-27",
   "statement": "Pause and stop. Test: pause starts nothing new and keeps the session quiet; running units finish and are recorded; stop writes a stop record (code, plain reason, who, when, next)."
@@ -1395,7 +1417,10 @@
  },
  "GL-6": {
   "checks": [
-   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class"
+   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_recurring_unit_is_committed_before_its_launch",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff"
   ],
   "source": "tests/requirements/s36a.json#GL-6",
   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
@@ -7747,6 +7772,35 @@
   "source": "tests/requirements/s36e.json#S36E-1",
   "statement": "The runner applies the orchestrator's open goal proposals through the engine only, once each, bounded per pass, leaving damaged or linked records alone; goal changes become one owner question that never blocks a step or pauses the goal."
  },
+ "S36E-10": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_step_to_split_is_named_on_approval_and_session_start"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-10",
+  "statement": "On goal approval and at a session start, the message names the first pickable step that has no units yet as the step to split, once per step per session; idle ticks send nothing."
+ },
+ "S36E-11": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_child_text_in_the_message_is_labelled_quoted_data_and_bounded"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-11",
+  "statement": "Child-controlled text in an ordinary goal message (commit names and result fields) is under a quoted-data label, JSON-quoted on one line and bounded."
+ },
+ "S36E-12": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Archive.test_the_round_two_fields_survive_backup_restore_and_upgrade"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-12",
+  "statement": "The round-two record fields (unit refusals and retry time, loss count, failure retry counts, goal_change questions with their change, applied decisions, decided proposal and command ids) survive backup, restore and the legacy upgrade unchanged."
+ },
+ "S36E-13": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_delivered_record_ids_are_remembered_within_a_bound",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_outbox_drains_through_the_ledger_ingestion_entry_once_per_record_id"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-13",
+  "statement": "The runner's goal ledger delivery sends each outbox row through the ledger ingestion entry (ingest_goal_record) for its project; stored, duplicate and summary answers are done, rejected is dropped, a raised refusal keeps the row; a record id already delivered is not sent again."
+ },
  "S36E-2": {
   "checks": [
    "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_child_that_finished_before_the_restart_is_recorded_not_started_again",
@@ -7764,6 +7818,62 @@
   ],
   "source": "tests/requirements/s36e.json#S36E-3",
   "statement": "The goal message to the session is one digest within 1.5k tokens that names each new result once, and the idle sweep runs at most every five minutes and only while there is work."
+ },
+ "S36E-4": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_decided_proposal_and_command_ids_are_kept_within_their_bounds",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_a_replayed_command_id_is_not_applied_twice",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_all_five_goal_controls_are_consumed_and_acked_done",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_goal_approve_runs_a_draft_and_owner_only_controls_refuse_other_callers",
+   "codex:tests.test_s36e_goal_runner.Round2Commands.test_update_changes_checks_and_step_order_and_refuses_unknown_steps"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-4",
+  "statement": "The runner consumes and acknowledges every goal command the core writes (goal.pause, goal.resume, goal.approve, goal.update with text, ask-list, ceiling, checks and step order, goal.stop) through the engine, once per command id: a replayed command id never applies twice, and owner-only controls refuse other callers."
+ },
+ "S36E-5": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_a_large_decisions_file_is_read_from_its_newest_part",
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_check_proposal_adds_the_executable_check",
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_approving_a_step_proposal_adds_the_step_and_declining_changes_nothing",
+   "codex:tests.test_s36e_goal_runner.Round2GoalChange.test_the_runner_shows_goal_questions_as_decisions_and_relays_the_owners_answer"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-5",
+  "statement": "Approving a goal_change question applies the proposed check or step with its executable parameters (check kind, command, record, order, tags, checks) in the same commit as the answer; declining applies nothing. The runner shows open goal questions as decisions and relays the owner's answer to the engine."
+ },
+ "S36E-6": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_decided_proposal_and_command_ids_are_kept_within_their_bounds",
+   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_crash_between_applying_and_closing_the_row_never_duplicates_the_unit",
+   "codex:tests.test_s36e_goal_runner.Round2Proposals.test_a_proposal_is_applied_once_by_its_id"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-6",
+  "statement": "Each orchestrator proposal is decided once by its proposal id: a crash between applying a proposal and closing its row never applies it again (no duplicate unit or question), and the row keeps its own id."
+ },
+ "S36E-7": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_fresh_recurring_unit_is_committed_before_its_launch"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-7",
+  "statement": "Every unit an iteration creates (recurring analysis, review, fix, merge) is committed before any launch of that iteration, so a crash mid-launch reattaches it and never starts it twice."
+ },
+ "S36E-8": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_a_refusal_holds_only_its_own_route",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_recurring_analysis_is_never_held_by_another_units_backoff",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_the_backoff_ends_with_the_terminal_failure"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-8",
+  "statement": "Every coded launch refusal is recorded in the failure history at once (also when a later try succeeds); a unit's retries of one refusal count as one occurrence for the recurring rule; the backoff holds only that unit and other units on the same route, never other routes or recurring analysis, and ends with the terminal failure."
+ },
+ "S36E-9": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.Round2Bounds.test_waiting_result_lines_are_capped_and_the_rest_counted",
+   "codex:tests.test_s36e_goal_runner.Round2Engine.test_results_keep_their_share_of_the_message_and_wait_until_delivered"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-9",
+  "statement": "The digest message gives new results their own share of the 1.5k-token budget, ahead of the step list, and a result line leaves the queue only once a message carrying it was handed to the session."
  },
  "S44A-1": {
   "checks": [

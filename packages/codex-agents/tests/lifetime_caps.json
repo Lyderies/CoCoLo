@@ -3741,6 +3741,59 @@
    "kind": "count",
    "ends": "At most 25 open proposals are decided per runner pass and each decided row closes; the core already caps open rows at 100 and rolls closed ones, so the rest wait for the next pass.",
    "test": "test_each_pass_decides_a_bounded_number_and_leaves_the_rest_open"
+  },
+  "orch_goal_engine.py::_add_check": {
+   "checks": 2,
+   "kind": "count",
+   "test": "test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
+   "ends": "The existing per-step (10) and per-goal (40) check caps: checks end with their goal. An approved change past either cap is not applied, the owner is alerted once and the goal keeps running."
+  },
+  "orch_goal_engine.py::_add_step": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
+   "ends": "The existing 40-step cap of a goal: steps end with their goal. An approved new step past it is not applied, with one alert; the goal keeps running."
+  },
+  "orch_goal_engine.py::_update": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
+   "ends": "goal.update adds checks only within the goal's 40-check cap; past it the whole command is refused with a plain reason and nothing changes."
+  },
+  "orch_goal_engine.py::_proposed_change": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "Input shape only: a proposed step order is 0..40 and a proposed step carries at most 10 checks, as the core validates them; nothing is counted over time."
+  },
+  "orch_goal_engine.py::_decided": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_decided_proposal_and_command_ids_are_kept_within_their_bounds",
+   "ends": "The newest 300 decided proposal ids are kept (the core holds at most 100 open and 100 closed rows, so a re-delivered row is always among them); older ids are forgotten oldest first."
+  },
+  "orch_goal_engine.py::command": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_decided_proposal_and_command_ids_are_kept_within_their_bounds",
+   "ends": "The newest 200 performed goal command ids are kept; a replay comes only from the runner's own unsaved command ledger, so older ids are forgotten oldest first."
+  },
+  "orch_goal_engine.py::_add_news": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_waiting_result_lines_are_capped_and_the_rest_counted",
+   "ends": "At most 200 result lines wait in memory for a message; older ones are dropped and counted in the next message (the goal log keeps them). Delivered lines leave the queue."
+  },
+  "runner.py::_decision_rows": {
+   "checks": 1,
+   "kind": "bytes",
+   "test": "test_a_large_decisions_file_is_read_from_its_newest_part",
+   "ends": "At most the newest 1 MiB of decisions.jsonl is read per goal pass; nothing accumulates in the runner."
+  },
+  "runner.py::write": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_delivered_record_ids_are_remembered_within_a_bound",
+   "ends": "GoalLedgerDelivery remembers the newest 1000 delivered record ids in memory; an older one sent again is answered duplicate by the ledger, which dedupes on record_id."
   }
  }
 }

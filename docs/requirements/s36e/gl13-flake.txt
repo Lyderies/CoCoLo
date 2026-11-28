@@ -1,0 +1,8 @@
+G0 tests.test_orch_16_goal.GL13Handoff.test_GL13_at_255k_the_hand_off_happens_at_the_next_safe_point, run alone 8 times
+(COCOLO_SKIP_REAL_PODMAN=1, one at a time, tfvenv python):
+- 3e08a6c4 (round 1, code stashed): OK, FAILED, OK, OK, FAILED, OK, FAILED, FAILED  -> 4 of 8 failed
+- round 2 working tree:               6 OK, 2 FAILED                                   -> 2 of 8 failed
+Failure: AssertionError 1 != 2 at test_orch_16_goal.py:540 (two hand-off requests seen). The fake agent starts EVERY
+session at FAKE_BASE=255000, so the fresh session's first turn is again past the hard limit and requests a hand-off;
+whether the test reads the count before that second request is timing. Users seen in a failing run: hello,
+ORCH-HANDOFF-REQUEST, the resume message, ORCH-HANDOFF-REQUEST. Not caused by S36e round 2; a fixture or G0 decision.

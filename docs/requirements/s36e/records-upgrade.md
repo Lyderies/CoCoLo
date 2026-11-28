@@ -1,25 +1,36 @@
-# S36e records and upgrade
+# S36e records and upgrade (rounds 1 and 2)
 
-No new file, table, column, schema version or ledger record type. Additions are optional fields inside existing
-rows and free-form values; a record written by S36d reads unchanged, and rows written now read on S36d (extra keys
-are ignored by every reader that was checked: core goal views, backup, restore, `GoalStore.upgrade`).
+No new file, table, column, schema version, ledger record type or collector op. Additions are optional fields inside
+existing rows; a record written by S36d reads unchanged, and the readers that were checked ignore extra keys (core
+goal views, backup, restore, `GoalStore.upgrade`). Round 2 fixture: test_s36e_goal_runner.Round2Archive (backup,
+restore, current upgrade and legacy upgrade keep every field below byte-for-byte in the records).
 
-- `units.jsonl` rows: optional `refusals` (int, 1..3), `retry_at` (epoch seconds), `lost` (int, 1..2). A failed unit
-  keeps `retry_at` as the launch-hold marker until the time passes; units compact like any finished unit.
-- Failure classes (`failures.json`): new codes `silent_refusal` and `unit_lost`, plus whatever coded refusal the
-  launcher returns (free text, clipped to 80 characters as before).
-- `questions.jsonl`: new question `kind` value `goal_change` (options approve/decline), step id or null. Approving it
-  does not yet apply the change; applying an answered goal change belongs to the core/terminal steps (S36g).
-- `goal/proposals.jsonl` rows (core-written): the runner now closes a row: `state` is `applied` or `refused`, with
-  optional `reason`, `id` (unit or question id) and `outcome: "owner_question"`. The core already treats any
-  non-open state as closed and rolls closed rows.
-- Engine state kept in memory only (nothing persisted): refused-proposal count per orchestrator session, next idle
-  sweep time, new-result lines for the next message.
-- Runner: state.json is unchanged. A digest message waits in `held` like any held message.
+- `units.jsonl` rows: optional `refusals` (int 1..3), `retry_at` (epoch seconds; only while a retry is due: removed
+  at the terminal failure, so a failed unit holds nothing), `lost` (int 1..2).
+- `failures.json`: codes `silent_refusal`, `unit_lost`, and any launcher refusal code (clipped to 80 characters).
+  Round 2: a time bin may carry optional `retries` (how many of its `count` were the same unit's retries); old bins
+  without it count every event as an occurrence, as before.
+- `questions.jsonl`: kind `goal_change` (options approve/decline). Round 2: optional `change` object, the proposal
+  to apply on approval: `{"kind":"check","step","text","kind"(check kind),"command"?,"record"?}` or
+  `{"kind":"step","title","order"?,"tags"?,"checks"?:[check id | {text, kind, command?, record?}]}`.
+  A round-1 `goal_change` question without `change` is answered with effect `not_applied: no_change_recorded`.
+- `decisions.jsonl` (goal): `effect` is now also `applied`, `declined` or `not_applied: <code>`.
+- `meta.json`: round 2 adds `proposals` (decided proposal id -> outcome, newest 300) and `commands` (performed goal
+  command id -> [state, reason], newest 200); `ids.Q` now carries over to a new goal (question ids never reset,
+  because they are shown to the owner as core decisions under that id).
+- `goal/proposals.jsonl` rows (core-written, closed by the runner): `state` applied/refused, optional `reason`,
+  `outcome: "owner_question"`. Round 2: the row keeps its own `id`; the unit or question it made is `result_id`
+  (round 1 overwrote `id`, which the core's P counter reads).
+- Core `decisions.jsonl` (round 2): the runner appends one row per open goal question,
+  `{"id","text","why","options"?,"ts","source":"goal","goal_id","kind"}` (one O_APPEND line under the records-folder
+  flock and the file flock, the core's protocol); the core's views keep only their neutral keys. Answers come from
+  the core's owner-only `decision.answer` as before.
+- Engine state in memory only: refused-proposal count per session, next idle sweep, result lines waiting for a
+  message (newest 200), steps named to split this session; runner: decisions.jsonl stat, delivered ledger record ids
+  (newest 1000). state.json is unchanged.
 
-Backup/restore/upgrade modules run: test_core_api_goal (includes the backup/restore/upgrade test), test_goal_ledger,
-test_s36b_goal_records (upgrade), test_s32_runner_records, test_s32_runner_lifetime.
+Backup/restore/upgrade modules run (round 2): test_s36e_goal_runner (Round2Archive), test_core_api_goal (backup,
+restore, upgrade), test_s36b_goal_records (upgrade, restore refusal), test_goal_ledger, test_s32_runner_records,
+test_s32_runner_lifetime.
 
-Known edge: the runner decides a proposal in the engine, then closes its row; a crash between the two re-applies that
-proposal once at restart (a duplicate unit proposal or question). The engine's own refusals dedupe questions; a
-duplicate unit is harmless to correctness but wasteful. A proposal-id stamp on the unit would close it (not built).
+Round-1 known edge (crash between deciding a proposal and closing its row) is closed by S36E-6.

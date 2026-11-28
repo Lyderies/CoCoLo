@@ -60,6 +60,10 @@ OWNER_PENDING_MAX = 200                # unanswered owner messages; more wait in
 COMMAND_TRIES = 3                      # a command whose handler keeps failing is refused after this many tries
 GOAL_TICK_SECONDS = 60                 # the goal loop's idle heartbeat (GL-14): no session turn of its own
 GOAL_PROPOSALS_PER_PASS = 25           # open proposals applied per loop pass; the rest wait for the next pass
+GOAL_DECISIONS_READ_MAX = 1 << 20      # bytes of decisions.jsonl read per goal pass (the newest part if larger)
+GOAL_LEDGER_SENT_KEPT = 1000           # goal ledger record ids remembered as delivered (the ledger dedupes too)
+GOAL_COMMAND_EVENTS = {"goal.approve": "goal_approved", "goal.resume": "goal_resumed", "goal.update": "goal_updated",
+                       "goal.pause": "goal_paused", "goal.stop": "goal_stopped"}
 CMD_LINE_MAX = orch_intake.LINE_MAX
 ID_MAX = orch_intake.ID_MAX
 valid_id = orch_intake.valid_id
@@ -154,6 +158,34 @@ class Session:
         return True if f is None or not self.adapter.is_alive() else bool(f())
 
 
+class GoalLedgerDelivery:
+    """The goal engine's `ledger` (GL-20, decision 599): each outbox row goes to the ledger ingestion entry
+    `ingest_goal_record(project_id, record)` (the learning ledger's, or a collector client carrying it). Its answers
+    `stored`, `duplicate` and `summary` are done and `rejected` is dropped (the engine removes the row either way); a
+    raised refusal, or no usable answer, propagates so the engine keeps the row for the next drain. A record id this
+    process already delivered is not sent again; the ledger dedupes a resend on record_id as well."""
+
+    DONE = ("stored", "duplicate", "summary")
+
+    def __init__(self, ledger, project_id):
+        self.ledger, self.project_id = ledger, project_id
+        self._sent = {}
+
+    def write(self, record):
+        rid = record.get("record_id") if isinstance(record, dict) else None
+        if isinstance(rid, str) and rid in self._sent:
+            return {"state": "duplicate", "ok": True}
+        receipt = self.ledger.ingest_goal_record(self.project_id, record)
+        state = receipt.get("state") if isinstance(receipt, dict) else None
+        if state not in (*self.DONE, "rejected"):
+            raise ValueError("the ledger gave no usable answer for a goal record")
+        if isinstance(rid, str):
+            self._sent[rid] = state
+            while len(self._sent) > GOAL_LEDGER_SENT_KEPT:
+                del self._sent[next(iter(self._sent))]
+        return {"state": state, "ok": True} if state in self.DONE else {"state": "rejected"}
+
+
 class Runner:
     def __init__(self, project, policy, state_dir=None, clock=time.time, out=None, display=None, mono=time.monotonic, *, registry=None, catalogue=None, lifetime=None):
         from .installed_catalogue import installed_context
@@ -192,6 +224,7 @@ class Runner:
         self._goal_tick_at = 0.0
         self._goal_error = None
         self._handed_over = None        # context size of the session a hand-off just ended, for the owner's one line
+        self._decisions_sig = None      # decisions.jsonl as last read for the goal (size, mtime, inode)
         self.handoff_state = "none"
         self.handoff_times = []
         self.handoff_count = 0
@@ -689,15 +722,19 @@ class Runner:
         if engine is None or self.stopping():
             return
         try:
-            self._goal_proposals(engine)
+            changed = self._goal_proposals(engine)
             triggers, self._goal_triggers = self._goal_triggers, []
             now = self.clock()
+            ran = False
             if triggers:
                 self._goal_tick_at = now + GOAL_TICK_SECONDS
-                engine.iterate(triggers[-1])
+                engine.iterate(self._goal_trigger(triggers))
+                ran = True
             elif now >= self._goal_tick_at:
                 self._goal_tick_at = now + GOAL_TICK_SECONDS
                 engine.tick()
+                ran = True
+            self._goal_decisions(engine, force=bool(changed) or ran)
             self._goal_error = None
         except Exception as e:      # noqa: BLE001 - the goal loop must never take the orchestrator down with it
             if self._goal_error != type(e).__name__:
@@ -705,32 +742,43 @@ class Runner:
                 self.alert("goal_error", "The goal loop hit a problem (%s) and will try again." % type(e).__name__,
                            error=str(e)[:300])
 
+    @staticmethod
+    def _goal_trigger(triggers):
+        """One iteration per batch of events; a trigger that has the session split a fresh step wins (S36E-10)."""
+        return next((t for t in triggers if t in ("goal_approved", "session_start")), triggers[-1])
+
     def _goal_proposals(self, engine):
         """Apply the orchestrator's open proposals through the engine, under the records-folder lock the core takes to
-        append them. The engine decides (unit applies; goal changes become owner questions; refusals are counted);
-        the row only records the outcome."""
+        append them. The engine decides (unit applies; goal changes become owner questions; refusals are counted) and
+        stores the outcome under the proposal id in the same commit, so a row the runner could not close is decided
+        again with that same outcome and nothing is applied twice (S36E-6); the row only records the outcome."""
         path = self.core.dir / "goal" / "proposals.jsonl"
         if path.parent.is_symlink() or path.is_symlink():
-            return
+            return 0
         try:
             if not path.stat().st_size:
-                return
+                return 0
         except OSError:
-            return
+            return 0
         fd = os.open(self.core.dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             try:
                 parsed = [json.loads(line) for line in path.read_text().splitlines()]
             except ValueError:
-                return                          # a damaged record is left for the core to refuse; nothing is applied
+                return 0                        # a damaged record is left for the core to refuse; nothing is applied
             rows, changed = [], 0
             for row in parsed:
                 if (isinstance(row, dict) and row.get("state") == "open" and changed < GOAL_PROPOSALS_PER_PASS
-                        and isinstance(row.get("body"), dict) and isinstance(row.get("kind"), str)):
-                    out = engine.propose({**row["body"], "kind": row["kind"]})
+                        and isinstance(row.get("body"), dict) and isinstance(row.get("kind"), str)
+                        and valid_id(row.get("id"))):
+                    out = engine.propose({**row["body"], "kind": row["kind"]}, proposal_id=row["id"])
                     state = "refused" if out["state"] == "refused" else "applied"
-                    row = {**row, "state": state, **{k: out[k] for k in ("reason", "id") if k in out}}
+                    row = {**row, "state": state}
+                    if "reason" in out:
+                        row["reason"] = out["reason"]
+                    if "id" in out:             # the unit or question it made; the row keeps its own id
+                        row["result_id"] = out["id"]
                     if out["state"] == "owner_question":
                         row["outcome"] = "owner_question"
                     changed += 1
@@ -738,8 +786,109 @@ class Runner:
             if changed:
                 orch_records.atomic_write(path, "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows),
                                           durable=True)
+            return changed
         finally:
             os.close(fd)
+
+    def _goal_decisions(self, engine, force=False):
+        """Owner questions live in the core's decisions.jsonl (design section 2): open goal questions are added there
+        once, under their id, marked as this goal's; an owner answer there to one of them, or to a core question a
+        goal step's owner block names, goes to the engine, which records it and applies an approved goal change in
+        one commit (S36E-5). Read when the file changed, after any goal work, and at the minute tick."""
+        path = self.core.dir / "decisions.jsonl"
+        if path.is_symlink():
+            return
+        try:
+            info = path.stat()
+            sig = (info.st_size, info.st_mtime_ns, info.st_ino)
+        except OSError:
+            sig = None
+        if not force and sig == self._decisions_sig:
+            return
+        data = engine.store.load()
+        goal = data["goal"]
+        if not goal:
+            self._decisions_sig = sig
+            return
+        fd = os.open(self.core.dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)      # the core's records-folder lock (core_api._records_lock)
+            rows = self._decision_rows(path)
+            known = {r["id"] for r in rows}
+            new = [q for q in data["questions"] if q.get("state", "open") == "open" and q["id"] not in known]
+            for q in new:
+                row = {"id": q["id"], "text": str(q.get("text", ""))[:500], "why": str(q.get("why", ""))[:500],
+                       "ts": q.get("ts"), "source": "goal", "goal_id": goal["id"], "kind": q.get("kind")}
+                if q.get("options"):
+                    row["options"] = [str(o)[:200] for o in q["options"][:10]]
+                self._append_decision(path, row)
+            if new:
+                info = path.stat()
+                sig = (info.st_size, info.st_mtime_ns, info.st_ino)
+        finally:
+            os.close(fd)
+        self._decisions_sig = sig
+        mine = {r["id"] for r in rows if r.get("source") == "goal" and r.get("goal_id") == goal["id"]}
+        owner_refs = {b["ref"] for s in data["steps"] for b in s["blocks"] if b.get("kind") == "owner"}
+        decided = {d["id"] for d in data["decisions"]}
+        open_ids = {q["id"] for q in data["questions"] if q.get("state", "open") == "open"}
+        for row in rows:
+            qid = row["id"]
+            if "answer" not in row or qid in decided:
+                continue
+            if not ((qid in mine and qid in open_ids) or (qid in owner_refs and qid not in mine)):
+                continue
+            if str(row.get("answered_by", "")).split(":", 1)[0] != "owner":
+                continue                        # decision.answer is owner-only; anything else is not an answer
+            engine.answer(qid, str(row["answer"])[:200], by="owner")
+            decided.add(qid)
+            self.goal_event("decision_answered")
+
+    @staticmethod
+    def _decision_rows(path):
+        """The rows of decisions.jsonl merged by id (as the core reads them), reading at most the newest
+        GOAL_DECISIONS_READ_MAX bytes; damaged lines are skipped."""
+        try:
+            with open(path, "rb") as stream:
+                size = os.fstat(stream.fileno()).st_size
+                if size > GOAL_DECISIONS_READ_MAX:
+                    stream.seek(size - GOAL_DECISIONS_READ_MAX)
+                    stream.readline()
+                raw = stream.read(GOAL_DECISIONS_READ_MAX)
+        except OSError:
+            return []
+        merged = {}
+        for line in raw.decode("utf-8", errors="replace").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and isinstance(row.get("id"), str):
+                merged.setdefault(row["id"], {}).update(row)
+        return list(merged.values())
+
+    @staticmethod
+    def _append_decision(path, row):
+        """One whole line in one O_APPEND write under the file's own flock (the core's append protocol)."""
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            os.write(fd, (json.dumps(row, separators=(",", ":")) + "\n").encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def _goal_command(self, c):
+        """A goal.* command from the core: carried out and acknowledged through the engine, the only writer of the
+        goal records, once per command id (S36E-4). The core checked the scope; the engine checks owner-only ones."""
+        if self.goal is None:
+            return "refused", "No goal loop runs here, so the goal command was not carried out.", None
+        params = c.get("params") if isinstance(c.get("params"), dict) else {}
+        scope = str(c.get("caller") or "").split(":", 1)[0][:20]
+        state, reason = self.goal.command(c["command_id"], c.get("action"), params, by=scope or "unknown")
+        if state == "done":
+            self.goal_event(GOAL_COMMAND_EVENTS.get(c.get("action"), "goal_command"))
+        return state, reason, None
 
     # ---- control -----------------------------------------------------------------------------
     def request_stop(self, reason="stop"):
@@ -988,6 +1137,8 @@ class Runner:
             if unit:            # a unit-addressed message reaches the orchestrator with its unit named (owner F11)
                 t = "[to unit %s] %s" % (unit, t)
             return "done", ("Queued; it is sent when you resume." if self.paused() else "Accepted; it goes to the orchestrator as soon as it can take it."), t
+        if isinstance(a, str) and a.startswith("goal."):
+            return self._goal_command(c)
         return "refused", "CoCoLo does not know the action %r." % str(a)[:40], None
 
     def over_daily_cap(self):
