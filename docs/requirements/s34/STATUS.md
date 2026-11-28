@@ -1,3 +1,14 @@
+# S34 round 2 (Codex review, 5 MEDs and the per-project LOW) - done, see R2-red.txt
+
+Records directory pinned (O_DIRECTORY|O_NOFOLLOW, owner, no group/other write) and records read via dir_fd (S34-9); strict version
+(int 1, not true or 1.0) and required `ended_ms`; clipping, exact-10-minute, malformed-row and 2048-byte-row tests that fail under the
+mutations; check name per project. Assertion changes: [assertions.md](assertions.md). 41 tests green; the seven registered modules
+ran in 10.4 s with empty metadata, requirement and budget failures (only the pre-existing test_runtime_release digest fails).
+Follow-up named for a later step ("S34b records writers and wiring"): launch writer with completion semantics, priority.json updates
+when a step merges, and the collector registering one check per project.
+
+---
+
 # S34 HM-S6 priority drift - built, committed on feat/s34-priority-drift
 
 Base a74238da (S32 runner, 0.8.77). Requirements: [../s34.md](../s34.md), IDs S34-1..S34-8 (tests/requirements/s34.json).

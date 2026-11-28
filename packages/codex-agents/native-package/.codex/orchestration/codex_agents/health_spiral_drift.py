@@ -60,11 +60,32 @@ def _is_ms(value) -> bool:
     return type(value) is int and 0 <= value <= MAX_MS
 
 
-def _read_bounded(path, limit: int, *, tail: bool):
-    """(bytes, cut): at most `limit` bytes of a regular file opened without following a symlink; `tail` keeps the end.
-    A missing file is None."""
+def open_records_dir(path):
+    """A descriptor for the records directory itself: opened without following a symlink as its last component, and
+    owned by this user and not writable by anyone else. None when it does not exist. Records are then opened relative to
+    this descriptor, so a directory swapped for a symlink (or another project's folder) after this point is not read."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0))
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0))
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise InputInvalid from None
+    try:
+        info = os.fstat(fd)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise InputInvalid
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _read_bounded(dir_fd: int, name: str, limit: int, *, tail: bool):
+    """(bytes, cut): at most `limit` bytes of a regular file in the pinned directory, opened without following a
+    symlink; `tail` keeps the end. A missing file is None."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_CLOEXEC', 0),
+                     dir_fd=dir_fd)
     except FileNotFoundError:
         return None
     except OSError:
@@ -100,7 +121,7 @@ def _launch_row(line: bytes):
         row = json.loads(line)
     except (ValueError, RecursionError):
         return None
-    if type(row) is not dict or row.get('v') != 1:
+    if type(row) is not dict or type(row.get('v')) is not int or row['v'] != 1 or 'ended_ms' not in row:
         return None
     launch_id, step, started, ended = row.get('launch_id'), row.get('step_id'), row.get('started_ms'), row.get('ended_ms')
     if type(launch_id) is not str or not LAUNCH_ID.fullmatch(launch_id):
@@ -112,10 +133,24 @@ def _launch_row(line: bytes):
     return {'launch_id': launch_id, 'step_id': step or None, 'started_ms': started, 'ended_ms': ended}
 
 
-def read_launches(path, now_ms: int | None = None) -> list[dict]:
+def _in_directory(path, dir_fd, reader):
+    """Run reader(dir_fd, name) with the records directory pinned: the given descriptor, or the path's parent."""
+    if dir_fd is not None:
+        return reader(dir_fd, Path(path).name)
+    parent = open_records_dir(Path(path).parent)
+    if parent is None:
+        return reader(None, None)
+    try:
+        return reader(parent, Path(path).name)
+    finally:
+        os.close(parent)
+
+
+def read_launches(path, now_ms: int | None = None, *, dir_fd: int | None = None) -> list[dict]:
     """The valid launch rows in file order, from the newest bytes of the history. Missing file: []. Raises
     InputInvalid for a symlink, a non-regular file or an unreadable one. `now_ms` is accepted for symmetry."""
-    got = _read_bounded(path, MAX_HISTORY_BYTES, tail=True)
+    got = _in_directory(path, dir_fd, lambda fd, name: None if fd is None else
+                        _read_bounded(fd, name, MAX_HISTORY_BYTES, tail=True))
     if got is None:
         return []
     data, cut = got
@@ -134,9 +169,10 @@ def read_launches(path, now_ms: int | None = None) -> list[dict]:
     return rows
 
 
-def read_priority(path):
+def read_priority(path, *, dir_fd: int | None = None):
     """The step list [(id, merged), ...] in priority order, or None when there is no record. Raises InputInvalid."""
-    got = _read_bounded(path, MAX_PRIORITY_BYTES, tail=False)
+    got = _in_directory(path, dir_fd, lambda fd, name: None if fd is None else
+                        _read_bounded(fd, name, MAX_PRIORITY_BYTES, tail=False))
     if got is None:
         return None
     data, over = got
@@ -147,7 +183,7 @@ def read_priority(path):
     except (ValueError, RecursionError):
         raise InputInvalid from None
     steps = record.get('steps') if type(record) is dict else None
-    if type(record) is not dict or record.get('v') != 1 or type(steps) is not list or len(steps) > MAX_STEPS:
+    if type(record) is not dict or type(record.get('v')) is not int or record['v'] != 1 or type(steps) is not list or len(steps) > MAX_STEPS:
         raise InputInvalid
     result, seen = [], set()
     for item in steps:
@@ -179,7 +215,8 @@ def agent_time(rows, now_ms: int, window_ms: int):
 
 
 class PriorityDriftCheck(Check):
-    name = CHECK_NAME
+    """One per project: the name carries the project's id (priority_drift_<32 hex>) so a monitor can hold one for
+    each project; with no project it is plain `priority_drift` (machine scope)."""
 
     def __init__(self, records_dir, project_id: str | None = None, *, window_ms: int = DEFAULT_WINDOW_MS,
                  share_limit: float = DEFAULT_SHARE_LIMIT, min_total_ms: int = DEFAULT_MIN_TOTAL_MS) -> None:
@@ -188,6 +225,7 @@ class PriorityDriftCheck(Check):
         if not (type(window_ms) is int and window_ms > 0 and 0 <= share_limit < 1 and type(min_total_ms) is int
                 and min_total_ms >= 0):
             raise ValueError('drift limits')
+        self.name = CHECK_NAME if project_id is None else CHECK_NAME + '_' + project_id[len('prj_'):]
         self.dir = Path(records_dir)
         self.project_id = project_id
         self.window_ms, self.share_limit, self.min_total_ms = window_ms, share_limit, min_total_ms
@@ -198,18 +236,27 @@ class PriorityDriftCheck(Check):
 
     def run(self, context: CheckContext) -> Sequence[Finding]:
         found: list[Finding] = []
+        rows, steps = [], None
         try:
-            rows = read_launches(self.dir / LAUNCHES_FILE)
+            dir_fd = open_records_dir(self.dir)
         except InputInvalid:
-            rows = []
-            found.append(self._finding('launches', 'drift_input_invalid',
-                                       'The launch history could not be read safely, so priority drift is not checked.'))
-        try:
-            steps = read_priority(self.dir / PRIORITY_FILE)
-        except InputInvalid:
-            steps = None
-            found.append(self._finding('priority', 'drift_input_invalid',
-                                       'The priority record could not be read safely, so priority drift is not checked.'))
+            dir_fd = None
+            found.append(self._finding('records', 'drift_input_invalid',
+                                       'The records folder could not be read safely, so priority drift is not checked.'))
+        if dir_fd is not None:
+            try:
+                try:
+                    rows = read_launches(self.dir / LAUNCHES_FILE, dir_fd=dir_fd)
+                except InputInvalid:
+                    found.append(self._finding('launches', 'drift_input_invalid',
+                                               'The launch history could not be read safely, so priority drift is not checked.'))
+                try:
+                    steps = read_priority(self.dir / PRIORITY_FILE, dir_fd=dir_fd)
+                except InputInvalid:
+                    found.append(self._finding('priority', 'drift_input_invalid',
+                                               'The priority record could not be read safely, so priority drift is not checked.'))
+            finally:
+                os.close(dir_fd)
         timed = agent_time(rows, context.now_ms, self.window_ms)
         hours = self.window_ms / 3_600_000
         window = f'{hours:g} h'

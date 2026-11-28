@@ -1114,7 +1114,7 @@
   "health_spiral_drift.py::_launch_row": {
    "checks": 1,
    "ends": "Bytes of one launch row (2048). The history is read only from its newest 1 MiB and 5000 rows, so old rows leave the reading by themselves and a row over the size is skipped, never parsed or counted; nothing is stored.",
-   "test": "test_a_huge_history_is_cut_by_rows_and_bytes_and_stays_fast",
+   "test": "test_a_valid_row_over_the_row_cap_is_refused_and_one_at_the_cap_is_read",
    "kind": "bytes"
   },
   "health_spiral_drift.py::read_priority": {
