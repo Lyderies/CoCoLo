@@ -126,3 +126,27 @@ test_orch_16_goal, test_s36b_goal_records, test_collector_exit. Timings: /privat
   pending decision-669 allow-list edit ({worktree, status, log, diff}); test_orch_16_goal GL13 failed once under that
   load (goal loop FileNotFoundError, a store race between the test thread's iterate and the runner thread), green
   alone twice and in a 15-module loaded rerun: load-flake list. Requirements twice identical; ruff clean.
+
+## Round 3 (decision 674; Codex confirm reviews/040-p6-integration/RESULT-confirm.md NOT-READY)
+
+- HIGH: a filter name with raw byte 0xff was missed by the locale-sensitive `--get-regexp` and ran through
+  info/attributes. Fix (fail closed), runner_proc: before status/diff/log, git_plumbing `run_git(... "config", "--list",
+  "-z")` reads the whole configuration as raw bytes (includes, includeIf and the worktree configuration followed by git
+  itself); keys are parsed as bytes, never decoded with replacement. Every filter.*/diff.*/merge.* driver whose name is
+  printable ASCII without "=" gets exact overrides; if any such name is outside that set, or the read fails,
+  `UnsafeRepository` is raised and status/diff/log do not run: CoreRecords.sync_changes writes
+  `{"worktrees": "unknown", "reason": "CoCoLo cannot show changes for this repository safely"}`, empties diffs.jsonl,
+  and core_api changes.list passes that plain line on as `reason` (only a plain single line). rev-parse and worktree
+  list read no drivers and run as before. The runner git environment is built from git_plumbing's GIT_ENVIRONMENT,
+  never inherited, and explicitly carries no GIT_CONFIG_COUNT/KEY_*/VALUE_*/GIT_CONFIG_PARAMETERS.
+- Red first on 660eaeb0: tests.test_s32_runner_git `test_a_filter_name_with_a_non_ascii_byte_fails_closed_with_a_plain_reason`
+  (the old code ran the 0xff filter: ['nonascii']) and `test_a_filter_name_with_an_equals_sign_fails_closed_with_a_plain_reason`
+  (nothing ran, but no plain reason); tests.test_core_api_terminal
+  `test_decision_674_a_repository_the_runner_would_not_read_shows_its_plain_reason` (no reason passed on). Green
+  after. `test_a_filter_defined_in_an_included_file_never_runs` and
+  `test_inherited_git_config_environment_settings_never_reach_a_runner_git_call` were already green on 660eaeb0
+  (includes were followed; the environment was never inherited); kept as guards. Earlier tests unchanged and green
+  (test_s32_runner_git 10/10). No existing assertion changed.
+- Runs: test_s32_runner_git, test_git_plumbing, the S32 runner modules, core_api terminal/round4-6/reads,
+  hardened_git, orch_16_goal, s36e_goal_runner, root metadata (20 units, 352 tests, 52 s): only test_git_plumbing
+  fails, on the pending decision-669 allow-list edit alone. Requirements twice identical; ruff clean.

@@ -167,5 +167,61 @@ class RunnerGitHardeningTests(unittest.TestCase):
         self.read_everything()
         self.assertEqual([], self.ran())
 
+    # Decision 674: driver names are read as raw bytes and fail closed; a repository whose drivers cannot all be
+    # switched off exactly shows a plain reason instead of its changes, and nothing runs.
+    UNSAFE = 'CoCoLo cannot show changes for this repository safely'
+
+    def raw_config(self, key, value):
+        with open(self.project / '.git' / 'config', 'ab') as stream:
+            section, name, variable = key
+            stream.write(b'[%s "%s"]\n\t%s = %s\n' % (section, name, variable, value))
+
+    def refused(self):
+        records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
+        self.assertTrue(records.sync_changes(self.project))
+        self.assertEqual({'worktrees': 'unknown', 'reason': self.UNSAFE},
+                         json.loads((records.dir / 'changes.json').read_text()))
+        self.assertEqual('', (records.dir / 'diffs.jsonl').read_text())
+        return records
+
+    @requirements('S32-GIT-HARDENED')
+    def test_a_filter_name_with_a_non_ascii_byte_fails_closed_with_a_plain_reason(self):
+        (self.project / '.git' / 'info').mkdir(exist_ok=True)
+        (self.project / '.git' / 'info' / 'attributes').write_bytes(b'*.txt filter=bad\xffname\n')
+        self.raw_config((b'filter', b'bad\xffname', b'clean'), self.hostile('nonascii').encode())
+        self.refused()
+        self.assertEqual([], self.ran())
+
+    @requirements('S32-GIT-HARDENED')
+    def test_a_filter_name_with_an_equals_sign_fails_closed_with_a_plain_reason(self):
+        (self.project / '.git' / 'info').mkdir(exist_ok=True)
+        (self.project / '.git' / 'info' / 'attributes').write_text('*.txt filter=a=b\n')
+        self.raw_config((b'filter', b'a=b', b'clean'), self.hostile('equals').encode())
+        self.refused()
+        self.assertEqual([], self.ran())
+
+    @requirements('S32-GIT-HARDENED')
+    def test_a_filter_defined_in_an_included_file_never_runs(self):
+        (self.project / '.git' / 'info').mkdir(exist_ok=True)
+        (self.project / '.git' / 'info' / 'attributes').write_text('*.txt filter=included\n')
+        extra = self.base / 'extra.cfg'
+        extra.write_text('[filter "included"]\n\tclean = %s\n\trequired = true\n' % self.hostile('included'))
+        self.plain('config', 'include.path', str(extra))
+        self.read_everything()
+        self.assertEqual([], self.ran())
+
+    @requirements('S32-GIT-HARDENED')
+    def test_inherited_git_config_environment_settings_never_reach_a_runner_git_call(self):
+        from unittest import mock
+        (self.project / '.git' / 'info').mkdir(exist_ok=True)
+        (self.project / '.git' / 'info' / 'attributes').write_text('*.txt filter=inherited\n')
+        inherited = {'GIT_CONFIG_COUNT': '2', 'GIT_CONFIG_KEY_0': 'filter.inherited.clean',
+                     'GIT_CONFIG_VALUE_0': self.hostile('inherited'), 'GIT_CONFIG_KEY_1': 'filter.inherited.required',
+                     'GIT_CONFIG_VALUE_1': 'true',
+                     'GIT_CONFIG_PARAMETERS': "'filter.inherited.smudge'='%s'" % self.hostile('parameters')}
+        with mock.patch.dict(os.environ, inherited):
+            self.read_everything()
+        self.assertEqual([], self.ran())
+
 if __name__ == '__main__':
     unittest.main()

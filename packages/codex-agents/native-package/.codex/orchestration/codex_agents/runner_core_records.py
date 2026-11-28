@@ -145,8 +145,18 @@ class CoreRecords:
         return files[:MAX_FILES]
 
     def sync_changes(self, project):
-        """changes.json and diffs.jsonl from git; nothing is written when git gives no answer (the core says unknown)."""
-        project = Path(project)
+        """changes.json and diffs.jsonl from git; nothing is written when git gives no answer (the core says unknown).
+
+        Decision 674: a repository whose drivers cannot all be switched off (orch_proc.UnsafeRepository) gets no
+        status, diff or log at all; the change view says so in a plain line and keeps no earlier diff."""
+        try:
+            return self._sync_changes(Path(project))
+        except orch_proc.UnsafeRepository:
+            atomic_write(self.dir / "changes.json", {"worktrees": "unknown", "reason": orch_proc.UNSAFE_REASON})
+            atomic_write(self.dir / "diffs.jsonl", "")
+            return True
+
+    def _sync_changes(self, project):
         if self._git(project, "rev-parse", "--git-dir") is None:
             return False
         wts, primary = [], None
