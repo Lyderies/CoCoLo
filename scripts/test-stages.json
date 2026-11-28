@@ -531,5 +531,9 @@
  "codex:tests.test_s20_image": "integration",
  "codex:tests.test_s20_logins": "integration",
  "root:test_s20_test_safety": "unit",
- "codex:tests.test_s20_security": "integration"
+ "codex:tests.test_s20_security": "integration",
+ "codex:tests.test_gate_server": "integration",
+ "codex:tests.test_claude_gate_transport": "integration",
+ "codex:tests.test_codex_gate_transport": "integration",
+ "codex:tests.test_gate_socket": "integration"
 }

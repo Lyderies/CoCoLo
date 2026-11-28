@@ -101,6 +101,21 @@ class GatePolicyError(ValueError):
 
 
 @dataclass(frozen=True)
+class InterimChoices:
+    """512-interim; choices 9/10/12 remain OPEN pending owner question 512."""
+
+    shell_policy: str = 'claude-no-shell-codex-gated'
+    unexpected_policy: str = 'ask-600-refuse'
+    record_policy: str = 'effects-only'
+
+    def __post_init__(self):
+        if (self.shell_policy != 'claude-no-shell-codex-gated'
+                or self.unexpected_policy != 'ask-600-refuse'
+                or self.record_policy != 'effects-only'):
+            raise GatePolicyError('unreviewed S18 interim choice')
+
+
+@dataclass(frozen=True)
 class Decision:
     outcome: str
     rule: str
@@ -2297,3 +2312,56 @@ def record_row(*, run_id: str, request: object, decision: Decision, policy: Gate
         "requested_at": requested_at,
         "decided_at": decided_at,
     }
+
+
+def decide_for_adapter(policy, request, *, provider, choices=None):
+    """Adapter-specific rules only; transports/recording live outside this module."""
+    choices = InterimChoices() if choices is None else choices
+    if not isinstance(choices, InterimChoices) or provider not in {'claude', 'codex'}:
+        return Decision(REFUSE, 'adapter_unknown', 'The adapter has no reviewed gate.', True)
+    if (provider == 'claude' and isinstance(request, Mapping)
+            and request.get('tool_name') in _COMMAND_TOOLS):
+        return Decision(REFUSE, 'claude_no_shell', 'Claude has no shell (choice 9, 512-interim).', True)
+    return decide(policy, request)
+
+
+def is_read_command(command, *, cwd, workspace=WORKSPACE):
+    """Conservative observation classifier, never an authorization for writes.
+
+    Only literal argv with a tiny option-free read grammar. Unknown commands,
+    redirections, shell syntax, options and protected/outside paths fail closed.
+    Broader Codex allowlist commands require review rather than guessed semantics.
+    """
+    if (not isinstance(command, str) or not command or len(command.encode()) > MAX_COMMAND_BYTES
+            or any(c in command for c in ';|&><$`\\\n\r\0')):
+        return False
+    try:
+        words = shlex.split(command)
+        if not words or any(word.startswith('-') for word in words[1:]):
+            return False
+        if words[0] == 'git':
+            if words[1:] not in (['status'], ['diff'], ['log']):
+                return False
+            paths = []
+        elif words[0] in {'cat', 'ls', 'pwd'}:
+            if words[0] == 'pwd' and len(words) != 1:
+                return False
+            if words[0] == 'cat' and len(words) < 2:
+                return False
+            paths = words[1:]
+        elif words[0] in {'rg', 'grep'} and len(words) >= 3:
+            paths = words[2:]
+        else:
+            return False
+        # Reuse the deny-class and workspace parser without granting any command.
+        checker = _Checker(build_policy({'write_paths': [], 'conditional_paths': [], 'commands': []}, None,
+                                        workspace=workspace), ())
+        checker.cwd = checker.resolve(cwd)
+        for path in paths:
+            resolved = checker.read_path(path)
+            # Read tools may inspect protected metadata; self-approved commands may not.
+            if any(unicodedata.normalize('NFKC', part).casefold() in {'.git', '.claude', '.codex', '.mcp.json'} for part in resolved):
+                return False
+        return True
+    except (ValueError, TypeError, _Refused):
+        return False

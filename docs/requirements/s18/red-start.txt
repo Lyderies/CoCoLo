@@ -1,0 +1,14 @@
+............F
+======================================================================
+FAIL: test_untrusted_executable_and_start_failure_close_gate_before_effect (tests.test_codex_gate_transport.CodexGateTests.test_untrusted_executable_and_start_failure_close_gate_before_effect)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_codex_gate_transport.py", line 294, in test_untrusted_executable_and_start_failure_close_gate_before_effect
+    self.assertTrue(gate.closed)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.087s
+
+FAILED (failures=1)

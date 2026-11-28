@@ -5432,6 +5432,142 @@
   "source": "tests/requirements/s15.json#S15-RS8-SETTLEMENT",
   "statement": "RS-8 / B0-6: lease, reservation, open-binding and result-custody settlement rows recover across pre-settlement stops, cuts before and after release, and lost post-commit replies, with stable replay and baseline live capacity."
  },
+ "S18-1": {
+  "checks": [
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_adapter_interface_requires_bound_gate_and_consumes_once",
+   "codex:tests.test_gate_server.GateServerTests.test_capacity_private_journal_and_lifetime",
+   "codex:tests.test_gate_server.GateServerTests.test_journal_fsync_failure_and_silent_recorder_never_publish",
+   "codex:tests.test_gate_server.GateServerTests.test_missing_record_failure_forgery_and_expiry",
+   "codex:tests.test_gate_server.GateServerTests.test_record_before_allow_single_use_and_attempt_binding",
+   "codex:tests.test_gate_server.GateServerTests.test_registered_gate_checks_attempt_and_never_trusts_json_allow"
+  ],
+  "source": "tests/requirements/s18.json#S18-1",
+  "statement": "One durable decision per effect, bound to provider/run/attempt/id/request digest and policy, before any allow is returned. Missing record, forged, altered, stale and replayed decisions never authorize."
+ },
+ "S18-10": {
+  "checks": [
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_file_content_binding_and_forbidden_amendments_on_wire",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_matrix_command_edit_refuse_escalate_mcp_network_and_wire",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval"
+  ],
+  "source": "tests/requirements/s18.json#S18-10",
+  "statement": "On-wire replies contain only plain accept/decline (MCP decline). Never send acceptForSession, execpolicy amendments or caller-provided configuration."
+ },
+ "S18-11": {
+  "checks": [
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_autoapproved_read_record_and_unapproved_write_completion",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_failed_selfapproved_read_is_still_recorded",
+   "codex:tests.test_gate_policy.S18InterimPolicyTests.test_autoapproved_read_recognizer_is_narrow"
+  ],
+  "source": "tests/requirements/s18.json#S18-11",
+  "statement": "Codex self-approved commands can only complete without approval if proven read-only by a narrow grammar and the policy. Record them as reads, never as pre-effect decisions. Unapproved writes fail the session."
+ },
+ "S18-12": {
+  "checks": [
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_synchronous_hook_config_no_shell_and_writes_disabled",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_item_message_and_byte_caps_and_duplicate_requests",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval",
+   "codex:tests.test_gate_server.GateServerTests.test_capacity_private_journal_and_lifetime",
+   "codex:tests.test_gate_server.GateServerTests.test_journal_fsync_failure_and_silent_recorder_never_publish",
+   "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority",
+   "codex:tests.test_gate_socket.GateSocketTests.test_disconnected_and_silent_hook_close_gate"
+  ],
+  "source": "tests/requirements/s18.json#S18-12",
+  "statement": "Frames, lifetime bytes, effects/observations, pending items, ids, journal bytes, calls, run lifetime and callback workers are capped; errors close authority. New runtime modules are packaged."
+ },
+ "S18-2": {
+  "checks": [
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_matrix_permitted_refused_escalated_command_edit_mcp_network",
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal",
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_workspace_reads_not_recorded_and_hook_client_failure_blocks",
+   "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket",
+   "codex:tests.test_gate_socket.GateSocketTests.test_live_unix_hook_allow_refuse_and_server_disappearance"
+  ],
+  "source": "tests/requirements/s18.json#S18-2",
+  "statement": "Permitted edit runs only after its recorded allow; refused, escalated, missing or malformed replies have no effect. Command, edit, MCP and network bypass attempts are checked."
+ },
+ "S18-3": {
+  "checks": [
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_autoapproved_read_record_and_unapproved_write_completion",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_file_content_binding_and_forbidden_amendments_on_wire",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_matrix_command_edit_refuse_escalate_mcp_network_and_wire"
+  ],
+  "source": "tests/requirements/s18.json#S18-3",
+  "statement": "Same matrix through actual JSON-RPC request/reply transport; commands and file changes require a matching started item; MCP elicitation and network attempts refuse."
+ },
+ "S18-4": {
+  "checks": [
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_hook_entrypoint_isolated_help_and_malformed_input_block",
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_silent_approver_and_missing_gate_reply_kill_and_reap",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_untrusted_executable_and_start_failure_close_gate_before_effect",
+   "codex:tests.test_gate_server.GateServerTests.test_missing_record_failure_forgery_and_expiry",
+   "codex:tests.test_gate_server.GateServerTests.test_owner_exact_question_600_seconds_and_explicit_answer",
+   "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority",
+   "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket",
+   "codex:tests.test_gate_socket.GateSocketTests.test_disconnected_and_silent_hook_close_gate",
+   "codex:tests.test_gate_socket.GateSocketTests.test_live_unix_hook_allow_refuse_and_server_disappearance"
+  ],
+  "source": "tests/requirements/s18.json#S18-4",
+  "statement": "Failed/disconnected/timed-out hook, gate, recorder or approver cannot allow; an actual silent approver is bounded and the owned app-server is killed. No detached endpoint can be attached."
+ },
+ "S18-5": {
+  "checks": [
+   "codex:tests.test_gate_policy.S18InterimPolicyTests.test_interim_choices_have_one_closed_config_point_each"
+  ],
+  "source": "tests/requirements/s18.json#S18-5",
+  "statement": "Interim choices 9/10/12 have one explicit configuration point each; policy stays pure. Unknown choice values refuse construction."
+ },
+ "S18-6": {
+  "checks": [
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_hook_entrypoint_isolated_help_and_malformed_input_block",
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_matrix_permitted_refused_escalated_command_edit_mcp_network",
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_synchronous_hook_config_no_shell_and_writes_disabled",
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_workspace_reads_not_recorded_and_hook_client_failure_blocks",
+   "codex:tests.test_gate_policy.S18InterimPolicyTests.test_interim_choices_have_one_closed_config_point_each",
+   "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket",
+   "codex:tests.test_gate_socket.GateSocketTests.test_live_unix_hook_allow_refuse_and_server_disappearance"
+  ],
+  "source": "tests/requirements/s18.json#S18-6",
+  "statement": "Claude launch tool list contains no shell, web, MCP, spawning or alternate execution tools; synchronous PreToolUse hook covers every tool. Hook failure exits blocking and cannot fall through to allow."
+ },
+ "S18-7": {
+  "checks": [
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_closed_startup_metadata_and_inert_reasoning_are_validated",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_partial_frames_and_eof",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_real_pipe_reader_timeout_on_fake_owned_process",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_untrusted_executable_and_start_failure_close_gate_before_effect"
+  ],
+  "source": "tests/requirements/s18.json#S18-7",
+  "statement": "Codex launch is owned `codex app-server` stdio, thread/start approvalPolicy untrusted, network and web search disabled. Start/stop/deadline/TERM/KILL/reap are bounded. Existing codex exec is read-only only; production writes stay disabled."
+ },
+ "S18-8": {
+  "checks": [
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_closed_startup_metadata_and_inert_reasoning_are_validated",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_item_message_and_byte_caps_and_duplicate_requests",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_partial_frames_and_eof",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_real_pipe_reader_timeout_on_fake_owned_process",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval"
+  ],
+  "source": "tests/requirements/s18.json#S18-8",
+  "statement": "Every Codex frame and message has strict bounded JSON and known fields/types, ids and thread/turn/item binding; unknown/malformed requests or notifications stop the session."
+ },
+ "S18-9": {
+  "checks": [
+   "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal",
+   "codex:tests.test_codex_gate_transport.CodexGateTests.test_silent_approver_and_missing_gate_reply_kill_and_reap",
+   "codex:tests.test_gate_server.GateServerTests.test_owner_exact_question_600_seconds_and_explicit_answer",
+   "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority"
+  ],
+  "source": "tests/requirements/s18.json#S18-9",
+  "statement": "Owner ask is bound to the exact effect. Only explicit fresh allow before 600 seconds can permit; refuse, silence, disconnect, late/malformed response refuse."
+ },
  "S19-1": {
   "checks": [
    "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_exactly_the_root_mounted_is_accepted",

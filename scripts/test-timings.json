@@ -3286,5 +3286,9 @@
  "codex:tests.test_s20_image": 0.3,
  "codex:tests.test_s20_logins": 0.3,
  "root:test_s20_test_safety": 0.05,
- "codex:tests.test_s20_security": 0.4
+ "codex:tests.test_s20_security": 0.4,
+ "codex:tests.test_gate_server": 0.15,
+ "codex:tests.test_claude_gate_transport": 0.15,
+ "codex:tests.test_codex_gate_transport": 0.15,
+ "codex:tests.test_gate_socket": 0.2
 }

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import unittest
+from test_framework import requirements
 
 import tests.support  # noqa: F401
 
@@ -1776,6 +1777,33 @@ class R23PythonXValues(TableMixin, unittest.TestCase):
             ("a script's own argument", bash("python3 src/a.py -X FOO=1"), REFUSE, "command_assignment"),
             ("after -m", bash("python3 -m pytest -X FOO=1"), REFUSE, "command_assignment"),
         ], pol=wide())
+
+
+class S18InterimPolicyTests(unittest.TestCase):
+    @requirements('S18-5', 'S18-6')
+    def test_interim_choices_have_one_closed_config_point_each(self):
+        choices = gp.InterimChoices()
+        self.assertEqual(choices.shell_policy, 'claude-no-shell-codex-gated')
+        self.assertEqual(choices.unexpected_policy, 'ask-600-refuse')
+        self.assertEqual(choices.record_policy, 'effects-only')
+        for field in ('shell_policy', 'unexpected_policy', 'record_policy'):
+            with self.assertRaises(gp.GatePolicyError):
+                gp.InterimChoices(**{field: 'unreviewed'})
+        policy = gp.build_policy(GRANT, OWNER)
+        request = {'cwd': '/workspace', 'tool_name': 'Bash', 'tool_input': {'command': 'touch src/a'}}
+        self.assertEqual(gp.decide_for_adapter(policy, request, provider='claude').outcome, 'refuse')
+        self.assertEqual(gp.decide_for_adapter(policy, request, provider='codex').outcome, 'allow')
+        self.assertEqual(gp.decide_for_adapter(policy, request, provider='unknown').outcome, 'refuse')
+
+    @requirements('S18-11')
+    def test_autoapproved_read_recognizer_is_narrow(self):
+        for command in ('cat src/a', 'ls src', 'git status', 'rg pattern src'):
+            with self.subTest(command=command):
+                self.assertTrue(gp.is_read_command(command, cwd='/workspace'))
+        for command in ('cat x > y', 'cat $(touch x)', 'ls; touch x', 'touch x', 'cat --output=x',
+                        'git -c alias.x=touch x', 'cat /etc/passwd', 'cat ../secret'):
+            with self.subTest(command=command):
+                self.assertFalse(gp.is_read_command(command, cwd='/workspace'))
 
 
 if __name__ == "__main__":
