@@ -3540,6 +3540,8 @@ def main() -> int:
                 request_id=args.request_id, expected_sequence=getattr(args, 'expected_sequence', None),
                 goal_tokens_used=getattr(args, 'goal_tokens_used', None),
                 goal_time_used_seconds=getattr(args, 'goal_time_used_seconds', None), status=getattr(args, 'status', None))
+            if report.get('opened_before_update'):
+                report['message'] = 'Closed. It was opened before CoCoLo was updated.'
             _print_command_report(args, report)
             return 0
         elif args.command == 'learning-review':

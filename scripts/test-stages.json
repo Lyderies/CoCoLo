@@ -589,5 +589,7 @@
  "root:test_s33g_setup": "unit",
  "codex:tests.test_s33h_settings": "unit",
  "root:test_s33d_terminal_release": "integration",
- "codex:tests.test_s37bcd": "integration"
+ "codex:tests.test_s37bcd": "integration",
+ "codex:tests.test_s37_r8b_close_after_update": "integration",
+ "codex:tests.test_s37g_native_close_after_update": "integration"
 }

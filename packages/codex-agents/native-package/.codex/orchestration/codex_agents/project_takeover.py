@@ -264,6 +264,31 @@ def predecessor_custody(history, runtime_digest):
             and successor_custody(history._connection, runtime_digest, history._fence.digest, project=True))
 
 
+ADOPTED_ORCHESTRATION_OPERATIONS = frozenset({'orchestration.close', 'orchestration.status', 'orchestration.rollover'})
+
+
+def earlier_runtime_chain(history):
+    """Bounded, newest-first hints; authority always comes from the forward store-local chain."""
+    history._require_owner(read_only=True)
+    rows = history._connection.execute('SELECT predecessor_digest,successor_digest FROM takeover_record '
+                                       'ORDER BY rowid DESC LIMIT 64').fetchall()
+    predecessors = {}
+    for old, new in rows:
+        predecessors.setdefault(new, []).append(old)
+    queue, seen, result = [history._fence.digest], {history._fence.digest}, []
+    for digest in queue:
+        for old in predecessors.get(digest, ()):
+            if old in seen:
+                continue
+            seen.add(old)
+            if predecessor_custody(history, old):
+                result.append(old)
+                if len(result) == 16:
+                    return result
+                queue.append(old)
+    return result
+
+
 def adopted_orchestration_scope(history, scope, handle, host_class):
     """Current enrollment may continue an existing, sealed predecessor scope.
 
