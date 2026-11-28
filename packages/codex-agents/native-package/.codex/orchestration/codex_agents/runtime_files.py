@@ -258,6 +258,7 @@ RUNTIME_FILES = (
     "codex_agents/takeover_process.py",
     "codex_agents/takeover_schema.py",
     "codex_agents/terminal_delivery.py",
+    "codex_agents/test_receipt.py",
     "codex_agents/update_takeover.py",
     "codex_agents/user_settings.py",
     "codex_agents/validation.py",

@@ -3340,6 +3340,35 @@
    "checks": 1,
    "kind": "validation",
    "ends": "S23-5a/5b: the eight-character host-secret threshold selects credential-shaped environment values; it is not admission capacity. Matching uses extraction-local per-file views and counters bounded by the 4 MiB input ceiling, discarded on return."
+  },
+  "test_receipt.py::_command": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "S24: the test command is checked for argument count and byte size per call; nothing is retained."
+  },
+  "test_receipt.py::ensure_receipt": {
+   "checks": 3,
+   "kind": "bytes",
+   "ends": "S24-7: per-run buffers only: the output kept, the output tail and the flag list are truncated to MAX_OUTPUT_BYTES, MAX_TAIL_BYTES and MAX_FLAGS and are released on return; no retained counter. A run with output past the cap still gets its receipt.",
+   "test": "test_lifetime_cap_evicts_oldest_and_new_still_works"
+  },
+  "test_receipt.py::load": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S24-7: a stored receipt is read through one bounded read of at most MAX_RECEIPT_BYTES plus one byte and released on return; an oversized file is refused, never retained.",
+   "test": "test_lifetime_cap_evicts_oldest_and_new_still_works"
+  },
+  "test_receipt.py::parse": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S24-7: stored bytes over MAX_RECEIPT_BYTES are refused as tampered before parsing; nothing is retained.",
+   "test": "test_lifetime_cap_evicts_oldest_and_new_still_works"
+  },
+  "test_receipt.py::save": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "S24-7: a receipt over MAX_RECEIPT_BYTES is not stored; the store itself holds at most MAX_RECEIPTS files and writing one more removes the oldest, so a run past the cap still gets its receipt. Removing receipts also frees capacity.",
+   "test": "test_lifetime_cap_evicts_oldest_and_new_still_works"
   }
  }
 }
