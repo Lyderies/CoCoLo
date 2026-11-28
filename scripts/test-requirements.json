@@ -6225,6 +6225,182 @@
   "source": "tests/requirements/s23.json#S23-8b",
   "statement": "verifier inputs are hashed per path as component arrays; distinct paths never share a digest."
  },
+ "S24-1": {
+  "checks": [
+   "codex:tests.test_test_receipt.OfflineContainerTests.test_container_is_offline_and_read_back",
+   "codex:tests.test_test_receipt.OfflineContainerTests.test_readback_mismatch_issues_no_receipt",
+   "codex:tests.test_test_receipt.OfflineContainerTests.test_unreviewed_image_refuses_before_podman"
+  ],
+  "source": "tests/requirements/s24.json#S24-1",
+  "statement": "W6: the test container is offline (--network=none read back with init and read-only root through the S20 start builder and reviewed pinned image); a mismatch refuses and issues no receipt."
+ },
+ "S24-1a": {
+  "checks": [
+   "codex:tests.test_test_receipt.ImageBindingTests.test_receipt_binds_the_image_actually_run",
+   "codex:tests.test_test_receipt.ImageRunnerTests.test_runner_reads_the_image_back",
+   "codex:tests.test_test_receipt.ImageRunnerTests.test_runner_refuses_other_image_before_podman"
+  ],
+  "source": "tests/requirements/s24.json#S24-1a",
+  "statement": "One image: the run request carries the image; the runner refuses another image before podman and reads the started image back; the receipt binds the image actually run."
+ },
+ "S24-1b": {
+  "checks": [
+   "codex:tests.test_test_receipt.RuntimeSeamTests.test_journal_is_required_and_records_before_create",
+   "codex:tests.test_test_receipt.RuntimeSeamTests.test_runner_uses_only_the_public_runtime_interface",
+   "codex:tests.test_test_receipt.RuntimeSeamTests.test_runtime_interface_methods"
+  ],
+  "source": "tests/requirements/s24.json#S24-1b",
+  "statement": "S28 seam: ContainerTestRunner needs an injected durable journal (no no-op default) recorded before create, and uses only the public ContainerRuntime lifecycle interface."
+ },
+ "S24-1c": {
+  "checks": [
+   "codex:tests.test_test_receipt.OwnershipTests.test_public_methods_only_touch_this_projects_containers"
+  ],
+  "source": "tests/requirements/s24.json#S24-1c",
+  "statement": "The public runtime lifecycle methods serve only this project's (and the given run's) labelled containers; others are refused as not_owned."
+ },
+ "S24-2": {
+  "checks": [
+   "codex:tests.test_test_receipt.CandidateTests.test_candidate_mismatch_refused",
+   "codex:tests.test_test_receipt.CandidateTests.test_candidate_rebuilt_from_base_and_patch"
+  ],
+  "source": "tests/requirements/s24.json#S24-2",
+  "statement": "GA-9: the tested tree is rebuilt from the verified patch and trusted base snapshot and must match every sealed manifest entry; a different base refuses."
+ },
+ "S24-2a": {
+  "checks": [
+   "codex:tests.test_test_receipt.CompleteBaseTests.test_base_path_dropped_without_deletion_refused",
+   "codex:tests.test_test_receipt.CompleteBaseTests.test_verifier_inputs_must_match_envelope"
+  ],
+  "source": "tests/requirements/s24.json#S24-2a",
+  "statement": "The candidate is the complete trusted base (less the envelope-bound verifier inputs) with the patch applied, compared with the manifest both ways; a base path dropped without a deletion refuses."
+ },
+ "S24-2b": {
+  "checks": [
+   "codex:tests.test_test_receipt.FidelityTests.test_case_collisions_refused",
+   "codex:tests.test_test_receipt.StageTests.test_staged_tree_is_reread"
+  ],
+  "source": "tests/requirements/s24.json#S24-2b",
+  "statement": "Case/Unicode-folded path collisions refuse before running; the staged tree is re-read and must equal the candidate exactly; empty directories are not represented and refuse on re-read."
+ },
+ "S24-2c": {
+  "checks": [
+   "codex:tests.test_test_receipt.VerifierDigestTests.test_verifier_input_digest_is_per_component"
+  ],
+  "source": "tests/requirements/s24.json#S24-2c",
+  "statement": "The verifier-input digest hashes each prefix as a JSON array of components in S23 and S24, so a folded U+FF0F cannot collide with a real separator."
+ },
+ "S24-3": {
+  "checks": [
+   "codex:tests.test_test_receipt.VerifyFirstTests.test_nothing_runs_before_envelope_verified"
+  ],
+  "source": "tests/requirements/s24.json#S24-3",
+  "statement": "Nothing runs, is written or is stored before the S23 patch envelope is fully verified; any tampering is refused first."
+ },
+ "S24-4": {
+  "checks": [
+   "codex:tests.test_test_receipt.ReceiptBindingTests.test_receipt_not_valid_for_other_candidate_or_command",
+   "codex:tests.test_test_receipt.ReceiptBindingTests.test_tamper_each_field_refused"
+  ],
+  "source": "tests/requirements/s24.json#S24-4",
+  "statement": "The sealed receipt binds base, manifest, patch, envelope, command, image, offline read-back and exit/result digest; tampering with any field or reuse for another candidate or command refuses."
+ },
+ "S24-4a": {
+  "checks": [
+   "codex:tests.test_test_receipt.ResultCaptureTests.test_result_digest_covers_complete_output"
+  ],
+  "source": "tests/requirements/s24.json#S24-4a",
+  "statement": "The result digest covers the complete captured stdout and stderr (full digests and sizes); only the display excerpt is bounded."
+ },
+ "S24-4b": {
+  "checks": [
+   "codex:tests.test_test_receipt.CaptureRunnerTests.test_runner_capture_failure_refuses",
+   "codex:tests.test_test_receipt.ResultCaptureTests.test_capture_failure_issues_no_receipt",
+   "codex:tests.test_test_receipt.ResultCaptureTests.test_stderr_is_captured_and_counted",
+   "codex:tests.test_test_receipt.ResultCaptureTests.test_unknown_count_is_never_passing"
+  ],
+  "source": "tests/requirements/s24.json#S24-4b",
+  "statement": "Both streams are captured; any capture failure issues no receipt; an unknown test count is flagged and never passing."
+ },
+ "S24-4c": {
+  "checks": [
+   "codex:tests.test_test_receipt.RawCaptureTests.test_capture_bound_is_enforced_while_reading",
+   "codex:tests.test_test_receipt.RawCaptureTests.test_capture_keeps_raw_bytes"
+  ],
+  "source": "tests/requirements/s24.json#S24-4c",
+  "statement": "Container output is captured as raw bytes, bounded while read; past the bound it is refused without reading the rest; a runner without raw capture is refused."
+ },
+ "S24-5": {
+  "checks": [
+   "codex:tests.test_test_receipt.WeakenedTestTests.test_added_tests_are_not_flagged",
+   "codex:tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged"
+  ],
+  "source": "tests/requirements/s24.json#S24-5",
+  "statement": "Weakened tests are flagged: deleted test files, added skips, removed assertions, changed test files, lower per-file or total test counts, no tests run; purely added tests are not flagged."
+ },
+ "S24-5a": {
+  "checks": [
+   "codex:tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged",
+   "codex:tests.test_test_receipt.ControlFileTests.test_helpers_imported_by_tests_are_checked",
+   "codex:tests.test_test_receipt.ControlFileTests.test_plain_added_tests_and_non_test_config_unflagged"
+  ],
+  "source": "tests/requirements/s24.json#S24-5a",
+  "statement": "Added or changed files that control test collection or execution, unknown files under test paths and helpers imported by tests are flagged; plain added tests stay unflagged."
+ },
+ "S24-5b": {
+  "checks": [
+   "codex:tests.test_test_receipt.RecursiveHelperTests.test_helper_walk_is_bounded_and_fails_closed",
+   "codex:tests.test_test_receipt.RecursiveHelperTests.test_helpers_are_followed_recursively"
+  ],
+  "source": "tests/requirements/s24.json#S24-5b",
+  "statement": "Helper imports are followed recursively (bounded depth and file count, cycles handled); hitting a bound flags helper_scan_incomplete."
+ },
+ "S24-6": {
+  "checks": [
+   "codex:tests.test_test_receipt.ChangedBaseTests.test_changed_base_retests",
+   "codex:tests.test_test_receipt.ChangedBaseTests.test_same_inputs_reuse_receipt"
+  ],
+  "source": "tests/requirements/s24.json#S24-6",
+  "statement": "Choice 18 interim: a changed base retests; a receipt is reused only for identical inputs and never across a changed base."
+ },
+ "S24-6a": {
+  "checks": [
+   "codex:tests.test_test_receipt.ChangedBaseTests.test_base_test_count_is_part_of_the_identity"
+  ],
+  "source": "tests/requirements/s24.json#S24-6a",
+  "statement": "base_test_count is part of the receipt cache identity; a receipt without that baseline is not reused."
+ },
+ "S24-7": {
+  "checks": [
+   "codex:tests.test_test_receipt.StoreTests.test_lifetime_cap_evicts_oldest_and_new_still_works",
+   "codex:tests.test_test_receipt.StoreTests.test_store_survives_restart_and_disk_tamper_refused",
+   "codex:tests.test_test_receipt.StoreTests.test_unsafe_store_refused"
+  ],
+  "source": "tests/requirements/s24.json#S24-7",
+  "statement": "Receipts are stored durably (atomic, owner-only, sealed, tamper-refused) under a lifetime cap that evicts the oldest so a run past the cap still works."
+ },
+ "S24-7a": {
+  "checks": [
+   "codex:tests.test_test_receipt.StoreTests.test_concurrent_saves_respect_the_cap",
+   "codex:tests.test_test_receipt.StoreTests.test_receipt_mode_must_be_private"
+  ],
+  "source": "tests/requirements/s24.json#S24-7a",
+  "statement": "Receipt pruning and writing are serialised by a private store lock; a stored receipt that is not mode 0600 is refused."
+ },
+ "S24-8": {
+  "checks": [
+   "codex:tests.test_test_receipt.PolicyTests.test_interim_policy_single_config_point"
+  ],
+  "source": "tests/requirements/s24.json#S24-8",
+  "statement": "Choices 14/18 sit behind one interim POLICY config point (committed tools only, retest on base change); extra mounts or network are refused; containers stay off."
+ },
+ "S24-9": {
+  "checks": [
+   "codex:tests.test_test_receipt.PolicyTests.test_ships_and_import_is_inert"
+  ],
+  "source": "tests/requirements/s24.json#S24-9",
+  "statement": "The module ships in RUNTIME_FILES, is inert at import and never enables container_launch.SETTINGS."
+ },
  "S29a-1": {
   "checks": [
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",

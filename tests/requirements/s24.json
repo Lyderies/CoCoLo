@@ -1,0 +1,115 @@
+{
+ "authority": "docs/requirements/s24.md",
+ "requirements": [
+  {
+   "id": "S24-1",
+   "source": "tests/requirements/s24.json#S24-1",
+   "statement": "W6: the test container is offline (--network=none read back with init and read-only root through the S20 start builder and reviewed pinned image); a mismatch refuses and issues no receipt."
+  },
+  {
+   "id": "S24-1a",
+   "source": "tests/requirements/s24.json#S24-1a",
+   "statement": "One image: the run request carries the image; the runner refuses another image before podman and reads the started image back; the receipt binds the image actually run."
+  },
+  {
+   "id": "S24-1b",
+   "source": "tests/requirements/s24.json#S24-1b",
+   "statement": "S28 seam: ContainerTestRunner needs an injected durable journal (no no-op default) recorded before create, and uses only the public ContainerRuntime lifecycle interface."
+  },
+  {
+   "id": "S24-1c",
+   "source": "tests/requirements/s24.json#S24-1c",
+   "statement": "The public runtime lifecycle methods serve only this project's (and the given run's) labelled containers; others are refused as not_owned."
+  },
+  {
+   "id": "S24-2",
+   "source": "tests/requirements/s24.json#S24-2",
+   "statement": "GA-9: the tested tree is rebuilt from the verified patch and trusted base snapshot and must match every sealed manifest entry; a different base refuses."
+  },
+  {
+   "id": "S24-2a",
+   "source": "tests/requirements/s24.json#S24-2a",
+   "statement": "The candidate is the complete trusted base (less the envelope-bound verifier inputs) with the patch applied, compared with the manifest both ways; a base path dropped without a deletion refuses."
+  },
+  {
+   "id": "S24-2b",
+   "source": "tests/requirements/s24.json#S24-2b",
+   "statement": "Case/Unicode-folded path collisions refuse before running; the staged tree is re-read and must equal the candidate exactly; empty directories are not represented and refuse on re-read."
+  },
+  {
+   "id": "S24-2c",
+   "source": "tests/requirements/s24.json#S24-2c",
+   "statement": "The verifier-input digest hashes each prefix as a JSON array of components in S23 and S24, so a folded U+FF0F cannot collide with a real separator."
+  },
+  {
+   "id": "S24-3",
+   "source": "tests/requirements/s24.json#S24-3",
+   "statement": "Nothing runs, is written or is stored before the S23 patch envelope is fully verified; any tampering is refused first."
+  },
+  {
+   "id": "S24-4",
+   "source": "tests/requirements/s24.json#S24-4",
+   "statement": "The sealed receipt binds base, manifest, patch, envelope, command, image, offline read-back and exit/result digest; tampering with any field or reuse for another candidate or command refuses."
+  },
+  {
+   "id": "S24-4a",
+   "source": "tests/requirements/s24.json#S24-4a",
+   "statement": "The result digest covers the complete captured stdout and stderr (full digests and sizes); only the display excerpt is bounded."
+  },
+  {
+   "id": "S24-4b",
+   "source": "tests/requirements/s24.json#S24-4b",
+   "statement": "Both streams are captured; any capture failure issues no receipt; an unknown test count is flagged and never passing."
+  },
+  {
+   "id": "S24-4c",
+   "source": "tests/requirements/s24.json#S24-4c",
+   "statement": "Container output is captured as raw bytes, bounded while read; past the bound it is refused without reading the rest; a runner without raw capture is refused."
+  },
+  {
+   "id": "S24-5",
+   "source": "tests/requirements/s24.json#S24-5",
+   "statement": "Weakened tests are flagged: deleted test files, added skips, removed assertions, changed test files, lower per-file or total test counts, no tests run; purely added tests are not flagged."
+  },
+  {
+   "id": "S24-5a",
+   "source": "tests/requirements/s24.json#S24-5a",
+   "statement": "Added or changed files that control test collection or execution, unknown files under test paths and helpers imported by tests are flagged; plain added tests stay unflagged."
+  },
+  {
+   "id": "S24-5b",
+   "source": "tests/requirements/s24.json#S24-5b",
+   "statement": "Helper imports are followed recursively (bounded depth and file count, cycles handled); hitting a bound flags helper_scan_incomplete."
+  },
+  {
+   "id": "S24-6",
+   "source": "tests/requirements/s24.json#S24-6",
+   "statement": "Choice 18 interim: a changed base retests; a receipt is reused only for identical inputs and never across a changed base."
+  },
+  {
+   "id": "S24-6a",
+   "source": "tests/requirements/s24.json#S24-6a",
+   "statement": "base_test_count is part of the receipt cache identity; a receipt without that baseline is not reused."
+  },
+  {
+   "id": "S24-7",
+   "source": "tests/requirements/s24.json#S24-7",
+   "statement": "Receipts are stored durably (atomic, owner-only, sealed, tamper-refused) under a lifetime cap that evicts the oldest so a run past the cap still works."
+  },
+  {
+   "id": "S24-7a",
+   "source": "tests/requirements/s24.json#S24-7a",
+   "statement": "Receipt pruning and writing are serialised by a private store lock; a stored receipt that is not mode 0600 is refused."
+  },
+  {
+   "id": "S24-8",
+   "source": "tests/requirements/s24.json#S24-8",
+   "statement": "Choices 14/18 sit behind one interim POLICY config point (committed tools only, retest on base change); extra mounts or network are refused; containers stay off."
+  },
+  {
+   "id": "S24-9",
+   "source": "tests/requirements/s24.json#S24-9",
+   "statement": "The module ships in RUNTIME_FILES, is inert at import and never enables container_launch.SETTINGS."
+  }
+ ]
+}

@@ -409,6 +409,30 @@ class PodmanResult:
     stderr: str
 
 
+@dataclass(frozen=True)
+class PodmanCapture:
+    """S24-4c: a command's raw output bytes, each stream read up to a limit plus one byte (never more);
+    `truncated` when either stream was longer than the limit."""
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+    truncated: bool
+
+
+CAPTURE_CHUNK_BYTES = 65_536
+
+
+def _read_bounded(stream, limit: int) -> bytes:
+    """At most `limit` + 1 bytes, read in chunks, so a longer stream is never held in memory."""
+    data = bytearray()
+    while len(data) <= limit:
+        chunk = stream.read(min(CAPTURE_CHUNK_BYTES, limit + 1 - len(data)))
+        if not chunk:
+            break
+        data.extend(chunk)
+    return bytes(data)
+
+
 class PodmanRunner(Protocol):
     def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult: ...
 
@@ -529,11 +553,13 @@ def _await_status(status_read: int, end: float) -> int | None:
         return None
 
 
-def run_guarded(argv: Sequence[str], timeout: float) -> "PodmanResult":
+def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None
+                ) -> "PodmanResult | PodmanCapture":
     """Run one command to the end under the guard: its result, subprocess.TimeoutExpired once `timeout` passed
     (counted from this call, setting up and starting included), or ProcessCleanupError. When this returns or
     raises, nothing the command started is left running, and the kill and the reap are inside `timeout` plus
-    at most REAP_SECONDS."""
+    at most REAP_SECONDS. With `capture_limit` (S24-4c) the answer is a PodmanCapture of the raw bytes, each
+    stream read in chunks up to the limit plus one byte, never decoded."""
     end = time.monotonic() + timeout
     open_fds: set[int] = set()
 
@@ -567,6 +593,10 @@ def run_guarded(argv: Sequence[str], timeout: float) -> "PodmanResult":
                 raise subprocess.TimeoutExpired(list(argv), timeout)
             out.seek(0)
             err.seek(0)
+            if capture_limit is not None:
+                stdout, stderr = _read_bounded(out, capture_limit), _read_bounded(err, capture_limit)
+                return PodmanCapture(process.returncode if code is None else code, stdout, stderr,
+                                     len(stdout) > capture_limit or len(stderr) > capture_limit)
             return PodmanResult(process.returncode if code is None else code, out.read().decode("utf-8", "replace"),
                                 err.read().decode("utf-8", "replace"))
     finally:
@@ -595,6 +625,13 @@ class SubprocessPodman:
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
         return run_guarded([path, *self.global_args, *args], timeout)
+
+    def capture(self, args: Sequence[str], timeout: float, limit: int) -> PodmanCapture:
+        """S24-4c: the same command with its raw output bytes, bounded while read (see run_guarded)."""
+        path = self.path()
+        if not os.path.isfile(path) or not os.access(path, os.X_OK):
+            raise FileNotFoundError(path)
+        return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit)
 
 
 def _check_host_paths(paths: Sequence[str]) -> None:
@@ -760,6 +797,27 @@ def _call_podman(runner: PodmanRunner, args: Sequence[str], timeout: float) -> P
     if result.returncode == 125 and any(mark in result.stderr.lower() for mark in _UNREACHABLE_MARKS):
         raise _Refused(Refusal("podman_unavailable", "podman is installed but not reachable: its machine or "
                                "service is stopped (start it with `podman machine start`)"))
+    return result
+
+
+def _call_podman_capture(runner: PodmanRunner, args: Sequence[str], timeout: float, limit: int
+                         ) -> PodmanCapture | Refusal:
+    """S24-4c: one podman command's raw output (a runner without `capture` is refused, never decoded)."""
+    capture = getattr(runner, "capture", None)
+    if capture is None:
+        return Refusal("podman_failed", "this podman runner cannot capture raw output")
+    try:
+        result = capture(list(args), timeout, limit)
+    except (FileNotFoundError, PermissionError, NotADirectoryError):
+        return Refusal("podman_missing", "podman is not installed; containers cannot run")
+    except subprocess.TimeoutExpired:
+        return Refusal("podman_timeout", f"podman did not answer `{args[0]}` within {timeout:g} s")
+    except ProcessCleanupError as error:
+        return Refusal("podman_cleanup_failed", str(error))
+    except OSError as error:
+        return Refusal("podman_unavailable", f"podman could not be run: {error.strerror or error}")
+    if not isinstance(result, PodmanCapture):
+        return Refusal("podman_failed", "podman's raw output could not be read")
     return result
 
 
@@ -1093,6 +1151,12 @@ class _MachineBoundRunner:
             return self.runner(args, timeout)
         return self.runner(["--connection", self.machine, *args], timeout)
 
+    def capture(self, args: Sequence[str], timeout: float, limit: int) -> PodmanCapture:
+        capture = getattr(self.runner, "capture", None)
+        if capture is None or list(args)[:1] == ["machine"]:
+            raise OSError("this podman runner cannot capture raw output")
+        return capture(["--connection", self.machine, *args], timeout, limit)
+
 
 def _refuse_connection_options(global_args: Sequence[str]) -> None:
     for option in global_args:
@@ -1340,6 +1404,58 @@ class ContainerRuntime:
             return rows[0] if rows else None
         except (ValueError, IndexError, TypeError, RecursionError):
             raise _Refused(Refusal("podman_failed", "podman's inspect answer was not readable")) from None
+
+    # -- S24-1b: the supported lifecycle interface for a one-shot run (the S24 test container). Callers outside
+    # this module use these, never `_inspect`/`_podman`; each answers a value or a Refusal and never raises
+    # for a podman fault. S24-1c: each only serves a container carrying this project's CoCoLo labels (and the
+    # given `labels`, e.g. one run's identity labels); any other container is refused as `not_owned`.
+    def _owned(self, ref: str, labels: Mapping[str, str] | None) -> dict | None | Refusal:
+        try:
+            info = self._inspect(ref)
+        except _Refused as refused:
+            return refused.refusal
+        if info is None:
+            return None
+        wanted = {PROJECT_LABEL: self.project_id, KIND_LABEL: RUN_KIND, **(labels or {})}
+        if not isinstance(info, dict) or not self._carries(info, wanted):
+            return Refusal("not_owned", "the container is not one of this project's CoCoLo containers")
+        return info
+
+    def inspect_container(self, ref: str, *, labels: Mapping[str, str] | None = None) -> dict | None | Refusal:
+        """podman's description of the container, None when there is no such container, or a Refusal."""
+        return self._owned(ref, labels)
+
+    def wait_container(self, ref: str, timeout: float, *, labels: Mapping[str, str] | None = None
+                       ) -> int | Refusal:
+        """The container command's exit status once it ends (`podman wait`), or a Refusal."""
+        owned = self._owned(ref, labels)
+        if not isinstance(owned, dict):
+            return owned if isinstance(owned, Refusal) else Refusal("podman_failed", "there is no such container")
+        try:
+            result = self._podman(["wait", ref], timeout=timeout)
+        except _Refused as refused:
+            return refused.refusal
+        if result.returncode != 0 or not re.fullmatch(r"-?[0-9]{1,5}\s*", result.stdout or ""):
+            return Refusal("podman_failed", "podman could not report the container's exit status")
+        return int(result.stdout)
+
+    def container_logs(self, ref: str, timeout: float, *, limit: int, labels: Mapping[str, str] | None = None
+                       ) -> tuple[bytes, bytes] | Refusal:
+        """(stdout, stderr) of the container as raw bytes, each complete, or a Refusal (S24-4c): a failed
+        `podman logs`, a runner that cannot capture raw bytes, or a stream over `limit` bytes (found while
+        reading, the rest never read into memory) is never a partial answer."""
+        owned = self._owned(ref, labels)
+        if not isinstance(owned, dict):
+            return owned if isinstance(owned, Refusal) else Refusal("podman_failed", "there is no such container")
+        result = _call_podman_capture(self.runner, ["logs", ref], timeout or self.command_timeout, limit)
+        if isinstance(result, Refusal):
+            return result
+        if result.truncated:
+            return Refusal("output_too_large", "the container output is larger than the capture limit")
+        if result.returncode != 0:
+            return Refusal("podman_failed", "podman could not read the container output: "
+                           + _first_line(result.stderr.decode("utf-8", "replace")))
+        return result.stdout, result.stderr
 
     # -- validation and arguments (CS-1)
     def _spec_problems(self, spec: ContainerSpec) -> list[str]:
