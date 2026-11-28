@@ -1,0 +1,25 @@
+{
+ "base": "3c54660c",
+ "files": {
+  "packages/codex-agents/tests/test_s36d_goal_engine.py": {
+   "existing_methods": 32,
+   "new_methods": [
+    "RoundFour.test_historical_serial_provider_has_no_limit_when_catalogue_omits_it",
+    "RoundFour.test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot",
+    "RoundFour.test_third_provider_can_request_the_serial_policy",
+    "RoundFour.test_third_provider_policy_limits_children_and_releases_slots_on_completion",
+    "RoundFour.test_third_provider_without_policy_limit_can_fill_all_slots"
+   ],
+   "changed_assertions": []
+  },
+  "packages/codex-agents/tests/test_s17c_installed_catalogue.py": {
+   "existing_methods": 29,
+   "new_methods": [
+    "InstalledCatalogueTests.test_children_per_account_policy_requires_positive_integer_or_absence",
+    "InstalledCatalogueTests.test_installed_catalogue_preserves_current_serial_policy"
+   ],
+   "changed_assertions": []
+  }
+ },
+ "changed_assertions": []
+}

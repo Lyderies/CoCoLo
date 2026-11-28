@@ -1,3 +1,41 @@
+# S36d narrow round 4 — complete, uncommitted
+
+2026-11-29, base 3c54660c. Owner decision 406: goal-engine review acceptance now
+uses the installed catalogue provider set, excluding the author. Serial child
+limits now use optional positive-integer `children_per_account` provider policy;
+the shipped Claude entry sets 1, preserving current behavior. Other providers
+have no policy limit unless configured. Existing unknown-usage and goal bounds
+remain in force. No provider names remain in `orch_goal_engine.py`:
+[round4-provider-grep.log](round4-provider-grep.log).
+
+Seven new probes cover third-provider review, author/unknown reviewer refusal,
+six concurrent children without policy, limits 1/2, completion and restart,
+removal of the historical provider's limit, valid/invalid policy values and
+the shipped value. Original red evidence is [round4-red.log](round4-red.log).
+All assertions in the 61 existing methods of the two edited test modules are
+unchanged: [round4-assertion-audit.json](round4-assertion-audit.json).
+
+Thirteen modules completed: **347 tests, 335 passed, 12 expected failures**.
+This includes all eleven round-3 modules plus installed-catalogue and provider-
+adapter suites. The initial cap guard caught the new comparison; its registry
+now describes both bounds and links the completion/release probe. The successful
+guard rerun ran with all three routing modules. Final workers returned zero;
+metadata_errors=[], budget_failures=[], over_budget=[]. Preflights took 8.863
+and 9.145 seconds. Root metadata passed. See
+[round4-validation.json](round4-validation.json) and its two linked run records.
+The standalone pending audit verified all 18 pinned raw failures. Ruff and
+git diff --check passed. Requirements generated twice byte-identically and
+match the worktree catalogue; [round4-catalogue.json](round4-catalogue.json)
+records the SHA-256.
+
+Installed catalogue policy shape changed; goal records did not. The primary's
+combined batch owns VERSION/digest refresh, as described in
+[records-upgrade.md](records-upgrade.md). No pins were refreshed. All changes
+remain uncommitted; no checks remain running. No network, installs, provider
+CLIs, real Podman, sockets, merges or commits were used.
+
+---
+
 # S36d micro round 3 — complete, uncommitted
 
 2026-11-29, base 6520404b. Confirmed the review's **Round 2 confirm** section in

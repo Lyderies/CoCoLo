@@ -1,9 +1,89 @@
 """G2 policy and inherited boundary proofs using deterministic adapters."""
 import importlib
+import json
 from unittest import mock
 
 from tests.goal_support import GoalBase, step
 from test_framework import requirements
+
+
+class RoundFour(GoalBase):
+    __why_not_scenario__ = 'Installed catalogue snapshots and fake children exercise provider policy without clients.'
+
+    def bind_catalogue(self, **limits):
+        from codex_agents.installed_catalogue import using_context
+        from codex_agents.model_catalogue import load_catalogue
+        from codex_agents.provider_registry import load_registry
+        from tests.test_s17c_provider_adapters import configuration
+        registry_data, catalogue_data, adapters = configuration()
+        for provider, limit in limits.items():
+            catalogue_data['provider_policy'][provider]['children_per_account'] = limit
+        registry_path, catalogue_path = self.tmp / 'registry.json', self.tmp / 'catalogue.json'
+        registry_path.write_text(json.dumps(registry_data))
+        catalogue_path.write_text(json.dumps(catalogue_data))
+        registry = load_registry(registry_path, trusted_adapters=adapters)
+        catalogue = load_catalogue(catalogue_path, registry=registry)
+        self.enterContext(using_context(registry, catalogue))
+
+    def route_to(self, provider):
+        self.routing.rows = {**self.routing.rows, 'code': (provider, 'opaque-model', 'high', None,
+                                                         (provider, 'opaque-model', 'high'))}
+        self.windows.set(provider, 20)
+
+    @requirements('S36D-R4-PLUGGABLE', 'GL-10')
+    def test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot(self):
+        self.prepare_goal()
+        self.bind_catalogue()
+        self.new_goal(step('S'))
+        uid = self.queue('S-1', 'code')[0]
+        self.engine.iterate()
+        self.launcher.finish(uid, commit='c1', provider='codex')
+        self.engine.iterate()
+        proposal = {'kind': 'unit', 'step': 'S-1', 'task_kind': 'mechanical', 'merge': True, 'commit': 'c1'}
+        for provider in ('codex', 'uninstalled'):
+            self.engine.record_evidence('C-1', 'review', provider, provider=provider, commit='c1', verdict='ready')
+            self.assertEqual('refused', self.engine.propose(proposal)['state'])
+        self.engine.record_evidence('C-1', 'review', 'third', provider='stubprov', commit='c1', verdict='ready')
+        self.assertEqual('applied', self.engine.propose(proposal)['state'])
+
+    @requirements('S36D-R4-PLUGGABLE', 'GL-12')
+    def test_third_provider_without_policy_limit_can_fill_all_slots(self):
+        self.prepare_goal()
+        self.bind_catalogue()
+        self.route_to('stubprov')
+        self.new_goal(step('S'))
+        ids = self.queue('S-1', 'code', n=6)
+        self.assertEqual(ids, self.engine.iterate()['launched'])
+
+    @requirements('S36D-R4-PLUGGABLE', 'GL-12')
+    def test_third_provider_policy_limits_children_and_releases_slots_on_completion(self):
+        self.prepare_goal()
+        self.bind_catalogue(stubprov=2)
+        self.route_to('stubprov')
+        self.new_goal(step('S'))
+        ids = self.queue('S-1', 'code', n=4)
+        self.assertEqual(ids[:2], self.engine.iterate()['launched'])
+        self.engine = self.make_engine()
+        self.assertEqual([], self.engine.iterate()['launched'])
+        self.launcher.finish(ids[0])
+        self.assertEqual([ids[2]], self.engine.iterate()['launched'])
+
+    @requirements('S36D-R4-PLUGGABLE', 'GL-12')
+    def test_third_provider_can_request_the_serial_policy(self):
+        self.prepare_goal()
+        self.bind_catalogue(stubprov=1)
+        self.route_to('stubprov')
+        self.new_goal(step('S'))
+        ids = self.queue('S-1', 'code', n=3)
+        self.assertEqual(ids[:1], self.engine.iterate()['launched'])
+
+    @requirements('S36D-R4-PLUGGABLE', 'GL-12')
+    def test_historical_serial_provider_has_no_limit_when_catalogue_omits_it(self):
+        self.prepare_goal()
+        self.bind_catalogue()
+        self.new_goal(step('S'))
+        ids = self.queue('S-1', 'research', n=3)
+        self.assertEqual(ids, self.engine.iterate()['launched'])
 
 
 class EngineBoundaries(GoalBase):

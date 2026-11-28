@@ -1,0 +1,62 @@
+{
+ "base": "3c54660c",
+ "uncommitted": true,
+ "module_count": 13,
+ "modules": {
+  "codex:tests.test_core_api_goal": 1.1480726669542491,
+  "codex:tests.test_lifetime_cap_guard": 0.8998685420956463,
+  "codex:tests.test_orch_16_goal": 30.480763708008453,
+  "codex:tests.test_s17c_installed_catalogue": 0.8515648340107873,
+  "codex:tests.test_s17c_provider_adapters": 1.2138538749422878,
+  "codex:tests.test_s32_runner_records": 1.6998236670624465,
+  "codex:tests.test_s36a_pending": 1.9294727500528097,
+  "codex:tests.test_s36b_goal_records": 26.884996333974414,
+  "codex:tests.test_s36d_goal_engine": 3.868531125015579,
+  "root:test_generate_test_metadata": 7.681355542037636,
+  "codex:tests.test_routing": 1.9176452499814332,
+  "codex:tests.test_routing_judgment": 4.267008457914926,
+  "codex:tests.test_routing_risk": 2.320431833039038
+ },
+ "tests": 347,
+ "outcomes": {
+  "passed": 335,
+  "expected_failure": 12
+ },
+ "metadata_errors": [],
+ "budget_failures": [],
+ "over_budget": [],
+ "preflight_seconds": [
+  8.86336204095278,
+  9.144797084038146
+ ],
+ "failed_final_workers": [],
+ "rerun": "Initial lifetime-cap guard failed; registry now describes both bounds and final guard rerun passed.",
+ "assertions_unchanged": true,
+ "provider_names_absent": true,
+ "runtime_digest_refresh": "Deferred to primary combined batch.",
+ "catalogue": {
+  "twice_byte_identical": true,
+  "matches_worktree_catalogue": true,
+  "sha256": "1883545a7599b3fb859d0b3aa83014683c5e629d5c183f4aafd8562d6eeb7a56"
+ },
+ "pending_audit": {
+  "tests": 18,
+  "all_genuinely_red": true
+ },
+ "lint": "passed",
+ "diff_check": "passed",
+ "stored_record_shape_changed": "Installed catalogue provider policy only; goal records unchanged.",
+ "all_processes_finished": true,
+ "run_records": [
+  "round4-timings.json.run.json",
+  "round4-routing-timings.json.run.json"
+ ],
+ "evidence": [
+  "round4-red.log",
+  "round4-provider-grep.log",
+  "round4-assertion-audit.json",
+  "round4-pending.json",
+  "round4-catalogue.json",
+  "round4-lint.log"
+ ]
+}

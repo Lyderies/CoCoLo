@@ -114,7 +114,12 @@ def load_catalogue(path, *, registry):
     for provider, policy in data['provider_policy'].items():
         if provider not in registry.providers:
             fail('provider_unknown', 'provider_policy', provider)
-        closed(policy, {'label', 'egress', 'reviewed_client_range'}, 'provider_policy')
+        optional = {'children_per_account'} & policy.keys() if isinstance(policy, dict) else set()
+        closed(policy, {'label', 'egress', 'reviewed_client_range'} | optional, 'provider_policy')
+        if 'children_per_account' in policy:
+            limit = policy['children_per_account']
+            if type(limit) is not int or limit < 1:
+                fail('field_unknown', 'children_per_account', limit)
         string(policy['label'], 'label')
         strings(policy['egress'], 'egress')
         for hostname in policy['egress']:

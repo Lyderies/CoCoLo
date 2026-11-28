@@ -52,6 +52,32 @@ class InstalledCatalogueTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             registry.providers['new'] = {}
 
+    @requirements('S36D-R4-PLUGGABLE', 'PP-7.1')
+    def test_children_per_account_policy_requires_positive_integer_or_absence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for value in (1, 2, 6):
+                with self.subTest(valid=value):
+                    config = configuration()
+                    config[1]['provider_policy']['stubprov']['children_per_account'] = value
+                    _, catalogue = self.fixture(directory, config)
+                    self.assertEqual(value, catalogue.provider_policy['stubprov']['children_per_account'])
+            for value in (None, True, False, 0, -1, 1.5, '1', [], {}):
+                with self.subTest(invalid=value):
+                    config = configuration()
+                    config[1]['provider_policy']['stubprov']['children_per_account'] = value
+                    with self.assertRaises(ConfigurationError) as caught:
+                        self.fixture(directory, config)
+                    self.assertEqual('field_unknown', caught.exception.reason_code)
+                    self.assertIn('children_per_account', str(caught.exception))
+            _, catalogue = self.fixture(directory, configuration())
+            self.assertNotIn('children_per_account', catalogue.provider_policy['stubprov'])
+
+    @requirements('S36D-R4-PLUGGABLE', 'GL-12')
+    def test_installed_catalogue_preserves_current_serial_policy(self):
+        _, catalogue = load_context(ORCHESTRATION_ROOT / 'config')
+        self.assertEqual(1, catalogue.provider_policy['claude']['children_per_account'])
+        self.assertNotIn('children_per_account', catalogue.provider_policy['codex'])
+
     def fixture(self, directory, config):
         data, models, adapters = config
         root = Path(directory)

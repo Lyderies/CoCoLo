@@ -6,6 +6,7 @@ provides event delivery and proposal/command draining; ledger delivery is G5.
 """
 import copy
 
+from .installed_catalogue import installed_context
 from .orch_goal import GoalRefused, WINDOW_SECONDS
 from .routing import escalate_goal_route
 
@@ -56,9 +57,10 @@ class GoalEngine:
         check_ids = set(next(s for s in data['steps'] if s['id'] == step)['checks'])
         if not commit or len(authors) != 1:
             return False
+        providers = installed_context()[1].provider_policy
         reviews = [e for e in data['evidence'] if e.get('check') in check_ids
                    and e.get('kind') == 'review' and e.get('commit') == commit
-                   and e.get('provider') not in authors and e.get('provider') in ('claude', 'codex')]
+                   and e.get('provider') not in authors and e.get('provider') in providers]
         return bool(reviews and reviews[-1].get('verdict') == 'ready')
 
     def propose(self, proposal):
@@ -391,7 +393,9 @@ class GoalEngine:
                     continue
                 provider = route['provider']
                 on_provider = [u for u in active() if u.get('route', {}).get('provider') == provider]
-                if (provider == 'claude' and on_provider) or (usage.get(provider) is None and len(on_provider) >= 2):
+                limit = installed_context()[1].provider_policy[provider].get('children_per_account')
+                if ((limit is not None and len(on_provider) >= limit)
+                        or (usage.get(provider) is None and len(on_provider) >= 2)):
                     continue
                 if unit.get('heavy') and any(u['task_kind'] == 'review' for u in active()):
                     continue

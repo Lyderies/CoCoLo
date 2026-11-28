@@ -1,0 +1,234 @@
+{
+ "base": "a6d5a41a",
+ "tests": 18,
+ "all_genuinely_red": true,
+ "fixture_decisions_pending": [
+  {
+   "test": "tests.test_orch_16_goal.GL20Outbox.test_GL20_the_outbox_is_capped_at_500_oldest_summarised",
+   "reason": "LOW4: evidence_cap is a known fixture defect, not proof of missing outbox capacity; proposed fixture in docs/requirements/s36d/assertions.md, no correction authorized."
+  }
+ ],
+ "seconds": 1.037,
+ "module_seconds": {
+  "tests.test_orch_16_goal": 0.797,
+  "tests.test_goal_ledger": 0.24
+ },
+ "results": [
+  {
+   "test": "tests.test_orch_16_goal.GL13Handoff.test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end",
+   "raw_outcome": "error",
+   "exception": "AttributeError",
+   "message": "'Runner' object has no attribute 'attach_goal'",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": "attach_goal",
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:504",
+   "failure_function": "start"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL13Handoff.test_GL13_at_255k_the_hand_off_happens_at_the_next_safe_point",
+   "raw_outcome": "error",
+   "exception": "AttributeError",
+   "message": "'Runner' object has no attribute 'attach_goal'",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": "attach_goal",
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:504",
+   "failure_function": "start"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL14NoIdleTurns.test_GL14_two_hours_of_nothing_sends_the_session_no_message",
+   "raw_outcome": "error",
+   "exception": "AttributeError",
+   "message": "'GoalEngine' object has no attribute 'tick'",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": "tick",
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:561",
+   "failure_function": "test_GL14_two_hours_of_nothing_sends_the_session_no_message"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL17Proposals.test_GL17_ten_refused_proposals_pause_the_goal_and_alert",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "'paused' != 'running'\n- paused\n+ running\n",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:590",
+   "failure_function": "test_GL17_ten_refused_proposals_pause_the_goal_and_alert"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL17Proposals.test_GL17_unit_proposals_apply_goal_changes_become_questions",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "'owner_question' != 'refused'\n- owner_question\n+ refused\n : check",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:579",
+   "failure_function": "test_GL17_unit_proposals_apply_goal_changes_become_questions"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL20Outbox.test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "'' is not true",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:672",
+   "failure_function": "test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL20Outbox.test_GL20_the_outbox_is_capped_at_500_oldest_summarised",
+   "raw_outcome": "error",
+   "exception": "GoalRefused",
+   "message": "evidence cap",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": "evidence_cap",
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal.py:470",
+   "failure_function": "add_evidence"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL21StaleCollector.test_GL21_an_older_collector_blocks_live_checks_and_asks_once",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "'BLOCKED' != 'RUNNING'\n- BLOCKED\n+ RUNNING\n",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:704",
+   "failure_function": "test_GL21_an_older_collector_blocks_live_checks_and_asks_once"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "1 != 2",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:726",
+   "failure_function": "test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL22Refusals.test_GL22_a_refusal_without_a_code_is_silent_refusal",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "'silent_refusal' != None",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:752",
+   "failure_function": "test_GL22_a_refusal_without_a_code_is_silent_refusal"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL23CrashRecovery.test_GL23_a_crash_mid_launch_reattaches_and_never_double_starts",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "Lists differ: ['U-1'] != ['U-1', 'U-1']\n\nSecond list contains 1 additional elements.\nFirst extra element 1:\n'U-1'\n\n- ['U-1']\n+ ['U-1', 'U-1']",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:768",
+   "failure_function": "test_GL23_a_crash_mid_launch_reattaches_and_never_double_starts"
+  },
+  {
+   "test": "tests.test_orch_16_goal.GL23CrashRecovery.test_GL23_a_lost_native_unit_is_requeued_once_then_unit_lost",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "2 != 1",
+   "reason": "pending_goal_integration",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:781",
+   "failure_function": "test_GL23_a_lost_native_unit_is_requeued_once_then_unit_lost"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerContracts.test_GL20_goal_records_are_closed_and_clipped",
+   "raw_outcome": "error",
+   "exception": "ContractError",
+   "message": "unsupported learning record type",
+   "reason": "unsupported_goal_record_type",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_contracts.py:2536",
+   "failure_function": "validate_learning_record"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerContracts.test_GL20_the_three_goal_record_types_exist_and_validate",
+   "raw_outcome": "failure",
+   "exception": "AssertionError",
+   "message": "'goal' not found in {'event_summary', 'observation_unavailable', 'event', 'host_run_profile', 'claim_denial_settlement', 'provider_headroom', 'probe_admission', 'promotion', 'host_result_admission', 'retention_summary', 'route_availability', 'owner_grant', 'billing_attestation', 'admission_decision', 'provider_usage', 'run_slot_confirmation', 'execution_provenance', 'dispatch_result', 'feedback', 'comparison', 'dispatch_intent', 'qa_evidence', 'host_open_provenance', 'outcome', 'evaluation_assignment', 'evaluation_trial', 'provider_billing', 'candidate', 'grader_calibration', 'evaluation_case', 'provider_identity', 'evidence_review', 'canary_report', 'verification_binding', 'learning_export'}",
+   "reason": "unsupported_goal_record_type",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/tests/test_goal_ledger.py:60",
+   "failure_function": "test_GL20_the_three_goal_record_types_exist_and_validate"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_a_repeated_record_is_stored_once",
+   "raw_outcome": "error",
+   "exception": "LedgerError",
+   "message": "record admission rejected",
+   "reason": "unsupported_goal_record_type",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170",
+   "failure_function": "append"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_milestones_take_the_90_day_learning_window",
+   "raw_outcome": "error",
+   "exception": "LedgerError",
+   "message": "record admission rejected",
+   "reason": "unsupported_goal_record_type",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170",
+   "failure_function": "append"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_records_ingest_into_records_with_links_and_schema_stays_15",
+   "raw_outcome": "error",
+   "exception": "LedgerError",
+   "message": "record admission rejected",
+   "reason": "unsupported_goal_record_type",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170",
+   "failure_function": "append"
+  },
+  {
+   "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_only_the_lifecycle_producer_may_write_goal_records",
+   "raw_outcome": "error",
+   "exception": "LedgerError",
+   "message": "record admission rejected",
+   "reason": "unsupported_goal_record_type",
+   "verified": true,
+   "api_code": null,
+   "missing_module": null,
+   "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170",
+   "failure_function": "append"
+  }
+ ]
+}

@@ -1,5 +1,29 @@
 # G2 records and upgrade contract
 
+## Round 4 catalogue policy and primary digest note
+
+Installed configuration shape changed: **yes**, an additive optional
+`provider_policy[provider].children_per_account` in catalogue JSON schema 1.
+The loader accepts only positive integers (booleans, null and fractional values
+are invalid); absence means no provider-specific limit. The shipped Claude policy
+sets 1, preserving today's serial behavior; Codex omits it. The independent
+unreadable-window bound of two children and goal ceiling still apply. Completed
+children release policy slots on the next iteration, including after restart.
+The lifetime-cap registry links the third-provider completion/release probe.
+
+Goal records, backup/restore shapes, public replies and database schemas are
+unchanged. Existing catalogue snapshots without the optional field still load;
+ship the updated loader and configuration together. Review acceptance uses the
+installed catalogue provider set and excludes the commit author, retaining
+step/exact-commit/verdict checks. No catalogue I/O occurs during engine import
+or construction.
+
+Primary: `codex_agents/orch_goal_engine.py`, `codex_agents/model_catalogue.py`
+and `config/model-catalogue.json` are already in RUNTIME_FILES. Include their new
+bytes in the combined batch VERSION/digest refresh. This round deliberately
+does not refresh runtime digest pins or VERSION. Evidence and assertion audit
+are in round4-validation.json and round4-assertion-audit.json.
+
 The engine uses `GoalStore.transaction()`, `add_evidence()`, `record_failure()`,
 `finish()`, `import_markdown()` and `export()`. It never writes canonical goal
 files itself. All I/O is method-time; importing the engine has no I/O.
