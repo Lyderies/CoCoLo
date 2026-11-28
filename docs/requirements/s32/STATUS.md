@@ -1,3 +1,31 @@
+# S32 JSON depth follow-up — S9-HM4-4 complete, uncommitted
+
+Base `a74238da`, branch `fix/s32-json-depth`. Existing
+`tests.test_health_ledger_fix.JsonLoaderDeepNestingTests.test_no_loader_that_handles_malformed_json_lets_recursion_error_escape`
+failed before edits with ten sites: claude_runner:48, codex_runner:272/206,
+runner_usage:165, runner:1708/311/800/705, runner_core_records:60 and
+runner_records:91. Each handler now catches `RecursionError` alongside its
+existing malformed-JSON exceptions, preserving the same refusal/skip behavior.
+The unchanged existing static regression covers every edited loader; no new test
+or requirement ID was needed. Tests and existing assertions changed: **none**.
+
+Registered verification passed: **88 tests, nine named modules, 7.3s worker
+elapsed / 24.806s combined worker time**; `metadata_errors`, `failed_units`,
+`requirement_failures` and `budget_failures` are all empty. Modules:
+`codex:tests.test_health_ledger_fix`, `codex:tests.test_s32_runner`,
+`codex:tests.test_s32_runner_lifetime`, `codex:tests.test_s32_runner_records`,
+`codex:tests.test_s32_runner_usage`, `codex:tests.test_s32_round2`,
+`codex:tests.test_s32_round3`, `codex:tests.test_s32_round4`, and
+`root:test_generate_test_metadata`. Run with the prescribed Python via
+`scripts/parallel_tests.py --module <suite:module>` for each module above and
+`COCOLO_SKIP_REAL_PODMAN=1`. Ruff and `git diff --check` pass.
+
+No VERSION/digest changes, git metadata writes, sockets, provider CLIs, network,
+installs or live-service changes. No test remains in flight. Native socket
+verification remains with the primary under builder decision 649.
+
+---
+
 # S32 round 4 — final capped corrections complete, uncommitted
 
 Base/head `5d49869c846b010dde5c4654ca175704d28c68a6` remains unchanged.

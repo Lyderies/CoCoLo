@@ -163,7 +163,7 @@ class TurnMeter:
             for line in data[:end].decode("utf-8", "replace").splitlines():
                 try:
                     rec = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(rec, dict):
                     self._take(rec)
