@@ -257,5 +257,41 @@ class RunnerGitHardeningTests(unittest.TestCase):
         self.assertEqual([], self.ran())
 
 
+
+class ChangeViewUpgradeTests(unittest.TestCase):
+    """Decision 682: lists and diffs persisted by an earlier version never outlive the runner's start."""
+    __why_not_scenario__ = 'The packaged runner start is stopped right after it takes its lock; no session or provider starts.'
+
+    @requirements('S32-GIT-HARDENED')
+    def test_an_upgraded_runner_replaces_persisted_lists_and_diffs_before_it_can_pause(self):
+        from unittest import mock
+        from tests.goal_runner_support import base_policy
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / 'project'
+            records = project / '.orch' / 'records'
+            records.mkdir(parents=True)
+            (records / 'changes.json').write_text(json.dumps(
+                {'worktrees': [{'name': 'old', 'branch': 'main', 'files': [{'path': 'secret.txt', 'status': 'M'}],
+                                'commits': []}]}))
+            (records / 'diffs.jsonl').write_text(json.dumps({'path': 'secret.txt', 'diff': '+old', 'ts': 1}) + '\n')
+            runner = Runner(project, base_policy())
+            seen = {}
+
+            class Paused(Exception):
+                pass
+
+            def paused(*_):          # the runner stops here, as a paused or not yet working runner would
+                seen['changes'] = json.loads((records / 'changes.json').read_text())
+                seen['diffs'] = (records / 'diffs.jsonl').read_text()
+                raise Paused()
+
+            with mock.patch.object(runner, 'load_state', side_effect=paused):
+                with self.assertRaises(Paused):
+                    runner.run()
+            runner.shutdown()
+        self.assertEqual({'worktrees': 'unknown', 'reason': 'Changes are not available yet in this version.'},
+                         seen['changes'])
+        self.assertEqual('', seen['diffs'])
+
 if __name__ == '__main__':
     unittest.main()

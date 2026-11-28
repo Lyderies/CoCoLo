@@ -126,3 +126,21 @@ into the package", in a74238da and every later S32/S33/S36 base); passes on 9451
 
 The runner's git change view is off (rev-parse only), so test_git_plumbing passes with its existing assertion; the
 C5 allow-list edit (owner question 670) is no longer needed. S32c "safe change view" is a later step.
+
+## C6. Decision 682 (core changes handlers ignore stored records) vs existing core API assertions (NOT applied)
+
+Making `changes.list` and `changes.diff` (core_api.py) answer the fixed unavailable reason regardless of stored
+records breaks these existing, accepted assertions, which pin that the core serves the runner's records:
+- tests/test_core_api_terminal.py `ChangesTests.test_term2_changes_list_and_diff` (TERM-2: files, commits and the
+  newest diff "+new" served from changes.json/diffs.jsonl) and `test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut`
+  (a stored 200 000-byte diff is served cut);
+- tests/test_core_api_round4.py read-surface matrix (`changes.diff` answers with key "diff" for a seeded a.py);
+- tests/test_core_api_round5.py :286-287 (a stored diff's text served unescaped) and :485-493 (read surface);
+- tests/test_core_api_round6.py `test_a_diff_before_the_retained_tail_is_unavailable` (M6/API-8: stored diffs).
+A core start-up wipe of the records breaks the same tests (their records are seeded before the core starts).
+Done instead (no assertion changed): the runner writes the fixed unavailable state as soon as it holds its lock at
+start (`Runner.run`, decision 682), so an upgraded runner, paused or not yet working, never serves an earlier
+version's lists or diffs; red first: tests.test_s32_runner_git
+`ChangeViewUpgradeTests.test_an_upgraded_runner_replaces_persisted_lists_and_diffs_before_it_can_pause`.
+Remaining window: a core API served while no runner of this version has started yet on that records folder.
+Closing it needs the assertions above changed (primary/owner decision).

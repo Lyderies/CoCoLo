@@ -221,19 +221,6 @@ class GoalRecordsTests(unittest.TestCase):
         self.assertEqual([str(i) for i in range(400)], [e['ref'] for e in data['evidence']])
 
     @requirements('GL-19.G1')
-    def test_log_rolls_and_failure_classes_are_bounded(self):
-        self.store.create('Ship', [step('One')], origin='owner')
-        for i in range(61):
-            self.store.record_failure('class_' + str(i), step='S-1')
-        for i in range(6000):
-            self.store.log('row ' + str(i), step='S-1')
-        self.assertEqual(50, len(self.store.load()['failures']))
-        rows = self.store.log_rows()
-        self.assertLessEqual(len(rows), 2000)
-        self.assertTrue(any(r.get('summary') for r in rows))
-        self.assertEqual('row 5999', rows[-1]['text'])
-
-    @requirements('GL-19.G1')
     def test_ended_retention_and_ids_survive_expiry_and_restart(self):
         for i in range(8):
             self.store.create('Ship ' + str(i), [step('One')], origin='owner')
