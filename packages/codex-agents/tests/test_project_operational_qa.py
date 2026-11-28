@@ -310,6 +310,28 @@ class ProjectOperationalQATests(unittest.TestCase):
         transport.assert_called_once()
 
 
+class ProjectQAReasonTests(unittest.TestCase):
+    def test_S37_R5a_original_worker_risk_is_stored_as_a_fixed_reason(self):
+        original = fixtures.result
+        with mock.patch.object(fixtures, 'result', side_effect=lambda: {
+                **original(), 'remaining_risks': ['PRIVATE expected fixture finding']}):
+            pair = ProjectOperationalQATests(methodName='runTest')
+            pair.setUp()
+        self.addCleanup(pair.doCleanups)
+        report = {'deterministic_checks': [{'check_id': 'tests', 'passed': True, 'evidence_digest': 'a'*64}],
+                  'security_checks': [{'check_id': 'security', 'passed': True, 'evidence_digest': 'b'*64}],
+                  'observed_at_ms': pair.fixture.base.stamp}
+        receipt = pair.store.issue_operational_check_receipt(pair.context, pair.worker_digest,
+            pair.verifier_digest, report, request_id='s37e-risk', before_commit=lambda: None)['check_receipt']
+        summary = pair.store.commit_operational_qa(pair.context, pair.worker_digest, pair.verifier_digest,
+            receipt, before_commit=lambda: None)
+        self.assertFalse(summary['accepted'])
+        details = pair.store.operational_qa_details(pair.context, pair.worker_digest, pair.verifier_digest,
+            receipt, before_reply=lambda: None)
+        self.assertEqual(['disagreement.completeness', 'worker.remaining_risks'], details['qa']['not_accepted_reasons'])
+        self.assertNotIn(b'PRIVATE', canonical_json(summary))
+
+
 class ProjectQAWrongVerifierRoleTests(unittest.TestCase):
     """An actually opened verification task with a non-verifier route is refused."""
     def setUp(self):

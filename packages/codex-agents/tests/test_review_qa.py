@@ -9,6 +9,7 @@ from codex_agents.learning_contracts import canonical_json, content_digest, keye
 from codex_agents.contracts import legacy_result_status, result_axes
 from codex_agents.learning_engine import build_operational_qa_records, build_verified_qa_records
 from tests.learning_support import DIGEST_KEY
+from test_framework import requirements
 from tests.test_learning_engine import verified_qa_inputs
 
 REVIEW_SLICE = "coding-low-low-review-known-narrow-independent_judgment"
@@ -262,6 +263,103 @@ class QaVerdictClassTests(unittest.TestCase):
             qa, _ = run("operational", review=True, worker=worker, verifier=verifier)
             self.assertFalse(qa["verifier_disagreement"], (worker, verifier))
             self.assertTrue(qa["accepted"], (worker, verifier))
+
+
+@requirements('S37-R5a', why_not_scenario='Pure original-bound pair assessments pin every fixed reason and closed validator without provider, process or socket authority.')
+class OperationalQAReasonTests(unittest.TestCase):
+    """S37-R5a: fixed reasons explain the existing acceptance predicates."""
+
+    def build(self, **kw):
+        return build_operational_qa_records(**bind(kw or site_inputs("operational")))[0]
+
+    def test_S37_R5a_stored_vocabulary_never_shrinks(self):
+        from codex_agents.operational_qa_contracts import QA_REASONS
+        self.assertEqual(frozenset({
+            'worker.remaining_risks', 'worker.unverified_claims', 'worker.execution_state',
+            'worker.required_criteria_coverage', 'worker.host_status',
+            'verifier.remaining_risks', 'verifier.unverified_claims', 'verifier.execution_state',
+            'verifier.required_criteria_coverage', 'verifier.host_status',
+            'disagreement.completeness', 'disagreement.semantic_verdict', 'disagreement.criteria_outcomes',
+            'disagreement.worker_host_semantic_verdict', 'disagreement.verifier_host_semantic_verdict',
+            'deterministic_checks', 'security_checks',
+        }), QA_REASONS)
+
+    def test_S37_R5a_worker_risk_is_named_without_copying_private_text(self):
+        inputs = site_inputs("operational")
+        inputs['evaluator_result']['remaining_risks'] = ['PRIVATE fixture finding']
+        qa = self.build(**inputs)
+        self.assertEqual(['disagreement.completeness', 'worker.remaining_risks'], qa['not_accepted_reasons'])
+        self.assertNotIn(b'PRIVATE', canonical_json(qa))
+
+    def test_S37_R5a_each_side_names_each_incomplete_condition(self):
+        for side, key in (('worker', 'evaluator_result'), ('verifier', 'verifier_result')):
+            for field, value, reason in (
+                ('remaining_risks', ['PRIVATE risk'], 'remaining_risks'),
+                ('unverified_claims', ['PRIVATE claim'], 'unverified_claims'),
+                ('evidence', [], 'required_criteria_coverage'),
+                ('execution_state', 'failed', 'execution_state'),
+            ):
+                inputs = site_inputs('operational')
+                inputs[key][field] = value
+                if field == 'evidence':
+                    inputs[key].update(status='failed', execution_state='failed', semantic_verdict='not-applicable')
+                if field == 'execution_state':
+                    inputs[key].update(status='failed', semantic_verdict='not-applicable')
+                with self.subTest(side=side, field=field):
+                    qa = self.build(**inputs)
+                    self.assertFalse(qa['accepted'])
+                    self.assertIn(side + '.' + reason, qa['not_accepted_reasons'])
+                    self.assertNotIn(b'PRIVATE', canonical_json(qa))
+
+    def test_S37_R5a_disagreement_conditions_are_individually_named(self):
+        for changes, reason in (
+            ({'verifier_claims': ('PRIVATE claim',)}, 'completeness'),
+            ({'verifier': 'not-ready'}, 'semantic_verdict'),
+            ({'worker': 'not-ready', 'verifier': 'not-ready', 'verifier_outcome': 'fail'}, 'criteria_outcomes'),
+            ({'host_verdict': 'ready'}, 'worker_host_semantic_verdict'),
+            ({'verifier_host_verdict': 'pass'}, 'verifier_host_semantic_verdict'),
+        ):
+            with self.subTest(reason=reason):
+                qa = self.build(**site_inputs('operational', **changes))
+                self.assertIn('disagreement.' + reason, qa['not_accepted_reasons'])
+
+    def test_S37_R5a_review_exceptions_and_success_have_no_spurious_reason(self):
+        qa = self.build(**qa_inputs(review=True))
+        self.assertTrue(qa['accepted'])
+        self.assertEqual([], qa['not_accepted_reasons'])
+        self.assertEqual([], self.build()['not_accepted_reasons'])
+
+    def test_S37_R5a_contract_rejects_unknown_duplicate_missing_and_inconsistent_reasons(self):
+        from copy import deepcopy
+        from codex_agents.history_contracts import HistoryError
+        from codex_agents.operational_qa_contracts import checked_operational_qa
+        qa = self.build()
+        self.assertEqual(qa, checked_operational_qa(qa))
+        for reasons in (['PRIVATE text'], ['worker.summary'], ['worker.remaining_risks'] * 2,
+                        ['worker.remaining_risks'], None):
+            changed = deepcopy(qa)
+            changed['not_accepted_reasons'] = reasons
+            changed.pop('record_id')
+            changed['record_id'] = 'operational_qa:' + content_digest(changed)
+            with self.subTest(reasons=reasons), self.assertRaises(HistoryError):
+                checked_operational_qa(changed)
+        inputs = site_inputs('operational')
+        inputs['evaluator_result']['remaining_risks'] = ['PRIVATE risk']
+        rejected = self.build(**inputs)
+        rejected['not_accepted_reasons'] = sorted([*rejected['not_accepted_reasons'], 'worker.summary'])
+        rejected.pop('record_id')
+        rejected['record_id'] = 'operational_qa:' + content_digest(rejected)
+        with self.assertRaises(HistoryError):
+            checked_operational_qa(rejected)
+        legacy = dict(qa)
+        legacy.pop('not_accepted_reasons')
+        legacy['schema_version'] = 1
+        legacy.pop('record_id')
+        legacy['record_id'] = 'operational_qa:' + content_digest(legacy)
+        with self.assertRaises(HistoryError):
+            checked_operational_qa(legacy)
+        self.assertEqual(legacy, checked_operational_qa(legacy, allow_legacy=True))
+        self.assertNotIn('not_accepted_reasons', legacy)
 
 
 if __name__ == "__main__":

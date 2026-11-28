@@ -132,7 +132,7 @@ def _entry(value):
         or not 1 <= len(value["content"]) <= MAX_RECORD_BYTES):
       raise ValueError()
     captured = dict(value)
-    body = checked_operational_qa(parse_bounded_json(captured["content"]))
+    body = checked_operational_qa(parse_bounded_json(captured["content"]), allow_legacy=True)
     if (canonical_json(body) != captured["content"]
         or captured["qa_id"] != body["record_id"]
         or captured["qa_digest"] != hashlib.sha256(captured["content"]).hexdigest()
