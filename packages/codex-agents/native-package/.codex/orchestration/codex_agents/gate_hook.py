@@ -118,17 +118,12 @@ def main(argv=None):
         for name in ('SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT'):
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), _blocking_signal)
-        parser = argparse.ArgumentParser(description=__doc__)
+        parser = argparse.ArgumentParser(description=__doc__, add_help=False, allow_abbrev=False)
         parser.add_argument('--socket', required=True)
         parser.add_argument('--token-file', required=True)
         parser.add_argument('--run-id', required=True)
         parser.add_argument('--attempt-id', required=True)
-        try:
-            args = parser.parse_args(argv)
-        except SystemExit as exc:
-            if exc.code == 0:
-                return 0
-            raise
+        args = parser.parse_args(argv)  # unknown arguments and -h/--help exit 2, never 0
         code, response = run_hook(sys.stdin.buffer.read(MAX_FRAME_BYTES + 1), exchange=lambda raw: exchange_hook(
             raw, socket_path=args.socket, token_file=args.token_file, run_id=args.run_id, attempt_id=args.attempt_id))
         print(canonical(response).decode(), flush=True)

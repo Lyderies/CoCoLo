@@ -5655,6 +5655,45 @@
   "source": "tests/requirements/s18.json#S18-R2-M3",
   "statement": "Registry and routing require enabled write transport and a live bound gate; routing additionally matches this run and attempt. A callable unbound gate never supplies capability."
  },
+ "S18-R3-N1": {
+  "checks": [
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_missing_permission_mode_refuses"
+  ],
+  "source": "tests/requirements/s18.json#S18-R3-N1",
+  "statement": "A Claude PreToolUse payload with no permission_mode refuses (deny, authority closed, no journal row); it never defaults to dontAsk."
+ },
+ "S18-R3-N2": {
+  "checks": [
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits",
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_gate_settings_file_validated_whole"
+  ],
+  "source": "tests/requirements/s18.json#S18-R3-N2",
+  "statement": "The Claude gate settings file is validated whole: exactly the bytes render_gate_hooks renders (defaultMode dontAsk, empty allow, exactly CoCoLo's one PreToolUse hook and command); unknown keys, a permissive mode, empty or extra hooks or an altered command refuse."
+ },
+ "S18-R3-N3": {
+  "checks": [
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_hook_help_and_unknown_arguments_exit_2"
+  ],
+  "source": "tests/requirements/s18.json#S18-R3-N3",
+  "statement": "The hook's --help, -h and any unknown or abbreviated argument exit 2 with the deny answer in the shim and the library entry."
+ },
+ "S18-R3-N4": {
+  "checks": [
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_claude_launch_uses_checked_values_and_refuses_changes_before_spawn",
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_layers_rechecked_immediately_before_spawn_with_one_snapshot"
+  ],
+  "source": "tests/requirements/s18.json#S18-R3-N4",
+  "statement": "The checked cwd and environment are bound to the launch: spawn re-checks and refuses any change since the check and starts with exactly the checked cwd and environment snapshot; Codex re-checks its config layers immediately before the spawn."
+ },
+ "S18-R3-N5": {
+  "checks": [
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits",
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_layers_rechecked_immediately_before_spawn_with_one_snapshot",
+   "codex:tests.test_s18_security_corrections.FollowUpTests.test_every_codex_config_layer_absent_or_exact"
+  ],
+  "source": "tests/requirements/s18.json#S18-R3-N5",
+  "statement": "Every Codex configuration layer of the reviewed client range (CODEX_HOME files and profiles, project .codex layers, the account's ~/.codex, system and managed layers) is absent or exact before an app-server launch; an unknown layer refuses."
+ },
  "S19-1": {
   "checks": [
    "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_exactly_the_root_mounted_is_accepted",

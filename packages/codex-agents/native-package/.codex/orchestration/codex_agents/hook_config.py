@@ -217,3 +217,28 @@ def render_gate_hooks(interpreter, script, socket_path, run_id, attempt_id, toke
                         '--token-file', _quoted(paths[3], 'token')])
     return (json.dumps({'permissions': {'defaultMode': 'dontAsk', 'allow': []}, 'hooks': {'PreToolUse': [{'matcher': '.*', 'hooks': [
         {'type': 'command', 'command': command, 'timeout': 601}]}]}}, sort_keys=True) + '\n').encode()
+
+
+def check_gate_settings(raw):
+    """S18-R3-N2: the gate settings file is exactly what `render_gate_hooks` renders, nothing else."""
+    import shlex
+    from .gate_server import MAX_FRAME_BYTES
+    if not isinstance(raw, bytes) or len(raw) > MAX_FRAME_BYTES:
+        raise HookConfigError('gate settings must be a bounded byte string')
+    try:
+        config = json.loads(raw)
+        command = config['hooks']['PreToolUse'][0]['hooks'][0]['command']
+        tokens = shlex.split(command)
+        flags = list(PYTHON_ISOLATION_FLAGS)
+        offset = 1 + len(flags)
+        values = dict(zip(tokens[offset + 1::2], tokens[offset + 2::2]))
+        if (tokens[1:offset] != flags or len(tokens) != offset + 9
+                or tokens[offset + 1::2] != ['--socket', '--run-id', '--attempt-id', '--token-file']
+                or Path(tokens[offset]).name != 'gate_hook.py'):
+            raise ValueError('not the CoCoLo gate hook command')
+        rendered = render_gate_hooks(tokens[0], tokens[offset], values['--socket'], values['--run-id'],
+                                     values['--attempt-id'], values['--token-file'])
+    except (KeyError, IndexError, TypeError, ValueError, RecursionError, HookConfigError) as exc:
+        raise HookConfigError('gate settings are not exactly the CoCoLo gate configuration') from exc
+    if rendered != raw:
+        raise HookConfigError('gate settings are not exactly the CoCoLo gate configuration')

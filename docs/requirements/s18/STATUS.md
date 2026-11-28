@@ -235,10 +235,21 @@ Final registered command: use the Primary reruns command above, adding
 `--module codex:tests.test_s17c_stored_records` for the three collector failures.
 
 
-## Follow-ups before write children are enabled (decision 533, from the round-2 confirm)
+## Follow-ups N1-N5 (decision 534): DONE in code on the 0.8.77 batch, live checks still owner steps
 
-- N1: a missing permission_mode must refuse, not default to 'dontAsk'.
-- N2: the gate settings file must be checked whole (defaultMode, hooks present and exact), not only its allow list.
-- N3: the hook's --help should not exit 0 (or be unreachable by construction).
-- N4: bind the checked cwd and environment to the actual launch.
-- N5: check every Codex config layer, not only CODEX_HOME/config.toml.
+Requirements S18-R3-N1..N5 (docs/requirements/s18.md, tests/requirements/s18.json); red before code in
+`round3-red.txt` (23 failures, 3 errors), then green. Tests: `tests.test_s18_security_corrections.FollowUpTests`.
+
+- N1: `claude_gate.py` requires `permission_mode` present and exactly `dontAsk` (no default).
+- N2: `hook_config.check_gate_settings` accepts only the exact bytes `render_gate_hooks` renders; `ClaudeAdapter`
+  uses it for the whole settings file (unknown keys, permissive default mode, empty/extra hooks, altered command refuse).
+- N3: `gate_hook.main` parser has `add_help=False, allow_abbrev=False`; `--help`, `-h` and unknown arguments exit 2.
+- N4: `ClaudeAdapter.gated_launch` returns a `GatedLaunch` (resolved cwd, env snapshot, settings digest); `spawn`
+  re-runs all checks and starts with exactly those values. Codex `open_session` snapshots the environment and re-runs
+  the layer check immediately before Popen. S20 must start Claude write children through `gated_launch(...).spawn`.
+- N5: `codex_gate.check_codex_config_layers` (CODEX_HOME files/profiles/rules/hooks/legacy, project `.codex` in cwd and
+  ancestors, account `~/.codex`, system/managed layers through the bridge check on real launches, entry cap).
+  Live GA-16 must still confirm no further layer exists in a real client.
+- Lifetime caps: two new entries in `tests/lifetime_caps.json` (entry cap, settings size), test
+  `test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits`.
+- Changed existing assertions and fixtures are listed in `assertions.md` (Round 3).

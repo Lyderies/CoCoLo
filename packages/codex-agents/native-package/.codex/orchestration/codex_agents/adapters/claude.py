@@ -13,6 +13,31 @@ CLAUDE_AGENT_ALLOWED_KEYS = {"name", "description", "tools", "model", "maxTurns"
 CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
 
 
+class GatedLaunch:
+    """One checked Claude gated launch. No production caller spawns write children yet (S20)."""
+    __slots__ = ('_adapter', '_prompt', 'settings', 'argv', 'cwd', 'env', '_digest')
+
+    def __init__(self, adapter, prompt, settings, argv, cwd, environ, digest):
+        self._adapter, self._prompt, self.settings, self.argv = adapter, prompt, str(settings), tuple(argv)
+        self.cwd = str(Path(cwd).resolve(strict=True))
+        self.env = MappingProxyType(dict(environ))
+        self._digest = digest
+
+    def spawn(self, popen=None, **streams):
+        """Re-run every check against the same values, then start with exactly the checked cwd and environment."""
+        if streams.keys() - {'stdin', 'stdout', 'stderr'}:
+            raise ValueError('unreviewed gated launch option')
+        current = hashlib.sha256(Path(self.settings).read_bytes()).hexdigest()
+        if current != self._digest or str(Path(self.cwd).resolve(strict=True)) != self.cwd:
+            raise ValueError('gated Claude launch changed since it was checked')
+        if self._adapter.gated_command(self._prompt, settings=self.settings, cwd=self.cwd, environ=dict(self.env)) != self.argv:
+            raise ValueError('gated Claude launch changed since it was checked')
+        if popen is None:
+            import subprocess
+            popen = subprocess.Popen
+        return popen(list(self.argv), cwd=self.cwd, env=dict(self.env), close_fds=True, start_new_session=True, **streams)
+
+
 class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
     provider_id = 'claude'
     expected_role_map = MappingProxyType({'inventory': 'claude_agents_researcher', 'research': 'claude_agents_researcher', 'planning': 'claude_agents_planner', 'coding': 'claude_agents_implementation_worker', 'security': 'claude_agents_security_reviewer', 'verification': 'claude_agents_verification_worker'})
@@ -61,11 +86,18 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         candidates.extend(parent / '.claude' for parent in (workspace, *workspace.parents))
         if any(os.path.lexists(path) for path in candidates) or bridge.managed_configuration_present():
             raise ValueError('reachable Claude user/project/managed settings')
-        import json
-        config = json.loads(Path(settings).read_bytes())
-        if not isinstance(config, dict) or config.get('permissions', {}).get('allow', []) != []:
-            raise ValueError('Claude gate settings contain allow rules')
+        from ..hook_config import check_gate_settings
+        check_gate_settings(Path(settings).read_bytes())
         return value
+
+    def gated_launch(self, prompt, *, settings, cwd=None, environ=None):
+        """S18-R3-N4: the checked cwd/environment/settings, frozen; `spawn` re-checks and uses exactly these."""
+        digest = hashlib.sha256(Path(settings).read_bytes()).hexdigest()
+        argv = self.gated_command(prompt, settings=settings, cwd=cwd, environ=environ)
+        launch = GatedLaunch(self, prompt, settings, argv, cwd, environ, digest)
+        if hashlib.sha256(Path(settings).read_bytes()).hexdigest() != digest:
+            raise ValueError('gated Claude launch changed since it was checked')
+        return launch
 
     def gated_command(self, prompt, *, settings, cwd=None, environ=None):
         """S18 construction only; production write capability remains disabled."""
