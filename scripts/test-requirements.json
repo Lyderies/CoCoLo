@@ -6978,6 +6978,13 @@
   "source": "tests/requirements/s32-r2.json#S32-R2-REG",
   "statement": "Initialize and bounded event streams never wait for event catch-up locks."
  },
+ "S32-R3-1": {
+  "checks": [
+   "codex:tests.test_s32_round3.ReplyRecords.test_answered_query_shortcut_still_appends_owner_reply_record"
+  ],
+  "source": "tests/requirements/s32-r3.json#S32-R3-1",
+  "statement": "Every allowed query.reply appends its canonical answer record, including idempotent replays, while retaining reply bounds and append-only locked auditing."
+ },
  "S32-RECORDS": {
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_consumed_owner_inbox_is_retired_and_restart_keeps_held_text",

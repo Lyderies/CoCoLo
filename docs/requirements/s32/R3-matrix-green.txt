@@ -1,0 +1,6 @@
+test_every_method_against_every_scope (tests.test_core_api_round4.CoverageRound4.test_every_method_against_every_scope) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.037s
+
+OK

@@ -2716,13 +2716,17 @@ class CoreService:
             query = next((q for q in self._queries() if q['id'] == query_id), None)
             if query is None:
                 self._absent("inbox.jsonl", "query")
-            if query['state'] == 'answered':
-                return {"outcome": "answered", "tokens_used": query['tokens_used']}
+            answered = query['state'] == 'answered'
+            if answered:
+                # Replays retain the first answer, but every allowed call still
+                # appends its canonical answer record (API-19 / S32-R3-1).
+                text, cost = query['reply'], query['tokens_used']
             self._write_or_unavailable(self.records / "queries.jsonl",
                                        {"query_id": query_id, "state": "answered", "text": text,
                                         "tokens_used": cost, "by": session.caller, "ts": self.clock()})
         # The event names the query only; the answer text is read from queries.get, never broadcast.
-        self._emit_after("query.answered", {"query_id": query_id})
+        if not answered:
+            self._emit_after("query.answered", {"query_id": query_id})
         return {"outcome": "answered", "tokens_used": cost}
 
     @staticmethod
