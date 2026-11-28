@@ -116,6 +116,27 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
                 '--permission-mode', 'dontAsk', '--setting-sources', sources, '--no-session-persistence',
                 '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--', prompt)
 
+    def client_check_terminal_frame(self, frame):
+        return frame.get('type') == 'result' and frame.get('subtype') == 'success'
+
+    def client_check_run(self, runtime, **arguments):
+        # Diagnostics never manufacture or persist billing admission evidence.
+        class DiagnosticLedger:
+            def __init__(self):
+                self.observations = []
+
+            def record_claude_rate_limit_event(self, *args, rate_limit_info, **kwargs):
+                records = self_adapter.rate_limit_records(rate_limit_info,
+                    account_fingerprint=hashlib.sha256(b'diagnostic-only').hexdigest(), observed_at_ms=int(runtime.time.time()*1000),
+                    run_id='client-check', phase='during', probe_id=None)
+                self.observations.extend(records)
+                return records
+            def record_observation_unavailable(self, *args, **kwargs):
+                pass
+        self_adapter = self
+        arguments['ledger'] = DiagnosticLedger()
+        return self.bridge_run_claude(runtime, run_handle="client-check", max_turns=3, **arguments)
+
     def run_read_only(self, **arguments):
         from .. import bridge
         return bridge.run_claude(**arguments)

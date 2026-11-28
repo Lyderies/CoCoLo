@@ -1,0 +1,69 @@
+{
+ "authority": "docs/requirements/s33g/requirements.md",
+ "requirements": [
+  {
+   "id": "S33G-RANGE",
+   "statement": "Catalogue-driven outside and top-of-range warnings; unknown versions stay unknown."
+  },
+  {
+   "id": "S33G-CHECK",
+   "statement": "Bounded adapter client checks report launch, result schema, containment and frames without guessing safety."
+  },
+  {
+   "id": "S33G-READ",
+   "statement": "Read-scoped clients.get exposes recorded diagnostics without running clients."
+  },
+  {
+   "id": "S33G-SETUP",
+   "statement": "Setup shows catalogue-driven client range warnings with fake-only tests."
+  },
+  {
+   "id": "S33G-OWNER",
+   "statement": "Live client checking is owner-terminal only; optional trial deferred and off by default."
+  },
+  {
+   "id": "S33G-H1",
+   "statement": "Healthy subscription usage events stay in memory; real refusals and paid usage fail diagnostics."
+  },
+  {
+   "id": "S33G-M1",
+   "statement": "A schema or frame failure leaves unproved containment unknown and names the failing check."
+  },
+  {
+   "id": "S33G-M2",
+   "statement": "Owner records bind version, executable fingerprint and date; stale or insecure evidence never says Safe."
+  },
+  {
+   "id": "S33G-M3",
+   "statement": "Advisory containment is plainly unproved; successful checks can pass without banning a provider."
+  },
+  {
+   "id": "S33G-M4",
+   "statement": "Every wizard test client diagnostic uses guarded fake executables, including client-ranges."
+  },
+  {
+   "id": "S33G-L1",
+   "statement": "An exclusive minor boundary does not warn throughout a range confined to that minor."
+  },
+  {
+   "id": "S33G-L2",
+   "statement": "Unsupported versions require a patch, not an ineffective check-client rerun."
+  },
+  {
+   "id": "S33G-L4",
+   "statement": "Generic diagnostics use neutral workspace API and exclude the project from executable resolution."
+  },
+  {
+   "id": "S33G-L5",
+   "statement": "Invalid check-client deadlines produce a fixed error without a traceback."
+  },
+  {
+   "id": "S33G-M5",
+   "statement": "Read diagnostics use a bounded executable digest cache keyed by resolved stat identity; unchanged or changed reads never hash and obey the call deadline."
+  },
+  {
+   "id": "S33G-L6",
+   "statement": "Advisory diagnostics outside the reviewed range plainly say outside and never claim the reviewed range governs use."
+  }
+ ]
+}

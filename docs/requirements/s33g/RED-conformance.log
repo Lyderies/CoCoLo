@@ -1,0 +1,15 @@
+............F.
+======================================================================
+FAIL: test_the_handler_table_equals_the_declared_methods (tests.test_core_api_round4.CoverageRound4.test_the_handler_table_equals_the_declared_methods)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/packages/codex-agents/tests/test_core_api_round4.py", line 730, in test_the_handler_table_equals_the_declared_methods
+    self.assertEqual(set().union(*EXPECTED_SCOPES.values()), declared)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'clients.get'
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.109s
+
+FAILED (failures=1)

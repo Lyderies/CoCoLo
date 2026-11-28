@@ -584,5 +584,7 @@
  "codex:tests.test_s36d_goal_engine": "component",
  "codex:tests.test_s36e_goal_runner": "component",
  "codex:tests.test_s36f_goal_ledger": "component",
- "codex:tests.test_s33c_core_reads": "component"
+ "codex:tests.test_s33c_core_reads": "component",
+ "codex:tests.test_s33g_check_client": "unit",
+ "root:test_s33g_setup": "unit"
 }

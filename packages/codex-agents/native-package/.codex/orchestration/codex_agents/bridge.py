@@ -1413,6 +1413,11 @@ def scratch_base() -> Path:
     return Path(value)
 
 
+def private_client_workspace(prefix: str, *, context_guard: bool, project_root: Path | None) -> Path:
+    """Provider-neutral facade for the existing production scratch boundary."""
+    return private_workspace(prefix, claude=context_guard, project_root=project_root)
+
+
 def private_workspace(prefix: str, *, claude: bool, project_root: Path | None) -> Path:
     """Create an owner-only workspace in the scratch base; Claude's is boundary-checked.
 

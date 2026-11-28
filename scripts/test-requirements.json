@@ -7474,6 +7474,136 @@
   "source": "tests/requirements/s32.json#S32-RECORDS",
   "statement": "Bounded runner records support legacy upgrade, atomic backup, checked restore and retention."
  },
+ "S33G-CHECK": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_adapter_errors_and_outside_version_cannot_claim_safe",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_all_checks_run_through_third_adapter_and_fail_closed",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_builtin_adapter_probe_uses_production_fences_with_fake_child",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_changed_executable_is_refused_before_model_launch",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_import_has_no_configuration_or_file_io",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_no_terminal_frame_cannot_pass_frames",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_production_probe_uses_real_schema_argv_and_frame_fences_with_fake_process"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-CHECK",
+  "statement": "Bounded adapter client checks report launch, result schema, containment and frames without guessing safety."
+ },
+ "S33G-H1": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_recorded_healthy_subscription_stream_and_real_refusals"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-H1",
+  "statement": "Healthy subscription usage events stay in memory; real refusals and paid usage fail diagnostics."
+ },
+ "S33G-L1": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_single_minor_range_has_no_finite_top_and_bad_version_needs_patch"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L1",
+  "statement": "An exclusive minor boundary does not warn throughout a range confined to that minor."
+ },
+ "S33G-L2": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_single_minor_range_has_no_finite_top_and_bad_version_needs_patch"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L2",
+  "statement": "Unsupported versions require a patch, not an ineffective check-client rerun."
+ },
+ "S33G-L4": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_resolvers_exclude_project_and_workspace_api_is_neutral"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L4",
+  "statement": "Generic diagnostics use neutral workspace API and exclude the project from executable resolution."
+ },
+ "S33G-L5": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_cli_invalid_deadline_is_fixed_error"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L5",
+  "statement": "Invalid check-client deadlines produce a fixed error without a traceback."
+ },
+ "S33G-L6": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_outside_advisory_row_plainly_names_reviewed_range"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-L6",
+  "statement": "Advisory diagnostics outside the reviewed range plainly say outside and never claim the reviewed range governs use."
+ },
+ "S33G-M1": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_schema_failure_is_not_a_containment_failure",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_valid_frames_are_independent_of_result_schema_failure"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M1",
+  "statement": "A schema or frame failure leaves unproved containment unknown and names the failing check."
+ },
+ "S33G-M2": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_clients_get_flags_bad_owner_proofs_without_running_provider",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_owner_record_directory_is_private_and_never_a_symlink",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_record_binds_binary_date_and_owner_permissions"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M2",
+  "statement": "Owner records bind version, executable fingerprint and date; stale or insecure evidence never says Safe."
+ },
+ "S33G-M3": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_advisory_containment_is_plain_and_can_be_ready",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_missing_containment_is_not_an_advisory_declaration"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M3",
+  "statement": "Advisory containment is plainly unproved; successful checks can pass without banning a provider."
+ },
+ "S33G-M4": {
+  "checks": [
+   "root:test_s33g_setup.SetupClientRangeTests.test_both_wizard_harnesses_intercept_ranges_and_guard_resolution"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M4",
+  "statement": "Every wizard test client diagnostic uses guarded fake executables, including client-ranges."
+ },
+ "S33G-M5": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_changed_stat_identity_is_unchecked_without_hashing",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_digest_cache_is_bounded_and_restart_uses_owner_identity",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_read_deadline_does_not_wait_for_executable_hash",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_read_stops_before_resolution_when_deadline_expires",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_repeated_reads_never_hash_executable"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-M5",
+  "statement": "Read diagnostics use a bounded executable digest cache keyed by resolved stat identity; unchanged or changed reads never hash and obey the call deadline."
+ },
+ "S33G-OWNER": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_cli_owner_gate_precedes_adapter_execution",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_owner_record_survives_archive_restore_and_read_rechecks_catalogue"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-OWNER",
+  "statement": "Live client checking is owner-terminal only; optional trial deferred and off by default."
+ },
+ "S33G-RANGE": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_outside_top_inside_unknown_and_numeric_boundaries"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-RANGE",
+  "statement": "Catalogue-driven outside and top-of-range warnings; unknown versions stay unknown."
+ },
+ "S33G-READ": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_owner_record_survives_archive_restore_and_read_rechecks_catalogue",
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_read_scope_returns_recorded_checks_without_executing_client"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-READ",
+  "statement": "Read-scoped clients.get exposes recorded diagnostics without running clients."
+ },
+ "S33G-SETUP": {
+  "checks": [
+   "codex:tests.test_s33g_check_client.ClientCheckTests.test_setup_version_diagnostics_use_catalogue_and_never_launch_models",
+   "root:test_s33g_setup.SetupClientRangeTests.test_setup_presents_catalogue_warnings_and_unknown",
+   "root:test_s33g_setup.SetupClientRangeTests.test_unreadable_range_is_unknown"
+  ],
+  "source": "tests/requirements/s33g.json#S33G-SETUP",
+  "statement": "Setup shows catalogue-driven client range warnings with fake-only tests."
+ },
  "S34-1": {
   "checks": [
    "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_running_launch_counts_up_to_now_and_the_window_clips_old_time",

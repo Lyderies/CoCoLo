@@ -92,6 +92,13 @@ CLIENT_TOOL = (
     "spec.loader.exec_module(module)\n"
     "providers = module.clone_module('providers')\n"
     "providers.TRUSTED_SEARCH_DIRECTORIES = tuple(os.environ['FAKE_CLIENT_DIRS'].split(':'))\n"
+    "from pathlib import Path\n"
+    "original_resolve = providers.resolve_client\n"
+    "def guarded_resolve(*args, **kwargs):\n"
+    "    result = original_resolve(*args, **kwargs)\n"
+    "    assert any(Path(result[0]).resolve().is_relative_to(Path(p).resolve()) for p in providers.TRUSTED_SEARCH_DIRECTORIES), 'real provider executable resolved by wizard test'\n"
+    "    return result\n"
+    "providers.resolve_client = guarded_resolve\n"
     "sys.exit(module.owner_tool(args[index + 1:]))\n"
 )
 # Basic tools the wizard calls before (and after) its own checks. A planted copy of any of
@@ -993,7 +1000,7 @@ class WizardTerminalTests(unittest.TestCase):
             ' exit 2;; esac; fi\n'
             'if [ -n "$FAKE_RULE" ]; then case "$*" in *"cli.py host-command"*|*"cli.py install-codex-rule"*)'
             f' exec "{TRUSTED_PY}" "{self.fakes / "fake_rule.py"}" "$@";; esac; fi\n'
-            'if [ -n "$FAKE_CLIENT_DIRS" ]; then case "$*" in *"attest.py client-status "*)'
+            'if [ -n "$FAKE_CLIENT_DIRS" ]; then case "$*" in *"attest.py client-status "*|*"attest.py client-ranges"*)'
             f' exec "{TRUSTED_PY}" -I -B -S "{self.fakes / "fake_client_tool.py"}" "$@";; esac; fi\n'
             'if [ -n "$FAKE_SCAN" ]; then case "$*" in *"cli.py codex-session-scan "*)'
             ' echo "$FAKE_SCAN"; exit 0;; esac; fi\n'
