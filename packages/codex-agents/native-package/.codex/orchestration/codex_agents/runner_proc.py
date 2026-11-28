@@ -370,10 +370,15 @@ def run(argv, cwd=None, env=None, timeout=10.0, limit=1 << 20, stderr=False):
 # porcelain reads no external diff, textconv, signature check or submodule recursion; attributes come from an empty
 # tree (GIT_ATTR_SOURCE) and none from system or global files.
 # Decision 672: $GIT_DIR/info/attributes is read whatever the attribute source, so it can still name a driver. Every
-# filter, diff and merge driver the repository's configuration defines is therefore read first (plumbing `config`,
-# names only) and switched off on the command line, which overrides every configuration file: no clean, smudge or
-# process filter, no textconv or diff command, no merge driver. A driver name that cannot be overridden exactly
-# ("=", line breaks) fails the call closed.
+# filter, diff and merge driver the repository's configuration defines is therefore switched off on the command line,
+# which overrides every configuration file: no clean, smudge or process filter, no textconv or diff command, no merge
+# driver.
+# Decision 674 (fail closed): the configuration is read whole as raw bytes (plumbing `config --list -z`, which follows
+# include/includeIf and reads the worktree configuration), never through a locale-sensitive pattern and never decoded
+# with replacement. A driver whose name is not printable ASCII without "=" cannot be overridden exactly, so for such a
+# repository (or one whose configuration cannot be read) status, diff and log do not run at all: UnsafeRepository,
+# and the change view shows UNSAFE_REASON. Inherited GIT_CONFIG_COUNT/KEY_*/VALUE_*/GIT_CONFIG_PARAMETERS never
+# reach a runner git call (the environment is built here, never inherited).
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 RUNNER_GIT_OPTIONS = (
     "-c", "core.attributesFile=/dev/null",
@@ -384,41 +389,63 @@ RUNNER_GIT_OPTIONS = (
 )
 _RUNNER_GIT_ARGUMENTS = {"diff": ("--no-ext-diff", "--no-textconv"), "status": ("--ignore-submodules=all",)}
 _DRIVER_OFF = {
-    "filter": ("clean=", "smudge=", "process=", "required=false"),
-    "diff": ("textconv=", "command=", "cachetextconv=false"),
-    "merge": ("driver=",),
+    b"filter": ("clean=", "smudge=", "process=", "required=false"),
+    b"diff": ("textconv=", "command=", "cachetextconv=false"),
+    b"merge": ("driver=",),
 }
-_DRIVER_NAMES_MAX = 64 * 1024
+_DRIVER_SUBCOMMANDS = frozenset({"status", "diff", "log"})
+_CONFIG_MAX = 1 << 20
+UNSAFE_REASON = "CoCoLo cannot show changes for this repository safely"
+
+
+class UnsafeRepository(Exception):
+    """Status, diff and log were not run: the repository's drivers cannot all be switched off exactly."""
+
+
+def _safe_name(name):
+    return bool(name) and all(0x20 <= byte <= 0x7E for byte in name) and b"=" not in name
 
 
 def _drivers_off(executable, cwd):
-    """`-c` settings that switch off every filter, diff and merge driver the repository's configuration names."""
+    """`-c` settings that switch off every filter, diff and merge driver the configuration names; or UnsafeRepository."""
     from .git_plumbing import run_git
     try:
-        result = run_git(executable, Path(cwd), "config", "-z", "--name-only", "--get-regexp",
-                         r"^(filter|diff|merge)\..+\.[^.]+$", timeout=10, max_output_bytes=_DRIVER_NAMES_MAX)
+        result = run_git(executable, Path(cwd), "config", "--list", "-z", timeout=10, max_output_bytes=_CONFIG_MAX)
     except Exception:
-        raise OSError("git configuration unreadable") from None
-    if result.returncode not in (0, 1):  # 1: no such setting
-        raise OSError("git configuration unreadable")
+        raise UnsafeRepository("configuration unreadable") from None
+    if result.returncode != 0 or not isinstance(result.stdout, bytes):
+        raise UnsafeRepository("configuration unreadable")
     settings = {}
-    for key in sorted({key for key in result.stdout.decode("utf-8", "replace").split("\0") if key}):
-        section, _, rest = key.partition(".")
-        name = rest.rpartition(".")[0]
-        if section not in _DRIVER_OFF or not name or any(c in name for c in "=\n\r\0"):
-            raise OSError("git driver name cannot be overridden")
+    for entry in result.stdout.split(b"\0"):
+        key = entry.split(b"\n", 1)[0]
+        first, last = key.find(b"."), key.rfind(b".")
+        if first <= 0 or last == first or key[:first].lower() not in _DRIVER_OFF:
+            continue
+        section, name = key[:first].lower(), key[first + 1:last]
+        if not _safe_name(name):
+            raise UnsafeRepository("a driver name cannot be overridden exactly")
         for value in _DRIVER_OFF[section]:
-            settings["%s.%s.%s" % (section, name, value)] = None
+            settings["%s.%s.%s" % (section.decode("ascii"), name.decode("ascii"), value)] = None
     return tuple(item for setting in settings for item in ("-c", setting))
 
 
+def _environment():
+    from .git_plumbing import GIT_ENVIRONMENT
+    environment = {**GIT_ENVIRONMENT, "GIT_ATTR_NOSYSTEM": "1", "GIT_ATTR_SOURCE": _EMPTY_TREE}
+    for key in list(environment):
+        if key in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS") or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            del environment[key]
+    return environment
+
+
 def git(cwd, subcommand, *args, timeout=10.0, limit=1 << 20, stderr=False):
-    """`run` for one git read in `cwd`; raises OSError when no trusted git exists or its drivers cannot be switched off."""
-    from .git_plumbing import GIT_ENVIRONMENT, GIT_OPTIONS, git_executable
+    """`run` for one git read in `cwd`; raises OSError when no trusted git exists, and UnsafeRepository (status, diff
+    and log only) when the repository's drivers cannot all be switched off."""
+    from .git_plumbing import GIT_OPTIONS, git_executable
     executable = git_executable((Path(cwd),))
     if executable is None:
         raise OSError("no trusted git")
-    environment = {**GIT_ENVIRONMENT, "GIT_ATTR_NOSYSTEM": "1", "GIT_ATTR_SOURCE": _EMPTY_TREE}
-    return run([executable, *GIT_OPTIONS, *RUNNER_GIT_OPTIONS, *_drivers_off(executable, cwd), "-C", str(cwd),
+    drivers = _drivers_off(executable, cwd) if subcommand in _DRIVER_SUBCOMMANDS else ()
+    return run([executable, *GIT_OPTIONS, *RUNNER_GIT_OPTIONS, *drivers, "-C", str(cwd),
                 subcommand, *_RUNNER_GIT_ARGUMENTS.get(subcommand, ()), *args],
-               cwd=cwd, env=environment, timeout=timeout, limit=limit, stderr=stderr)
+               cwd=cwd, env=_environment(), timeout=timeout, limit=limit, stderr=stderr)

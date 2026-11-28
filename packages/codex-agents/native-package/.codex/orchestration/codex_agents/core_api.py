@@ -1928,7 +1928,9 @@ class CoreService:
         def changes_list(session, params, deadline):
             data = _read_json(self.records / "changes.json")
             if not isinstance(data, dict) or not isinstance(data.get("worktrees"), list):
-                return {"worktrees": "unknown"}
+                # Decision 674: the runner's plain reason when it would not read this repository's changes.
+                reason = _plain(data.get("reason"), 200) if isinstance(data, dict) else None
+                return {"worktrees": "unknown", **({"reason": reason} if reason else {})}
             trees = []
             for tree in data["worktrees"][:64]:
                 if not isinstance(tree, dict):

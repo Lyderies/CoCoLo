@@ -139,6 +139,16 @@ class ChangesTests(CoreCase):
         self.assertEqual([{"id": "abc", "summary": "Fix"}], listed[0]["commits"])
         self.assertEqual("+new", client.call("changes.diff", {"path": "a.py"})["diff"])
 
+    def test_decision_674_a_repository_the_runner_would_not_read_shows_its_plain_reason(self):
+        reason = "CoCoLo cannot show changes for this repository safely"
+        (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": reason}))
+        listed = self.client("read").call("changes.list")
+        self.assertEqual(("unknown", reason), (listed["worktrees"], listed["reason"]))
+        (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": "x\ny"}))
+        listed = self.client("read").call("changes.list")
+        self.assertEqual("unknown", listed["worktrees"])
+        self.assertNotIn("reason", listed)  # only a plain single line is passed on
+
     def test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut(self):
         client = self.client("read")
         self.assertEqual("unknown", client.call("changes.list")["worktrees"])
