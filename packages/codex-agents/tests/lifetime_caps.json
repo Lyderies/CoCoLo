@@ -1105,6 +1105,24 @@
    "test": "test_long_and_unprintable_paths_never_lose_the_reason",
    "kind": "bytes"
   },
+  "health_spiral_drift.py::_is_ms": {
+   "checks": 1,
+   "ends": "Validation of one clock reading (0 to a fixed far-future millisecond value); it counts nothing that accumulates. A row with a reading outside the range is skipped, and the history it came from is cut to its newest bytes and rows anyway.",
+   "test": "test_malformed_launch_rows_are_skipped_not_counted",
+   "kind": "validation"
+  },
+  "health_spiral_drift.py::_launch_row": {
+   "checks": 1,
+   "ends": "Bytes of one launch row (2048). The history is read only from its newest 1 MiB and 5000 rows, so old rows leave the reading by themselves and a row over the size is skipped, never parsed or counted; nothing is stored.",
+   "test": "test_a_huge_history_is_cut_by_rows_and_bytes_and_stays_fast",
+   "kind": "bytes"
+  },
+  "health_spiral_drift.py::read_priority": {
+   "checks": 1,
+   "ends": "Steps in the priority record (4096). It is a replaced record the primary rewrites as steps merge, not a history that grows; a longer one is refused with one finding and no drift is reported until it is shortened.",
+   "test": "test_an_oversized_or_overlong_priority_record_is_refused",
+   "kind": "count"
+  },
   "health_workspaces.py::_finish": {
    "checks": 1,
    "ends": "HM-2a: MAX_MARKER_BYTES is a size check on the owner marker read once more just before it is removed (to put it back if the folder's rmdir fails); not a count, nothing is kept",

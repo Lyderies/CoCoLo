@@ -7023,6 +7023,80 @@
   "source": "tests/requirements/s32.json#S32-RECORDS",
   "statement": "Bounded runner records support legacy upgrade, atomic backup, checked restore and retention."
  },
+ "S34-1": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_running_launch_counts_up_to_now_and_the_window_clips_old_time",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_most_time_off_the_top_unmerged_step_is_reported",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_options_are_explicit_inputs",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_project_scope_when_a_project_is_given"
+  ],
+  "source": "tests/requirements/s34.json#S34-1",
+  "statement": "Report one priority_drift finding when most agent time in the window was off the top unmerged step."
+ },
+ "S34-2": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_exactly_at_the_share_limit_gives_nothing",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_time_on_the_top_step_gives_nothing"
+  ],
+  "source": "tests/requirements/s34.json#S34-2",
+  "statement": "Agent time on the top step, or off it at or below the share limit, gives no finding."
+ },
+ "S34-3": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_launch_without_a_step_id_is_reported_and_counted_off_the_top",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_a_launch_without_a_step_is_reported_even_when_every_step_is_merged"
+  ],
+  "source": "tests/requirements/s34.json#S34-3",
+  "statement": "A launch without a step ID is reported and counted as off the top step."
+ },
+ "S34-4": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_the_top_step_is_the_first_unmerged_one_not_the_first_listed",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_top_step_merged_means_no_drift"
+  ],
+  "source": "tests/requirements/s34.json#S34-4",
+  "statement": "When the top step is merged there is no priority and no drift finding."
+ },
+ "S34-5": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_nothing_recorded_gives_nothing",
+   "codex:tests.test_s34_priority_drift.DriftReportTests.test_too_little_agent_time_cannot_trip_the_share"
+  ],
+  "source": "tests/requirements/s34.json#S34-5",
+  "statement": "No launch records, no priority record, or too little agent time gives nothing and no error."
+ },
+ "S34-6": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_a_bad_priority_record_is_reported_once_and_makes_no_drift",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_a_launch_history_that_is_not_a_regular_file_is_reported_not_read",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_an_empty_step_list_is_valid_and_quiet",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_binary_and_non_utf8_history_does_not_raise",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_malformed_launch_rows_are_skipped_not_counted"
+  ],
+  "source": "tests/requirements/s34.json#S34-6",
+  "statement": "Malformed launch rows are skipped and a malformed priority record is reported once; nothing raises."
+ },
+ "S34-7": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_a_huge_history_is_cut_by_rows_and_bytes_and_stays_fast",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_an_oversized_or_overlong_priority_record_is_refused",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_symlinked_records_are_not_followed",
+   "codex:tests.test_s34_priority_drift.DriftRefusalTests.test_the_history_is_read_from_its_end_within_the_byte_bound"
+  ],
+  "source": "tests/requirements/s34.json#S34-7",
+  "statement": "Reads are bounded in bytes, rows and steps and never follow symlinks."
+ },
+ "S34-8": {
+  "checks": [
+   "codex:tests.test_s34_priority_drift.DriftWiringTests.test_a_pass_through_the_monitor_shows_the_finding_to_its_project_only",
+   "codex:tests.test_s34_priority_drift.DriftWiringTests.test_import_does_no_io",
+   "codex:tests.test_s34_priority_drift.DriftWiringTests.test_it_is_a_registered_health_check_with_closed_findings",
+   "codex:tests.test_s34_priority_drift.DriftWiringTests.test_it_is_in_the_installed_runtime_files",
+   "codex:tests.test_s34_priority_drift.DriftWiringTests.test_no_plan_path_is_hardcoded"
+  ],
+  "source": "tests/requirements/s34.json#S34-8",
+  "statement": "No I/O at import; a health monitor Check registered through register(); listed in the installed runtime files."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",
