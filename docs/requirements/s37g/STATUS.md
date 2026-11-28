@@ -1,6 +1,19 @@
 # S37g R8b — implemented; native verification handed to primary
 
-Base: `9451a734e9e2476bb4ad7f5c1e5b668fa979145a` (0.8.77). Changes are **uncommitted**, as required by the brief. Git metadata, VERSION and runtime digests are unchanged.
+Base: `9451a734e9e2476bb4ad7f5c1e5b668fa979145a` (0.8.77). The build is committed as `355fc070` (the primary's commit of the Codex build); fix round 2 is committed on top (see below). VERSION and runtime digests are unchanged.
+
+## Fix round 2 (Opus review NOT-READY, `reviews/040-s37g-build/RESULT-review.md`)
+
+State: DONE (committed; see the commit after 355fc070).
+
+- HIGH-1 (S37-R8b-8a): `ProjectServiceHost._publish` runs on the host's owner (constructor) thread; it asked `_stored(lambda lane: lane.earlier_runtimes())`, whose store read is writer-only (`result_persistence.py` `_writer_store` -> `history_wrong_owner`), and `_stored` turned that into None. A real host therefore never published `earlier_runtime_digests` and a real close after an update was refused with other_scope.
+- Native red first, no substituted lane, `_stored`, store or transport: `tests.test_s37g_native_close_after_update` (the real 0.8.69 launch-copy world of `test_b4t_native_p69`; the archived 0.8.69 CLI opens; the real update; this build's real CLI starts this build's real service and closes). Red on 355fc070: `red-native-8a.txt` (close refused `history_orchestration_other_scope`; hint key missing). Socket-free real-runtime red: `red-real-lane-8a.txt`.
+- Fix: `ResultPersistenceLane.read_on_writer(read)`: on the writer it reads directly (every service authorizer, unchanged); from the lane's owner thread (`_check_owner`) it queues one counted `_EarlierLeases('read')` writer request (EARLIER_SLOTS) and waits at most `WRITER_READ_SECONDS` = 5 (`history_writer_busy`); any other thread gets `history_wrong_owner`. `ProjectServiceHost._stored` uses it for a real lane, so `_publish` is unchanged and the chain (`earlier_runtime_chain`: bounded 64 rows / 16 digests, `predecessor_custody`-verified) is computed on the writer. The hint is still never authority; forged digests stay refused by the server.
+- Other owner-only calls off the owner thread in the R8b paths: none. Every other `_stored` / `_own_lineage` caller is `_authorize_orchestration`, `_authorize_result` or `_authorize_history`, which run on the writer inside `ProjectRequestQueue.execute`; `OrchestrationService._authorize` reads `adopted_orchestration_scope(self._history(), ...)` on the writer; `before_commit` reruns there; the client reads only the private hint file.
+- LOW-1: this file's commit line corrected (above).
+- LOW-2: new exact-cell test for authorizer refusals (clock floor included); the decision-640 `records()` helper stays for store refusals.
+- Verification (`green-fix2.txt`): 35 units / 665 tests, 0 failed, 150.3 s elapsed (448 s job time), `metadata_errors: []`, no budget failures; new native module 7.2 s, S37g module 11.4 s. Requirements catalogue generated twice byte-identical; ruff and `git diff --check` pass. Existing assertions changed: none (`assertions.md`). Live proof at install stays owner-gated.
+
 
 Verified predecessor hints, close-only candidate retry, both service authorizers' adopted operation set `{close,status,rollover}`, and plain terminal success/refusal wording are implemented. The store, strict decoder, sealed records and database schema are unchanged. The hint never confers authority. All 105 acceptance checks pass for both host classes (including real 0.8.32/0.8.66 stores upgraded by archived 0.8.67 code).
 

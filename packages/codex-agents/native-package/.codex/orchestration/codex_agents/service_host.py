@@ -44,6 +44,7 @@ from .learning_contracts import parse_bounded_json
 from .open_scope_contracts import OpenScopeContext
 from .service_enrollment import MAX_CONTEXT_BYTES
 from .project_runtime import ProjectRuntime, ProjectRuntimeLimits
+from .result_persistence import ResultPersistenceLane
 from .service_enrollment import (
     MAX_NONCES, MAX_PREAMBLE_BYTES, MAX_WINDOW_MS, Enrolled, EnrollmentError, EnrollmentVerifier,
     account_endpoint_path, issue_capability, prepare_proof_directory, proof_directory, prune_proofs, revoke_capability,
@@ -551,8 +552,10 @@ class ProjectServiceHost:
         host class's or does not verify; with `plain`, a refusal worth naming is raised as it is."""
         if self._driver is None or self._runtime is None:
             return None
+        lane = self._runtime.persistence
         try:
-            return read(self._runtime.persistence)
+            # S37-R8b-8a: on the writer thread, also when asked from the owner thread (the hint's publication).
+            return lane.read_on_writer(read) if type(lane) is ResultPersistenceLane else read(lane)
         except HistoryError as error:
             if plain and error.reason_code in (_PLAIN_CONTEXT_REFUSALS if plain is True else plain):
                 raise
