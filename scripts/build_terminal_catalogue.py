@@ -15,7 +15,8 @@ def main():
     parser.add_argument('source_commit')
     args = parser.parse_args()
     result = catalogue(args.directory, args.source_commit)
-    (args.directory / 'catalogue.json').write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
+    # Candidate only; owner reviews and commits this file into packages/terminal/catalogue.json.
+    (args.directory / 'catalogue.candidate.json').write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
 
 
 if __name__ == '__main__':

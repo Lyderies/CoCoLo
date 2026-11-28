@@ -7,6 +7,12 @@ import stat
 import tempfile
 from pathlib import Path
 
+# Reviewed package pins: update these and catalogue.json together in a reviewed commit.
+SOURCE_REPOSITORY = 'UNCONFIGURED'
+SOURCE_COMMIT = 'ecfa2a5fc3a839fc3e1d93bb614c353895ae5fdd'
+GO_VERSION = '1.27.4'
+CATALOGUE_PATH = Path(__file__).resolve().parents[2] / 'packages/terminal/catalogue.json'
+
 TARGETS = ('darwin-amd64', 'darwin-arm64', 'linux-amd64', 'linux-arm64')
 
 
@@ -17,7 +23,7 @@ def catalogue(directory, source_commit):
     for target in TARGETS:
         name = 'cocolo-terminal-' + target
         binaries[target] = {'file': name, 'sha256': hashlib.sha256((Path(directory) / name).read_bytes()).hexdigest()}
-    return {'schema': 1, 'source_commit': source_commit, 'binaries': binaries}
+    return {'schema': 1, 'source_repository': SOURCE_REPOSITORY, 'source_commit': source_commit, 'go_version': GO_VERSION, 'binaries': binaries}
 
 
 def verified_bytes(binary, release, target):
@@ -30,7 +36,18 @@ def verified_bytes(binary, release, target):
     expected = row.get('sha256', '')
     if not isinstance(expected, str) or not re.fullmatch(r'[0-9a-f]{64}', expected):
         raise ValueError('terminal digest is not in the release catalogue')
-    fd = os.open(binary, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    # Open the directory too: a renamed parent cannot redirect the binary open.
+    binary = Path(binary)
+    directory = os.open(binary.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        folder = os.fstat(directory)
+        if folder.st_uid != os.getuid():
+            raise ValueError('terminal release folder belongs to another user')
+        if folder.st_mode & 0o022:
+            raise ValueError('terminal release folder can be changed by other users')
+        fd = os.open(binary.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
     with os.fdopen(fd, 'rb') as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
             raise ValueError('terminal binary must be a regular file')
@@ -40,7 +57,8 @@ def verified_bytes(binary, release, target):
     return data
 
 
-def install(binary, destination, release, target):
+def install(binary, destination, target):
+    release = read_catalogue()
     # Verify before making even a destination directory; copy the very bytes checked.
     data = verified_bytes(binary, release, target)
     destination = Path(destination)
@@ -53,11 +71,40 @@ def install(binary, destination, release, target):
             os.fsync(stream.fileno())
             os.fchmod(stream.fileno(), 0o755)
         os.replace(temporary, destination)
+        folder = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)
 
 
-def read_catalogue(path):
-    with open(path, encoding='utf-8') as stream:
-        return json.load(stream)
+def read_catalogue():
+    """Trust only the catalogue shipped inside the installed reviewed package tree."""
+    with CATALOGUE_PATH.open(encoding='utf-8') as stream:
+        release = json.load(stream)
+    if (release.get('schema') != 1
+            or release.get('source_repository') != SOURCE_REPOSITORY
+            or release.get('source_commit') != SOURCE_COMMIT
+            or release.get('go_version') != GO_VERSION):
+        raise ValueError('terminal catalogue does not name the reviewed package source')
+    return release
+
+
+def execute(binary, release, target, arguments):
+    # macOS portable fallback: copy bytes read from the one O_NOFOLLOW source fd
+    # into our own 0700 directory, verify that copy, then exec only that copy.
+    data = verified_bytes(binary, release, target)
+    with tempfile.TemporaryDirectory(prefix='cocolo-terminal-') as directory:
+        destination = Path(directory) / ('cocolo-terminal-' + target)
+        fd = os.open(destination, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o700)
+        with os.fdopen(fd, 'w+b') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.seek(0)
+            if hashlib.sha256(stream.read()).hexdigest() != release['binaries'][target]['sha256']:
+                raise ValueError('private terminal copy digest mismatch')
+        os.execve(str(destination), [str(destination), *arguments], os.environ)
