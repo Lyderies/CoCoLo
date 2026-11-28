@@ -352,3 +352,115 @@ class ServiceResendEnrollmentTests(unittest.TestCase):
             denied = driver._send_usage(entry)
             self.assertFalse(denied['ready'])
             self.assertEqual('provider_exhausted', denied['reason_code'])
+
+
+
+class HostThreadEnrollmentTests(unittest.TestCase):
+    @requirements('S38-1', why_not_scenario='Process-wide enrollment providers are read directly with fake keys and proofs; no socket, thread or service is used.')
+    def test_a_host_resend_thread_neither_replaces_nor_uses_another_callers_client_enrollment(self):
+        # P6 integration fix: the host's resend read its result with no enrollment once the same process's
+        # CLI (the service harness) enrolled again under the shared "client" owner (service_refused_enrollment).
+        from pathlib import Path
+        from types import SimpleNamespace
+        from codex_agents import client_runtime, service_transport
+        scope, socket, seen = SimpleNamespace(supervisor_generation=1), Path('/unused/p.sock'), {}
+        with mock.patch.object(client_runtime, 'read_capability', return_value=b'key'), \
+                mock.patch.object(client_runtime, 'enrollment_preamble', side_effect=lambda key, role, label, *a, **k: label), \
+                mock.patch.object(client_runtime, 'proof_directory', return_value=Path('/unused')), \
+                mock.patch.object(client_runtime, 'withdraw_proof'), \
+                mock.patch.dict(service_transport._ENROLLMENTS, clear=True):
+            client_runtime.enroll_clients('state', '/unused', scope, (socket,), host_client='cli-host')
+            with client_runtime.thread_enrollment('host-usage'):
+                seen['before'] = service_transport._preamble(socket, b'request')[0]
+                client_runtime.enroll_clients('state', '/unused', scope, (socket,), host_client='helper-host')
+                seen['own'] = service_transport._preamble(socket, b'request')[0]
+                # What any other thread (no thread owner) sees meanwhile: the CLI's own enrollment, unreplaced.
+                client_runtime._THREAD_ENROLLMENT.owner = None
+                try:
+                    seen['other thread'] = service_transport._preamble(socket, b'request')[0]
+                finally:
+                    client_runtime._THREAD_ENROLLMENT.owner = 'host-usage'
+            seen['after'] = sorted(service_transport._ENROLLMENTS)
+        self.assertEqual({'before': None, 'own': 'helper-host', 'other thread': 'cli-host', 'after': ['client']}, seen)
+        with self.assertRaises(ValueError):
+            client_runtime.thread_enrollment('client')
+
+
+class UsageBoundTests(unittest.TestCase):
+    """lifetime_caps.json: S38 recoveries are bounded by MAX_RUNS, and finished ones end, so the bound is never a lifetime cap."""
+
+    def driver(self):
+        driver = object.__new__(project_driver.RunDriver)
+        driver._usage, driver._runs = {}, {}
+        driver._scope = mock.Mock()
+        return driver
+
+    @staticmethod
+    def entry(handle, state, **extra):
+        recovery = project_driver.UsageRecovery(handle, {'id': handle}, owner='owner-1')
+        recovery.refused(reset_at_ms=1000)
+        if state == 'cancelled':
+            recovery.cancel(actor='owner-1')
+        elif state != 'waiting_for_usage':
+            recovery.state = state
+        return {'recovery': recovery, 'future': None, 'originals': {}, **extra}
+
+    def wait(self, driver, handle):
+        value = {'purpose': 'usage_wait', 'orchestration_handle': 'orchestration', 'assignment': {},
+                 'task': {'id': handle}, 'route': {}, 'parent_grant': {}, 'reset_at_ms': 1000}
+        request = {'operation': 'run.wait', 'run_handle': handle, 'attempt': 1, 'inputs_digest': 'digest'}
+        with mock.patch.object(project_driver, 'OpenScopeContext'), \
+                mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'):
+            driver._queue_usage(request, value, 'owner-1')
+
+    @requirements('S38-1', 'S38-4', why_not_scenario='The production queue runs past its bound on an in-memory driver; no socket, service or provider process is used.')
+    def test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones(self):
+        driver, bound = self.driver(), project_driver.MAX_RUNS
+        # Every kind of finished recovery, more than the bound in all, each forgotten in turn to make room.
+        finished = ['failed', 'cancelled', 'running'] * bound
+        for index in range(bound):
+            driver._usage[f'old-{index}'] = self.entry(f'old-{index}', finished[index])
+        for index in range(bound):
+            self.wait(driver, f'new-{index}')
+            self.assertEqual(bound, len(driver._usage))
+            self.assertNotIn(f'old-{index}', driver._usage)
+        self.assertEqual({f'new-{index}' for index in range(bound)}, set(driver._usage))
+        # Only live recoveries fill it: the next waits are refused plainly, never stored.
+        with self.assertRaises(project_driver.HistoryError) as refused:
+            self.wait(driver, 'past-the-bound')
+        self.assertEqual('history_service_unavailable', refused.exception.reason_code)
+        self.assertNotIn('past-the-bound', driver._usage)
+        # A resent run still running here keeps its recovery (its one-resend budget), as does a send in flight.
+        driver._usage['new-0']['recovery'].state, driver._usage['new-0']['active'] = 'running', ('replacement', 1)
+        driver._runs[('replacement', 1)] = object()
+        driver._usage['new-1']['recovery'].state, driver._usage['new-1']['future'] = 'cancelled', mock.Mock()
+        with self.assertRaises(project_driver.HistoryError):
+            self.wait(driver, 'past-the-bound')
+        # Once one ends (the owner cancels it), the next wait is taken in its place.
+        driver._usage['new-5']['recovery'].cancel(actor='owner-1')
+        self.wait(driver, 'past-the-bound')
+        self.assertEqual('waiting_for_usage', driver._usage['past-the-bound']['recovery'].state)
+        self.assertNotIn('new-5', driver._usage)
+        self.assertIn('new-0', driver._usage)
+        self.assertIn('new-1', driver._usage)
+        self.assertEqual(bound, len(driver._usage))
+
+    @requirements('S38-2', why_not_scenario='The release hook runs past its bound with fake completed runs; no socket, service or provider process is used.')
+    def test_S38_usage_cutoffs_past_the_bound_take_a_finished_recoverys_place_and_never_exceed_it(self):
+        from types import SimpleNamespace
+        driver, bound = self.driver(), project_driver.MAX_RUNS
+
+        def cutoff(handle):
+            driver._queue_usage_cutoff(SimpleNamespace(key=(handle, 1), host_client='owner-1', prospective=SimpleNamespace(
+                task={'id': handle}, assignment={}, route={}, parent_grant={}, orchestration_handle='orchestration')))
+
+        for index in range(bound):
+            driver._usage[f'live-{index}'] = self.entry(f'live-{index}', 'waiting_for_usage')
+        cutoff('past-the-bound')
+        self.assertNotIn('past-the-bound', driver._usage)
+        self.assertEqual(bound, len(driver._usage))
+        driver._usage['live-3']['recovery'].state = 'failed'
+        cutoff('past-the-bound')
+        self.assertEqual('usage_exhausted', driver._usage['past-the-bound']['recovery'].state)
+        self.assertNotIn('live-3', driver._usage)
+        self.assertEqual(bound, len(driver._usage))

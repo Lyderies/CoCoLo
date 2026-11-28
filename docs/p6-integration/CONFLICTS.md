@@ -58,3 +58,28 @@ packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_ru
 snapshot)`, which reads with the CURRENT runtime `scope`. On a close of an orchestration opened before an update
 (S37g's path: `actor` carries the earlier runtime digest, reply has `opened_before_update`), that read may be refused
 and the `qa` field silently missing. Neither branch's tests cover the combination.
+
+## C4. codex:tests.test_bridge#5 vs S38-2/S38-4: a child result naming `usage_exhausted` (TRUE CONFLICT, not fixed)
+
+Found by the P6 fix step (docs/p6-integration/FIXES.md, group A). Reproduced on 33cf72bf (full run and alone);
+it fails the same way on the S38 tip 610e205b. No code change can satisfy both without changing an assertion.
+
+- Existing assertion (generic invariant, written when `timed_out` was the only host-only execution state):
+  packages/codex-agents/tests/test_bridge.py `BridgeLifecycleTests.test_schema_valid_child_axes_always_leave_a_committable_result`
+  (locate by method name). It requires (1) every `contracts.EXECUTION_STATES` value to pass `validate_result` for a
+  child (`assertEqual(EXECUTION_STATES, {accepted states})`) and (2) every accepted state except `timed_out` to come
+  back from dispatch as outcome `result` with no `result_validation_reason_code`. Fails at test_bridge.py:2823
+  (execution='usage_exhausted', both verdict/rerouted subtests): 'result' != 'invalid_result'.
+- Accepted S38 requirement S38-2/S38-4 (decision 344; S38 STATUS "Child-provided usage-cutoff facts are rejected"):
+  `tests/test_s38_usage_recovery.py` `UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff`
+  requires `bridge._unrecordable(<child result with execution_state usage_exhausted>)` -> `invalid_result`, and
+  `UsageProductBoundaryTests` requires `'usage_exhausted' in contracts.EXECUTION_STATES`.
+- Why no code passes both: keeping `usage_exhausted` in EXECUTION_STATES and child-schema-valid is needed by (1);
+  then (2) needs outcome `result`, which S38 forbids. Making `validate_result` refuse it breaks (1). Letting dispatch
+  answer `result` while `_unrecordable` says `invalid_result` would only game the two tests.
+- Proposed resolution (primary decision; an assertion change to map in docs/requirements/s38/assertions.md):
+  treat `usage_exhausted` like `timed_out` in that test, i.e. `if candidate["execution_state"] in {"timed_out",
+  "usage_exhausted"}: assertEqual("invalid_result", outcome)` with reason `child_set_timeout` for timed_out and
+  `contract_validation_failed` for usage_exhausted (the reason bridge.py `_unrecordable` gives today). Optionally a
+  fixed reason of its own (e.g. `child_set_usage_cutoff`, like `child_set_timeout`) - that is a NEW validated reason
+  code (vocabulary + learning-host-observation schema + record-compatibility modules), so it needs its own decision.

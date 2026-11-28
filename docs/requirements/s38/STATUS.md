@@ -18,3 +18,12 @@ Evidence:
 - Passed named modules: passed-modules.txt. Native/process/deferred record compatibility list and observed worker timeout: NATIVE-RERUNS.md / primary-modules.txt. No full run is in flight.
 
 Sandbox verification complete: requirements catalogue generated twice, byte-identical; root metadata 4 tests passed in 6.173 s; named runner metadata_errors []; root ruff and diff whitespace checks passed. See verification.md/json for exact results. Native acceptance remains pending, including the signature-input worker timeout. No primary/owner permission was requested and no release bookkeeping was changed.
+
+## P6 integration fix step (int/p6-runahead, docs/p6-integration/FIXES.md group A)
+
+Native acceptance on the integration head found S38 defects, fixed there: the usage resend thread used the
+process-wide "client" enrollment (its result read was refused when another caller in the process enrolled again:
+`client_runtime.thread_enrollment`, `RunDriver._usage_enrolled`); `settle_on_exit`/`close` on a driver built without
+`__init__` (`_usage_executor` class default None); the MAX_RUNS bound on recoveries was a lifetime cap (finished
+recoveries now end, `RunDriver._room_for_usage`, listed in lifetime_caps.json with past-the-bound tests); the S17c
+pinned transcript gained `usage_exhausted`. Open: CONFLICTS.md C4 (test_bridge#5 vs S38-2/S38-4), a primary decision.

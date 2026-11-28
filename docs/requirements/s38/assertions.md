@@ -8,3 +8,15 @@ Authority: Q5(b) and owner decision 344 require a mid-run usage cutoff to end `u
 The new production fencing test `tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_usage_terminal_fences_and_discards_even_a_partial_result` demonstrated the prior `failed` terminal red, then the required terminal green. The existing native bridge module cannot be run in this sandbox and is explicitly deferred to the primary. No validated reason/outcome was removed; `provider_rejected` remains supported and emitted.
 
 - `tests/test_result_diagnostics.py`, `VerifierInvalidResultTests.test_the_verifier_schema_only_offers_what_the_host_would_accept` (locate by method name): schema expected enum excludes only `timed_out` -> excludes `timed_out` and `usage_exhausted`. The new host-only execution fact must not be offered to a child. `UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff` was red (`None` instead of `invalid_result`) -> green. All other schema and axis combination assertions remain.
+
+## P6 integration fix step (group A, int/p6-runahead; brief: "add it to the catalogue's pinned vocabulary additively")
+
+- No assertion changed. One pinned fixture gained the new code additively:
+  `packages/codex-agents/tests/fixtures/s17c-read-only-transcripts.json` (read by
+  `tests/test_s17c_installed_catalogue.py` `ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one`):
+  the child prompt's "Contract guidance" `execution_states` list, for both providers,
+  old `[..., "invalid", "timed_out"]` -> new `[..., "invalid", "timed_out", "usage_exhausted"]`. S38 added the state to
+  `contracts.EXECUTION_STATES`, which the prompt lists (as it lists the host-only `timed_out`); nothing else in either
+  transcript changed. Red before (both subtests), green after.
+- Not fixed, recorded as docs/p6-integration/CONFLICTS.md C4: `tests/test_bridge.py`
+  `test_schema_valid_child_axes_always_leave_a_committable_result` vs `UsageAuthorityTests` (S38-2/S38-4).

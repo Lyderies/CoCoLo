@@ -3835,6 +3835,17 @@
    "kind": "bytes",
    "ends": "The single private result body is capped at the existing RS-D 1 MiB limit before publication. RS-D live capacity and original retention retire the whole bundle; freed capacity serves later work.",
    "test": "test_body_cap_and_retention_allow_later_work"
+  },
+  "project_driver.py::_load_usage": {
+   "checks": 1,
+   "ends": "S38 (P6 integration fix): validation of the host's own usage-recovery.json on start. Its sole writer keeps at most MAX_RUNS recoveries (_room_for_usage), so a file listing more is malformed and refused like any other malformed journal; nothing is counted here.",
+   "kind": "validation"
+  },
+  "project_driver.py::_room_for_usage": {
+   "checks": 1,
+   "ends": "S38 (P6 integration fix): at most MAX_RUNS usage recoveries per project host. A finished recovery (resent and no longer running on this host, failed or cancelled, with no send in flight) is forgotten, first listed first, to make room for the next wait or cut-off run; only live ones (waiting, cut off, resending, or a resent run still here) fill the bound, and each ends by its resend, its failure after two resets or one fresh resend, or the owner's cancel. A wait past a bound of live ones is refused plainly (history_service_unavailable) and a cut-off run past it simply ends usage_exhausted without an automatic resend. The past-the-bound tests run twice the bound of finished recoveries through it, refuse only while live ones fill it, keep a resent run still here and a send in flight, and take the next wait or cut-off once one ends; the cut-off path has its own test (test_S38_usage_cutoffs_past_the_bound_take_a_finished_recoverys_place_and_never_exceed_it).",
+   "test": "test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones",
+   "kind": "count"
   }
  }
 }
