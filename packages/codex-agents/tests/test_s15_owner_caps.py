@@ -570,7 +570,7 @@ class OwnerCapTests(unittest.TestCase):
         self.assertEqual(first, case.stage(index=0, rows=[small]))
         value = json.loads(small['content'])
         self.byte_cap(operational_qa_contracts, 'MAX_RECORD_BYTES', len(small['content']),
-                      lambda: operational_qa_contracts.checked_operational_qa(value), HistoryError)
+                      lambda: operational_qa_contracts.checked_operational_qa(value, allow_legacy=True), HistoryError)
 
     def test_git_patch_merge_path_count_and_committed_executable_cross_limits(self):
         from tests import test_write_merge as fixtures

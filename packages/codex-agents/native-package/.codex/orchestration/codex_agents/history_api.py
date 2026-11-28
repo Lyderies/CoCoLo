@@ -449,7 +449,7 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
         checked_qa_summary(summary, request.payload['host_outcome_digest'],
                            request.payload['verifier_host_outcome_digest'], request.payload['check_receipt'])
         if operation == 'history.qa_details':
-            qa = checked_operational_qa(result['qa'])
+            qa = checked_operational_qa(result['qa'], allow_legacy=True)
             _validate_metadata(result['outcome_commit'])
             metadata = result['outcome_commit']
             if (summary['known'] is not True or qa['record_id'] != summary['qa_record_id']
