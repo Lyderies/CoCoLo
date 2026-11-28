@@ -24,7 +24,7 @@ class ClaudeGateTransport:
                     or payload['hook_event_name'] != 'PreToolUse' or not identifier(payload['session_id'])
                     or not identifier(payload['tool_use_id'])
                     or ('transcript_path' in payload and not isinstance(payload['transcript_path'], str))
-                    or payload.get('permission_mode', 'dontAsk') not in {'default', 'dontAsk', 'plan'}):
+                    or payload.get('permission_mode', 'dontAsk') != 'dontAsk'):
                 raise ValueError('invalid Claude pre-effect hook')
             request = {key: payload[key] for key in ('tool_name', 'tool_input', 'cwd')}
             ticket = self.server.authorize(payload['tool_use_id'], request, timeout=timeout)

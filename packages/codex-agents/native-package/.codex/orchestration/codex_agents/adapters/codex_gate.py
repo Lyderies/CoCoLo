@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import selectors
 import signal
+import stat
 import subprocess
 import time
 
@@ -202,6 +203,9 @@ class CodexGateTransport:
         try:
             process.wait(timeout=1)
         except subprocess.TimeoutExpired:
+            pass
+        finally:
+            # The leader may have exited while descendants still own this group.
             try:
                 process.kill()
             except ProcessLookupError:
@@ -484,6 +488,21 @@ class OwnedProcess:
         return self._process.wait(timeout=timeout)
 
 
+def check_codex_home_config(home):
+    """The only accepted local configuration is absent or exactly empty bytes."""
+    path = Path(home) / 'config.toml'
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or os.read(fd, 1) != b'':
+            raise ValueError('unexpected CODEX_HOME config.toml')
+    finally:
+        os.close(fd)
+
+
 def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen=None, read_chunk=None):
     if (gate.provider != 'codex' or gate.closed or not isinstance(executable, str) or not executable.startswith('/')
             or cwd != gate.policy.workspace or not isinstance(environ, dict)
@@ -497,6 +516,7 @@ def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen
     injected = popen is not None
     process = None
     try:
+        check_codex_home_config(environ['CODEX_HOME'])
         if not injected:
             from .. import providers
             providers._require_no_api_keys(environ)

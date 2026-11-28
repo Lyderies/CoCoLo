@@ -148,6 +148,83 @@
     "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority",
     "codex:tests.test_gate_socket.GateSocketTests.test_disconnected_and_silent_hook_close_gate"
    ]
+  },
+  {
+   "id": "S18-R2-M1",
+   "statement": "Both hook entry points block with exit 2 on bootstrap/import/input/output failures, arbitrary exceptions and catchable termination signals. Emit deny JSON whenever output is available. SIGKILL/interpreter failure cannot be converted by Python; owner verification must prove external hook death also denies.",
+   "source": "tests/requirements/s18.json#S18-R2-M1",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_hook_all_failure_paths_exit_blocking_two"
+   ]
+  },
+  {
+   "id": "S18-R2-M2",
+   "statement": "Never construct an empty setting-sources value. Without offline proof of an explicit no-user/no-project value for the catalogue's reviewed Claude range, refuse gated launch until an owner-verified value is recorded. At launch reject reachable user/project settings, merged allow rules and managed settings.",
+   "source": "tests/requirements/s18.json#S18-R2-M2",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_unverified_claude_no_sources_refuses_launch",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_verified_fixture_emits_explicit_nonempty_source_and_checks_gate_settings"
+   ]
+  },
+  {
+   "id": "S18-R2-M3",
+   "statement": "Registry and routing require enabled write transport and a live bound gate; routing additionally matches this run and attempt. A callable unbound gate never supplies capability.",
+   "source": "tests/requirements/s18.json#S18-R2-M3",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_callable_unbound_gate_is_not_registry_capability",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_route_requires_enabled_live_gate_for_exact_run"
+   ]
+  },
+  {
+   "id": "S18-R2-L1",
+   "statement": "Journal owner deadline refusals durably even after authority closes; never publish allow or start another owner worker.",
+   "source": "tests/requirements/s18.json#S18-R2-L1",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_owner_timeout_is_durable_after_authority_closes"
+   ]
+  },
+  {
+   "id": "S18-R2-L3",
+   "statement": "After bounded TERM wait, always KILL the owned process group, including when its leader already exited, then reap within the bound.",
+   "source": "tests/requirements/s18.json#S18-R2-L3",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_owned_group_is_killed_even_if_leader_exits_on_term"
+   ]
+  },
+  {
+   "id": "S18-R2-L4",
+   "statement": "Before any app-server launch, CODEX_HOME config.toml must be absent or exactly the expected empty bytes; reject symlinks, other file types and unexpected configuration.",
+   "source": "tests/requirements/s18.json#S18-R2-L4",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_codex_config_absent_empty_and_symlink_boundaries",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_codex_home_unexpected_config_refused_before_popen"
+   ]
+  },
+  {
+   "id": "S18-R2-L5",
+   "statement": "Per-run adapter binding is explicitly released, closes its gate and cannot retain or clear another run's authority.",
+   "source": "tests/requirements/s18.json#S18-R2-L5",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_shared_adapter_binding_released_on_server_close_and_scope_exit",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_shared_adapter_binding_released_per_run"
+   ]
+  },
+  {
+   "id": "S18-R2-L6",
+   "statement": "Claude default/plan permission modes are blocking mismatches before any gate permission is issued; dontAsk remains required.",
+   "source": "tests/requirements/s18.json#S18-R2-L6",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_default_and_plan_modes_deny_before_gate_allow"
+   ]
+  },
+  {
+   "id": "S18-R2-L7",
+   "statement": "STATUS records round 1 as committed a25d5ff1 and round 2 as uncommitted, with current evidence and owner blockers.",
+   "source": "tests/requirements/s18.json#S18-R2-L7",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_status_identifies_committed_round_one"
+   ]
   }
  ]
 }

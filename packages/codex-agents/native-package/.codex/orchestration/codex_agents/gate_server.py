@@ -154,10 +154,13 @@ class GateServer:
         self._bytes = 0
         self._lock = threading.Lock()
         self.closed = False
+        self._bound_adapters = []
 
     def close(self):
         self.closed = True
         self._tickets.clear()
+        for adapter in tuple(self._bound_adapters):
+            adapter.release_gate(self)
 
     def _alive(self):
         if time.monotonic() >= self._deadline:
@@ -171,8 +174,10 @@ class GateServer:
     def _ticket(self, effect, outcome):
         return {**effect, 'outcome': outcome, 'expires_at_ms': self.now_ms() + DECISION_TTL_MS}
 
-    def _bounded(self, call, timeout):
-        deadline = min(time.monotonic() + timeout, self._deadline)
+    def _bounded(self, call, timeout, *, refusal_record=False):
+        deadline = time.monotonic() + timeout
+        if not refusal_record:
+            deadline = min(deadline, self._deadline)
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             self.close()
@@ -202,7 +207,8 @@ class GateServer:
         raw = canonical(row)
         if self._bytes + len(raw) > MAX_LIFETIME_BYTES:
             raise ValueError('gate lifetime byte cap')
-        if self._bounded(lambda: self.journal.append(deepcopy(row)), timeout) is not True:
+        if self._bounded(lambda: self.journal.append(deepcopy(row)), timeout,
+                         refusal_record=self.closed and row.get('outcome') == 'refuse') is not True:
             raise ValueError('missing durable gate record')
         self._bytes += len(raw)
 
@@ -232,6 +238,7 @@ class GateServer:
                 return self._ticket(effect, 'read')
             decided_by = 'gate'
             if decision.outcome == 'escalate':
+                decided_by = 'owner'
                 question = {**effect, 'request': deepcopy(request), 'reason': decision.reason,
                             'policy_digest': self.policy.digest}
                 try:
@@ -245,7 +252,7 @@ class GateServer:
                     decision = gp.Decision('refuse', 'owner_timeout', 'Owner approval timed out.', True)
                 except Exception:
                     decision = gp.Decision('refuse', 'owner_failed', 'Owner approval unavailable.', True)
-            if self.closed:
+            if self.closed and decision.outcome != 'refuse':
                 return refused
             ticket = self._ticket(effect, decision.outcome)
             row = {**ticket, 'provider': self.provider, 'kind': 'effect', 'rule': decision.rule,

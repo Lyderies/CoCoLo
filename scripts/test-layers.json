@@ -535,5 +535,6 @@
  "codex:tests.test_gate_server": "component",
  "codex:tests.test_claude_gate_transport": "scenario",
  "codex:tests.test_codex_gate_transport": "scenario",
- "codex:tests.test_gate_socket": "scenario"
+ "codex:tests.test_gate_socket": "scenario",
+ "codex:tests.test_s18_security_corrections": "scenario"
 }

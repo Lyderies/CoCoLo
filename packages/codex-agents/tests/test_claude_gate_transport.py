@@ -58,7 +58,9 @@ class ClaudeGateTests(unittest.TestCase):
         self.assertEqual(hook['hooks'][0]['timeout'], 601)
         self.assertNotIn('async', hook['hooks'][0])
         adapter = ClaudeAdapter()
-        command = adapter.gated_command('hello', settings='/trusted/settings.json')
+        # Construction-only fixture; no reviewed real-client no-sources value is recorded.
+        with mock.patch.object(adapter, '_gate_settings_sources', return_value='fixture-no-sources'):
+            command = adapter.gated_command('hello', settings='/trusted/settings.json')
         self.assertEqual(set(command[command.index('--tools') + 1].split(',')),
                          {'Read', 'Glob', 'Grep', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
         self.assertEqual(adapter.modes, ('read-only',))

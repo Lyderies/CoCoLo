@@ -1,14 +1,47 @@
 """Blocking Claude hook client. No socket or input read occurs at import."""
 from __future__ import annotations
-import argparse
-import os
-from pathlib import Path
-import stat
-import sys
-import time
 
-from .adapters.claude_gate import answer
-from .gate_server import MAX_FRAME_BYTES, canonical, decode, identifier
+_DENY = '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"CoCoLo gate refused or is unavailable."}}'
+
+
+def _blocking_failure():
+    try:
+        print(_DENY, flush=True)
+    except BaseException:
+        try:
+            import os
+            os.write(1, (_DENY + '\n').encode())
+        except BaseException:
+            pass  # Exit 2 still blocks when stdout itself is unavailable.
+        # A second flush at interpreter shutdown would replace exit 2 with 120.
+        try:
+            import sys
+            sys.stdout = None
+        except BaseException:
+            pass
+    return 2
+
+
+def _blocking_signal(signum, frame):
+    raise SystemExit(2)
+
+try:
+    if __name__ == '__main__':
+        import signal
+        for _name in ('SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT'):
+            if hasattr(signal, _name):
+                signal.signal(getattr(signal, _name), _blocking_signal)
+    import argparse
+    import os
+    from pathlib import Path
+    import stat
+    import sys
+    import time
+
+    from .adapters.claude_gate import answer
+    from .gate_server import MAX_FRAME_BYTES, canonical, decode, identifier
+except BaseException:
+    raise SystemExit(_blocking_failure()) from None
 
 
 def run_hook(raw, *, exchange):
@@ -21,7 +54,7 @@ def run_hook(raw, *, exchange):
         if response not in (answer(True), answer(False)):
             raise ValueError('invalid gate answer')
         return (0 if response == answer(True) else 2), response
-    except Exception:
+    except BaseException:
         return 2, answer(False)
 
 
@@ -80,13 +113,29 @@ def exchange_hook(raw, *, socket_path, token_file, run_id, attempt_id):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--socket', required=True)
-    parser.add_argument('--token-file', required=True)
-    parser.add_argument('--run-id', required=True)
-    parser.add_argument('--attempt-id', required=True)
-    args = parser.parse_args(argv)
-    code, response = run_hook(sys.stdin.buffer.read(MAX_FRAME_BYTES + 1), exchange=lambda raw: exchange_hook(
-        raw, socket_path=args.socket, token_file=args.token_file, run_id=args.run_id, attempt_id=args.attempt_id))
-    print(canonical(response).decode())
-    return code
+    try:
+        import signal
+        for name in ('SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT'):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), _blocking_signal)
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--socket', required=True)
+        parser.add_argument('--token-file', required=True)
+        parser.add_argument('--run-id', required=True)
+        parser.add_argument('--attempt-id', required=True)
+        try:
+            args = parser.parse_args(argv)
+        except SystemExit as exc:
+            if exc.code == 0:
+                return 0
+            raise
+        code, response = run_hook(sys.stdin.buffer.read(MAX_FRAME_BYTES + 1), exchange=lambda raw: exchange_hook(
+            raw, socket_path=args.socket, token_file=args.token_file, run_id=args.run_id, attempt_id=args.attempt_id))
+        print(canonical(response).decode(), flush=True)
+        return code
+    except BaseException:
+        return _blocking_failure()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
