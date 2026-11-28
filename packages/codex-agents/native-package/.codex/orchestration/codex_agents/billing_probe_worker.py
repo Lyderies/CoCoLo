@@ -4,6 +4,8 @@ The coordinator retains admission and native authorization. Input values and
 prepared metadata establish no caller authority. Only fixed data crosses into
 workers; no account owner, callback, ledger or SQLite connection is passed.
 """
+
+from .installed_catalogue import billing_probe_provider, provider_adapter
 from dataclasses import dataclass
 import hashlib
 import os
@@ -22,7 +24,7 @@ from .history_contracts import _DIGEST, _PROJECT, matches, valid_integer
 from .learning_contracts import canonical_json, parse_bounded_json_value, validate_learning_record
 from .owned_execution import ExecutionTicket, OwnedExecutionKey, OwnedExecutionRegistry
 from .provider_restrictions import BILLING_RANK, merged_restriction
-from .providers import probe_records, claude_rate_limit_records, client_environment, resolve_client
+from .providers import probe_records, client_environment, resolve_client
 
 MAX_PROBE_INPUT_BYTES = 128*1024
 MAX_PROBE_PACKET_BYTES = 16*1024
@@ -192,25 +194,20 @@ def _prepare(payload):
                 or '..' in Path(value['root']).parts or '\0' in value['root']):
             raise ProbeWorkerError('probe_worker_invalid')
         identity = validate_learning_record(value['identity'])
-        if identity['record_type'] != 'provider_identity' or identity['provider'] != 'claude':
+        if identity['record_type'] != 'provider_identity' or identity['provider'] != billing_probe_provider():
             raise ProbeWorkerError('probe_worker_invalid')
         root, environment = Path(value['root']), {'LANG': value['language']}
-        from .claude_host import check_backend
-        if bridge.api_keys_present(os.environ) or bridge.managed_configuration_present():
+        adapter = provider_adapter(billing_probe_provider())
+        if bridge.api_keys_present(os.environ) or adapter.managed_configuration_refusal(bridge) is not None:
             raise ProbeWorkerError()
-        check_backend(os.environ, root)
-        client = resolve_client('claude', untrusted=[root])
+        adapter.check_backend(os.environ, root)
+        client = resolve_client(billing_probe_provider(), untrusted=[root])
         if client != (identity['client_path'], identity['client_sha256']):
             raise ProbeWorkerError()
         started = True
-        workspace = bridge.private_workspace('probe-prepared-', claude=True, project_root=root)
-        settings = bridge._private_file(workspace/'control/settings.json',
-            canonical_json(bridge.claude_settings(bridge.PROBE_MODEL)))
-        arguments = (client[0], '-p', '--model', bridge.PROBE_MODEL, '--effort', bridge.PROBE_EFFORT,
-            '--tools', '', '--permission-mode', 'dontAsk', '--setting-sources', 'project', '--settings', str(settings),
-            '--strict-mcp-config', '--no-session-persistence', '--output-format', 'stream-json', '--verbose',
-            '--max-turns', '1', '--', bridge.PROBE_PROMPT)
-        if resolve_client('claude', untrusted=[root]) != client or time.monotonic_ns() >= value['deadline_ns']:
+        workspace = bridge.private_workspace('probe-prepared-', claude=adapter.workspace_needs_context_guard(), project_root=root)
+        arguments = provider_adapter(billing_probe_provider()).billing_probe_arguments(bridge, workspace, client[0])
+        if resolve_client(billing_probe_provider(), untrusted=[root]) != client or time.monotonic_ns() >= value['deadline_ns']:
             raise ProbeWorkerError()
         # Probe-local identities are not host-run bindings or learning receipts.
         def digest(label):
@@ -235,7 +232,7 @@ def _normalized(infos, failure, identity, observed, client_version=None):
     heads, bills, invalid = [], [], 0
     for info in infos:
         try:
-            head, bill = claude_rate_limit_records(info,
+            head, bill = provider_adapter(billing_probe_provider()).rate_limit_records(info,
                 account_fingerprint=identity['account_fingerprint'], observed_at_ms=observed)
             heads.append(head)
             bills.append(bill)
@@ -247,8 +244,8 @@ def _normalized(infos, failure, identity, observed, client_version=None):
         bill = max(reversed(bills), key=lambda r: BILLING_RANK[r['paid_usage_usable']])
         records = [head, bill]
         if failure is not None or invalid:
-            records = [*([head] if head['status'] != 'allowed'
-                or _headroom_state('claude', head, observed) not in {'ample', None} else []),
+            records = [*([head] if provider_adapter(billing_probe_provider()).retain_probe_headroom(
+                    head, _headroom_state(billing_probe_provider(), head, observed)) else []),
                 *([bill] if bill['paid_usage_usable'] is not False else [])]
     # CI-3: a probe the init check stopped keeps its fixed reason; any other failure stays probe_incomplete.
     reason = (failure if failure in PROBE_INIT_REASONS else 'probe_incomplete') if failure is not None else ('probe_invalid_events' if invalid
@@ -266,15 +263,15 @@ def _execute(job):
     prepared = PreparedBillingProbe(*original[:5], OwnedExecutionKey(*original[5]), *original[6:])
     body, reason = b'', 'probe_incomplete'
     try:
-        from .claude_host import check_backend
+        adapter = provider_adapter(billing_probe_provider())
         value = parse_bounded_json_value(job.payload, max_bytes=MAX_PROBE_INPUT_BYTES)
-        if bridge.api_keys_present(os.environ) or bridge.managed_configuration_present():
+        if bridge.api_keys_present(os.environ) or adapter.managed_configuration_refusal(bridge) is not None:
             raise ProbeWorkerError()
-        check_backend(os.environ, Path(value['root']))
-        if resolve_client('claude', untrusted=[Path(value['root'])]) != prepared.client_identity:
+        adapter.check_backend(os.environ, Path(value['root']))
+        if resolve_client(billing_probe_provider(), untrusted=[Path(value['root'])]) != prepared.client_identity:
             raise ProbeWorkerError()
         seen = {}
-        infos, failure = bridge._run_claude_billing_probe(list(prepared.arguments),
+        infos, failure = adapter.run_billing_probe(bridge, list(prepared.arguments),
             environment=dict(prepared.environment), cwd=prepared.workspace/'export',
             deadline_seconds=bridge.PROBE_DEADLINE_SECONDS, execution=job.ticket, observed=seen)
         observed = time.time_ns()//1_000_000

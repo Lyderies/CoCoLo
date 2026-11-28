@@ -3,6 +3,8 @@
 Endpoint/scope values are routing claims, never native authority. No admission,
 model launch, persistence owner or direct fallback exists in this client.
 """
+
+from .installed_catalogue import CatalogueSet, provider_adapter
 from dataclasses import asdict, dataclass
 import hashlib
 import math
@@ -154,8 +156,9 @@ def decode_dispatch_response(raw, request):
                     raise ValueError()
                 actual = TerminalDelivery(**{**delivery, 'binding': AttemptBinding(**delivery['binding'])})
                 provider = report.get('provider')
-                claude = provider == 'claude'
-                if (actual.binding != binding or provider not in _USAGE or report.get('bridge_run_id') != binding.claim_id
+                adapter = provider_adapter(provider)
+                claude = adapter.model_usage_details
+                if (actual.binding != binding or provider not in CatalogueSet("providers") or report.get('bridge_run_id') != binding.claim_id
                         or (claude and (not _RATE_LIMIT_FIELDS <= set(report)
                                         or type(report['rate_limit_record_failed']) is not bool
                                         or not valid_integer(report['rate_limit_events'])
@@ -180,7 +183,7 @@ def decode_dispatch_response(raw, request):
                         or report.get('observed_model') not in {None, *SUPPORTED_MODELS}
                         or report.get('effort') not in SUPPORTED_EFFORTS
                         or report.get('outcome') not in (_OUTCOMES | _CLAUDE_OUTCOMES if claude else _OUTCOMES)
-                        or report.get('read_containment') != ('enforced' if claude else 'advisory')
+                        or report.get('read_containment') != adapter.read_containment
                         or type(report.get('rerouted')) is not bool
                         or type(report.get('wall_seconds')) not in {int, float}
                         or not math.isfinite(report['wall_seconds']) or not 0 <= report['wall_seconds'] <= 1_000_000
@@ -189,7 +192,7 @@ def decode_dispatch_response(raw, request):
                         or not matches(report.get('export_manifest_digest'), _DIGEST)):
                     raise ValueError()
                 usage = report.get('usage')
-                if usage is not None and (type(usage) is not dict or usage.keys() != _USAGE[provider] or any(v is not None and not valid_integer(v) for v in usage.values())):
+                if usage is not None and (type(usage) is not dict or usage.keys() != set(adapter.worker_usage_fields) or any(v is not None and not valid_integer(v) for v in usage.values())):
                     raise ValueError()
             elif result['delivery'] is not None or result['report'] is not None:
                 raise ValueError()

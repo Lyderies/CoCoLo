@@ -9,6 +9,8 @@ immutable decisions. No normal client or public operation uses this module.
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 import hashlib
 import re
 from dataclasses import dataclass
@@ -93,7 +95,7 @@ def _preflight(snapshot: AdmissionInputSnapshot, limits: AdmissionCaptureLimits)
     project, provider, runtime = snapshot.project_id, snapshot.provider, snapshot.runtime_digest
     captured, created, anchor = snapshot.captured_at_ms, snapshot.project_created_at_ms, snapshot.anchor_ms
     policy, owner, signer, rows, retained = snapshot.policy, snapshot.owner, snapshot.signer, snapshot.rows, snapshot.retained_bytes
-    if (not _matches(project, _PROJECT) or type(provider) is not str or provider not in {"codex", "claude"}
+    if (not _matches(project, _PROJECT) or type(provider) is not str or provider not in CatalogueSet('providers')
             or not _matches(runtime, _DIGEST) or not _integer(captured) or not _integer(created)
             or not _integer(anchor) or anchor > captured
             or type(policy) is not AdmissionInputPolicy or type(rows) is not tuple or not _integer(retained)):

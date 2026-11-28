@@ -228,6 +228,85 @@ def attest():
 
 
 
+# S19b-4: the VM step's reads and its one write. Each reads through this setup's own orchestrator package; the
+# only podman command here is the read-only `machine list` (the init runs in the flow, after the owner's yes).
+def containers_on() -> bool:
+    """Whether this setup's own orchestrator runs children in containers (`container_launch.SETTINGS`)."""
+    try:
+        return attest().clone_module("container_launch").SETTINGS is not None
+    except Exception:
+        return False
+
+
+def podman_path() -> str | None:
+    """podman at the runtime's fixed paths, or None."""
+    try:
+        return attest().clone_module("container_runtime").SubprocessPodman().path()
+    except Exception:
+        return None
+
+
+def machine_names(podman: str) -> list[str] | None:
+    """The podman machines' names (`podman machine list`, read only), or None when they cannot be listed."""
+    try:
+        module = attest().clone_module("container_runtime")
+        result = module.run_guarded([podman, "machine", "list", "--format", "{{.Name}}"], 30)
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    return [line.strip().rstrip("*") for line in result.stdout.splitlines() if line.strip()]
+
+
+def vm_workspace() -> tuple[str, str] | None:
+    """(workspace root, workspace base) for CoCoLo's machine: the private scratch container and its base."""
+    try:
+        paths = attest().clone_module("host_paths")
+        base = paths.host_scratch_base()
+        if not base:
+            return None
+        base = os.path.realpath(base)
+        return os.path.join(base, paths.BRIDGE_SCRATCH_CONTAINER), base
+    except Exception:
+        return None
+
+
+def ensure_folder(path: str) -> bool:
+    """The workspace root exists as an owner-only folder of yours (made so when missing)."""
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
+
+
+def stored_machine_name() -> str | None:
+    """The machine named in user-settings.json, or None."""
+    try:
+        module = attest()
+        machine = module.clone_module("user_settings").load(module.default_state_root()).machine
+    except Exception:
+        return None
+    return machine.name if machine is not None else None
+
+
+def store_machine(setting: dict) -> str | None:
+    """Store the machine setting (user_settings.store_machine); None when stored, else the plain reason."""
+    try:
+        module = attest()
+        settings = module.clone_module("user_settings")
+    except Exception:
+        return "this setup's own orchestrator package could not be loaded"
+    try:
+        settings.store_machine(module.default_state_root(), setting)
+    except settings.StoreRefused as error:
+        return str(error)
+    except Exception:
+        return "the setting could not be written"
+    return None
+
+
 def runtime_problem(project) -> str:
     """W1.6: why the project's installed orchestrator is not this release byte for byte, or ""."""
     module = attest()

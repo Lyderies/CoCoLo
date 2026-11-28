@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet, provider_adapter, model_provider, billing_probe_provider
+
+from .installed_catalogue import selected_model
+
 from .store_fence import StoreFence, EPOCH_SCHEMA, FENCE_MESSAGE
 from . import takeover_schema
 
@@ -71,6 +75,9 @@ from .owned_execution import ExecutionCustodyError, OwnedExecutionKey, OwnedExec
 from .capacity_status_contracts import CapacityStatusInput, checked_capacity_status
 from .account_open_schema import HISTORY_OWNER_COLUMN, OPEN_OBJECTS, assert_open_schema, install_open_schema
 from .account_cleanup_schema import RELEASE_COLUMN, RELEASE_COLUMNS, RELEASE_SCHEMA, assert_cleanup_schema, check_cleanup_coverage, install_cleanup_schema
+from .provider_schema_step import (PROVIDER_CHECK_FRAGMENTS, matches_layout as provider_schema_matches,
+                                   upgrade_18_to_19 as upgrade_provider_schema)
+from .stored_providers import PROVIDER_SQL_CHECK, StoredProviderError, checked_provider, insert_launch_inputs
 from .account_observation_schema import (OBSERVATION_COLUMNS, OBSERVATION_SCHEMA, assert_observation_schema,
                                          OBSERVATION_ORIGIN_COLUMNS, OBSERVATION_ORIGIN_SCHEMA,
                                          check_observation_coverage, install_observation_schema)
@@ -159,7 +166,7 @@ from .result_contracts import MAX_RESULT_BODY_BYTES
 from .sql_read_budget import SQLReadConnection, SQLReadError
 from . import ledger_waits
 from .health_containers import ContainerCheck
-from . import health_resources, health_workspaces, memory_holds
+from . import container_launch, health_resources, health_vm, health_workspaces, memory_holds
 from .health_monitor import HealthMonitor
 from .ledger_waits import LEDGER_LOCK_WAIT_MS, LEDGER_REQUEST_WAIT_MS  # noqa: F401 -- E1a, named here too
 from .account_claim_contracts import (
@@ -860,7 +867,7 @@ CREATE TABLE IF NOT EXISTS launch_inputs (
     handle_digest TEXT NOT NULL,
     run_id TEXT NOT NULL,
     runtime_digest TEXT NOT NULL CHECK(length(runtime_digest)=64 AND runtime_digest NOT GLOB '*[^0-9a-f]*'),
-    provider TEXT NOT NULL CHECK(provider IN ('codex','claude')),
+    provider TEXT NOT NULL CHECK(@PROVIDER_CHECK@),
     model TEXT NOT NULL CHECK(typeof(model)='text' AND length(model) BETWEEN 1 AND 160),
     effort TEXT NOT NULL CHECK(typeof(effort)='text' AND length(effort) BETWEEN 1 AND 32),
     hard_timeout_seconds INTEGER NOT NULL CHECK(typeof(hard_timeout_seconds)='integer' AND hard_timeout_seconds>0),
@@ -868,7 +875,7 @@ CREATE TABLE IF NOT EXISTS launch_inputs (
     UNIQUE(project_id,run_id),
     FOREIGN KEY(project_id) REFERENCES projects(project_id) ON DELETE CASCADE
 )
-"""
+""".replace("@PROVIDER_CHECK@", PROVIDER_SQL_CHECK)
 
 _LAUNCH_RECEIPT_PARENT_SCHEMA = """
 CREATE UNIQUE INDEX IF NOT EXISTS launch_receipt_parent
@@ -1060,7 +1067,7 @@ def _verify_project_backup_body(
     }:
         raise LedgerError("project backup body is invalid")
     schema_version = body["ledger_schema_version"]
-    if body["schema_version"] != 2 or schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}:
+    if body["schema_version"] != 2 or schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}:
         raise LedgerError("project backup body is invalid")
     if (
         expected_ledger_schema_version is not None
@@ -1587,8 +1594,11 @@ def _free_backup_bytes(path: Path) -> int:
     return int(shutil.disk_usage(path).free)
 
 
-def _schema_behind(database: Path) -> int | None:
+def _schema_behind(database: Path, *, edited: bool = False) -> int | None:
     """The schema requiring a project-record upgrade, else None (additive, current, newer, new or absent).
+
+    With `edited`, the schema whose step edits the store itself (the whole-ledger copy precedes it): every
+    step but the purely additive 16->17 and 17->18 CREATEs, so 18 -> 19 (S17c PP-8.9) too.
 
     A ledger that is there but cannot be read is an error, never taken for a current one.
     """
@@ -1607,13 +1617,31 @@ def _schema_behind(database: Path) -> int | None:
         raise LedgerError("the ledger cannot be read to check which version wrote it") from error
     # Step 16->17 adds only the machine-local owner epoch, like the additive
     # launch/wake steps: no project records change or need upgrade consent.
-    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in (16, 17) else None
+    # Step 18->19 (S17c PP-8.7) likewise changes no project record (three CHECKs
+    # loosened in place, a derived index rebuilt); it still needs the owner's
+    # explicit schema-upgrade authorization at open, as step 17->18 does.
+    skipped = (16, 17) if edited else (16, 17, 18)
+    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in skipped else None
 
 
-def ledger_schema_behind(state: "LearningState") -> int | None:
-    """This ledger's schema when a project-record upgrade needs consent, else None."""
+def ledger_schema_behind(state: "LearningState", *, edited: bool = False) -> int | None:
+    """This ledger's schema when a project-record upgrade needs consent, else None.
 
-    return _schema_behind(state.database)
+    With `edited`: when the coming upgrade edits the store (so it is copied whole first), a superset of the
+    above: step 18 -> 19 rewrites schema text and rebuilds an index, changes no project record, so it needs the
+    copy but not per-project backups (S17c PP-8.9)."""
+
+    return _schema_behind(state.database, edited=edited)
+
+
+def _schema_edited(database: Path) -> int | None:
+    return _schema_behind(database, edited=True)
+
+
+def ledger_schema_edited(state: "LearningState") -> int | None:
+    """The schema of a ledger whose coming upgrade edits the store (copy it whole first), else None."""
+
+    return ledger_schema_behind(state, edited=True)
 
 
 def legacy_ledger_schema_behind() -> int | None:
@@ -3279,7 +3307,10 @@ class LearningLedger:
         for kind, name, expected in schemas:
             row = self._connection.execute("SELECT sql FROM sqlite_master WHERE type=? AND name=?", (kind, name)).fetchone()
             if row is None or type(row[0]) is not str or normalized(row[0]) != normalized(expected):
-                raise LedgerError("launch claim state is unavailable or incompatible")
+                # Below schema 19 a table may still carry schema 18's provider check (the 18 -> 19 step loosens it).
+                if not (kind == "table" and name in PROVIDER_CHECK_FRAGMENTS
+                        and provider_schema_matches(self._connection, name, expected)):
+                    raise LedgerError("launch claim state is unavailable or incompatible")
 
     def _initialize_launch_operations_locked(self) -> None:
         self._connection.execute(_LAUNCH_RECEIPT_PARENT_SCHEMA)
@@ -3557,18 +3588,40 @@ class LearningLedger:
                 # the transaction that clears its pending marker), so a fresh create and the consented 17 -> 18
                 # step end with them and a plain open of an existing 18 ledger creates nothing.
                 self._connection.execute('PRAGMA user_version=18')
-        elif current == 18:
+            current, just_made_18 = 18, True
+        else:
+            just_made_18 = False
+        if current == 18:
+            if not just_made_18:  # the 17 -> 18 step above has just done all of this
+                if not pending(self._connection):
+                    self._validate_current_ledger()
+                with self._account_transaction():
+                    if pending(self._connection):
+                        if not self._allow_schema_upgrade:
+                            raise LedgerError(PENDING_MESSAGE)
+                        self._initialize_run_holds_locked(target_version=18)
+                        self._validate_current_ledger()
+                    # Keep the predecessor's additive repairs on ordinary current
+                    # opens too (notably a missing/incomplete hook aggregate).
+                    self._migrate_layout_locked(18, target_version=18)
+                    self._adopt_runtime_lineage_locked()
+            # S17c PP-8.7: 18 -> 19, a third provider in stored records (the consented upgrade, as every step).
+            if not self._allow_schema_upgrade and initial != 0:
+                raise LedgerError('ledger schema upgrade requires owner authorization')
+            with self._account_transaction():
+                try:
+                    upgrade_provider_schema(self._connection)
+                except (ValueError, sqlite3.Error):
+                    raise LedgerError('provider schema migration is unavailable or incompatible') from None
+                self._connection.execute('PRAGMA user_version=19')
+                self._validate_current_ledger()
+        elif current == 19:
             if not pending(self._connection):
                 self._validate_current_ledger()
             with self._account_transaction():
                 if pending(self._connection):
-                    if not self._allow_schema_upgrade:
-                        raise LedgerError(PENDING_MESSAGE)
-                    self._initialize_run_holds_locked(target_version=18)
-                    self._validate_current_ledger()
-                # Keep the predecessor's additive repairs on ordinary current
-                # opens too (notably a missing/incomplete hook aggregate).
-                self._migrate_layout_locked(18, target_version=18)
+                    raise LedgerError(PENDING_MESSAGE)
+                self._migrate_layout_locked(19, target_version=19)
                 self._adopt_runtime_lineage_locked()
         else:
             raise LedgerError('ledger schema is incompatible')
@@ -3590,7 +3643,7 @@ class LearningLedger:
                                  COLLECTOR_RUNTIME_DIGEST, transaction=self._account_transaction)
 
     def _validate_current_ledger(self):
-        """Keep every predecessor coverage refusal on ordinary schema-18 opens."""
+        """Keep every predecessor coverage refusal on ordinary opens (schema 18 and 19 share these objects)."""
         self._assert_launch_schema_locked(18)
         takeover_schema.check_layout(self._connection, takeover_schema.LEDGER_SCHEMA,
                                      lambda: LedgerError('takeover ledger schema is incompatible'))
@@ -4031,7 +4084,7 @@ class LearningLedger:
                 )
         # These tables are additive and deliberately keep user_version at 4 so a
         # registered 0.3.0 project can still cold-start the shared collector.
-        if current <= 18:
+        if current <= 19:
             with contextlib.nullcontext():
                 self._execute_schema_script_locked(
                     """
@@ -6083,7 +6136,7 @@ class LearningLedger:
             status_counts[status] = status_counts.get(status, 0) + 1
             repairs += int(outcome["repairs"])
             no_progress += int(outcome["no_progress_events"])
-            astra_runs += int(outcome["model"] == "gpt-6-astra")
+            astra_runs += int(outcome["model"] == selected_model("hard_end_to_end"))
             for field in usage_fields:
                 value = outcome["usage"][field]
                 if value is None:
@@ -6317,7 +6370,7 @@ class LearningLedger:
                 )
         from .providers import AdmissionDenied
 
-        provider = route.get("provider", "codex")
+        provider = route.get("provider", model_provider(route["model"]))
         # Admission runs on the ledger's clock, so a caller-chosen time cannot
         # make evidence look reset or stale.
         prepared_attestations = self._prepare_attestations(project_id, provider)
@@ -6471,8 +6524,8 @@ class LearningLedger:
                     (project_id, handle_digest, "host", timestamp),
                 )
                 if route.get("dispatch") == "bridge":
-                    self._connection.execute(
-                        "INSERT INTO launch_inputs VALUES(?,?,?,?,?,?,?,?)",
+                    insert_launch_inputs(
+                        self._connection,
                         (project_id, handle_digest, run_id, COLLECTOR_RUNTIME_DIGEST,
                          provider, checked_assignment["model"], checked_assignment["effort"],
                          min(route["bounds"]["timeout_seconds"], checked_assignment["bounds"]["timeout_seconds"])),
@@ -6602,12 +6655,11 @@ class LearningLedger:
         """
 
         from .host_paths import HostPathError, private_directory, remove_private_directory
-        from .providers import observe_claude, observe_codex
 
         run_id = None
         if (run_handle is None) != (phase is None) or phase not in {None, "before", "after"}:
             raise LedgerError("a run observation needs its run and its phase")
-        if provider not in {"claude", "codex"}:
+        if provider not in CatalogueSet('providers'):
             raise LedgerError("provider is unsupported")
         if run_handle is not None:
             with self._account_transaction():
@@ -6626,25 +6678,11 @@ class LearningLedger:
         except HostPathError as exc:
             raise LedgerError("a private client directory is unavailable") from exc
         try:
-            if provider == "claude":
-                records = observe_claude(
-                    digest_key=self.state.digest_key(),
-                    observed_at_ms=timestamp,
-                    tmpdir=tmpdir,
-                    environ=environ,
-                    untrusted=untrusted,
-                )
-            else:
-                records = observe_codex(
-                    project_root,
-                    digest_key=self.state.digest_key(),
-                    observed_at_ms=timestamp,
-                    tmpdir=tmpdir,
-                    environ=environ,
-                    run_id=run_id,
-                    phase=phase,
-                    untrusted=untrusted,
-                )
+            records = provider_adapter(provider).observe_snapshot(
+                project_root=project_root, run_id=run_id, phase=phase,
+                digest_key=self.state.digest_key(), observed_at_ms=timestamp,
+                tmpdir=tmpdir, environ=environ, untrusted=untrusted,
+            )
         finally:
             remove_private_directory(tmpdir)
         self._store_provider_observations(project_id, records, timestamp=timestamp)
@@ -6928,7 +6966,7 @@ class LearningLedger:
         from . import admission_metadata
         from .bridge import BridgeRefused, claude_billing_probe
         from .claude_host import ClaudeHostDenied, check_backend
-        from .providers import AdmissionDenied, _headroom_state, claude_rate_limit_records, probe_records
+        from .providers import AdmissionDenied, _headroom_state, probe_records
 
         environ = os.environ if environ is None else environ
         # Decision 50 (BR-21): a provider API key in the caller's environment or in the process's own refuses,
@@ -6938,7 +6976,7 @@ class LearningLedger:
 
         def deny(reason: str, timestamp: int, decision: dict[str, Any] | None = None):
             record = decision or {
-                "provider": "claude", "decision": "deny", "reason_code": reason,
+                "provider": billing_probe_provider(), "decision": "deny", "reason_code": reason,
                 "admission_basis": None, "account_fingerprint": None,
                 "evidence_digests": [], "observed_at_ms": timestamp,
             }
@@ -6953,14 +6991,14 @@ class LearningLedger:
             deny(exc.reason_code, self._clock_ms())
             raise
         identity = self.observe_provider(
-            project_id, "claude", project_root=project_root, environ=environ
+            project_id, billing_probe_provider(), project_root=project_root, environ=environ
         )[0]
         fingerprint = identity["account_fingerprint"]
         with self._held(), self._connection:
             # Read under the lock that orders admission decisions.
             timestamp = self._clock_ms()
-            account_billing, _ = self._account_records_locked(project_id, "provider_billing", "claude")
-            account_headroom, _ = self._account_records_locked(project_id, "provider_headroom", "claude")
+            account_billing, _ = self._account_records_locked(project_id, "provider_billing", billing_probe_provider())
+            account_headroom, _ = self._account_records_locked(project_id, "provider_headroom", billing_probe_provider())
             billing = [(record, digest) for record, digest in account_billing
                        if record["account_fingerprint"] == fingerprint]
             # Decision 50 (BR-21): the reading a reuse stands on is the probe's own (a finished child's
@@ -6982,7 +7020,7 @@ class LearningLedger:
                     latest, billing, account_headroom, fingerprint, timestamp, order)
             )
             decision = self._evaluate_admission_locked(
-                project_id, provider="claude", environ=checked_environ, timestamp=timestamp,
+                project_id, provider=billing_probe_provider(), environ=checked_environ, timestamp=timestamp,
                 probe=True,
             )
             if reuse and decision["decision"] == "pass":
@@ -7004,7 +7042,7 @@ class LearningLedger:
                     }
                 if refusal == "provider_api_key_present":
                     decision = {
-                        "provider": "claude", "decision": "deny", "reason_code": refusal,
+                        "provider": billing_probe_provider(), "decision": "deny", "reason_code": refusal,
                         "admission_basis": None, "account_fingerprint": fingerprint,
                         "evidence_digests": [], "observed_at_ms": timestamp,
                     }
@@ -7029,7 +7067,7 @@ class LearningLedger:
                 # The reservation is durable and account-wide; a probe stamped
                 # after now also counts, so a clock step never reopens it.
                 decision = {
-                    "provider": "claude", "decision": "deny",
+                    "provider": billing_probe_provider(), "decision": "deny",
                     "reason_code": "probe_cooldown", "admission_basis": None,
                     "account_fingerprint": fingerprint, "evidence_digests": [],
                     "observed_at_ms": timestamp,
@@ -7058,7 +7096,7 @@ class LearningLedger:
             # Each event is parsed on its own, so one bad event never discards
             # the restrictions the others carry.
             try:
-                event_headroom, event_billing = claude_rate_limit_records(
+                event_headroom, event_billing = provider_adapter(billing_probe_provider()).rate_limit_records(
                     info, account_fingerprint=fingerprint, observed_at_ms=observed
                 )
             except ContractError:
@@ -7086,7 +7124,7 @@ class LearningLedger:
                 merged_headroom, merged_billing = records
                 records = [
                     *([merged_headroom] if merged_headroom["status"] != "allowed"
-                      or _headroom_state("claude", merged_headroom, observed) not in {"ample", None}
+                      or _headroom_state(billing_probe_provider(), merged_headroom, observed) not in {"ample", None}
                       else []),
                     *([merged_billing] if merged_billing["paid_usage_usable"] is not False
                       else []),
@@ -7503,35 +7541,28 @@ class LearningLedger:
         return records, local
 
     def _prior_claude_admissions_locked(self) -> set[str]:
-        """Accounts that already had a passing Claude run or probe, in any project.
-
-        The single Claude bootstrap is per account, not per project.
-        """
-
-        return {
-            str(row[0])
-            for row in self._connection.execute(
-                "SELECT json_extract(CAST(content AS TEXT),'$.account_fingerprint') "
-                "FROM records WHERE source='lifecycle' "
-                "AND record_type IN ('admission_decision','probe_admission') "
-                "AND json_extract(CAST(content AS TEXT),'$.provider')='claude' "
-                "AND json_extract(CAST(content AS TEXT),'$.decision')='pass'",
-            ).fetchall()
-            if row[0] is not None
-        }
+        providers = tuple(p for p in CatalogueSet('providers') if provider_adapter(p).billing_bootstrap)
+        if not providers:
+            return set()
+        return {str(row[0]) for row in self._connection.execute(
+            "SELECT json_extract(CAST(content AS TEXT),'$.account_fingerprint') FROM records "
+            "WHERE source='lifecycle' AND record_type IN ('admission_decision','probe_admission') "
+            "AND json_extract(CAST(content AS TEXT),'$.provider') IN (" + ','.join('?' for _ in providers) + ") "
+            "AND json_extract(CAST(content AS TEXT),'$.decision')='pass'", providers).fetchall()
+            if row[0] is not None}
 
     def _recheck_attempts_locked(self, provider, fingerprint):
         """USAGE-RECHECK-5: when this account's admitted billing probes began, in any project.
 
         An admitted probe is committed before it launches, so it reserves the account's re-check interval whether
         or not its run produced a reading. Codex re-checks do not spend; the route reserves them (cli.py)."""
-        if provider != "claude" or fingerprint is None:
+        if not provider_adapter(provider).billing_bootstrap or fingerprint is None:
             return ()
         return tuple(int(row[0]) for row in self._connection.execute(
             "SELECT observed_at_ms FROM records WHERE source='lifecycle' AND record_type='probe_admission' "
-            "AND json_extract(CAST(content AS TEXT),'$.provider')='claude' "
+            "AND json_extract(CAST(content AS TEXT),'$.provider')=? "
             "AND json_extract(CAST(content AS TEXT),'$.decision')='pass' "
-            "AND json_extract(CAST(content AS TEXT),'$.account_fingerprint')=?", (fingerprint,)).fetchall())
+            "AND json_extract(CAST(content AS TEXT),'$.account_fingerprint')=?", (provider, fingerprint)).fetchall())
 
     def _store_route_availability_locked(self, project_id, run_id, route, timestamp):
         """Bind the logical open's bounded attempt history to its admitted run."""
@@ -7552,7 +7583,7 @@ class LearningLedger:
             project = self._connection.execute("SELECT status FROM projects WHERE project_id=?", (project_id,)).fetchone()
             if project is None or project["status"] != "active":
                 raise LedgerError("project binding is not active")
-            for provider in ("codex", "claude"):
+            for provider in CatalogueSet("providers"):
                 identities = self._provider_records_locked(project_id, "provider_identity", provider)
                 identity = select_provider_identity(provider, identities, timestamp)
                 fingerprint = identity[0]["account_fingerprint"] if identity is not None else None
@@ -7859,7 +7890,7 @@ class LearningLedger:
         from .active_run_capacity import ActiveRunLimits
 
         policy = INSTALLED_ACTIVE_RUN_LIMITS
-        if (type(policy) is not ActiveRunLimits or provider not in {"codex", "claude"}
+        if (type(policy) is not ActiveRunLimits or provider not in CatalogueSet('providers')
                 or (account is not None and not claim_matches(account, _CLAIM_DIGEST))):
             raise ClaimError("claim_unavailable")
         policy.__post_init__()
@@ -7895,7 +7926,7 @@ class LearningLedger:
             "AND (? IS NULL OR account_fingerprint IS NULL OR account_fingerprint=?))) LIMIT ?",
             (*crashed_parameters, provider, account, account, policy.account),
         ).fetchall()
-        account_probes = ([] if provider != 'claude' else self._connection.execute(
+        account_probes = ([] if not provider_adapter(provider).needs_billing_probe else self._connection.execute(
             "SELECT 1 FROM account_billing_probe_requests INDEXED BY billing_probe_active_account "
             "WHERE state='admitted' AND (? IS NULL OR account_fingerprint=?) LIMIT ?",
             (account, account, policy.account),
@@ -7928,6 +7959,10 @@ class LearningLedger:
         now = self._capacity_clock_reference()
         if not reference <= now < deadline_ns <= (1 << 63) - 1:
             raise ClaimError("claim_unavailable")
+        try:
+            checked_provider(provider)  # S17c PP-8.4: the schema checks only syntax
+        except StoredProviderError:
+            raise ClaimError("claim_unavailable") from None
         clock_owner = self._capacity_clock_owner(
             OwnedExecutionKey(project, handle, run, bridge), reference, deadline_ns, timestamp, deadline,
         )
@@ -8098,7 +8133,7 @@ class LearningLedger:
                 raise ClaimError('claim_denial_unavailable')  # Never reconstruct a vanished known settlement.
             now = self._clock_ms()
             if (binding is None or binding['run_id'] != expected.run_id or binding['client_version'] != 'bridge-v1'
-                    or binding['provider'] not in {'codex', 'claude'}
+                    or binding['provider'] not in CatalogueSet('providers')
                     # B3: a claim refused because its open was withdrawn is closed like any refused claim (the
                     # binding is already ended; the update below leaves it as it is).
                     or (binding['binding_state'], binding['abandoned_reason']) not in {('pending', None),
@@ -8208,7 +8243,7 @@ class LearningLedger:
             ).fetchone()
             orchestration_digest = self._claim_original_orchestration_digest(expected, 'claim_execution_unavailable')
             if (row is None or row["kind"] != "claimed" or row["runtime_digest"] != runtime_digest
-                    or row["provider"] not in {"codex", "claude"} or row["run_id"] != expected.run_id
+                    or row["provider"] not in CatalogueSet('providers') or row["run_id"] != expected.run_id
                     or row["assignment_digest"] != lease.assignment_digest
                     or orchestration_digest != keyed_digest(key, expected.orchestration_handle)
                     or row["deadline_at_ms"] != lease.hard_deadline_at_ms):
@@ -8322,9 +8357,9 @@ class LearningLedger:
                 (project_id, context.handle, registration.bridge_run_id),
             ).fetchone()
             orchestration_digest = self._claim_original_orchestration_digest(expected, 'claim_terminal_unavailable')
-            if (row is None or row['kind'] != 'claimed' or row['provider'] not in {'codex', 'claude'}
+            if (row is None or row['kind'] != 'claimed' or row['provider'] not in CatalogueSet('providers')
                     # Only the Claude client reports diagnostics; the record validator closed their values.
-                    or (terminal_record['client_diagnostics'] is not None and row['provider'] != 'claude')
+                    or (terminal_record['client_diagnostics'] is not None and not provider_adapter(row['provider']).model_usage_details)
                     or row['runtime_digest'] != custody or row['run_id'] != grant.binding.run_id
                     or row['client_version'] != 'bridge-v1' or row['owner_digest'] != grant.registration_digest
                     or orchestration_digest != keyed_digest(key, grant.binding.orchestration_handle)
@@ -8736,7 +8771,7 @@ class LearningLedger:
         started, until = self._claim_observation_window(binding)
         if not started <= timestamp < until:
             return 'claim_not_open', binding, None, None
-        if inputs is None or inputs["run_id"] != binding["run_id"] or inputs["provider"] not in {"codex", "claude"}:
+        if inputs is None or inputs["run_id"] != binding["run_id"] or inputs["provider"] not in CatalogueSet('providers'):
             return "claim_context_missing", binding, None, None
         if inputs["runtime_digest"] != COLLECTOR_RUNTIME_DIGEST:
             return "claim_runtime_mismatch", binding, inputs, None
@@ -9091,7 +9126,7 @@ class LearningLedger:
             intent = json.loads(bytes(intents[0]["content"]))
             if intent["bridge_run_id"] != bridge_run_id:
                 raise LedgerError("only the dispatched run records its child's result")
-            if client_diagnostics is not None and intent["provider"] != "claude":
+            if client_diagnostics is not None and not provider_adapter(intent['provider']).model_usage_details:
                 raise LedgerError("client observations require a Claude dispatch")
             _refuse_malformed_rows(self._connection, project_id, "dispatch_result")
             if self._connection.execute(
@@ -9750,7 +9785,7 @@ class LearningLedger:
         recorded = json.loads(bytes(rows[0]["content"]))
         inputs = recorded["input_tokens"]
         cached = recorded["cached_input_tokens"]
-        if recorded["provider"] == "claude":
+        if provider_adapter(recorded["provider"]).model_usage_details:
             parts = (inputs, cached, recorded["cache_creation_input_tokens"])
             inputs = None if any(part is None for part in parts) else sum(parts)
         outputs = recorded["output_tokens"]
@@ -9879,7 +9914,7 @@ class LearningLedger:
             raise LedgerError(
                 "operational verifier role is not the route role of its admitted provider"
             )
-        if verifier_provider == worker_provider and verifier_provider != "codex":
+        if verifier_provider == worker_provider and not provider_adapter(verifier_provider).same_provider_qa:
             raise LedgerError(
                 "operational verifier must be the other provider than the worker"
             )
@@ -10002,7 +10037,7 @@ class LearningLedger:
 
         report = {}
         with self._held():
-            for provider in ("codex", "claude"):
+            for provider in CatalogueSet("providers"):
                 identity = _latest(self._provider_records_locked(
                     project_id, "provider_identity", provider
                 ))
@@ -10033,7 +10068,7 @@ class LearningLedger:
         from .providers import _latest, credits_waived
 
         provider = record.get("provider")
-        if provider != "codex":
+        if not provider_adapter(provider).ordinary_usage_evidence:
             # The original rule never waives Claude overage. No owner-signature
             # lookup or second connection is needed to display that fixed fact.
             return credits_waived(provider, record, None)
@@ -13876,7 +13911,9 @@ class CollectorServer:
         # HM-0: the health monitor's checks, run once per full sweep interval after the cycle (no ledger lock).
         self.health_monitor = HealthMonitor.with_builtin_checks(sweep_interval_seconds=WORKER_RESULT_SWEEP_SECONDS)
         # HM-1: every COCOLO run container belongs to a live run, over the journals under this state root.
-        self.health_monitor.register(ContainerCheck(self.state.root))
+        # S19b-2b: its listing and stops go to the configured machine, resolved at each pass (never the default one).
+        self.health_monitor.register(ContainerCheck(self.state.root,
+                                                    machine=lambda: container_launch.machine_for(self.state.root)))
         # HM-3 (S8) holds and HM-2a (S11) leftover preparation folders. Registering reads and writes nothing; the
         # workspaces check is given its pending reader (project histories, read-only) and removes only on proof.
         # The holds check reads the account ledger only through the ledger owner (E1b-1), so a collector without
@@ -13886,7 +13923,11 @@ class CollectorServer:
         health_workspaces.register(self.health_monitor, self.state.root,
                                    pending=memory_holds.pending_workspaces_reader(self.state.root))
         # HM-6 (S10): low disk under the state folder and memory pressure, reported to status. Registering reads nothing.
-        health_resources.register(self.health_monitor, self.state)
+        # S19b-3a: with the container switch on and a machine stored, the VM disk is the third disk of that rule.
+        health_resources.register(self.health_monitor, self.state,
+                                  vm=lambda: container_launch.vm_disk(self.state.root))
+        # S19b-3 (HM-5): CoCoLo's machine, only while the container switch is on (off as shipped: no podman call).
+        health_vm.register(self.health_monitor, self.state, spec=lambda: container_launch.vm_spec(self.state.root))
         self._clients = client_capabilities or load_client_capabilities(
             Path(__file__).resolve().parent.parent / "config" / "learning-clients.json"
         )

@@ -1,4 +1,6 @@
 {
+ "codex:tests.test_s17c_installed_catalogue": "unit",
+ "codex:tests.test_s17c_provider_adapters": "unit",
  "codex:tests.test_admission_capture_claim": "integration",
  "codex:tests.test_admission_capture_bytes": "integration",
  "claude:tests.test_contracts": "unit",
@@ -394,6 +396,8 @@
  "root:test_install_claude_upgrade_c": "e2e",
  "root:test_install_claude_upgrade_d": "e2e",
  "root:test_install_report_validation": "integration",
+ "root:test_linux_limits_check": "unit",
+ "root:test_linux_limits_probes": "integration",
  "root:test_login_start": "integration",
  "root:test_measure_test_behaviour": "unit",
  "root:test_measure_test_behaviour_probe": "integration",
@@ -510,5 +514,13 @@
  "codex:tests.test_project_start_stranded": "integration",
  "codex:tests.test_project_start_ledger": "integration",
  "codex:tests.test_project_start_more": "integration",
- "codex:tests.test_project_start_stranded_b": "integration"
+ "codex:tests.test_project_start_stranded_b": "integration",
+ "codex:tests.test_s17c_stored_records": "integration",
+ "codex:tests.test_container_machine": "integration",
+ "codex:tests.test_health_vm": "integration",
+ "root:test_setup_vm_step": "unit",
+ "codex:tests.test_container_machine_wiring": "integration",
+ "root:test_setup_vm_flow": "unit",
+ "codex:tests.test_workspace": "integration",
+ "codex:tests.test_patch_out": "integration"
 }

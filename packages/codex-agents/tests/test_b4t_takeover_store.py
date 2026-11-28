@@ -1405,7 +1405,7 @@ class FloorTests(unittest.TestCase):
             history.close()
             state = learning_store.LearningState(root / 'state')
             ledger = learning_store.LearningLedger(state)
-            self.assertEqual(18, ledger._connection.execute('PRAGMA user_version').fetchone()[0])
+            self.assertEqual(19, ledger._connection.execute('PRAGMA user_version').fetchone()[0])
             ledger.close()
             before = {path: path.read_bytes() for path in (directory / 'history.sqlite3', state.database)}
             with mock.patch.object(collector_client, 'PACKAGE_VERSION', '0.8.66'):

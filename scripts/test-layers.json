@@ -1,4 +1,6 @@
 {
+ "codex:tests.test_s17c_installed_catalogue": "unit",
+ "codex:tests.test_s17c_provider_adapters": "unit",
  "codex:tests.test_admission_capture_claim": "scenario",
  "codex:tests.test_admission_capture_bytes": "scenario",
  "claude:tests.test_contracts": "unit",
@@ -394,6 +396,8 @@
  "root:test_install_claude_upgrade_c": "scenario",
  "root:test_install_claude_upgrade_d": "scenario",
  "root:test_install_report_validation": "scenario",
+ "root:test_linux_limits_check": "unit",
+ "root:test_linux_limits_probes": "scenario",
  "root:test_login_start": "scenario",
  "root:test_measure_test_behaviour": "unit",
  "root:test_measure_test_behaviour_probe": "scenario",
@@ -510,5 +514,13 @@
  "codex:tests.test_project_start_stranded": "scenario",
  "codex:tests.test_project_start_ledger": "scenario",
  "codex:tests.test_project_start_more": "scenario",
- "codex:tests.test_project_start_stranded_b": "scenario"
+ "codex:tests.test_project_start_stranded_b": "scenario",
+ "codex:tests.test_s17c_stored_records": "scenario",
+ "codex:tests.test_container_machine": "scenario",
+ "codex:tests.test_health_vm": "scenario",
+ "root:test_setup_vm_step": "unit",
+ "codex:tests.test_container_machine_wiring": "scenario",
+ "root:test_setup_vm_flow": "unit",
+ "codex:tests.test_workspace": "scenario",
+ "codex:tests.test_patch_out": "scenario"
 }

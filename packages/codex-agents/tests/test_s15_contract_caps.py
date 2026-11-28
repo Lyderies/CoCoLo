@@ -565,6 +565,7 @@ class ContractCapTests(unittest.TestCase):
                 session = object.__new__(providers.AppServerSession)
                 session._process = SimpleNamespace(stdout=stream)
                 session._timeout, session._buffer, session._received = 1, b'', 0
+                session._runtime = providers  # what AppServerSession.__init__ passes to the shared transport
                 return session._response(1)
         self.assertEqual({'id': 1, 'result': {}}, response(len(raw)))
         with self.assertRaisesRegex(learning_contracts.ContractError, 'output is too large'):

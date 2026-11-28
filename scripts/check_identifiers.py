@@ -78,8 +78,9 @@ REDACTED = "[redacted]"
 # Command-line git, run with no user or system configuration so every machine lists the same files.
 GIT_LIST_ARGS = ("ls-files", "-z", "--cached", "--others", "--exclude-per-directory=.gitignore")
 MANIFEST_ENVIRONMENT = "AO_QA_FILE_MANIFEST"
-# Project namespaces that look like mDNS hostnames but identify no machine.
-ALLOWED_HOSTNAMES = frozenset({"codex-agents.local", "claude-agents.local"})
+# Project namespaces that look like mDNS hostnames but identify no machine; "events.local" is the tail of the kernel's
+# cgroup v2 files memory.events.local and pids.events.local (S29a).
+ALLOWED_HOSTNAMES = frozenset({"codex-agents.local", "claude-agents.local", "events.local"})
 
 
 @dataclass(frozen=True)

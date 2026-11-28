@@ -4,6 +4,8 @@ The endpoint and owning primary must be independently authenticated. A committed
 receipt, including a known old active snapshot, is metadata, never a new launch
 grant. Current execution checks read the persistence owner's current state.
 """
+
+from .installed_catalogue import CatalogueSet
 from dataclasses import asdict, dataclass
 import hashlib
 import secrets
@@ -22,7 +24,7 @@ ORCHESTRATION_OPERATIONS = frozenset('orchestration.' + name for name in (
     'open', 'pause', 'resume', 'checkpoint', 'close', 'status', 'rollover', 'packet'))
 ORCHESTRATION_TERMINAL_STATES = frozenset({'completed', 'failed', 'interrupted', 'cancelled', 'rolled_over'})
 ORCHESTRATION_STATES = ORCHESTRATION_TERMINAL_STATES | {'active', 'paused'}
-HOST_CLIENT_VERSIONS = frozenset({'codex-host-v1', 'claude-host-v1'})
+HOST_CLIENT_VERSIONS = CatalogueSet('hosts')
 SCOPE_FIELDS = ('project_id', 'primary_session_id', 'runtime_digest', 'supervisor_instance_id', 'supervisor_generation')
 
 

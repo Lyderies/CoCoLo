@@ -19,6 +19,8 @@ FROZEN_FOR_SCHEMA_15 = 'e2d505aac99614b436bb135af66d7e62c9bedf10309cb4688e6cce55
 FROZEN_FOR_SCHEMA_17 = 'e2d505aac99614b436bb135af66d7e62c9bedf10309cb4688e6cce552c27fa9f'
 # B4t 17→18 adds only local authority; the receipts DDL remains byte-identical.
 FROZEN_FOR_SCHEMA_18 = 'e2d505aac99614b436bb135af66d7e62c9bedf10309cb4688e6cce552c27fa9f'
+# S17c 18→19 (PP-8.7) loosens three provider checks and rebuilds admission evidence; the receipts DDL is byte-identical.
+FROZEN_FOR_SCHEMA_19 = 'e2d505aac99614b436bb135af66d7e62c9bedf10309cb4688e6cce552c27fa9f'
 
 
 def stored_layout():
@@ -30,11 +32,12 @@ def stored_layout():
 
 class LaunchReceiptsLayoutTests(unittest.TestCase):
     def test_receipts_ddl_changes_only_with_a_schema_bump(self):
-        self.assertEqual(18, LEDGER_SCHEMA_VERSION,
+        self.assertEqual(19, LEDGER_SCHEMA_VERSION,
                          'the ledger schema changed: add the new layout hash and its upgrade, then update this test')
         self.assertEqual(FROZEN_FOR_SCHEMA_15, stored_layout())
         self.assertEqual(FROZEN_FOR_SCHEMA_17, stored_layout())
         self.assertEqual(FROZEN_FOR_SCHEMA_18, stored_layout())
+        self.assertEqual(FROZEN_FOR_SCHEMA_19, stored_layout())
 
     def test_receipts_do_not_admit_a_later_admission_reason(self):
         db = sqlite3.connect(':memory:')

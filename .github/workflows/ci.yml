@@ -372,6 +372,51 @@ jobs:
           path: ${{ runner.temp }}/lifecycle-e2e.json
           if-no-files-found: error
 
+  linux-limits:
+    # S29a (docs/requirements/s29a.md): rootless podman on a real Linux runner must enforce the memory, pids and
+    # disk caps through the product's own ContainerRuntime, or refuse the start; git in this image must be 2.50.1 or
+    # newer (GA-12). Not a required check yet: adding it to the main ruleset is the owner's decision
+    # (docs/requirements/s29a/STATUS.md). Not in the requirements job's needs. Its actions are pinned to commit
+    # SHAs (tag in the comment); the other jobs keep their version tags (owner choice, required checks).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+      - name: Install rootless podman and show the git version
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap crun
+          podman --version
+          git --version
+          # Unprivileged user namespaces are what rootless podman needs; Ubuntu 24.04 restricts them by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Delegate cgroup controllers to the runner user (rootless limits)
+        run: |
+          sudo mkdir -p /etc/systemd/system/user@.service.d
+          printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+          sudo systemctl daemon-reload
+          sudo loginctl enable-linger "$(id -un)"
+          sudo systemctl restart "user@$(id -u).service"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" || true
+      - name: Pull the probe image (the product never pulls)
+        run: |
+          podman pull docker.io/library/python:3.12-slim
+          podman info --format 'cgroups {{.Host.CgroupsVersion}} manager {{.Host.CgroupManager}} rootless {{.Host.Security.Rootless}}'
+      - name: Memory, pids and disk caps enforced, an unenforceable cap refused, git at the floor
+        run: python -B scripts/linux_limits_check.py --image docker.io/library/python:3.12-slim --require-enforced --report "$RUNNER_TEMP/linux-limits.json"
+      - name: Retain the limits report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-limits-report
+          path: ${{ runner.temp }}/linux-limits.json
+          if-no-files-found: ignore
+
   requirements:
     needs: [unit, integration, full, pr-e2e]
     if: always()
