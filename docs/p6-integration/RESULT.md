@@ -145,3 +145,9 @@ test_container_stop 62.9 (73.36). Slowest units: test_health_monitor 600.2, test
 test_bytecode_takeover_native_active 77.4, test_setup_sh#3 72.9, test_orch_16_goal#0 68.3.
 Note: the 1325.8 s elapsed is dominated by the S36f test_health_monitor hang (600 s unit timeout).
 Timings saved to /private/tmp/p6int/timings.json (temporary; not committed).
+
+## Fix step (2026-11-29, after the full run)
+
+Fixes of the classified failures: FIXES.md (commits 8e94e9cd group A S38, f8216da3 group B S36f, 1bf0d743 group C
+older bases). Two true conflicts left for a decision: CONFLICTS.md C4 (test_bridge#5 vs S38-2/S38-4) and C5
+(test_git_plumbing vs the S32 runner's porcelain git). A new full run is the primary's step.
