@@ -5,6 +5,8 @@ CLI, each reply saved in the work folder. Worker and verifier must give a verdic
 """
 from __future__ import annotations
 
+from .installed_catalogue import installed_context, provider_adapter
+
 import hashlib
 import hmac
 import json
@@ -124,7 +126,7 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         provider its route names, the verdict and summary its result states, and one digest that binds those to
         the recorded outcome, this project and this review."""
         route, assigned, answer = (load(prefix + name) for name in ('route.json', 'assignment.json', 'result.json'))
-        provider = 'claude' if route['agent_type'].startswith('claude') else 'codex'
+        provider = route.get('provider') or installed_context()[1].provider_for_role(route['agent_type'])
         verdict, summary = answer.get('semantic_verdict'), answer.get('summary')
 
         def bound(digest):
@@ -205,9 +207,9 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
         common = ['--task', task_file, '--assignment', assignment_file, '--parent-grant', grant_file, *root]
         call(prefix + 'validate.json', 'validate-assignment', *common)
         call(prefix + 'preflight.json', 'result-preflight', *common)
-        provider = 'claude' if route['agent_type'].startswith('claude') else 'codex'
+        provider = route.get('provider') or installed_context()[1].provider_for_role(route['agent_type'])
         call(prefix + 'observe.json', 'provider-observe', '--provider', provider,
-             *(['--billing-probe'] if provider == 'claude' else []), *root)
+             *(['--billing-probe'] if provider_adapter(provider).needs_billing_probe else []), *root)
         route_file = str(work / (prefix + 'route.json'))
         opened = call(prefix + 'open.json', 'learning-open-host-run', '--task', task_file, '--route', route_file,
                       '--assignment', assignment_file, '--parent-grant', grant_file,

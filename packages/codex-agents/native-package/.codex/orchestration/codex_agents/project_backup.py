@@ -49,6 +49,13 @@ def _file_schema(schema_version: int) -> str:
     schema = _store()._BACKUP_RESTORE_SCHEMA
     if schema_version < 16:
         schema = schema.replace(",probe_id TEXT", "")
+    if schema_version < 19:
+        # S17c PP-8.8: files written before schema 19 hold schema 18's provider checks (the step loosens only live ledgers).
+        from .provider_schema_step import PROVIDER_CHECK_FRAGMENTS
+        for old, new in dict.fromkeys(PROVIDER_CHECK_FRAGMENTS.values()):  # two tables share one fragment
+            if new not in schema:
+                raise _error("project backup restore schema is incompatible")
+            schema = schema.replace(new, old)
     return (schema + ";\n" + _MANIFEST_SCHEMA + ";\n"
             + "".join(f"DROP TABLE {table};\n" for table in later))
 
@@ -250,7 +257,7 @@ def _objects(connection: sqlite3.Connection) -> set[tuple[str, str, str]]:
 
 
 def store_versions() -> frozenset[int]:
-    return frozenset({5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18})
+    return frozenset({5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19})
 
 
 def open_backup(path: Path) -> sqlite3.Connection:
@@ -301,7 +308,7 @@ def verify(path: Path, *, project_id: str, schema_version: int | None = None,
                 raise _error("project backup manifest is invalid")
             kind, version, ledger_version, owner, raw = rows[0]
             if (kind != FORMAT or type(version) is not int or version != FORMAT_VERSION or type(ledger_version) is not int
-                    or ledger_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18} or owner != project_id
+                    or ledger_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19} or owner != project_id
                     or (schema_version is not None and ledger_version != schema_version)
                     or type(raw) is not bytes):
                 raise _error("project backup manifest is invalid")

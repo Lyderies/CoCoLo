@@ -29,13 +29,16 @@ owner re-trusts the hooks in Codex (`/hooks`); the installer never writes trust.
 
 from __future__ import annotations
 
+from .installed_catalogue import provider_adapter
+
 import hashlib
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
 
-from .host_paths import PYTHON_ISOLATION_FLAGS, executable_location_problem, temp_roots
+from .host_paths import PYTHON_ISOLATION_FLAGS as PYTHON_ISOLATION_FLAGS, executable_location_problem, temp_roots
 
 HOOKS_RELATIVE = ".codex/hooks.json"
 # Written beside the runtime for this checkout only: the interpreter the hooks name and
@@ -116,41 +119,11 @@ def _quoted(value: str, what: str) -> str:
 
 
 def hook_command(interpreter: Path, project_root: Path) -> str:
-    """The one command every hook runs, as POSIX shell text."""
-
-    return " ".join(
-        [
-            "/usr/bin/env",
-            "xcrun_nocache=1",
-            _quoted(str(interpreter), "interpreter path"),
-            *PYTHON_ISOLATION_FLAGS,
-            _quoted(str(project_root / HOOK_SCRIPT_RELATIVE), "project folder"),
-            "--checkout",
-            _quoted(str(project_root), "project folder"),
-            "--client-version",
-            CLIENT_VERSION,
-        ]
-    )
+    return provider_adapter('codex').hook_config_hook_command(sys.modules[__name__], interpreter, project_root)
 
 
 def render_hooks(interpreter: Path, project_root: Path) -> bytes:
-    """The exact bytes of `.codex/hooks.json` for this interpreter and checkout."""
-
-    command = hook_command(interpreter, project_root)
-    lines = [
-        "{",
-        f"  \"description\": {json.dumps(DESCRIPTION)},",
-        "  \"hooks\": {",
-    ]
-    for index, event in enumerate(HOOK_EVENTS):
-        handler: dict[str, object] = {"type": "command", "command": command}
-        if event in ASYNC_HOOK_EVENTS:
-            handler["async"] = True
-        handler["timeout"] = HOOK_TIMEOUT
-        separator = "," if index < len(HOOK_EVENTS) - 1 else ""
-        lines.append(f"    {json.dumps(event)}: {json.dumps([{'hooks': [handler]}])}{separator}")
-    lines += ["  }", "}"]
-    return ("\n".join(lines) + "\n").encode("ascii")
+    return provider_adapter('codex').hook_config_render_hooks(sys.modules[__name__], interpreter, project_root)
 
 
 def render_local_manifest(interpreter: Path, hooks: bytes) -> bytes:
@@ -186,3 +159,42 @@ def parse_local_manifest(raw: bytes) -> tuple[Path, dict[str, str]]:
     if path_problem(record["interpreter"]) is not None:
         raise HookConfigError("the local install record names an unusable interpreter")
     return Path(record["interpreter"]), dict(record["files"])
+
+
+def registered_gate(route, effect, decision, *, now_ms, registry, catalogue):
+    """Validate a bound, fresh decision before entering an adapter gate transport."""
+    provider = route['provider']
+
+    def deny(code):
+        return {'decision': 'deny', 'reason_code': code, 'message': f'{provider}: {code}'}
+
+    fields = {'run_id', 'effect_id', 'request_digest'}
+    if (not isinstance(effect, dict) or effect.keys() != fields
+            or any(not isinstance(value, str) or not value for value in effect.values())
+            or re.fullmatch(r'[0-9a-f]{64}', effect['request_digest']) is None):
+        return deny('gate_effect_invalid')
+    if (not isinstance(decision, dict) or decision.keys() != fields | {'outcome', 'expires_at_ms'}
+            or decision['outcome'] != 'allow' or type(decision['expires_at_ms']) is not int
+            or type(now_ms) is not int or decision['expires_at_ms'] <= now_ms
+            or any(decision[field] != effect[field] for field in fields)):
+        return deny('gate_decision_invalid')
+    adapter = registry.pinned_adapter(route)
+    if route.get('mode') != 'contained-write' or not callable(getattr(adapter, 'gate', None)):
+        return deny('capability_unsupported')
+    verify = getattr(adapter, 'verify_gate_authority', None)
+    try:
+        if not callable(verify) or verify(route, effect, decision, now_ms=now_ms) is not True:
+            return deny('gate_decision_invalid')
+    except Exception:
+        return deny('gate_decision_invalid')
+    try:
+        reply = adapter.gate(effect, decision, now_ms=now_ms)
+    except TimeoutError:
+        return deny('gate_timeout')
+    except Exception:
+        return deny('gate_failed')
+    if reply == {'decision': 'deny'}:
+        return deny('gate_refused')
+    if reply != {'decision': 'allow'}:
+        return deny('gate_transport_invalid')
+    return {'decision': 'allow'}

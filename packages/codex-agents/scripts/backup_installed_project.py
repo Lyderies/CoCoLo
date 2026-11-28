@@ -213,7 +213,7 @@ OTHER_TABLE_COLUMNS = {
     "additive_migrations": ("feature_key",),
     "owner_key_history": ("sequence", "signer_line", "reason", "recorded_at_ms"),
     "admission_evidence": ("project_id", "record_id", "record_type", "source", "observed_at_ms", "provider",
-                           "account_fingerprint", "live_until_ms", "claude_pass"),
+                           "account_fingerprint", "live_until_ms", "bootstrap_pass"),
 }
 _OTHER_TABLES = frozenset(OTHER_TABLE_COLUMNS)
 _PROJECT_COLUMNS = (
@@ -367,7 +367,7 @@ def _expected_columns(schema_version: int, table: str) -> tuple[str, ...]:
 
 
 def _tables(schema_version: int) -> tuple[str, ...]:
-    if schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}:
+    if schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}:
         raise RuntimeError("installed ledger schema does not support this backup")
     return tuple(table for table in _TABLE_COLUMNS
                  if (schema_version >= 7 or table != "launch_claims")
@@ -787,7 +787,7 @@ def _main() -> int:
             project_id = ledger.project_for_root(target)
             connection = ledger._connection
             schema_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
-            if schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}:
+            if schema_version not in {5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}:
                 raise RuntimeError("installed ledger schema does not support this backup")
             check_inventory(connection, schema_version)
             project = connection.execute(

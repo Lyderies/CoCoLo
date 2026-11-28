@@ -135,6 +135,7 @@ _INSTANCE = re.compile(r'[0-9a-f]{32}')
 _LOCK_TEMPORARY = re.compile(r'\.[0-9a-f]{32}\.lock\.tmp')
 _HANDLE = re.compile(r'hrn_[0-9a-f]{48}')
 _DIGEST = re.compile(r'[0-9a-f]{64}')
+_MACHINE = re.compile(r'cocolo(-[a-z0-9]{1,24})?')  # container_runtime's own rule (pinned by the S19b tests)
 _FIELDS = {'version', 'state', 'instance', 'bridge_run_id', 'run_handle', 'attempt', 'host_client', 'lease',
            'identity_digest', 'claim_request_id', 'storage_evidence', 'workspace', 'child', 'watchdog',
            'run_tag', 'outcome', 'settled_at_ms'}
@@ -177,7 +178,12 @@ def _identity(value):
 
 
 def _checked_container_entry(value):
-    if value.keys() != _CONTAINER_FIELDS or value['kind'] != 'container' or value['state'] not in CONTAINER_STATES:
+    # S19b-2c: an entry of a container bound to CoCoLo's machine also names it (`machine`); one without the key was
+    # launched unbound (every entry written before S19b).
+    if (value.keys() - {'machine'} != _CONTAINER_FIELDS or value['kind'] != 'container'
+            or value['state'] not in CONTAINER_STATES):
+        return None
+    if 'machine' in value and not _matches(value['machine'], _MACHINE):
         return None
     if (not _matches(value['instance'], _INSTANCE) or not _matches(value['token'], _TOKEN)
             or not _matches(value['project_id'], _CONTAINER_PROJECT)
@@ -273,6 +279,7 @@ class LaunchJournal:
         except OSError as error:
             raise JournalError('launch journal is unavailable') from error
         self._released = False
+        self._lock_pid = os.getpid()
         # Where the next bounded listing starts, per purpose: successive passes reach every file.
         self._cursors = {}
         for attempt in range(LOCK_ATTEMPTS):
@@ -392,10 +399,11 @@ class LaunchJournal:
 
     # -- container entries (version 2, C2)
     def intent(self, token, *, project_id, container_name, labels, run_handle, attempt, host_client, lease,
-               identity_digest, claim_request_id, storage_evidence, workspace):
+               identity_digest, claim_request_id, storage_evidence, workspace, machine=None):
         """Before the claim is handed to the account: the run's container, and what a fence needs.
 
-        Written once; a failure here means the claim is never sent.
+        Written once; a failure here means the claim is never sent. S19b-2c: `machine` is the CoCoLo machine the
+        container is launched on (kept through every later state; absent when unbound).
         """
         self._writable()
         if type(storage_evidence) is not bytes:
@@ -408,6 +416,8 @@ class LaunchJournal:
                  'workspace': None if workspace is None else str(workspace), 'bridge_run_id': None,
                  'deadline_at_ms': None, 'container_id': None, 'cgroup_path': None, 'stop_detail': None,
                  'stop_reason': None, 'stop_attempts': 0, 'outcome': None, 'settled_at_ms': None}
+        if machine is not None:
+            value['machine'] = machine
         if checked_entry(value) is None:
             raise JournalError('launch entry is invalid')
         if self._path(token).exists():
@@ -759,6 +769,23 @@ class LaunchJournal:
                 continue
             finally:
                 os.close(descriptor)
+
+    def owns_instance_lock(self, directory, instance):
+        """Proof from this journal's lock lifetime, never a flock on a second descriptor.
+
+        The journal acquires its exclusive lock before publication and only closes it
+        on release. A fork inherits the descriptor, but cannot issue this proof.
+        """
+        if (self._released or self._lock_fd is None or self._lock_pid != os.getpid()
+                or self.instance != instance or self.directory != Path(directory)):
+            return False
+        try:
+            pinned = os.fstat(self._lock_fd)
+            named = os.lstat(self._lock_path(instance))
+            return (stat.S_ISREG(pinned.st_mode) and pinned.st_uid == os.geteuid()
+                    and (pinned.st_dev, pinned.st_ino) == (named.st_dev, named.st_ino))
+        except OSError:
+            return False
 
     def release(self):
         """This instance's threads have stopped: later instances may settle its runs."""

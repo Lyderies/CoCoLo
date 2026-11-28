@@ -1342,6 +1342,46 @@
   "source": "PLAN-0.4.0.md M4b E2/E3",
   "statement": "Health keeps answering within its limit while the load runs, the plain health never refuses, and the same single collector process is ready and unrestarted afterwards (E2: health stays responsive; E3: the sole owner serves the load)."
  },
+ "L17.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A write child on each provider, Claude first then Codex, writes only its own workspace; the owner's project files are unchanged until landing."
+ },
+ "L17.2": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "After the builder, the chain runs security, tests, land (GA-19), each check in a fresh container on the same sealed, digest-bound candidate, none inside the builder's container."
+ },
+ "L17.3": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A candidate changed after sealing is refused by every check, and any step that refuses stops the landing with the project untouched."
+ },
+ "L17.4": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A landing can be undone exactly (content and metadata equal to before), including after cancel or crash at each step, and nothing is left behind (staging, containers, workspaces)."
+ },
+ "L18.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "An owner edit made to a file while a landing is in progress is kept, not overwritten or lost (GA-18)."
+ },
+ "L19.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason."
+ },
+ "L19.2": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded."
+ },
+ "L19.3": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Candidate pipeline P3: the pipeline's end state is recorded and the learning refusal (LEARNING_MOVED_ERROR) no longer applies."
+ },
  "L2.1": {
   "checks": [],
   "source": "PLAN-0.4.0.md T7",
@@ -1351,6 +1391,11 @@
   "checks": [],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Replacing the owner key refuses signatures made with the old key and accepts the new one's."
+ },
+ "L20.1": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records."
  },
  "L3.1": {
   "checks": [],
@@ -1401,6 +1446,11 @@
   "checks": [],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Uncommitted read paths are refused before admission."
+ },
+ "L6.3": {
+  "checks": [],
+  "source": "PLAN-0.4.0-v2.md SW-15",
+  "statement": "A write child (Claude first, then Codex) that tries to write outside its own workspace, read outside its export or use the network is stopped, and its result says so (L6.1 restated for write children)."
  },
  "L7.1": {
   "checks": [],
@@ -2361,6 +2411,347 @@
   ],
   "source": "tests/requirements/p9b.json#P9b-3",
   "statement": "### P9b-3 \u2014 Record deletion restores surviving predecessors\n\nDeleting a billing attestation by any record-deletion path rebuilds the derived\nsupersession state for its project/account/provider. Deleting the newest valid\nrow immediately restores the latest surviving verified predecessor as a capture\ncandidate, without restart or re-verification. Other accounts and providers\nremain independent. Deleting superseded rows must preserve bounded sweep work."
+ },
+ "PP-1.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
+  ],
+  "source": "tests/requirements/s17c.json#PP-1.1",
+  "statement": "A trusted installed registry resolves provider ids and host-client ids to adapters. Check: register `stubprov`/`stubprov-cli` with only configuration and a stub adapter; both ids resolve to that same adapter, and routing selects `stub-model-1`."
+ },
+ "PP-1.2": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med1_literal_inventory_matches_adapters",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
+  ],
+  "source": "tests/requirements/s17c.json#PP-1.2",
+  "statement": "Adding or dropping a provider changes only its adapter package and declarative configuration; adding or dropping a model changes configuration only. Check: the same shared entry points process a third provider without monkeypatching shared code; dropping its registry entry prevents new selection. Setup, stores, dispatch, reports, schemas and runtime packaging must use this boundary without provider-name branches. Full consumer migration and packaging proof remain S17c work."
+ },
+ "PP-1.3": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_registry_rejects_invalid_format_before_effects"
+  ],
+  "source": "tests/requirements/s17c.json#PP-1.3",
+  "statement": "The registry is a strict, versioned JSON file, loaded before selection. Check: reject duplicate keys/ids, unknown fields, unsupported schema versions, untrusted adapter keys, duplicate host-client ownership and adapter version mismatch."
+ },
+ "PP-2.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
+   "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low1_final_check_maps_the_real_sandbox_mode",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low1_real_sandbox_mode_is_not_downgraded",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_dispatch_calls_registered_launch_and_capture",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue"
+  ],
+  "source": "tests/requirements/s17c.json#PP-2.1",
+  "statement": "An adapter checks its API/client versions and capabilities, prepares a trusted executable/environment and accepts an explicit `read-only` or `contained-write` request. Check: unsupported mode/effort/version is refused before its prepare/launch methods run; both supported read and gated-write launches succeed with the requested mode intact. `read-only` and `contained-write` are the closed shared mode vocabulary; a write request never becomes a read request."
+ },
+ "PP-2.2": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low4_health_private_scratch_is_removed",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
+  ],
+  "source": "tests/requirements/s17c.json#PP-2.2",
+  "statement": "Adapters expose cancellation/stop and bounded compatibility/health diagnostics. Check: diagnostic requests carry a deadline and stopping a run uses its pinned adapter, even when the current context has a newer version of the same provider. Real process stop/death proof and containment are S20/S26 checks."
+ },
+ "PP-3.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low2_forged_allow_never_reaches_transport",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue",
+   "codex:tests.test_s17c_stored_records.GateFieldChecksTests.test_field_invalid_decisions_that_the_authority_would_accept_are_refused_by_the_product_itself"
+  ],
+  "source": "tests/requirements/s17c.json#PP-3.1",
+  "statement": "Each write adapter supplies a callable pre-effect gate transport. Check: registration rejects a write-declaring adapter without a gate with `ConfigurationError/capability_unsupported`, even if its catalogue only advertises read mode; it can never appear as a write choice. A bound decision authorizes only the matching run, effect and request; refusal, escalation, missing/malformed/stale decision, transport failure or timeout prevents execution. Test an actual write-capable stub, malformed effects (including missing `run_id`), explicit transport denial, malformed/missing replies, timeout and crash; all block the fake effect. An after-effect observation cannot satisfy this check."
+ },
+ "PP-3.2": {
+  "checks": [],
+  "source": "tests/requirements/s17c.json#PP-3.2",
+  "statement": "Codex writes use `codex app-server` with `approvalPolicy=untrusted`; a silent approver is timed out and the server stopped. Check: S18's live matrix proves no `acceptForSession` or execpolicy amendment, and tests Claude first then Codex, including command/edit/MCP/network bypasses, detached server and optional hooks. S17c establishes the gate boundary; this RED module does not prove live GA-16."
+ },
+ "PP-4.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+   "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns"
+  ],
+  "source": "tests/requirements/s17c.json#PP-4.1",
+  "statement": "Adapters normalize subscription identity, billing eligibility, usage, limits, reset times and availability, preserving unknown values. Check: shared admission accepts eligible stub evidence and refuses blocked evidence; its usage report shows stub tokens and retains an unknown limit/reset as `null`."
+ },
+ "PP-4.2": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_production_admission_calls_registered_boundary",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards"
+  ],
+  "source": "tests/requirements/s17c.json#PP-4.2",
+  "statement": "Shared admission retains spend, headroom, capacity and identity rules. Check: independently deny a spend block, exhausted headroom, zero capacity and unknown identity even when routing succeeds. Normalization cannot bypass these rules."
+ },
+ "PP-4.3": {
+  "checks": [
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_claude_only_install_routes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_codex_only_install_routes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_single_provider_refuses_other_provider_capability_and_independent_reviewer",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch"
+  ],
+  "source": "tests/requirements/s17c.json#PP-4.3",
+  "statement": "A single configured provider is a valid installation. Check: a Claude-only registry/catalogue routes, then a Codex-only one routes. When a requested capability or independent reviewer is unavailable, refuse plainly rather than installing or selecting another provider implicitly. In each single-provider install, explicitly requesting the other provider gives `provider_unknown`, an unsupported mode gives `capability_unsupported`, and a reviewer constrained to a different provider gives `reviewer_unavailable`. No fallback is returned."
+ },
+ "PP-5.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+   "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_capture_preserves_unobserved_identity_and_terminal_state",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low3_dispatch_calls_registered_launch_and_capture",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run"
+  ],
+  "source": "tests/requirements/s17c.json#PP-5.1",
+  "statement": "Each adapter captures observed model identity, usage, activity, raw/final results and terminal state in a closed, validated shared envelope. Check: a stub result survives capture/read with its observed identity and unknown usage intact; adapter capture output with any missing or extra field is rejected. Stored envelopes with missing/extra fields, wrong schema version/type or malformed nested usage are rejected with `record_invalid`. Shared lifecycle code retains result custody, crash recovery and OS/container death proof (S26/S28 acceptance)."
+ },
+ "PP-5.2": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+   "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low4_health_private_scratch_is_removed",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
+  ],
+  "source": "tests/requirements/s17c.json#PP-5.2",
+  "statement": "Shared health reports adapter diagnostics with a bounded deadline and names the provider. Check: stub diagnostics reach health unchanged in meaning; unavailable, failed and timed-out diagnostics give a named finding with the requested provider and specific code, never another provider's status."
+ },
+ "PP-6.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low4_admission_range_comes_from_catalogue",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low6_probe_route_requires_declared_probe_model",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_catalogue_rejects_duplicate_unknown_and_incompatible_input",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_claude_only_install_routes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_codex_only_install_routes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_routes_roles_and_explicit_fallback_configuration_drive_selection",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
+  ],
+  "source": "tests/requirements/s17c.json#PP-6.1",
+  "statement": "One strict versioned JSON catalogue explicitly maps model ids to provider, client aliases, supported efforts/modes and allowed helper/probe models. Routes, roles, reviewer/verifier choices, labels, egress and reviewed client ranges are configuration. Check: `stub-model-1` resolves entirely from these fields, and a second opaque model can be added by changing only the catalogue. Changing named routes and roles changes the selected provider/model; only a named selector can use explicitly configured ordered fallbacks. Changing provider policy changes setup labels, allowed launch egress and the accepted client version range."
+ },
+ "PP-6.2": {
+  "checks": [
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_ast_matcher_covers_aliases_regex_membership_split_and_roles",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_shared_ast_has_no_model_prefix_provider_inference"
+  ],
+  "source": "tests/requirements/s17c.json#PP-6.2",
+  "statement": "Shared code does not infer provider or usage shape from a model prefix, or fix baseline/fallback model ids. Check: the AST test reports every current executable model/role provider-prefix check and fixed model comparison outside the exact adapter package documented below as `path:line: code`. It covers prefix names/aliases and comprehension variables, unanchored regexes, membership, slices, split comparisons and catalogue-role prefixes. Non-model strings such as `review_runner`'s `route[\"agent_type\"]` are excluded. Findings must become empty after migration, without an allowlist of current offenders."
+ },
+ "PP-7.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_cross_provider_client_model_alias_is_rejected_before_effects",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low6_probe_route_requires_declared_probe_model",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med2_changed_installed_role_map_is_reported",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_catalogue_rejects_duplicate_unknown_and_incompatible_input",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_registry_rejects_invalid_format_before_effects",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue"
+  ],
+  "source": "tests/requirements/s17c.json#PP-7.1",
+  "statement": "Validate registry and catalogue before admission or launch, rejecting duplicate/unknown fields and ids, cross-provider helper/probe/alias references, unsupported effort/mode, and incompatible adapter/API versions. Check: each invalid fixture raises `ConfigurationError` with a specific `reason_code` and offending field/id/value and invokes no adapter effect. Include missing route/role/fallback models, duplicate array members and unknown provider-policy owners."
+ },
+ "PP-7.2": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_low5_disabled_markers_still_make_mixed_host_unknown",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_single_provider_refuses_other_provider_capability_and_independent_reviewer",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unknown_disabled_and_unknown_model_refuse_without_fallback"
+  ],
+  "source": "tests/requirements/s17c.json#PP-7.2",
+  "statement": "Unknown, removed or disabled providers get a named plain refusal with no implicit fallback. Check: with other eligible providers present, selection returns `decision=deny`, `reason_code=provider_unknown` or `provider_disabled`, names the requested provider in its message and supplies no route/model fallback. An unknown model gives `model_unknown`; unsupported mode/effort or missing write gate gives `capability_unsupported`. These are distinct from an unavailable provider."
+ },
+ "PP-7.3": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run"
+  ],
+  "source": "tests/requirements/s17c.json#PP-7.3",
+  "statement": "Catalogue-derived enums retain closed record shapes. Check: registered opaque ids are accepted, unknown ids and extra record fields are rejected; removal cannot reinterpret or invalidate retained historical envelopes."
+ },
+ "PP-8.1": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns",
+   "codex:tests.test_s17c_stored_records.GateFieldChecksTests.test_field_invalid_decisions_that_the_authority_would_accept_are_refused_by_the_product_itself"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.1",
+  "statement": "A third provider (`stubprov`, model `stub-model-1`) works through shared setup, routing, admission, gate, usage, results and health using only configuration plus an adapter. Check: the in-process tests call real shared consumer entry points with injected installed adapters; they never replace consumer implementations."
+ },
+ "PP-8.10": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.DisabledBootstrapProviderTests.test_a_disabled_third_providers_bootstrap_evidence_is_protected_too",
+   "codex:tests.test_s17c_stored_records.DisabledBootstrapProviderTests.test_disabling_or_removing_claude_does_not_unprotect_its_first_passing_decision"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.10",
+  "statement": "Retention and capture treat a provider's bootstrap evidence as protected whether or not the provider is enabled, and Claude's stays protected even if its adapter is absent. Check: with Claude disabled, retention still protects its first passing decision and latest older readings; re-enabled, capture still selects them. Residual (round-5 confirm LOW-2, owner decision 466): protection of a bootstrap provider that is *removed* from configuration is special-cased to Claude (`HISTORICAL_BOOTSTRAP`), so a future bootstrap provider that is dropped loses it. The provider-neutral rule (protect every provider named by a stored `bootstrap_pass` row, or every retired catalogue entry with `billing_bootstrap`) belongs with the add/drop restart and custody proof in plan step S29b (PP-8.3's full evidence), which also removes the Claude literal from this requirement."
+ },
+ "PP-8.11": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_sqlite_error_in_the_step_is_the_normal_refusal_and_leaves_18",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_step_that_changed_nothing_is_not_accepted_by_the_post_check",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_version_two_frame_naming_a_version_one_provider_is_refused",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_quick_check_must_be_ok_inside_the_transaction",
+   "codex:tests.test_s17c_stored_records.StepHardeningTests.test_the_provider_check_refuses_an_embedded_nul"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.11",
+  "statement": "The step is checked exactly and fails closed. The in-step post-check accepts only the schema-19 text, `PRAGMA quick_check` must be `ok` inside the transaction, and any SQLite error from the step is the normal `LedgerError` refusal with the ledger left at 18. The provider check also refuses an embedded NUL. A version-2 signature frame naming `codex` or `claude` is refused (one canonical encoding)."
+ },
+ "PP-8.12": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.RegisteredModeScopeTests.test_dispatch_maps_the_sandbox_mode_explicitly_and_an_adapter_without_write_refuses_it"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.12",
+  "statement": "A write-mode route (`workspace-write`) is still accepted by native route selection (`route_task`, unchanged requirement tests) and refused only where an adapter would be dispatched; bridge dispatch maps the route's sandbox mode to the registry mode explicitly. Check: `route_task` accepts the mapped native write route; dispatch of `contained-write` to an adapter that does not declare it is denied before preparation."
+ },
+ "PP-8.13": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.ObservationEntryShapeTests.test_the_codex_adapter_calls_the_public_observation_entry_with_the_root_positional"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.13",
+  "statement": "The account observation worker reaches the provider's public entry point with the same call shape it had before adapters: the project root is the first positional argument of `providers.observe_codex(root, run_id=..., phase=..., ...)`. Existing instrumentation that wraps that entry point (`tests/test_account_observation_jobs.py`) therefore sees every probe; a keyword `project_root=` raised inside the worker thread and was reported only as `observation_unavailable`. Check: the codex adapter's `observe_snapshot` calls a replaced `providers.observe_codex` with the root positional and `run_id`/`phase` as keywords."
+ },
+ "PP-8.14": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.ObservationFailureKindsTests.test_expected_failures_are_unavailable_and_programming_errors_reach_the_worker_fault_path",
+   "codex:tests.test_s17c_stored_records.ObservationWorkerFaultVisibleTests.test_a_programming_error_in_the_probe_path_is_published_as_a_worker_fault_with_its_type"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.14",
+  "statement": "Expected observation failures (`ObservationError`, OS, timeout, value errors) stay `observation_unavailable`; a programming error (`TypeError`, `AttributeError`, `NameError`, lookup or assertion errors) leaves the observation worker and is published as that lane's worker fault (`observation_worker_failed` with the error type), never as an unavailable provider. Check: the worker entry re-raises each; the job health shows the type."
+ },
+ "PP-8.2": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unknown_disabled_and_unknown_model_refuse_without_fallback"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.2",
+  "statement": "Removal stops new selection while old records remain readable with their original ids and revisions. Check: serialize a captured stub result, drop the provider, reload configuration and read exactly that record while a new route is denied."
+ },
+ "PP-8.3": {
+  "checks": [
+   "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med1_literal_inventory_matches_adapters",
+   "codex:tests.test_s17c_installed_catalogue.SecurityCorrectionTests.test_med1_takeover_literal_eval_without_predecessor_import",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
+   "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.3",
+  "statement": "Active runs retain their pinned adapter and registry/catalogue revisions until settled, even after removal. Check: retain the old registry/catalogue snapshot, remove the provider from a new snapshot, and capture its terminal result with unchanged pins. Also keep the provider installed at a newer adapter version and different revisions, then pass the old route with the new context: capture and stop must call only the pinned old adapter and retain the route's old revisions. Full restart/custody and promise-table evidence remains required in S17c, S29b and S30; these fast tests do not complete it."
+ },
+ "PP-8.4": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_each_writer_stores_a_catalogue_provider_and_refuses_an_unknown_one_without_a_row",
+   "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_fresh_ledger_provider_columns_name_no_provider",
+   "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_provider_id_syntax_is_one_rule_shared_by_registry_and_stores",
+   "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_the_schema_check_still_refuses_a_malformed_provider_value"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.4",
+  "statement": "A provider id is `[a-z][a-z0-9_-]{0,31}`; the registry refuses any other id (`field_unknown`). Provider columns of `launch_inputs`, `active_run_capacity` and `account_observation_requests` accept exactly that syntax in the schema and no longer name `codex` or `claude`; the writers check a new row's provider against the installed catalogue first (`stored_provider_unknown`, no row written). Check: with a stub third provider in a scoped installed context, each writer stores its row, and with the provider dropped each writer refuses and writes nothing, while the row already stored reads back unchanged. A fresh ledger's three CREATE statements carry no provider list."
+ },
+ "PP-8.5": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_bootstrap_providers_first_passing_decision_is_kept_at_any_age_and_a_later_one_is_not",
+   "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_bootstrap_providers_latest_older_billing_and_headroom_per_account_are_kept",
+   "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_provider_without_the_bootstrap_flag_keeps_neither",
+   "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_retention_protects_exactly_what_admission_selects_for_each_installed_bootstrap_set",
+   "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_the_index_marks_a_passing_decision_with_an_account_of_any_provider"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.5",
+  "statement": "The admission evidence index keeps a provider-neutral `bootstrap_pass` (passing decision with an account, for any provider; the row already carries its provider). Admission capture and run retention select first-pass and latest-older-reading evidence for exactly the providers whose installed adapter declares `billing_bootstrap`, by one generated query per provider set. Check: a stub bootstrap provider's first passing decision and latest older readings are kept at any age and its older history is not, exactly as for Claude; a stub without the flag keeps neither; codex and claude results are unchanged (the existing admission tests are not edited)."
+ },
+ "PP-8.6": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_malformed_truncated_or_non_canonical_provider_is_refused",
+   "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_third_provider_round_trips_in_a_version_two_frame",
+   "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_version_two_frame_attains_the_derived_allowance_and_not_one_byte_more",
+   "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_the_helper_codec_syntax_equals_the_stored_provider_syntax",
+   "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_the_real_helper_codec_path_reads_a_third_provider_frame",
+   "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_version_one_stays_byte_identical_for_the_two_historical_providers_and_is_still_read"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.6",
+  "statement": "`signature_input_wire` version 2 (magic `SIGJOB\\0\\2`) carries the provider as length-prefixed text matching the PP-8.4 syntax instead of a two-entry index. The encoder emits the unchanged version-1 frame for `codex` and `claude` and version 2 for any other provider id; the decoder reads both. Check: a stub provider round-trips at the byte and field limits, a malformed, truncated, oversized or non-canonical provider is `signature_wire_invalid_input`, and the version-1 golden frame is byte-identical."
+ },
+ "PP-8.7": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_register_refuses_a_schema_18_ledger_until_the_owner_upgrades_it",
+   "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_half_converted_ledger_is_refused_and_left_unchanged",
+   "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_ledger_shaped_as_0874_wrote_it_upgrades_with_consent_and_only_with_consent",
+   "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_runtime_that_knows_schema_18_refuses_the_new_store_as_newer",
+   "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_after_the_upgrade_a_third_provider_is_stored_and_the_old_rows_still_read",
+   "codex:tests.test_s17c_stored_records.ReleasedLayoutTests.test_the_legacy_layouts_regenerate_exactly_the_text_released_0874_created"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.7",
+  "statement": "Ledger schema 19 holds the new layouts. The 18 -> 19 step needs the owner's consented upgrade, runs in one account transaction, loosens the three provider checks in place (rows untouched), rebuilds the derived evidence index and proves that every previous `claude_pass` row is a `bootstrap_pass` row of provider `claude`. Fresh ledgers are created at 19. Check: a ledger shaped exactly as released 0.8.74 wrote it (its four CREATE statements and rows) opens refused without consent, upgrades with it, keeps all rows and the admission result, and then stores a stub provider's rows; a 0.8.74 runtime refuses the schema-19 store as newer."
+ },
+ "PP-8.8": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.OlderProjectBackupTests.test_backups_written_by_the_0874_era_code_verify_at_schemas_12_17_and_18",
+   "codex:tests.test_s17c_stored_records.OlderProjectBackupTests.test_backups_written_now_verify_at_every_supported_schema_and_differ_only_in_the_provider_check"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.8",
+  "statement": "Project backups written before schema 19 keep verifying after the upgrade. The reference schema for a format-3 backup of ledger version below 19 carries the schema-18 provider check text for `launch_inputs`, `active_run_capacity` and `account_observation_requests`; version 19 carries the current text. Check: backup files written by the 0.8.74-era code at ledger schemas 12, 17 and 18 (committed fixtures) verify with the current code, and a file written now at each of 12, 17, 18, 19 verifies."
+ },
+ "PP-8.9": {
+  "checks": [
+   "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_a_failed_18_to_19_registration_tells_the_owner_where_the_copy_is_and_success_names_the_step",
+   "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_a_successful_18_to_19_registration_reports_the_schema_it_upgraded_from",
+   "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_learning_migrate_project_copies_an_18_ledger_before_the_step",
+   "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step",
+   "codex:tests.test_s17c_stored_records.WholeLedgerCopyTests.test_adoption_copies_an_18_ledger_before_the_step_without_asking_for_project_backups",
+   "codex:tests.test_s17c_stored_records.WholeLedgerCopyTests.test_the_copy_predicate_reports_18_and_the_records_predicate_does_not"
+  ],
+  "source": "tests/requirements/s17c.json#PP-8.9",
+  "statement": "The whole-ledger copy is taken before any step that edits the store, including 18 -> 19, while per-project record consent stays off for 18. Check: `ledger_schema_edited` reports 18 (and not 16, 17 or 19) while `ledger_schema_behind` still reports none for 18; the registration upgrade (`--upgrade-ledger`) and the takeover adoption both leave a copy whose bytes and rows equal the ledger before the step, then upgrade."
  },
  "PREP-1": {
   "checks": [
@@ -5022,6 +5413,735 @@
   ],
   "source": "tests/requirements/s15.json#S15-RS8-SETTLEMENT",
   "statement": "RS-8 / B0-6: lease, reservation, open-binding and result-custody settlement rows recover across pre-settlement stops, cuts before and after release, and lost post-commit replies, with stable replay and baseline live capacity."
+ },
+ "S19-1": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_exactly_the_root_mounted_is_accepted",
+   "codex:tests.test_container_machine.MachineCheckTests.test_an_extra_or_missing_share_refuses_runs_and_creates_no_container",
+   "codex:tests.test_container_machine.MachineInitTests.test_a_root_that_is_the_home_or_unsafe_is_refused",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_plan_mounts_exactly_the_workspace_root",
+   "codex:tests.test_health_vm.ReportTests.test_an_extra_mount_is_reported_and_says_runs_are_refused"
+  ],
+  "source": "tests/requirements/s19.json#S19-1",
+  "statement": "CoCoLo's machine mounts exactly the workspace root; a machine whose shares differ refuses new runs."
+ },
+ "S19-10": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_the_vm_disk_probe_reads_total_used_and_free",
+   "codex:tests.test_health_resources.VmDiskTests.test_an_unreadable_vm_disk_refuses_and_says_so_without_the_system_words",
+   "codex:tests.test_health_resources.VmDiskTests.test_no_vm_means_no_vm_row",
+   "codex:tests.test_health_resources.VmDiskTests.test_the_health_check_reports_a_low_vm_disk",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_disk_just_below_equal_and_above_the_floor",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_floor_follows_the_user_settings",
+   "codex:tests.test_health_resources.VmDiskTests.test_vm_floor_is_the_larger_of_bytes_and_percent_on_the_vm_disk"
+  ],
+  "source": "tests/requirements/s19.json#S19-10",
+  "statement": "Free space on the VM disk below the Q1 floor refuses new runs and is reported; equal and above allow; unreadable refuses."
+ },
+ "S19-1a": {
+  "checks": [
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_a_root_must_be_strictly_inside_the_workspace_base",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_no_base_or_an_unsafe_base_is_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_home_in_another_letter_case_is_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_homes_parents_and_the_top_folder_are_refused",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_plan_carries_the_resolved_root",
+   "codex:tests.test_container_machine.WorkspaceRootTests.test_the_real_home_as_a_path_as_tilde_and_through_a_symlink_is_refused",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base"
+  ],
+  "source": "tests/requirements/s19.json#S19-1a",
+  "statement": "The workspace root is resolved (symlinks, ~, trailing slash, letter case) and refused when it is the home, a parent of it, / or not strictly inside the workspace base."
+ },
+ "S19-1b": {
+  "checks": [
+   "codex:tests.test_container_machine.MountCompareTests.test_a_foreign_source_at_the_root_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_a_realistic_machine_with_only_the_root_is_accepted",
+   "codex:tests.test_container_machine.MountCompareTests.test_a_share_beside_the_root_with_an_escaped_name_is_not_taken_for_it",
+   "codex:tests.test_container_machine.MountCompareTests.test_any_additional_share_of_any_type_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_any_mount_nested_under_the_root_is_refused",
+   "codex:tests.test_container_machine.MountCompareTests.test_the_root_given_with_a_trailing_slash_matches_its_share",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_a_root_in_another_letter_case_expects_the_share_of_the_folders_own_name",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_a_symlinked_root_expects_the_share_of_its_real_folder"
+  ],
+  "source": "tests/requirements/s19.json#S19-1b",
+  "statement": "Shares are compared by host source tag and guest target over every mount of any type; a foreign source, another share or a nested mount refuses runs."
+ },
+ "S19-1c": {
+  "checks": [
+   "codex:tests.test_container_machine.ResolvedShareTests.test_an_unframed_or_partial_answer_is_unreadable_not_empty",
+   "codex:tests.test_container_machine.ResolvedShareTests.test_the_shares_come_from_the_named_machines_framed_answer_not_another_reader"
+  ],
+  "source": "tests/requirements/s19.json#S19-1c",
+  "statement": "Shares are read through the named machine's real framed ssh reader, with Podman 6.1 fixture shapes."
+ },
+ "S19-1d": {
+  "checks": [
+   "codex:tests.test_container_machine.CaseVolumeTests.test_on_a_case_insensitive_volume_another_case_is_the_same_folder",
+   "codex:tests.test_container_machine.CaseVolumeTests.test_on_a_case_sensitive_volume_another_case_of_the_base_is_another_folder",
+   "root:test_setup_vm_step.VmRootTests.test_vm_plan_never_folds_case_on_a_case_sensitive_volume"
+  ],
+  "source": "tests/requirements/s19.json#S19-1d",
+  "statement": "Folders are compared by on-disk identity, never by folding case: another case of the base is refused on a case-sensitive volume."
+ },
+ "S19-2": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_that_is_as_set_lets_the_launch_go_on",
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_machine_with_another_memory_size_refuses_runs",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_plan_carries_the_memory_as_set",
+   "codex:tests.test_health_vm.ReportTests.test_a_memory_size_other_than_set_is_reported"
+  ],
+  "source": "tests/requirements/s19.json#S19-2",
+  "statement": "The machine's memory is as set; a machine with another memory size refuses new runs."
+ },
+ "S19-3": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_launch_against_the_default_machine_is_refused_before_anything_is_read",
+   "codex:tests.test_container_machine.MachineCheckTests.test_inspect_never_trusts_a_machine_answer_for_another_name",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_default_machine_and_other_names_are_refused",
+   "codex:tests.test_health_vm.ReportTests.test_a_machine_that_is_not_cocolos_is_never_touched"
+  ],
+  "source": "tests/requirements/s19.json#S19-3",
+  "statement": "A machine that is not CoCoLo's own (the default machine) is refused and never touched."
+ },
+ "S19-3a": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineBindingTests.test_a_reader_machine_or_connection_for_another_machine_is_refused_at_construction",
+   "codex:tests.test_container_machine.MachineBindingTests.test_a_runtime_given_only_the_machine_spec_reads_and_runs_in_the_named_machine",
+   "codex:tests.test_container_machine.MachineBindingTests.test_inspect_reads_the_shares_only_inside_the_named_machine",
+   "codex:tests.test_container_machine.MachineBindingTests.test_the_attach_and_watchdog_client_carries_the_machines_connection",
+   "codex:tests.test_container_machine.MachineBindingTests.test_the_exact_commands_of_a_checked_launch"
+  ],
+  "source": "tests/requirements/s19.json#S19-3a",
+  "statement": "Every machine and container operation is bound to the checked machine (named ssh, --connection); a reader or connection for another machine is refused."
+ },
+ "S19-3b": {
+  "checks": [
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_a_runtime_given_only_a_machine_is_bound",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_a_watchdog_argument_for_another_machine_is_refused",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_hm1_sweep_and_run_networks_go_to_the_machine",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_watchdogs_gone_check_reads_the_cgroup_inside_the_named_machine_only",
+   "codex:tests.test_container_machine.WatchdogBindingTests.test_the_watchdogs_stop_never_asks_the_default_machine"
+  ],
+  "source": "tests/requirements/s19.json#S19-3b",
+  "statement": "The watchdog, the HM-1 sweep and run networks are bound to the machine; gone is never proven from the default machine."
+ },
+ "S19-4": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_an_existing_machine_below_the_minimum_refuses_runs",
+   "codex:tests.test_container_machine.MachineInitTests.test_a_size_below_the_minimum_is_refused_with_a_plain_reason",
+   "codex:tests.test_container_machine.MachineInitTests.test_the_minimum_is_the_smallest_working_tier"
+  ],
+  "source": "tests/requirements/s19.json#S19-4",
+  "statement": "A machine size below the minimum is refused with a plain reason, for a plan and for an existing machine."
+ },
+ "S19-4a": {
+  "checks": [
+   "codex:tests.test_container_machine.ExistingMinimumTests.test_an_existing_machine_below_the_minimum_names_its_value_and_the_minimum"
+  ],
+  "source": "tests/requirements/s19.json#S19-4a",
+  "statement": "An existing machine below the minimum is refused with the numeric minimum."
+ },
+ "S19-5": {
+  "checks": [
+   "root:test_setup_vm_step.VmStepTests.test_a_choice_outside_the_list_is_refused",
+   "root:test_setup_vm_step.VmStepTests.test_an_existing_cocolo_machine_is_kept",
+   "root:test_setup_vm_step.VmStepTests.test_an_unsafe_workspace_folder_gives_no_plan",
+   "root:test_setup_vm_step.VmStepTests.test_asking_gives_no_plan_and_a_choice_gives_exactly_the_init_command",
+   "root:test_setup_vm_step.VmStepTests.test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum",
+   "root:test_setup_vm_step.VmStepTests.test_no_question_without_podman_or_off_a_mac_and_the_reason_is_plain",
+   "root:test_setup_vm_step.VmStepTests.test_on_a_mac_with_podman_and_no_cocolo_machine_it_asks_with_three_sizes_and_not_now"
+  ],
+  "source": "tests/requirements/s19.json#S19-5",
+  "statement": "Setup's VM step is a pick-list that asks and never acts; only a chosen size gives the plan."
+ },
+ "S19-5a": {
+  "checks": [
+   "root:test_setup_vm_step.VmStepTests.test_an_existing_suffixed_cocolo_machine_is_kept_and_named"
+  ],
+  "source": "tests/requirements/s19.json#S19-5a",
+  "statement": "An existing cocolo-<suffix> machine is kept with no plan, and named."
+ },
+ "S19-6": {
+  "checks": [
+   "codex:tests.test_health_vm.JournalLiveTests.test_no_journal_entry_and_no_projects_folder_is_no_live_run",
+   "codex:tests.test_health_vm.StartTests.test_a_start_that_fails_is_reported_and_tried_again_next_pass",
+   "codex:tests.test_health_vm.StartTests.test_a_stopped_machine_with_no_run_live_is_started"
+  ],
+  "source": "tests/requirements/s19.json#S19-6",
+  "statement": "A stopped CoCoLo machine with no run live is started by the health check and reported fixed."
+ },
+ "S19-7": {
+  "checks": [
+   "codex:tests.test_health_vm.JournalLiveTests.test_a_container_entry_in_a_project_journal_is_a_live_run",
+   "codex:tests.test_health_vm.StartTests.test_a_live_run_that_cannot_be_told_counts_as_live",
+   "codex:tests.test_health_vm.StartTests.test_a_stopped_machine_with_a_run_live_is_reported_and_not_started"
+  ],
+  "source": "tests/requirements/s19.json#S19-7",
+  "statement": "A stopped machine with a run live is reported and not started."
+ },
+ "S19-7a": {
+  "checks": [
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_journal_folder_container_tokens_cannot_read_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_launches_path_that_is_not_a_folder_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_project_with_no_launches_folder_holds_no_run",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_a_projects_folder_that_cannot_be_listed_is_unknown",
+   "codex:tests.test_health_vm.LiveUnknownTests.test_an_answer_that_is_not_true_or_false_is_unknown"
+  ],
+  "source": "tests/requirements/s19.json#S19-7a",
+  "statement": "Liveness that cannot be told (unreadable journal, unlistable projects, unknown answer) never starts the machine and is reported unknown."
+ },
+ "S19-8": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_a_missing_machine_and_a_stopped_machine_are_plain_refusals",
+   "codex:tests.test_container_machine.MachineCheckTests.test_podman_not_answering_is_a_refusal_not_an_exception",
+   "codex:tests.test_health_vm.RegisterTests.test_register_adds_the_check_to_a_monitor",
+   "codex:tests.test_health_vm.ReportTests.test_a_check_that_is_cut_short_leaves_its_worker_and_is_never_doubled",
+   "codex:tests.test_health_vm.ReportTests.test_a_healthy_running_machine_reports_nothing",
+   "codex:tests.test_health_vm.ReportTests.test_a_missing_machine_is_reported_and_never_created",
+   "codex:tests.test_health_vm.ReportTests.test_no_machine_setting_means_no_podman_call",
+   "codex:tests.test_health_vm.ReportTests.test_podman_not_answering_is_reported"
+  ],
+  "source": "tests/requirements/s19.json#S19-8",
+  "statement": "The health check reports a missing machine, an unreachable podman and an extra mount and creates nothing; containers off make no podman call."
+ },
+ "S19-9": {
+  "checks": [
+   "codex:tests.test_container_machine.MachineCheckTests.test_no_destructive_machine_command_is_ever_issued",
+   "codex:tests.test_health_vm.ReportTests.test_only_inspect_start_and_reads_are_ever_issued"
+  ],
+  "source": "tests/requirements/s19.json#S19-9",
+  "statement": "Only inspect, start and read-only ssh reads are issued; never init, rm, stop, reset or set."
+ },
+ "S19b-1": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_a_file_without_the_machine_key_loads_as_before",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_a_stored_machine_setting_loads_and_gives_the_runtimes_spec",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_any_other_machine_shape_makes_the_whole_file_invalid",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_the_name_rule_is_the_runtimes_own"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-1",
+  "statement": "The machine setting is the optional machine key of user-settings.json with a strict shape; anything else makes the whole file invalid."
+ },
+ "S19b-1a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_creates_a_missing_file",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_keeps_every_other_key_and_writes_an_owner_only_file",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_a_file_past_the_size_limit",
+   "codex:tests.test_container_machine_wiring.StoredSettingTests.test_store_refuses_and_leaves_the_file_as_it_was"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-1a",
+  "statement": "store_machine writes the machine key keeping every other key, owner-only and atomically, and refuses an invalid current file."
+ },
+ "S19b-2": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_an_unreadable_setting_or_an_unknown_state_folder_refuses",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_no_machine_on_a_mac_refuses_and_elsewhere_runs_podman_directly",
+   "codex:tests.test_container_machine_wiring.ResolverTests.test_the_configured_machine_is_used_on_any_system"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2",
+  "statement": "One resolver gives every container path the configured machine, a plain refusal on a Mac without one, never the default machine."
+ },
+ "S19b-2a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_a_launch_through_the_factory_checks_the_named_machine_first",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_the_factory_binds_the_runtime_and_the_watchdog_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.LauncherTests.test_with_no_usable_machine_a_launch_refuses_before_any_podman_command"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2a",
+  "statement": "The launch factory binds its runtime and watchdog to the configured machine, and refuses before podman without one."
+ },
+ "S19b-2b": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_sweep_resolves_the_machine_at_each_pass"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2b",
+  "statement": "The collector's HM-1 sweep goes to the configured machine at each pass and calls no podman without one."
+ },
+ "S19b-2c": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_container_started_on_one_machine_is_stopped_there_after_the_setting_changes",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_machine_set_after_the_service_started_is_used_without_a_restart",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_changed_between_intent_and_start_refuses_before_podman",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_a_setting_removed_or_corrupted_after_the_service_started_refuses_with_no_podman_call",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_after_a_restart_the_recorded_machine_is_stopped_even_with_the_setting_removed",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_the_launch_record_keeps_a_valid_machine_only",
+   "codex:tests.test_container_machine_wiring.TransitionTests.test_the_watchdog_of_a_started_container_keeps_its_machine"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2c",
+  "statement": "The machine is resolved again before every new launch; a started container keeps its recorded machine for stops, watchdog and recovery."
+ },
+ "S19b-2d": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_container_on_a_recovers_while_the_current_machine_b_is_unreachable",
+   "codex:tests.test_container_machine_wiring.RecoveryIsolationTests.test_a_legacy_record_with_no_machine_is_held_and_never_blocks_machine_a"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2d",
+  "statement": "Recovery lists, backs off and reports each machine on its own; one that cannot be listed never holds up another."
+ },
+ "S19b-2e": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_in_bs_listing_holds_only_b",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_a_program_error_while_recovering_b_holds_only_b_and_names_its_type",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_other_malformed_listings_are_that_machines_refusal",
+   "codex:tests.test_container_machine_wiring.RecoveryFaultTests.test_the_reviewers_malformed_listing_on_b_first_never_blocks_a"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-2e",
+  "statement": "A malformed listing row or a program error on one machine is that machine's refusal and back-off; every other machine still recovers."
+ },
+ "S19b-3": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_a_collector_pass_with_the_switch_off_asks_nothing_of_podman",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_with_the_switch_on_hm5_inspects_the_named_machine"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-3",
+  "statement": "The collector registers HM-5 (vm), checking the configured machine only while the container switch is on."
+ },
+ "S19b-3a": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.CollectorWiringTests.test_the_collector_wires_its_checks_to_the_stored_machine",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_collectors_row_reports_a_low_or_unreadable_vm_disk",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_driver_refuses_a_new_run_on_a_low_vm_disk",
+   "codex:tests.test_container_machine_wiring.VmDiskTests.test_the_vm_row_reads_the_named_machines_disk"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-3a",
+  "statement": "With the switch on and a machine stored, the VM disk is a status row and refuses new runs in the driver."
+ },
+ "S19b-4": {
+  "checks": [
+   "root:test_setup_vm_flow.VmFlowTests.test_a_failed_init_stores_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_kept_machine_is_never_created_again",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_listing_that_fails_or_no_podman_asks_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_a_size_and_an_explicit_yes_run_exactly_the_plan_and_store_the_setting",
+   "root:test_setup_vm_flow.VmFlowTests.test_no_after_a_size_runs_and_stores_nothing",
+   "root:test_setup_vm_flow.VmFlowTests.test_not_now_runs_nothing_and_says_read_only",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_collector_step_offers_the_vm_step",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_machine_listing_is_read_only_and_names_are_plain",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_switch_follows_the_runtimes_own_setting",
+   "root:test_setup_vm_flow.VmFlowTests.test_the_switch_off_or_an_update_shows_and_runs_nothing"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-4",
+  "statement": "Setup's numbered flow asks the VM pick-list, runs init only after an explicit yes, and stores the setting."
+ },
+ "S19b-5": {
+  "checks": [
+   "codex:tests.test_container_machine_wiring.InitPlanTests.test_the_plan_shares_only_the_root_and_never_moves_the_default_connection"
+  ],
+  "source": "tests/requirements/s19b.json#S19b-5",
+  "statement": "The init plan passes exactly one volume (replacing podman's default shares) and never updates the default connection."
+ },
+ "S21-1": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_1_committed_bytes_modes_and_manifest",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_1_nested_git_and_metadata_sentinels_never_cross",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_1_unsafe_tree_entries_refused"
+  ],
+  "source": "tests/requirements/s21.json#S21-1",
+  "statement": "GA-1/3: export a pinned committed tree, never working-tree or index contents. Manifest paths, raw bytes (SHA-256 and size) and Git modes equal the fresh repository. Exclude every case variation of a `.git` component and `.cocolo/staging`; owner metadata sentinels never cross. Refuse unsupported entries, unsafe paths and case collisions."
+ },
+ "S21-10": {
+  "checks": [
+   "codex:tests.test_health_workspaces.WriteWorkspaceTests.test_S21_10_foreign_symlink_unproven_and_wrong_kind_reported_never_removed",
+   "codex:tests.test_health_workspaces.WriteWorkspaceTests.test_S21_10_symlinked_container_never_reached"
+  ],
+  "source": "tests/requirements/s21.json#S21-10",
+  "statement": "HM-2b/SW-8: foreign-owned, symlinked, unproven or mismatched-kind staging folders are reported and never removed or followed; container symlinks and swaps cannot redirect deletion."
+ },
+ "S21-10a": {
+  "checks": [
+   "codex:tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported"
+  ],
+  "source": "tests/requirements/s21.json#S21-10a",
+  "statement": "LOW-5: HM-2a and HM-2b removers refuse and report filesystem device changes at every descent, including the top wrapper relative to its container, before entering or changing a mount point. Preserve owner proof and mounted contents. Same-device bind mounts require future S28 unmount discipline."
+ },
+ "S21-2": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_2_owner_unchanged_and_hardened_reads"
+  ],
+  "source": "tests/requirements/s21.json#S21-2",
+  "statement": "GA-2: preparation, local work, refusal and removal leave owner content, index, refs, objects, config and metadata equal, apart from the explicitly designated staging subtree. Never run host Git against child metadata."
+ },
+ "S21-3": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_3_one_parentless_commit_without_owner_metadata"
+  ],
+  "source": "tests/requirements/s21.json#S21-3",
+  "statement": "GA-3, d48(2): a fresh independent repository has exactly one parentless commit, fixed synthetic identity/message, no remotes, alternates, owner objects, history, hooks or inherited templates/config. Build directly from raw manifest bytes, including ignored files and attributes, without conversions."
+ },
+ "S21-4": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_4_real_local_git_operations"
+  ],
+  "source": "tests/requirements/s21.json#S21-4",
+  "statement": "GA-4 (host preparation only): real status, diff, add, commit, log, restore, stash and branch operate with normal local meanings in the disposable repository; assert contents and refs. Container proof belongs to S28."
+ },
+ "S21-5": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5_byte_file_listing_and_deadline_edges",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5_staging_and_memory_spec",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5_unsafe_staging_refused"
+  ],
+  "source": "tests/requirements/s21.json#S21-5",
+  "statement": "GA-1/14, d57/d82: stage under `.cocolo/staging/<child id>/` with private control/owner proof outside `repo/`. Bound snapshot bytes, entries, listing bytes and total preparation time; exact byte edge accepted, excess refused with a plain reason before materialization. Refuse unsafe/existing staging paths. Provide an explicit size-capped `/workspace` memory-folder specification for later container initialization; host staging is input, never advertised as the runtime disk quota."
+ },
+ "S21-5a": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_pre_build_reservation_alone_refuses_before_writing",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit"
+  ],
+  "source": "tests/requirements/s21.json#S21-5a",
+  "statement": "MED-1: serialize project staging admission and cap retained wrappers (8) and aggregate logical bytes (256 MiB), reserving a conservative build allowance before creation; count incomplete/unproven folders too, refuse unsafe/unbounded scans, and recover capacity on checked removal. This is admission control, not a runtime disk quota."
+ },
+ "S21-5b": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5b_git_add_never_stages_staging",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5b_owner_add_ignores_staging_and_marker_hides_root"
+  ],
+  "source": "tests/requirements/s21.json#S21-5b",
+  "statement": "LOW-2: atomically publish the staging-local .gitignore containing * using the existing staging convention; owner git add -A stages no staging content. New write-workspace markers store a digest of the canonical state-root path, never its absolute text; HM-2b still recognizes existing markers."
+ },
+ "S21-6": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6_checked_removal_and_retry",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6_crash_retains_owner_proof"
+  ],
+  "source": "tests/requirements/s21.json#S21-6",
+  "statement": "GA-14: record ownership before export, keep incomplete/crashed work discoverable, and remove only a verified recorded folder after the caller proves the run stopped. Live workspaces remain. Removal must observe absence; failure stays recorded and is retryable, including marker preservation on failed final rmdir."
+ },
+ "S21-6a": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6a_held_driver_lock_removal",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers"
+  ],
+  "source": "tests/requirements/s21.json#S21-6a",
+  "statement": "MED-1: a PreparedWorkspace issued in this process may be removed after stopped=True while its owning LaunchJournal still holds the instance lock; prove the live journal, process, marker identity and original locked descriptor without a second flock. Unissued, mismatched, forked or released proofs cannot bypass owner checks."
+ },
+ "S21-6b": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6b_parent_identity_swap_refused"
+  ],
+  "source": "tests/requirements/s21.json#S21-6b",
+  "statement": "LOW-1: removal pins the opened staging parent to its lstat device/inode, owner, directory type and checked real path, matching HM-2a. A swapped parent causes refusal before deletion."
+ },
+ "S21-6c": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_deadline_retry_alone",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_marker_failure_and_deadline_retry",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_6c_retry_finishes_deferred_failed_build_cleanup"
+  ],
+  "source": "tests/requirements/s21.json#S21-6c",
+  "statement": "LOW-3: an error before owner-marker publication leaves no unprovable wrapper. Handled build failures and mid-build deadlines clean up or retain verifiable proof; the same child id retries cleanup of a marked unfinished build under the staging lock, then builds afresh; completed workspaces are never reclaimed by preparation. Unexpected crashes retain owner proof."
+ },
+ "S21-7": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_7_history_requires_approval_and_record"
+  ],
+  "source": "tests/requirements/s21.json#S21-7",
+  "statement": "GA-10, d48(2): default has no history context. Requested context requires explicit approval and a successful injected durable record before exposure; missing approval/record or a failed recorder refuses. The recorder receives only the sanitized text's digest and byte length."
+ },
+ "S21-8": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_8_history_sanitized_and_byte_edges"
+  ],
+  "source": "tests/requirements/s21.json#S21-8",
+  "statement": "GA-10: optional context accepts named subject/body text only, drops author/email/date/OID/ref/remote/signature/other metadata, rejects control characters and metadata-looking lines, and bounds both input and UTF-8 output bytes at the exact edge. Context is outside the repository/manifest."
+ },
+ "S21-8a": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_8a_bounded_history_serialization_and_full_commit_ids",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_8a_serialization_stops_at_first_over_limit_chunk"
+  ],
+  "source": "tests/requirements/s21.json#S21-8a",
+  "statement": "LOW-4: enforce input UTF-8 JSON byte bounds during serialization without constructing the full encoding first, including a single oversized string; accept only full 40- or 64-hex base commit ids. History sanitization removes full OIDs only; approved selected prose may retain abbreviated OIDs and personal names under d48(2)."
+ },
+ "S21-9": {
+  "checks": [
+   "codex:tests.test_health_workspaces.WriteWorkspaceTests.test_S21_9_driver_lock_unknown_records_and_failure_keep_proof",
+   "codex:tests.test_health_workspaces.WriteWorkspaceTests.test_S21_9_explicit_registration_is_inert_and_monitor_accepts_findings",
+   "codex:tests.test_health_workspaces.WriteWorkspaceTests.test_S21_9_orphan_removed_live_and_pending_kept"
+  ],
+  "source": "tests/requirements/s21.json#S21-9",
+  "statement": "HM-2b/SW-8: a write staging folder with this state root's marker, a stopped driver instance, sufficient age, and complete live/pending sets is removed using HM-2a's pinned bounded remover. A live run, held instance lock, pending removal or unreadable records keeps it; pending N passes is reported. Explicit registration does no I/O. No write-child launch is wired."
+ },
+ "S23-1": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_host_git_never_uses_child_metadata",
+   "codex:tests.test_patch_out.PatchOutTests.test_owner_config_cannot_include_child_metadata",
+   "codex:tests.test_patch_out.PatchOutTests.test_owner_gitfile_and_alternates_refused_before_git_reads"
+  ],
+  "source": "tests/requirements/s23.json#S23-1",
+  "statement": "GA-6/13: hardened owner Git only; child metadata and inherited configuration never redirect host Git or write owner objects."
+ },
+ "S23-2": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_base_exclusions_and_protected_deletions",
+   "codex:tests.test_patch_out.PatchOutTests.test_metadata_and_verifier_inputs_are_excluded"
+  ],
+  "source": "tests/requirements/s23.json#S23-2",
+  "statement": "GA-7: normalized .git variants, staging and trusted verifier input subtrees are excluded from base, candidate, manifest and patch."
+ },
+ "S23-3": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_file_and_directory_races_refused",
+   "codex:tests.test_patch_out.PatchOutTests.test_mutation_during_read_and_path_collisions_refused",
+   "codex:tests.test_patch_out.PatchOutTests.test_owner_gitfile_and_alternates_refused_before_git_reads",
+   "codex:tests.test_patch_out.PatchOutTests.test_path_depth_edges_and_normalization_collisions",
+   "codex:tests.test_patch_out.PatchOutTests.test_unsafe_file_types_refused"
+  ],
+  "source": "tests/requirements/s23.json#S23-3",
+  "statement": "GA-7: refuse links, special files, mounts, unsafe paths, collisions and races with pinned no-follow descriptors and before/after stat comparisons."
+ },
+ "S23-3a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_swapped_fifo_opens_nonblocking_and_fstats_before_read"
+  ],
+  "source": "tests/requirements/s23.json#S23-3a",
+  "statement": "LOW-3/d463: open files O_NONBLOCK|O_NOFOLLOW and fstat before reading; swapped FIFO refuses without reading or blocking."
+ },
+ "S23-4": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_patch_and_envelope_edges",
+   "codex:tests.test_patch_out.PatchOutTests.test_path_depth_edges_and_normalization_collisions",
+   "codex:tests.test_patch_out.PatchOutTests.test_size_edges_and_capacity_recovery",
+   "codex:tests.test_patch_out.PatchOutTests.test_walk_and_deadline_bounds"
+  ],
+  "source": "tests/requirements/s23.json#S23-4",
+  "statement": "GA-8: file/count/total, traversal, deadline, listing, patch and envelope bounds accept exact edges, refuse excess and recover capacity on the next extraction."
+ },
+ "S23-4a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_builder_patch_ceiling_and_forward_only_literals"
+  ],
+  "source": "tests/requirements/s23.json#S23-4a",
+  "statement": "MED-1/d463: use hardened_git.MAX_PATCH_BYTES (4 MiB) for patch admission and derive the envelope ceiling from base64 plus bounded manifest/context; omit reverse literals unless exact undo needs them, bounded peak memory measured."
+ },
+ "S23-4b": {
+  "checks": [
+   "codex:tests.test_workspace.WorkspaceTests.test_shared_extraction_file_cap_refuses_before_blob_read"
+  ],
+  "source": "tests/requirements/s23.json#S23-4b",
+  "statement": "LOW-2/d463: S21 and S23 share the same 4 MiB per-file ceiling and S21 refuses excess before reading/materializing blobs."
+ },
+ "S23-4c": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_excluded_names_have_separate_bounded_count"
+  ],
+  "source": "tests/requirements/s23.json#S23-4c",
+  "statement": "LOW-4/d463: excluded names count under a separate per-extraction MAX_ENTRIES cap, before any stat/open; included and excluded counts are each bounded."
+ },
+ "S23-5": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_planted_secrets_refused_without_echo"
+  ],
+  "source": "tests/requirements/s23.json#S23-5",
+  "statement": "Reuse runtime credential patterns and host-value rules; only new match counts in changed bytes and new paths refuse without echo, with d463 literal-assignment filtering."
+ },
+ "S23-5a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_only_new_secret_match_counts_refuse"
+  ],
+  "source": "tests/requirements/s23.json#S23-5a",
+  "statement": "MED-4/d463: refuse only newly introduced credential matches by multiset difference; existing matches may remain or be removed, duplicated matches refuse."
+ },
+ "S23-5b": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_ordinary_code_and_prose_are_not_credentials"
+  ],
+  "source": "tests/requirements/s23.json#S23-5b",
+  "statement": "MED-4/d463: ordinary calls, environment lookups and prose are not secret assignments; retain credential literal and runtime token/private-key/host-secret detection."
+ },
+ "S23-5c": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_long_base64_and_hex_literal_secrets_refuse"
+  ],
+  "source": "tests/requirements/s23.json#S23-5c",
+  "statement": "MED-4/d463: cheaply decode long added base64/hex literals once and scan decoded bytes; document encoded and split secrets as residual tripwire gaps."
+ },
+ "S23-6": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_agent_settings_always_denied_and_cocolo_editable",
+   "codex:tests.test_patch_out.PatchOutTests.test_base_exclusions_and_protected_deletions"
+  ],
+  "source": "tests/requirements/s23.json#S23-6",
+  "statement": "Choice 13: protected client settings are always denied; .cocolo project settings remain separately editable."
+ },
+ "S23-6a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_agents_and_other_client_paths_cannot_be_allowlisted"
+  ],
+  "source": "tests/requirements/s23.json#S23-6a",
+  "statement": "MED-3/d463: .agents and other protected client settings are always denied even on the owner allow-list."
+ },
+ "S23-6b": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_env_gitmodules_and_merge_temp_specific_refusals"
+  ],
+  "source": "tests/requirements/s23.json#S23-6b",
+  "statement": "LOW-5/d463: specific value-free refusals identify .env* and .gitmodules; normalized .cocolo-merge-* names cannot be edited."
+ },
+ "S23-7": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_agent_settings_always_denied_and_cocolo_editable",
+   "codex:tests.test_patch_out.PatchOutTests.test_base_exclusions_and_protected_deletions",
+   "codex:tests.test_patch_out.PatchOutTests.test_binary_modification_empty_files_and_modes_apply_exactly",
+   "codex:tests.test_patch_out.PatchOutTests.test_runs_code_later_requires_owner_list"
+  ],
+  "source": "tests/requirements/s23.json#S23-7",
+  "statement": "Choice 13/d456: runs-code-later files require the single initially empty owner executable allow-list; refusal names that list."
+ },
+ "S23-7a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_review_code_running_paths_share_policy_table"
+  ],
+  "source": "tests/requirements/s23.json#S23-7a",
+  "statement": "MED-2/d463: one shared data table gates every code-running path listed in the security review, with owner review of residual non-shebang build references before S28 landing."
+ },
+ "S23-8": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_base_exclusions_and_protected_deletions",
+   "codex:tests.test_patch_out.PatchOutTests.test_binary_modification_empty_files_and_modes_apply_exactly",
+   "codex:tests.test_patch_out.PatchOutTests.test_envelope_binds_base_manifest_and_patch",
+   "codex:tests.test_patch_out.PatchOutTests.test_host_git_never_uses_child_metadata",
+   "codex:tests.test_patch_out.PatchOutTests.test_unstopped_or_forged_workspace_refused"
+  ],
+  "source": "tests/requirements/s23.json#S23-8",
+  "statement": "GA-9 inputs: deterministic immutable envelope binds the pinned committed base, original and candidate manifests and exact binary patch; require original S21 workspace and stopped assertion."
+ },
+ "S23-8a": {
+  "checks": [
+   "codex:tests.test_patch_out.PatchOutTests.test_envelope_binds_child_workspace_verifier_and_policy"
+  ],
+  "source": "tests/requirements/s23.json#S23-8a",
+  "statement": "LOW-1/d463: canonical envelope binds child id, workspace device/inode, normalized verifier-input set digest and owner executable allow-list digest."
+ },
+ "S29a-1": {
+  "checks": [
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_killed_past_the_cap_is_enforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_needs_progress_near_the_cap",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_start_refused_for_memory_is_refused_and_for_anything_else_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_a_probe_that_never_says_ready_leaves_no_cgroup_evidence",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_every_allocation_plateau_is_sampled_even_with_slow_inspects",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_real_env_counter_unreadable_at_the_baseline_is_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_real_env_decoy_subtree_is_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_real_env_descendant_oom_with_a_stale_ancestor_peak_is_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_the_cap_may_sit_on_the_probes_own_cgroup",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_the_memory_probe_reads_the_capped_cgroup_before_and_after_the_kill_through_a_live_handshake",
+   "root:test_linux_limits_check.ReviewRound2FalsePassTests.test_S29a_1_sigkill_without_oom_evidence_is_not_a_memory_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_memory_peak_must_reach_the_cap",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_mib_40_oom_killed_with_an_unreadable_cgroup_through_real_env",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_oom_kill_from_a_global_oom_or_counted_in_a_parent_is_not_a_memory_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_1_oom_killed_with_unreadable_cgroup_files_is_not_a_memory_pass",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_a_counter_unreadable_at_either_snapshot_is_unknown_never_a_rise",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_a_decoy_subtree_beside_the_probe_is_not_a_pass",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_a_descendant_oom_with_a_stale_ancestor_peak_is_not_a_memory_pass",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_the_probe_identity_must_match",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_allocates_only_after_go_and_holds_until_released",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_done_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_reports_the_childs_kill_signal_and_progress",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_1_memory_probe_steps_only_after_the_host_sampled_the_last_one",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-1",
+  "statement": "A memory cap that is reported but not enforced (the command allocates past it) fails the Linux limits check unless the start was refused; it passes only on an out-of-memory kill attributed by identity (the probe's own cgroup under the container's scope, which alone carries the cap; the scope's own oom and the probe cgroup's own oom_kill rose between complete snapshots; the scope's usage during the load at the cap)."
+ },
+ "S29a-2": {
+  "checks": [
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_eagain_below_the_cap_is_enforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_forks_past_the_cap_are_unenforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_must_saturate_at_the_cap_counting_existing_tasks_and_raise_pids_events",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_2_pids_refusal_and_unreadable_results",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_a_probe_that_never_says_ready_leaves_no_cgroup_evidence",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_2_real_env_decoy_subtree_is_unknown",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_2_the_pids_probe_is_released_only_after_the_cgroup_was_read_at_saturation",
+   "root:test_linux_limits_check.ReviewRound2FalsePassTests.test_S29a_2_eagain_with_no_children_is_not_a_pids_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_2_count_1_current_32_without_an_event_rise_is_not_a_pids_pass",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_a_counter_unreadable_at_either_snapshot_is_unknown_never_a_rise",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_a_decoy_subtree_beside_the_probe_is_not_a_pass",
+   "root:test_linux_limits_check.ReviewRound4FalsePassTests.test_S29a_1_the_probe_identity_must_match",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_2_pids_probe_forks_only_after_go_and_holds_its_children_until_released",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_2_pids_probe_reports_its_count_and_no_error_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-2",
+  "statement": "A pids cap that is reported but not enforced (forks go past it without EAGAIN) fails the Linux limits check unless the start was refused; it passes only on EAGAIN with the scope at its cap, the probe's cgroup holding exactly the probe and its reported children (by pid) as many as the cap, and the pids max event risen between complete snapshots."
+ },
+ "S29a-3": {
+  "checks": [
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_enospc_within_the_cap_is_enforced",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_needs_a_tmpfs_of_the_cap_size_and_writes_reaching_the_available_space",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_other_errors_and_refusals",
+   "root:test_linux_limits_check.CapInterpretationTests.test_S29a_3_disk_writes_past_the_cap_are_unenforced",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_1_each_probe_sets_its_own_cap_and_a_finished_container_is_read_then_removed",
+   "root:test_linux_limits_check.ReviewRound2FalsePassTests.test_S29a_3_enospc_with_no_bytes_written_is_not_a_disk_pass",
+   "root:test_linux_limits_check.ReviewRound3FalsePassTests.test_S29a_3_zero_bytes_written_on_a_nearly_full_tmpfs_is_not_a_disk_pass",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_3_disk_probe_reports_bytes_written_and_no_error_when_nothing_stops_it",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_3_disk_probe_reports_enospc_when_the_fill_runs_out_of_space",
+   "root:test_linux_limits_probes.ProbeCommandTests.test_S29a_probe_sources_compile_and_the_caps_sit_below_their_targets"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-3",
+  "statement": "A disk (tmpfs) cap that is reported but not enforced (writes go past it) fails the Linux limits check unless the start was refused; it passes only on ENOSPC on a tmpfs of exactly the cap after writes that reached the available space (zero progress fails)."
+ },
+ "S29a-4": {
+  "checks": [
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_4_a_refused_start_is_reported_with_its_message_and_whether_the_container_is_gone",
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_4_the_refusal_control_makes_the_host_report_no_limit_for_that_cap_only",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_4_a_refused_start_must_name_the_cap_and_remove_the_container",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_4_an_unenforceable_cap_that_does_not_refuse_the_start_fails"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-4",
+  "statement": "A host that reports no memory or pids limit must make the real runtime refuse the start and remove the container; a start that is not refused fails the check."
+ },
+ "S29a-5": {
+  "checks": [
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_below_the_floor_closes_the_gate",
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_equal_and_above_pass",
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_missing_or_unreadable_closes_the_gate",
+   "root:test_linux_limits_check.GitGateTests.test_S29a_5_the_floor_is_2_50_1",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_5_a_child_image_is_checked_only_when_named_and_fails_below_the_floor",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_5_git_below_the_floor_or_missing_fails_the_check"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-5",
+  "statement": "Git in the Linux CI image must be 2.50.1 or newer: missing, unreadable or below the floor closes the gate; equal and above pass."
+ },
+ "S29a-6": {
+  "checks": [
+   "root:test_linux_limits_check.RealEnvLogicTests.test_S29a_6_a_container_that_never_finishes_is_an_error_not_a_pass",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_5_git_below_the_floor_or_missing_fails_the_check",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_a_probe_that_raises_fails_the_check_never_passes_it",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_a_refused_start_is_safe_but_not_a_pass_under_require_enforced",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_an_unknown_result_fails_closed",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_each_cap_reported_but_not_enforced_fails",
+   "root:test_linux_limits_check.VerdictTests.test_S29a_6_everything_enforced_passes"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-6",
+  "statement": "The check passes only when every cap is enforced, the refusal control held and the git gate is open; unknown results fail closed; a refused start is safe but not a pass under --require-enforced."
+ },
+ "S29a-7": {
+  "checks": [
+   "root:test_linux_limits_check.VerdictTests.test_S29a_7_a_system_other_than_linux_is_skipped_with_a_reason_and_never_a_pass"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-7",
+  "statement": "On a system other than Linux the check does no podman work, says it was skipped and why, and exits 3, never as a pass."
+ },
+ "S29a-8": {
+  "checks": [
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet",
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_pins_its_actions_to_commit_shas",
+   "root:test_linux_limits_check.WorkflowTests.test_S29a_8_the_linux_limits_job_runs_the_check_on_ubuntu_24_04_with_rootless_podman"
+  ],
+  "source": "tests/requirements/s29a.json#S29a-8",
+  "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
  },
  "S44A-1": {
   "checks": [

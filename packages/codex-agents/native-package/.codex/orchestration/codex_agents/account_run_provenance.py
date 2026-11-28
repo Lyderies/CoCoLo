@@ -4,6 +4,8 @@ No admission/registration/launch is performed. Native service identity and
 protected publication are independent gates; MAC-bound metadata is not proof
 of a native caller, process cleanup, capacity release or current active state.
 """
+
+from .installed_catalogue import CatalogueSet
 import os
 import secrets
 import threading
@@ -113,7 +115,7 @@ def _snapshot(ledger, context, request, lease, expected):
         orchestration_digest = original_orchestration_digest(ledger, expected) if managed is None else managed['orchestration_digest']
     except OpenError as error:
         raise ClaimError('claim_execution_invalid' if error.reason_code == 'open_conflict' else 'claim_execution_unavailable') from None
-    if (row['kind'] != 'claimed' or row['runtime_digest'] != context.runtime_digest or row['provider'] not in {'codex', 'claude'}
+    if (row['kind'] != 'claimed' or row['runtime_digest'] != context.runtime_digest or row['provider'] not in CatalogueSet('providers')
             or row['run_id'] != expected.run_id or row['client_version'] != 'bridge-v1'
             or row['assignment_digest'] != lease.assignment_digest or row['deadline_at_ms'] != lease.hard_deadline_at_ms
             or orchestration_digest != keyed_digest(key, expected.orchestration_handle)

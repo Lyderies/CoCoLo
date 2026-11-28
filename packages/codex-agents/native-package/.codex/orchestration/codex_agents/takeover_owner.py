@@ -355,14 +355,16 @@ class OwnerOperations:
         stop_until_excluded(lambda: self._stop_project_straggler(journal), try_owner, phase='store_adopting')
 
     def adopt_ledger(self, journal):
-        from .learning_store import LearningLedger, LedgerError, ledger_schema_behind, copy_ledger_before_upgrade
+        from .learning_store import (LearningLedger, LedgerError, ledger_schema_behind, ledger_schema_edited,
+                                     copy_ledger_before_upgrade)
         from .takeover_preflight import _lock_held
         def try_owner():
             if _lock_held(self.state.lock):
                 return True
             behind = ledger_schema_behind(self.state)
-            if behind is not None:
-                copy_ledger_before_upgrade(self.state, behind)
+            edited = ledger_schema_edited(self.state)
+            if edited is not None:
+                copy_ledger_before_upgrade(self.state, edited)
             try:
                 with closing(LearningLedger(self.state, allow_schema_upgrade=True,
                         backup_before_upgrade=behind is not None, takeover=journal)):

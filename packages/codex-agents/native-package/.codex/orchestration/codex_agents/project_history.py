@@ -8,6 +8,10 @@ The installed CLI does not use it until the service/enrollment/migration gates p
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
+from .installed_catalogue import model_provider
+
 
 import contextlib
 import fcntl
@@ -3086,7 +3090,7 @@ class ProjectHistory:
                 if (canonical_json(usage_record) != usage_content
                         or usage_record["record_id"] != self._client_usage_id(binding)
                         or usage_record["run_id"] != binding.run_id or usage_record["phase"] != "after"
-                        or usage_record["provider"] not in {"codex", "claude"}
+                        or usage_record["provider"] not in CatalogueSet('providers')
                         or usage_record["observed_at_ms"] != checked["observed_at_ms"]
                         or usage_record["record_type"] not in {"provider_usage", "observation_unavailable"}):
                     raise HistoryError("history_conflict")
@@ -3540,7 +3544,7 @@ class ProjectHistory:
         data = observation.as_data()
         if data["requested_model"] != assignment["model"] or terminal["bridge_run_id"] != binding.claim_id:
             raise HistoryError("history_conflict")
-        provider = "claude" if data["requested_model"].startswith("claude-") else "codex"
+        provider = model_provider(data["requested_model"])
         record = {"schema_version": 1, "record_id": self._client_usage_id(binding), "provider": provider,
                   "run_id": binding.run_id, "phase": "after", "observed_at_ms": terminal["observed_at_ms"]}
         if data["usage"] is None:
@@ -3560,7 +3564,7 @@ class ProjectHistory:
         record = parse_bounded_json(entry.content)
         if (entry.source != "provider" or record["record_type"] not in {"provider_usage", "observation_unavailable"}
                 or record["run_id"] != binding.run_id or record["phase"] != "after"
-                or record["provider"] != ("claude" if model.startswith("claude-") else "codex")
+                or record["provider"] != model_provider(model)
                 or record["observed_at_ms"] != terminal["observed_at_ms"]
                 or (record["record_type"] == "provider_usage" and record["requested_model"] != model)
                 or (record["record_type"] == "observation_unavailable" and record["reason_code"] != "usage_unavailable")):
@@ -4235,7 +4239,7 @@ class ProjectHistory:
             usage = parse_bounded_json(usage_entry.content)
             if (usage_entry.source != "provider" or usage_entry.content_digest != receipt["usage_content_digest"]
                     or usage["record_type"] not in {"provider_usage", "observation_unavailable"}
-                    or usage["run_id"] != receipt["run_id"] or usage["provider"] not in {"codex", "claude"}
+                    or usage["run_id"] != receipt["run_id"] or usage["provider"] not in CatalogueSet('providers')
                     or usage["observed_at_ms"] != receipt["observed_at_ms"]):
                 raise HistoryError("history_conflict")
         commits = {}

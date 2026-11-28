@@ -4,6 +4,8 @@ Trusted native startup supplies original input bytes and current authorization.
 This component provides no enrollment, listener, account admission or launch.
 Contexts, callbacks, paths and hashes do not establish native caller authority.
 """
+
+from .installed_catalogue import CatalogueSet, provider_adapter
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
@@ -247,15 +249,16 @@ def _build(payload, scope, marker=None):
         route, environment = prospective.route, value['environ']
         stage = 'route'
         provider = route.get('provider')
-        claude = provider == 'claude'
-        if (provider not in {'codex', 'claude'} or route.get('dispatch') != 'bridge'
+        adapter = provider_adapter(provider)
+        claude = adapter.workspace_needs_context_guard()
+        if (provider not in CatalogueSet('providers') or route.get('dispatch') != 'bridge'
                 or route.get('sandbox_mode') != 'read-only' or assignment['permissions']['network'] is not False
                 or assignment['permissions']['mcps'] or any(not p.endswith(':read') for p in assignment['permissions']['filesystem'])
                 or type(environment) is not dict or len(environment) > 256
                 or any(type(k) is not str or type(v) is not str or len(k) > 256 or len(v) > 16_384 for k,v in environment.items())
                 or bridge.api_keys_present(environment)):
             raise PreparationError('preparation_invalid_input')
-        if bridge.managed_configuration_present() if claude else bridge.codex_managed_configuration_present():
+        if adapter.managed_configuration_refusal(bridge) is not None:
             raise PreparationError('preparation_managed_configuration')
         stage = 'roots'
         for name in ('project_root', 'bundle_root'):
@@ -264,7 +267,7 @@ def _build(payload, scope, marker=None):
                 raise PreparationError('preparation_invalid_input')
         root, bundle = Path(value['project_root']), Path(value['bundle_root'])
         stage = 'role_prompt'
-        role_prompt = bridge._claude_role_prompt(bundle, route) if claude else bridge._codex_role_prompt(bundle, route)
+        role_prompt = adapter.role_prompt(bridge, bundle, route)
         # O10 VF-1: both providers' children are held to the same result schema.
         from .learning_engine import _read_managed_bytes
         schema = _read_managed_bytes(RUNTIME_ROOT, '.codex/orchestration/schemas/result.schema.json',
@@ -289,16 +292,9 @@ def _build(payload, scope, marker=None):
             raise PreparationError('preparation_export_failed') from None
         stage = 'worker_result'
         worker_path = None if worker_result is None else bridge.place_worker_result(workspace/'export', worker_result)
-        if claude:
-            # The same metered-backend refusal an open applies, against the export.
-            from .claude_host import check_backend
-            try:
-                check_backend(environment, workspace/'export')
-            except Exception:
-                raise PreparationError('preparation_backend_refused') from None
-        elif not set(bridge.CODEX_REQUIRED_EXEC_OPTIONS) <= bridge.codex_exec_options(
-                identity[0], environ=environment, tmpdir=workspace/'tmp'):
-            raise PreparationError('preparation_client_unsupported')
+        refusal = adapter.preparation_refusal(bridge, environment, workspace / 'export', identity[0], workspace)
+        if refusal is not None:
+            raise PreparationError(refusal)
         stage = 'client_recheck'
         if resolve_client(provider, untrusted=[root]) != identity:
             raise PreparationError('preparation_client_changed')

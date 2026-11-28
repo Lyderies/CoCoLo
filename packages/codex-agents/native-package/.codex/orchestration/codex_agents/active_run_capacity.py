@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 
+from .stored_providers import PROVIDER_SQL_CHECK
+
 
 @dataclass(frozen=True)
 class ActiveRunLimits:
@@ -48,7 +50,7 @@ CREATE TABLE IF NOT EXISTS active_run_capacity (
     run_id TEXT NOT NULL,
     bridge_run_id TEXT,
     kind TEXT NOT NULL CHECK(kind IN ('claimed','legacy_unknown')),
-    provider TEXT CHECK(provider IN ('codex','claude')),
+    provider TEXT CHECK(provider IS NULL OR (@PROVIDER_CHECK@)),
     account_fingerprint TEXT CHECK(account_fingerprint IS NULL OR
         (typeof(account_fingerprint)='text' AND length(account_fingerprint)=64
         AND account_fingerprint NOT GLOB '*[^0-9a-f]*')),
@@ -85,7 +87,7 @@ CREATE TABLE IF NOT EXISTS active_run_capacity (
     FOREIGN KEY(project_id,handle_digest,run_id,bridge_run_id)
         REFERENCES launch_claims(project_id,handle_digest,run_id,bridge_run_id)
 )
-"""
+""".replace("@PROVIDER_CHECK@", PROVIDER_SQL_CHECK)
 
 CAPACITY_MACHINE_SCHEMA = """
 CREATE INDEX IF NOT EXISTS active_capacity_machine

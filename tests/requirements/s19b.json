@@ -1,0 +1,17 @@
+{
+ "authority": "docs/requirements/s19b.md",
+ "requirements": [
+  {"id": "S19b-1", "source": "tests/requirements/s19b.json#S19b-1", "statement": "The machine setting is the optional machine key of user-settings.json with a strict shape; anything else makes the whole file invalid."},
+  {"id": "S19b-1a", "source": "tests/requirements/s19b.json#S19b-1a", "statement": "store_machine writes the machine key keeping every other key, owner-only and atomically, and refuses an invalid current file."},
+  {"id": "S19b-2", "source": "tests/requirements/s19b.json#S19b-2", "statement": "One resolver gives every container path the configured machine, a plain refusal on a Mac without one, never the default machine."},
+  {"id": "S19b-2a", "source": "tests/requirements/s19b.json#S19b-2a", "statement": "The launch factory binds its runtime and watchdog to the configured machine, and refuses before podman without one."},
+  {"id": "S19b-2b", "source": "tests/requirements/s19b.json#S19b-2b", "statement": "The collector's HM-1 sweep goes to the configured machine at each pass and calls no podman without one."},
+  {"id": "S19b-2c", "source": "tests/requirements/s19b.json#S19b-2c", "statement": "The machine is resolved again before every new launch; a started container keeps its recorded machine for stops, watchdog and recovery."},
+  {"id": "S19b-2d", "source": "tests/requirements/s19b.json#S19b-2d", "statement": "Recovery lists, backs off and reports each machine on its own; one that cannot be listed never holds up another."},
+  {"id": "S19b-2e", "source": "tests/requirements/s19b.json#S19b-2e", "statement": "A malformed listing row or a program error on one machine is that machine's refusal and back-off; every other machine still recovers."},
+  {"id": "S19b-3", "source": "tests/requirements/s19b.json#S19b-3", "statement": "The collector registers HM-5 (vm), checking the configured machine only while the container switch is on."},
+  {"id": "S19b-3a", "source": "tests/requirements/s19b.json#S19b-3a", "statement": "With the switch on and a machine stored, the VM disk is a status row and refuses new runs in the driver."},
+  {"id": "S19b-4", "source": "tests/requirements/s19b.json#S19b-4", "statement": "Setup's numbered flow asks the VM pick-list, runs init only after an explicit yes, and stores the setting."},
+  {"id": "S19b-5", "source": "tests/requirements/s19b.json#S19b-5", "statement": "The init plan passes exactly one volume (replacing podman's default shares) and never updates the default connection."}
+ ]
+}

@@ -70,6 +70,16 @@ def signature_process_arguments(arguments: list[str]) -> tuple[str, SignatureWir
     raise SignatureProcessError()
 
 
+def _bind_provider_view() -> None:
+    # Read before confinement and before any input; no adapter or persistence is loaded.
+    from pathlib import Path
+    from .contracts import bind_fixed_provider_view
+    try:
+        bind_fixed_provider_view(Path(__file__).resolve().parent.parent / "config")
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SignatureProcessError() from None
+
+
 def _confine() -> None:
     # macOS applies its policy before exec; Linux confines here, before any input.
     if not sys.platform.startswith("linux"):
@@ -183,6 +193,7 @@ def main(arguments: list[str] | None = None) -> int:
 
     try:
         mode, limits = signature_process_arguments(sys.argv[1:] if arguments is None else arguments)
+        _bind_provider_view()
         _confine()
         _require_fork_denial()
         if mode == "prepare":

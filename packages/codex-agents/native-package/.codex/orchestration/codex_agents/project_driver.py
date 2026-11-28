@@ -64,6 +64,8 @@ task, route, the client capability it was prepared with and its host class) is s
 writer, and the service's authorizers read it back from the store; so a successor service of the same runtime records
 a result a stopped one left on disk, and this service may stop when idle. `run.recorded` is only a hint.
 """
+
+from .installed_catalogue import provider_adapter
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
 from dataclasses import dataclass, field, replace
@@ -676,7 +678,8 @@ class RunDriver:
                and run.prospective.orchestration_handle == orchestration_handle and run.key[1] == attempt
                for run in self._runs.values()):
             return {'state': 'ready', 'reason_code': None}
-        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root))
+        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root),
+                                        vm=container_launch.vm_disk(self._state.root))  # S19b-3a
         if stop is not None:
             return {'state': 'refused', 'reason_code': 'resource_low', 'message': stop.text}
         return {'state': 'ready', 'reason_code': None}
@@ -688,7 +691,8 @@ class RunDriver:
         reason (folder, free, needed, how to change it) is the message, and the health check shows it in status."""
         if key in self._runs:
             return
-        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root))
+        stop = health_resources.refusal(self._root, self._state.root, user_settings.load(self._state.root),
+                                        vm=container_launch.vm_disk(self._state.root))  # S19b-3a
         if stop is not None:
             raise HistoryError('resource_low', message=stop.text)
 
@@ -1695,7 +1699,7 @@ class RunDriver:
             if lane.snapshot(run.persistence)['state'] == 'consuming_execution':
                 return
             inputs = run.prepared_inputs
-            if run.prospective.route['provider'] == 'claude':
+            if provider_adapter(run.prospective.route['provider']).model_usage_details:
                 run.recorder = _RateLimitRecorder(self, run)
                 self._runtime.pool.attach_recorder(inputs.worker, run.recorder)
             run.context = PreparedDispatchContext(run.binding, run.persistence, inputs.worker,
@@ -2454,7 +2458,7 @@ class RunDriver:
                 or entry['container_id'] is None):
             return False  # Never started (an intent): its recovery fences the claim (C4).
         started = container_launch.StartedContainer(entry['token'], entry['container_name'], entry['container_id'],
-                                                    entry['cgroup_path'] or '')
+                                                    entry['cgroup_path'] or '', machine=entry.get('machine'))
         try:
             return self._containers.stop(started, 'service_close', now=True) is True
         except Exception:

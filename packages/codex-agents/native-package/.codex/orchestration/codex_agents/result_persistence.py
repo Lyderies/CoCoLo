@@ -7,6 +7,10 @@ and normal-client migration remain mandatory before production activation.
 """
 from __future__ import annotations
 
+from .installed_catalogue import provider_adapter
+
+from .installed_catalogue import model_provider
+
 from dataclasses import dataclass, replace
 import contextlib
 import os
@@ -1022,12 +1026,12 @@ class ResultPersistenceLane:
                                         selected.fenced, selected.reviewed, selected.terminal_state,
                                         selected.validation_reason,
                                         None if type(report) is not dict else report.get("client_diagnostics"))
-        provider = "claude" if assignment["model"].startswith("claude-") else "codex"
+        provider = model_provider(assignment["model"])
         if report is not None and (type(report) is not dict or report.get("provider") != provider
                                    or report.get("requested_model") != assignment["model"]):
             raise HistoryError("history_invalid_input")
         counts = None if report is None else report.get("usage")
-        if provider == "claude" and type(counts) is dict:
+        if provider_adapter(provider).model_usage_details and type(counts) is dict:
             counts = {"input_tokens": counts.get("input_tokens"), "cached_input_tokens": counts.get("cache_read_input_tokens"),
                       "output_tokens": counts.get("output_tokens"), "reasoning_output_tokens": None,
                       "cache_creation_input_tokens": counts.get("cache_creation_input_tokens")}

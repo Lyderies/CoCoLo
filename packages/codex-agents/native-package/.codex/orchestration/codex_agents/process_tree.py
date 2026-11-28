@@ -1071,6 +1071,7 @@ class _ContainerWatch:
 
 _CONTAINER_NAME = re.compile(r"[a-z][a-z0-9-]{0,30}-[0-9a-f]{32}")
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}")
+_MACHINE = re.compile(r"cocolo(-[a-z0-9]{1,24})?")  # container_runtime._MACHINE_NAME (the watchdog loads it by path)
 
 
 def container_watcher(argument: str) -> _ContainerWatch:
@@ -1082,7 +1083,11 @@ def container_watcher(argument: str) -> _ContainerWatch:
     except (TypeError, ValueError, RecursionError):
         raise ValueError("the container argument is not JSON") from None
     keys = {"project", "prefix", "podman", "global", "name", "grace", "cgroup", "parent", "run", "record"}
-    if (type(config) is not dict or config.keys() != keys or type(config["podman"]) is not str
+    # S19 round 3: `machine` is there exactly when the launching runtime was bound to CoCoLo's machine.
+    if (type(config) is not dict or config.keys() not in (keys, keys | {"machine"})
+            or ("machine" in config and (type(config["machine"]) is not str
+                                         or _MACHINE.fullmatch(config["machine"]) is None))
+            or type(config["podman"]) is not str
             or not os.path.isabs(config["podman"]) or type(config["global"]) is not list
             or not all(type(item) is str for item in config["global"])
             or type(config["name"]) is not str or _CONTAINER_NAME.fullmatch(config["name"]) is None
@@ -1105,7 +1110,10 @@ def container_watcher(argument: str) -> _ContainerWatch:
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
     runner = module.SubprocessPodman(config["podman"], global_args=config["global"])
-    runtime = module.ContainerRuntime(config["project"], name_prefix=config["prefix"], runner=runner)
+    # S19 round 3: bound to the machine the container runs on (its connection, and `podman machine ssh <name>` for
+    # every cgroup read), so "gone" is never proven from the default machine.
+    runtime = module.ContainerRuntime(config["project"], name_prefix=config["prefix"], runner=runner,
+                                      machine=config.get("machine"))
     labels = {module.PROJECT_LABEL: config["project"], module.RUN_LABEL: config["run"]}
     return _ContainerWatch(runtime, config["name"], config["grace"], config["cgroup"], config["parent"], labels,
                            config["record"])
