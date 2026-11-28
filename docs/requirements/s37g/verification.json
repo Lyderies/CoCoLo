@@ -1,0 +1,284 @@
+{
+  "core": {
+    "elapsed_seconds": 45.50199333403725,
+    "metadata_errors": [],
+    "budget_failures": [],
+    "over_budget": [],
+    "modules": [
+      {
+        "module": "codex:tests.test_s37_r8b_close_after_update",
+        "tests": 103,
+        "seconds": 9.208,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_b4t_takeover_store",
+        "tests": 52,
+        "seconds": 10.567,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_b4t_takeover",
+        "tests": 35,
+        "seconds": 6.563,
+        "returncode": 0
+      },
+      {
+        "module": "root:test_generate_test_metadata",
+        "tests": 4,
+        "seconds": 6.427,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_reply_shape_compatibility",
+        "tests": 3,
+        "seconds": 0.224,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_b6_unattended_close",
+        "tests": 41,
+        "seconds": 7.306,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_u1_orchestration_lifetime",
+        "tests": 21,
+        "seconds": 0.985,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_b4t_takeover_owner",
+        "tests": 66,
+        "seconds": 2.444,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_project_orchestration",
+        "tests": 38,
+        "seconds": 0.736,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_refusal_steps",
+        "tests": 14,
+        "seconds": 0.616,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_control_api",
+        "tests": 31,
+        "seconds": 0.286,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_service_protocol",
+        "tests": 12,
+        "seconds": 0.105,
+        "returncode": 0
+      }
+    ]
+  },
+  "record": {
+    "elapsed_seconds": 145.4185919999145,
+    "metadata_errors": [],
+    "budget_failures": [],
+    "over_budget": [],
+    "modules": [
+      {
+        "module": "codex:tests.test_owner_backup_streamed_b",
+        "tests": 20,
+        "seconds": 20.011,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_large_project_backups#1",
+        "tests": 4,
+        "seconds": 7.05,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_large_project_backups#0",
+        "tests": 4,
+        "seconds": 14.501,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_learning_cli_keys_upgrade",
+        "tests": 11,
+        "seconds": 13.246,
+        "returncode": 1
+      },
+      {
+        "module": "codex:tests.test_learning_migration#1",
+        "tests": 11,
+        "seconds": 16.91,
+        "returncode": 1
+      },
+      {
+        "module": "codex:tests.test_learning_migration#0",
+        "tests": 6,
+        "seconds": 6.023,
+        "returncode": 1
+      },
+      {
+        "module": "codex:tests.test_record_context",
+        "tests": 27,
+        "seconds": 8.039,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_owner_backup_streamed#1",
+        "tests": 10,
+        "seconds": 6.51,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_owner_backup_streamed#0",
+        "tests": 10,
+        "seconds": 14.763,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_rsf_s6_classify",
+        "tests": 11,
+        "seconds": 6.454,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_learning_source_transfer",
+        "tests": 13,
+        "seconds": 4.525,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_rsf_s2_fence",
+        "tests": 12,
+        "seconds": 2.349,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_backup_reply_private",
+        "tests": 11,
+        "seconds": 4.282,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_learning_source_image_legacy",
+        "tests": 7,
+        "seconds": 2.512,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_service_ownership_audit",
+        "tests": 34,
+        "seconds": 3.922,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_learning_source_image",
+        "tests": 33,
+        "seconds": 2.943,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_contracts",
+        "tests": 51,
+        "seconds": 3.418,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_legacy_capacity_upgrade",
+        "tests": 12,
+        "seconds": 1.818,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_account_observation_backup",
+        "tests": 2,
+        "seconds": 0.789,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_project_holds_schema",
+        "tests": 40,
+        "seconds": 1.511,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_lifetime_cap_guard",
+        "tests": 7,
+        "seconds": 0.849,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_project_history",
+        "tests": 35,
+        "seconds": 1.296,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_history_service_upgrade",
+        "tests": 30,
+        "seconds": 0.898,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_learning_chunk_upgrade",
+        "tests": 5,
+        "seconds": 0.348,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_sql_read_budget",
+        "tests": 35,
+        "seconds": 0.16,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_learning_contracts",
+        "tests": 18,
+        "seconds": 0.219,
+        "returncode": 0
+      }
+    ]
+  },
+  "final": {
+    "elapsed_seconds": 29.007755334023386,
+    "metadata_errors": [],
+    "budget_failures": [],
+    "over_budget": [],
+    "modules": [
+      {
+        "module": "codex:tests.test_s37_r8b_close_after_update",
+        "tests": 105,
+        "seconds": 9.764,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_b4t_takeover_store",
+        "tests": 52,
+        "seconds": 11.215,
+        "returncode": 0
+      },
+      {
+        "module": "root:test_generate_test_metadata",
+        "tests": 4,
+        "seconds": 6.442,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_lifetime_cap_guard",
+        "tests": 7,
+        "seconds": 0.843,
+        "returncode": 0
+      },
+      {
+        "module": "codex:tests.test_project_orchestration",
+        "tests": 38,
+        "seconds": 0.731,
+        "returncode": 0
+      }
+    ]
+  }
+}

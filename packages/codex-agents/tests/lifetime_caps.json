@@ -3488,6 +3488,24 @@
    "checks": 1,
    "kind": "validation",
    "ends": "S18 (merge 0.8.77): one request frame is read in chunks and refused past MAX_FRAME_BYTES; the buffer is released when the connection ends."
+  },
+  "project_takeover.py::earlier_runtime_chain": {
+   "checks": 0,
+   "kind": "count",
+   "ends": "Read only the newest 64 takeover rows; breadth-first walk de-duplicates and returns at most 16 verified predecessor digests. All memory ends on return.",
+   "test": "test_R8b_8_bounds_ambiguous_and_cycles"
+  },
+  "client_runtime.py::_read_runtime_endpoints": {
+   "checks": 0,
+   "kind": "validation",
+   "ends": "An optional hint list contains 1\u201316 distinct predecessor digests within the existing 8192-byte file. Invalid and past-limit lists refuse the hint.",
+   "test": "test_R8b_8_publish_and_reader"
+  },
+  "client_runtime.py::orchestration_client": {
+   "checks": 0,
+   "kind": "count",
+   "ends": "Only close after other_scope tries at most 16 candidate status calls. Each exchange retains the existing 10-second timeout; history_not_authorized advances, every other refusal stops.",
+   "test": "test_R8b_4_candidate_budget_and_other_reasons"
   }
  }
 }

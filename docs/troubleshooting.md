@@ -154,6 +154,20 @@ enrolled host. Other projects keep running, and their slots remain held until
 their own update or the ordinary account recovery rule. Status lists their
 locally verified update commands.
 
+An orchestration opened before an update can be closed by the same host class
+with `learning-close-orchestration --orchestration-handle HANDLE --status completed`
+(and the usual project/state options). When this project's update handed it over,
+the command reports: "Closed. It was opened before CoCoLo was updated."
+Unfinished work still prevents the close. Status, checkpoint, pause and resume
+commands keep the earlier-scope refusal; close performs the verified hand-over lookup.
+
+Portable project backups and learning-source images carry no takeover authority
+or sealed project lifecycle history, so their old handles are unavailable after
+restore. Separately retained history without this machine's verified hand-over
+cannot be closed through the update lookup. Its ordinary 24-hour idle close still
+applies once no unfinished work or holds prevent it. Open a new orchestration
+under the restoring runtime for new work.
+
 `predecessor_unverified` means the installed runtime's lineage could not be
 verified. Nothing was changed. Use the project's recorded CoCoLo clone and keep
 the installed files intact while investigating.

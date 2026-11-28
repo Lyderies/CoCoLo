@@ -18,6 +18,23 @@ is written to be shared with the account host.
 
 ### Enrollment
 
+The project runtime hint (schema 1 or 2) may include `earlier_runtime_digests`:
+1–16 distinct lowercase 64-hex predecessor digests, excluding its own scope's
+digest. The writer publishes it through the persistence lane, using only the
+newest 64 local takeover records in breadth-first, newest-first order. Every
+candidate verifies through the existing forward custody chain (maximum 16 links);
+multiple predecessors of one successor are retained. Empty lists omit the key.
+The existing 8192-byte private-file and endpoint checks also apply to this field.
+
+Only a close refused with `history_orchestration_other_scope` tries these
+candidates, re-enrolling for each original-scope status read. A candidate denied
+with `history_not_authorized` advances to the next; other refusals stop the lookup.
+The hint grants no authority. Both service authorizers independently restrict
+verified adopted scopes to close, status and rollover, rechecking at commit.
+Checkpoint, pause, resume and packet, including exact replays, return
+`history_orchestration_other_scope`; original-scope open remains unauthorized.
+Replies still pass the strict original-scope decoder. No stored format changes.
+
 Enrollment has two parts, defined in `service_enrollment`:
 
 - **Proof of write.** For every request the client creates a single-use file, named
