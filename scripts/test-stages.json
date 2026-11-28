@@ -588,5 +588,6 @@
  "codex:tests.test_s33g_check_client": "unit",
  "root:test_s33g_setup": "unit",
  "codex:tests.test_s33h_settings": "unit",
- "root:test_s33d_terminal_release": "integration"
+ "root:test_s33d_terminal_release": "integration",
+ "codex:tests.test_s37bcd": "integration"
 }

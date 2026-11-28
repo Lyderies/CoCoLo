@@ -8,6 +8,7 @@ from __future__ import annotations
 DEFAULT = "Run learning-status to see what is held, then try again."
 
 EXACT = {
+    'route_stale': "The installed route has changed: route again, then open the run with that route.",
     # S44a: the usage report's refusals, each naming what to check.
     'usage_project_root_invalid': "The project root is not a folder this command can read: run it from the project "
                                   "folder with --project-root ., or give the project's full path.",

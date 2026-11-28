@@ -1,0 +1,114 @@
+FFFFFE.F......F..F..FF.
+======================================================================
+ERROR: test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence (tests.test_codex_worker.CodexWorkerTests.test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence) (reason='absolute_deadline')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 265, in test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence
+    prepared = self.prepare(number, deadline=deadline)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 110, in prepare
+    handle = self.pool.prepare(payload)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/codex_worker.py", line 332, in prepare
+    raise CodexWorkerError("worker_busy")
+codex_agents.codex_worker.CodexWorkerError: worker_busy
+
+======================================================================
+FAIL: test_a_worker_without_a_keeper_reports_no_kept_answer_and_still_returns (tests.test_codex_worker.CodexWorkerTests.test_a_worker_without_a_keeper_reports_no_kept_answer_and_still_returns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 373, in test_a_worker_without_a_keeper_reports_no_kept_answer_and_still_returns
+    self.assertEqual("result", report["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'result' != 'process_tracking_unavailable'
+- result
++ process_tracking_unavailable
+
+
+======================================================================
+FAIL: test_an_invalid_answer_on_the_worker_path_is_kept_owner_only_with_its_digest (tests.test_codex_worker.CodexWorkerTests.test_an_invalid_answer_on_the_worker_path_is_kept_owner_only_with_its_digest)
+Review r2 MED-1 (VF-INV-a, decision 26 "original kept"): the pool's runners did not offer the
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 354, in test_an_invalid_answer_on_the_worker_path_is_kept_owner_only_with_its_digest
+    self.assertEqual("invalid_result", report["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_result' != 'process_tracking_unavailable'
+- invalid_result
++ process_tracking_unavailable
+
+
+======================================================================
+FAIL: test_cancel_during_slow_result_validation_fences_and_discards_the_late_success (tests.test_codex_worker.CodexWorkerTests.test_cancel_during_slow_result_validation_fences_and_discards_the_late_success)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 168, in test_cancel_during_slow_result_validation_fences_and_discards_the_late_success
+    self.assertTrue(supervisor.snapshot()["cleanup_confirmed"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence (tests.test_codex_worker.CodexWorkerTests.test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence) (reason=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 273, in test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence
+    self.assertEqual(reason is not None, result.packet.fenced)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False != True
+
+======================================================================
+FAIL: test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence (tests.test_codex_worker.CodexWorkerTests.test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence) (reason='work_silence')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 272, in test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence
+    self.assertEqual(reason, result.stop_reason)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'work_silence' != None
+
+======================================================================
+FAIL: test_fixed_return_before_late_owner_poll_and_cancel_retains_exact_valid_result (tests.test_codex_worker.CodexWorkerTests.test_fixed_return_before_late_owner_poll_and_cancel_retains_exact_valid_result)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 144, in test_fixed_return_before_late_owner_poll_and_cancel_retains_exact_valid_result
+    self.assertFalse(result.packet.fenced)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_process_signal_uses_custody_guard_after_worker_reaped_root (tests.test_codex_worker.CodexWorkerTests.test_process_signal_uses_custody_guard_after_worker_reaped_root)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 218, in test_process_signal_uses_custody_guard_after_worker_reaped_root
+    self.assertTrue(ready.wait(5))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_safe_validator_reason_survives_worker_and_owner_delivery_without_rejected_content (tests.test_codex_worker.CodexWorkerTests.test_safe_validator_reason_survives_worker_and_owner_delivery_without_rejected_content)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 329, in test_safe_validator_reason_survives_worker_and_owner_delivery_without_rejected_content
+    self.assertEqual("missing_evidence", result.packet.validation_reason)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'missing_evidence' != None
+
+======================================================================
+FAIL: test_supported_full_size_raw_result_is_handed_off_without_owner_body_parsing_or_copy (tests.test_codex_worker.CodexWorkerTests.test_supported_full_size_raw_result_is_handed_off_without_owner_body_parsing_or_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 396, in test_supported_full_size_raw_result_is_handed_off_without_owner_body_parsing_or_copy
+    self.assertFalse(packet.fenced)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_unknown_native_model_text_is_not_retained_as_report_metadata (tests.test_codex_worker.CodexWorkerTests.test_unknown_native_model_text_is_not_retained_as_report_metadata)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py", line 383, in test_unknown_native_model_text_is_not_retained_as_report_metadata
+    self.assertFalse(result.packet.reviewed)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 21 tests in 9.742s
+
+FAILED (failures=10, errors=1)
