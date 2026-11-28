@@ -49,7 +49,9 @@ Decision 601 also broke test_s36d_goal_engine.py:410, :413 and :453; the primary
 `scripts/parallel_tests.py --jobs 2` with 46 named codex modules + root:test_generate_test_metadata, clean env,
 TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1: 53 units, 933 tests, 172 s wall; metadata_errors [],
 budget_failures [], over_budget []; failed only test_s36d_goal_engine (the decision-606 assertions, then not yet applied).
-After decision 606: see the re-run line below.
+After decision 606: test_s36d_goal_engine, test_s36f_goal_ledger, test_goal_ledger, test_orch_16_goal, test_s36a_pending,
+root:test_generate_test_metadata: exit 0, 51 s wall, failed_units [], metadata_errors [], requirement_failures []; catalogue
+regenerated twice byte-identical; ruff clean.
 Modules: the goal modules (s36f, goal_ledger, orch_16_goal, s36d, s36a_pending, core_api_goal), lifetime_cap_guard,
 learning contracts/store/engine/analysis/live/migration/qa upgrade/retention/source image (+legacy)/chunk upgrade and
 membership, event retention, run retention (+integration), large project backups, owner backup streamed (a, b),
