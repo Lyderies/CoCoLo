@@ -464,7 +464,7 @@ class RoundTwo(GoalBase):
         outbox = self.store._snapshot()['ledger-outbox']
         self.assertEqual(500, len(outbox))
         self.assertTrue(outbox[0]['summary'])
-        self.assertEqual(1500, sum(r.get('count', 1) for r in outbox))
+        self.assertEqual(1501, sum(r.get('count', 1) for r in outbox))  # decision 601: 1500 seeded + the running milestone
         self.assertEqual([], self.data()['evidence'])
         self.ledger.accept = True
         self.engine.iterate()

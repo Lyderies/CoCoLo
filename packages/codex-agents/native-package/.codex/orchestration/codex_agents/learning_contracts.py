@@ -2384,14 +2384,30 @@ GOAL_REF_MAX = 80
 GOAL_EFFECT_MAX = 200
 
 
+GOAL_TEXT_TRUST = "untrusted"
+
+
 def _goal_text(value: Any, field: str, maximum: int) -> None:
     """A clipped one-line summary: no transcript text, control characters or long bodies ride along."""
     if not isinstance(value, str) or not value or len(value) > maximum or not value.isprintable():
         raise ContractError(f"{field} must be a short printable line")
 
 
+# S36F-UNTRUSTED: the free-text fields of each goal record; they are data, never instructions.
+GOAL_UNTRUSTED_TEXT_FIELDS = {"goal": ("summary",), "goal_evidence": ("ref",), "goal_decision": ("effect",)}
+
+
+def _goal_closed(data: Any, fields: set[str], label: str) -> dict[str, Any]:
+    """The G0 closed shape plus the optional label `trust`, whose only value is "untrusted" (additive: a G0-shaped
+    record without it still validates). The collector's ingestion adds the label to every goal record it stores."""
+    data = _closed_optional(data, fields, fields | {"trust"}, label)
+    if "trust" in data and data["trust"] != GOAL_TEXT_TRUST:
+        raise ContractError("goal record free text must be labelled untrusted")
+    return data
+
+
 def validate_goal(data: Any) -> dict[str, Any]:
-    data = _closed(data, {"schema_version", "record_type", "record_id", "goal_id", "state", "summary",
+    data = _goal_closed(data, {"schema_version", "record_type", "record_id", "goal_id", "state", "summary",
                           "observed_at_ms"}, "goal")
     _base(data, "goal")
     _identifier(data["goal_id"], "goal_id")
@@ -2402,7 +2418,7 @@ def validate_goal(data: Any) -> dict[str, Any]:
 
 
 def validate_goal_evidence(data: Any) -> dict[str, Any]:
-    data = _closed(data, {"schema_version", "record_type", "record_id", "goal_id", "check_id", "step_id",
+    data = _goal_closed(data, {"schema_version", "record_type", "record_id", "goal_id", "check_id", "step_id",
                           "evidence_kind", "source_record_id", "ref", "observed_at_ms"}, "goal_evidence")
     _base(data, "goal_evidence")
     for field in ("goal_id", "check_id", "step_id"):
@@ -2415,7 +2431,7 @@ def validate_goal_evidence(data: Any) -> dict[str, Any]:
 
 
 def validate_goal_decision(data: Any) -> dict[str, Any]:
-    data = _closed(data, {"schema_version", "record_type", "record_id", "goal_id", "question_id", "answered_by",
+    data = _goal_closed(data, {"schema_version", "record_type", "record_id", "goal_id", "question_id", "answered_by",
                           "effect", "observed_at_ms"}, "goal_decision")
     _base(data, "goal_decision")
     for field in ("goal_id", "question_id", "answered_by"):

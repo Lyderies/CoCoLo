@@ -163,6 +163,24 @@ def empty_ingestion_snapshot(*, registered: bool) -> dict[str, Any]:
 
 
 
+GOAL_RECEIPT_STATES = frozenset({"stored", "duplicate", "summary", "rejected"})
+
+
+class GoalLedgerWriter:
+    """S36F-WIRE: the goal engine's `ledger` adapter (GoalEngine(ledger=...)) over the collector op `ingest_goal`.
+
+    `write(record)` returns the receipt {"state": ...}: stored, duplicate and summary leave the outbox, rejected is
+    dropped with a log line (the engine's _deliver); any CollectorError (collector down, older runtime, project not
+    registered or not active, busy) propagates, so the engine keeps the row and retries at a later iteration."""
+
+    def __init__(self, client: "CollectorClient", project_root: Path) -> None:
+        self.client = client
+        self.project_root = Path(project_root)
+
+    def write(self, record: dict[str, Any]) -> dict[str, Any]:
+        return self.client.ingest_goal(self.project_root, record)
+
+
 class CollectorClient:
     """Bounded, fail-fast client used by hook and App Server adapters."""
 
@@ -228,6 +246,21 @@ class CollectorClient:
                 "record": record,
             }
         )
+
+    def ingest_goal(self, project_root: Path, record: dict[str, Any]) -> dict[str, Any]:
+        """S36F-WIRE: deliver one goal ledger record (docs/requirements/s36f/WIRE.md). Returns {"state": stored |
+        duplicate | summary | rejected}; raises CollectorError (or a subclass) for a refusal that may pass."""
+        response = self._request(
+            {
+                "protocol": COLLECTOR_PROTOCOL_VERSION,
+                "op": "ingest_goal",
+                "project_root": str(project_root.resolve()),
+                "record": record,
+            }
+        )
+        if response.get("state") not in GOAL_RECEIPT_STATES:
+            raise CollectorError("collector response is invalid", code="response_invalid")
+        return {"state": response["state"]}
 
     def health(self, project_root: Path | None = None) -> dict[str, Any]:
         request: dict[str, Any] = {

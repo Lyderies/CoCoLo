@@ -52,6 +52,7 @@ LEDGER_EVIDENCE_KINDS = {'test_red': 'test_red', 'test_green': 'test_green', 'li
 LEDGER_GOAL_SUMMARY_MAX = 300
 LEDGER_REF_MAX = 80
 LEDGER_EFFECT_MAX = 200
+LEDGER_ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$')  # the ledger's opaque identifier shape
 PENDING_ALERTS_MAX = 500
 
 
@@ -216,8 +217,9 @@ class GoalStore:
         outbox = data['ledger-outbox']
         if any(row.get('record_id') == record_id for row in outbox):
             return
+        # S36F-UNTRUSTED: the free text (goal summary, evidence ref, decision effect) is data, never instructions.
         outbox.append({'schema_version': 1, 'record_type': record_type, 'record_id': record_id, **fields,
-                       'observed_at_ms': int(self.clock() * 1000)})
+                       'trust': 'untrusted', 'observed_at_ms': int(self.clock() * 1000)})
 
     def _copy_evidence(self, data, row):
         kind = LEDGER_EVIDENCE_KINDS.get(row['kind'])
@@ -225,8 +227,13 @@ class GoalStore:
         if kind is None or step is None or not data['goal']:
             return
         goal = data['goal']['id']
+        # S36F-LINEAGE: the evidence's source record id (the unit or review record it came from) rides along, so the
+        # ledger links it now or when that record arrives later. A source that is not an opaque identifier has none.
+        source = row.get('source')
+        source = source if isinstance(source, str) and LEDGER_ID.fullmatch(source) else None
         self._ledger_copy(data, 'goal_evidence', 'gev-%s-%s' % (goal, row['id']), goal_id=goal, check_id=row['check'],
-                          step_id=step, evidence_kind=kind, source_record_id=None, ref=_line(row['ref'], LEDGER_REF_MAX))
+                          step_id=step, evidence_kind=kind, source_record_id=source,
+                          ref=_line(row['ref'], LEDGER_REF_MAX))
 
     def _copy_goal(self, data):
         goal = data['goal']
@@ -429,6 +436,10 @@ class GoalStore:
             data.update(goal=goal, steps=rows, units=[], evidence=[], failures={}, questions=[], decisions=[], log=[])
             # Step/check/unit ids are local to the goal; goal ids never reset.
             data['meta']['ids'] = {'G': data['meta']['ids']['G'], 'S': len(rows), 'C': len(checks)}
+            if not draft:
+                # GL-2 / decision 601: an owner-created goal is approved by its creation and starts at once, so it
+                # writes the same running milestone an approval writes (a draft writes it at approve).
+                self._copy_goal(data)
         return copy.deepcopy(goal)
 
     def approve(self, goal_id, by='owner'):

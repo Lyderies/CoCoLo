@@ -173,7 +173,7 @@ class GoalEngine:
         return row
 
     def _collector_digests(self):
-        """(running, merged) or None when unknown. An unreadable or absent collector never blocks work."""
+        """(running, merged) or None when unknown (no collector, unreadable, or an empty digest)."""
         if self.collector is None:
             return None
         try:
@@ -186,17 +186,27 @@ class GoalEngine:
 
     def _stale_collector(self, data, digests):
         """GL-21. A collector that runs older code than the merged build cannot answer a live check: each unfinished step
-        with a live check gets an external block (cleared only when the digests match), the install question is asked
-        once per merged digest, and the question closes when the collector is current. Other steps go on."""
-        meta, stale = data['meta'], bool(digests and digests[0] != digests[1])
-        if not stale:
-            if meta.pop('collector_asked', None) is not None:
+        with a live check gets an external block, the owner is told once per merged digest, and the install question is
+        asked once per merged digest as soon as the open-question cap leaves room (S36F-ASK-LATER). A collector once seen
+        stale stays stale until its digest is seen EQUAL to the merged one: unknown digests never clear it
+        (S36F-STALE-KEEP); unknown digests on a collector never seen stale never block work. Other steps go on."""
+        meta = data['meta']
+        if digests is not None and digests[0] == digests[1]:
+            known = meta.pop('collector_stale', None)
+            meta.pop('collector_notified', None)
+            meta.pop('collector_asked', None)
+            if known is not None:
                 for question in data['questions']:
                     if question.get('collector') and question.get('state', 'open') == 'open':
                         question['state'] = 'answered'
                 self.store._log(data, 'collector runs the merged code again')
             return False
-        merged = digests[1]
+        if digests is None:
+            merged = meta.get('collector_stale')
+            if merged is None:
+                return False
+        else:
+            merged = meta['collector_stale'] = digests[1]
         blocked = []
         live = {c['id'] for c in data['goal']['checks'] if c['kind'] == 'live'}
         for step in data['steps']:
@@ -208,13 +218,15 @@ class GoalEngine:
                 step['blocks'].append({'id': self.store._id(data, 'B'), 'kind': 'external', 'ref': COLLECTOR_REF,
                                        'since': self.clock()})
                 step['state'] = 'BLOCKED'
-                blocked.append(step['id'])
-        if meta.get('collector_asked') == merged or not blocked:
+            blocked.append(step['id'])
+        if not blocked:
             return True
-        meta['collector_asked'] = merged
-        self._alert(data, COLLECTOR_STALE_ALERT, blocked[0])
-        if ('install' in data['goal']['ask_list']
+        if meta.get('collector_notified') != merged:
+            meta['collector_notified'] = merged
+            self._alert(data, COLLECTOR_STALE_ALERT, blocked[0])
+        if (meta.get('collector_asked') != merged and 'install' in data['goal']['ask_list']
                 and sum(q.get('state', 'open') == 'open' for q in data['questions']) < QUESTIONS_MAX):
+            meta['collector_asked'] = merged
             data['questions'].append({
                 'id': self.store._id(data, 'Q'), 'kind': 'install', 'step': blocked[0], 'collector': True,
                 'text': 'The collector runs older code than the merged build. Install the new version so live checks can run?',
@@ -507,9 +519,9 @@ class GoalEngine:
                 self._blocks(data, stale)
                 self._recurring(data)
                 self._gates(data)
-                self._launch(data, result)
                 self._done(data)
                 self.store._bounds(data)
+                self._launch(data, result)
                 goal['iteration'] += 1
                 result['n'] = goal['iteration']
                 self.store._log(data, 'iteration %d' % result['n'])
