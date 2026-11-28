@@ -1,3 +1,26 @@
+# Round 3 primary handoff (head 56055490; uncommitted)
+
+All nine round-3 corrections are locally green; exact red/green evidence and the new proposal body contract are in STATUS.md and R3-requirements.md. Existing assertions are unchanged. Consume the labelled body in the runner; existing top-level payloads must not gain trusted authority. No process/test remains running.
+
+The socket modules deferred to the primary are `tests.test_core_api_reads`, `tests.test_core_api_events`, `tests.test_core_api_talk_control`, `tests.test_core_api_transport`, `tests.test_core_api_terminal`, `tests.test_core_api_hardening`, `tests.test_core_api_round3`, `tests.test_core_api_round4`, `tests.test_core_api_round5`, and `tests.test_core_api_round6`, plus `root:test_e2e_core_api`. The existing command below covers the ten codex modules; add `--module root:test_e2e_core_api` for the lifecycle gate. R3-core-inprocess.txt lists the 45 individual socket-dependent cases; 270 selected in-process cases passed in 14.730 seconds, with a socket audit hook forbidding socket creation.
+
+Named validation reproduction (66 tests, 9.8 worker seconds, no metadata errors):
+
+```sh
+COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --jobs 1 \
+  --module codex:tests.test_core_api_goal --module codex:tests.test_s36a_pending \
+  --module codex:tests.test_lifetime_cap_guard --module codex:tests.test_s32_runner_records \
+  --module root:test_generate_test_metadata
+```
+
+In-process core reproduction, from packages/codex-agents:
+
+```sh
+COCOLO_SKIP_REAL_PODMAN=1 PYTHONPATH=../../scripts ~/Code/temp/cocolo-tfvenv/bin/python -B ../../docs/requirements/s32/R3-core-inprocess.py
+```
+
+---
+
 # Primary handoff
 
 All changes are uncommitted at base 168a7934, per the workspace restriction.

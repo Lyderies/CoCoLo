@@ -221,6 +221,18 @@ GOAL_PROPOSAL_BYTES = 8192
 GOAL_OPEN_PROPOSALS = 100
 GOAL_CLOSED_PROPOSALS = 100
 GOAL_LOG_ROWS = 2000
+GOAL_INPUT_DEPTH = 16
+GOAL_PROPOSALS_PER_WINDOW = 100
+GOAL_PROPOSAL_WINDOW_SECONDS = 60
+# DESIGN goal loop sections 2–4: session judgement, never command/state/routing authority.
+# The runner still checks task kinds, approved steps, ask-list membership and review evidence.
+GOAL_PROPOSAL_FIELDS = {
+    "unit": {"step", "task_kind", "requirements", "test_first_plan", "text"},
+    "check": {"step", "text", "check_kind", "command", "record"},
+    "step": {"step", "title", "text", "checks", "tags", "recurring", "order"},
+    "question": {"step", "question_kind", "text", "why", "options", "recommended"},
+    "failure": {"step", "failure_class", "text", "unit"},
+}
 PUSH_PER_WINDOW = 10
 PUSH_WINDOW_SECONDS = 60
 CONFIRM_SECONDS = 60
@@ -1072,6 +1084,7 @@ class CoreService:
         self._connections = set()
         self._confirms = {}
         self._pushes = collections.defaultdict(list)
+        self._goal_proposals = collections.defaultdict(list)
         self._listener = None
         self._threads = []
         self._stopping = threading.Event()
@@ -2039,7 +2052,7 @@ class CoreService:
             if not isinstance(row, dict):
                 _CALL.incomplete = True
                 continue
-            step = dict(row)
+            step = self._goal_view(row)
             step["title"] = _clip(step.get("title"), 300)
             step["checks"] = self._goal_bound(step.get("checks"), 10)
             step["blocks"] = self._goal_bound(step.get("blocks"), 5)
@@ -2053,6 +2066,28 @@ class CoreService:
         if bad or cut:
             _CALL.incomplete = True
         return rows
+
+    @staticmethod
+    def _goal_view(value, depth=0, routing=False):
+        """Neutral goal records, including nested checks/evidence; only extra.route holds routing."""
+        if depth > CLEAN_DEPTH:
+            _CALL.incomplete = True
+            return None
+        if isinstance(value, dict):
+            out = {}
+            for key, child in value.items():
+                if str(key).lower() in {"provider", "model", "effort", "route", "author_provider"} and not routing:
+                    continue
+                if key == "extra" and isinstance(child, dict):
+                    out[key] = {k: CoreService._goal_view(v, depth + 2, routing=k == "route")
+                                for k, v in child.items()
+                                if k == "route" or str(k).lower() not in {"provider", "model", "effort"}}
+                else:
+                    out[key] = CoreService._goal_view(child, depth + 1)
+            return out
+        if isinstance(value, list):
+            return [CoreService._goal_view(v, depth + 1) for v in value]
+        return value
 
     @staticmethod
     def _goal_unit(row):
@@ -2070,25 +2105,28 @@ class CoreService:
         if "author_provider" in row:
             extra["author_provider"] = row["author_provider"]
         out["extra"] = extra
-        return out
+        return CoreService._goal_view(out)
 
     def _goal_read(self, method, params):
         with self._goal_directory() as directory:
             goal = _read_json(directory / "goal.json")
             if not isinstance(goal, dict):
                 raise ApiError("unavailable", "the goal record is missing or unreadable")
-            goal = dict(goal)
+            goal = self._goal_view(goal)
             goal["checks"] = self._goal_bound(goal.get("checks"), 40)
             key = "goal_id" if method in {"goal.steps", "goal.log"} else "id"
+            if method in {"goal.steps", "goal.log"}:
+                self._need_str(params, key)
             if key in params and method not in {"goal.step", "goal.list"}:
                 if self._need_str(params, key) != goal.get("id"):
                     raise ApiError("not_found", "no such goal")
             if method == "goal.list":
-                ended = self._goal_rows(directory, "ended")
+                ended = [self._goal_view(r) for r in self._goal_rows(directory, "ended")]
+                summaries = self._goal_bound(ended[:-5], 200)
                 return {"active": goal if goal.get("state") in {"draft", "running", "paused"} else None,
                         "ended": list(reversed(ended[-5:])),
-                        "summaries": [{k: r[k] for k in ("id", "text", "state", "summary") if k in r}
-                                      for r in ended[:-5]]}
+                        "summaries": [{k: (" ".join(str(r[k]).split())[:300] if k in {"text", "summary"} else r[k])
+                                       for k in ("id", "text", "state", "summary") if k in r} for r in summaries]}
             if method == "goal.log":
                 offset, limit = params.get("from", 0), params.get("limit", 200)
                 if (type(offset) is not int or offset < 0 or type(limit) is not int or limit < 1):
@@ -2097,7 +2135,7 @@ class CoreService:
                 if len(rows) > GOAL_LOG_ROWS:
                     _CALL.incomplete = True
                 rows = rows[-GOAL_LOG_ROWS:]
-                return {"rows": rows[offset:offset + min(limit, 200)], "total": len(rows)}
+                return {"rows": self._goal_view(rows[offset:offset + min(limit, 200)]), "total": len(rows)}
             steps = self._goal_steps(directory)
             if method == "goal.steps":
                 return {"steps": steps}
@@ -2111,7 +2149,8 @@ class CoreService:
                     raise ApiError("not_found", "no such step")
                 evidence = self._goal_rows(directory, "evidence")
                 return {"step": {**step,
-                                 "evidence": self._goal_bound([e for e in evidence if e.get("check") in step["checks"]], 400),
+                                 "evidence": self._goal_view(self._goal_bound(
+                                     [e for e in evidence if e.get("check") in step["checks"]], 400)),
                                  "units": [self._goal_unit(u) for u in self._goal_bound(
                                      [u for u in units if u.get("step") == wanted], 200)]}}
             current = next((s for s in sorted(steps, key=lambda s: (not s.get("recurring"), _number(s.get("order")) or 0))
@@ -2123,30 +2162,139 @@ class CoreService:
                     "slots": {"used": used, "ceiling": goal.get("ceiling", 6)},
                     "reserve_pct": goal.get("reserve_pct", 80), "current_step": current}
 
+    @staticmethod
+    def _goal_input_tree(params):
+        """Iterate before serializing: deep in-process data must be an ordinary refusal."""
+        stack = [(params, 0)]
+        nodes = 0
+        while stack:
+            value, depth = stack.pop()
+            nodes += 1
+            if depth > GOAL_INPUT_DEPTH or nodes > 4096:
+                raise ApiError("invalid_params", "the goal request is nested too deeply or has too many fields")
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    if not isinstance(key, str):
+                        raise ApiError("invalid_params", "goal field names must be strings")
+                    if key.lower() in {"model", "provider", "effort", "route"}:
+                        raise ApiError("invalid_params", "goal routing comes only from setup")
+                    if _money_key(key):
+                        raise ApiError("invalid_params", "goal requests cannot contain money fields")
+                    stack.append((child, depth + 1))
+            elif isinstance(value, list):
+                stack.extend((v, depth + 1) for v in value)
+            elif value is not None and type(value) not in {str, int, float, bool}:
+                raise ApiError("invalid_params", "goal fields must be JSON values")
+
+    @staticmethod
+    def _goal_fields(value, allowed):
+        if not isinstance(value, dict) or set(value) - allowed:
+            raise ApiError("invalid_params", "unknown goal fields")
+
+    def _goal_id(self, value, prefix):
+        text = self._need_str({"id": value}, "id")
+        if not RECORD_ID.fullmatch(text) or not text.startswith(prefix + "-"):
+            raise ApiError("invalid_params", "a %s record id is required" % prefix)
+        return text
+
+    def _goal_string_list(self, value, label, cap=40, prefix=None):
+        if not isinstance(value, list) or len(value) > cap:
+            raise ApiError("invalid_params", "%s must be a bounded list" % label)
+        for item in value:
+            if prefix:
+                self._goal_id(item, prefix)
+            elif not isinstance(item, str) or not SAFE_NAME.fullmatch(item):
+                raise ApiError("invalid_params", "%s must contain short plain names" % label)
+        if len(set(value)) != len(value):
+            raise ApiError("invalid_params", "%s must not repeat entries" % label)
+
+    def _goal_checks_input(self, checks):
+        if not isinstance(checks, list) or len(checks) > 40:
+            raise ApiError("invalid_params", "checks must be a bounded list")
+        seen = set()
+        for check in checks:
+            self._goal_fields(check, {"id", "text", "kind", "command", "record"})
+            self._need_text(check, "text", 2000, "check")
+            if not isinstance(check.get("kind"), str) or check["kind"] not in {"check", "review", "owner", "record"}:
+                raise ApiError("invalid_params", "unknown check kind")
+            if "id" in check:
+                cid = self._goal_id(check["id"], "C")
+                if cid in seen:
+                    raise ApiError("invalid_params", "checks must have distinct ids")
+                seen.add(cid)
+            for key in ("command", "record"):
+                if key in check:
+                    self._need_text(check, key, 2000, key)
+
+    def _goal_step_input(self, step):
+        self._goal_fields(step, {"id", "title", "order", "checks", "tags", "recurring"})
+        self._need_text(step, "title", 1200, "step title")
+        if len(step["title"]) > 300:
+            raise ApiError("invalid_params", "a step title is at most 300 characters")
+        if "id" in step:
+            self._goal_id(step["id"], "S")
+        if "order" in step and (type(step["order"]) is not int or not 0 <= step["order"] <= 40):
+            raise ApiError("invalid_params", "step order must be an integer from 0 to 40")
+        if "recurring" in step and type(step["recurring"]) is not bool:
+            raise ApiError("invalid_params", "recurring must be a boolean")
+        if "checks" in step:
+            self._goal_string_list(step["checks"], "step checks", 10, "C")
+        if "tags" in step:
+            self._goal_string_list(step["tags"], "tags")
+
     def _validate_goal_write(self, method, params):
+        self._goal_input_tree(params)
         if len(_dump(params).encode("utf-8")) > GOAL_TEXT_BYTES + 8192:
             raise ApiError("too_large", "the goal request is too large")
         if method == "goal.import":
+            self._goal_fields(params, {"markdown"})
             self._need_text(params, "markdown", GOAL_TEXT_BYTES, "import")
         elif method == "goal.create":
+            self._goal_fields(params, {"text", "draft", "steps", "checks", "ask_list", "ceiling"})
             self._need_text(params, "text", GOAL_TEXT_BYTES, "goal")
             if "draft" in params and type(params["draft"]) is not bool:
                 raise ApiError("invalid_params", "draft must be a boolean")
         elif method == "goal.propose":
-            if params.get("kind") not in {"unit", "check", "step", "question", "failure"}:
+            kind = params.get("kind")
+            if not isinstance(kind, str) or kind not in GOAL_PROPOSAL_FIELDS:
                 raise ApiError("invalid_params", "unknown proposal kind")
-            def names_route(value):
-                if isinstance(value, dict):
-                    return any(k in {"model", "provider", "effort", "route"} or names_route(v) for k, v in value.items())
-                return isinstance(value, list) and any(names_route(v) for v in value)
-            if names_route(params):
-                raise ApiError("invalid_params", "proposal routing comes only from setup")
-            if len(_dump(params).encode("utf-8")) > GOAL_PROPOSAL_BYTES:
+            self._goal_fields(params, {"kind"} | GOAL_PROPOSAL_FIELDS[kind])
+            # Money redaction can expand text. Bound both forms before any intent,
+            # reserving room for the core's identity, trust and state envelope.
+            size = max(len(_dump(params).encode("utf-8")), len(_dump(_clean(params)).encode("utf-8")) + 512)
+            if size > GOAL_PROPOSAL_BYTES:
                 raise ApiError("too_large", "the proposal is too large")
-            if set(params) & {"id", "by", "ts", "state", "op"}:
-                raise ApiError("invalid_params", "proposal identity and state are assigned by the core")
+            for key in ("text", "test_first_plan", "why", "command", "record"):
+                if key in params:
+                    self._need_text(params, key, GOAL_PROPOSAL_BYTES, key)
+            for key in ("task_kind", "question_kind", "failure_class"):
+                if key in params and (not isinstance(params[key], str) or not SAFE_NAME.fullmatch(params[key])):
+                    raise ApiError("invalid_params", "%s must be a short plain name" % key)
+            for key, prefix in (("step", "S"), ("unit", "U")):
+                if key in params:
+                    self._goal_id(params[key], prefix)
+            if "requirements" in params:
+                self._goal_string_list(params["requirements"], "requirements")
+            if kind == "step":
+                step = {k: v for k, v in params.items() if k not in {"kind", "step", "text"}}
+                self._goal_step_input({"title": params.get("text", "proposed step"), **step})
+            if "check_kind" in params and (not isinstance(params["check_kind"], str) or
+                                          params["check_kind"] not in {"check", "review", "owner", "record"}):
+                raise ApiError("invalid_params", "unknown check kind")
+            if "options" in params:
+                options = params["options"]
+                if not isinstance(options, list) or not 2 <= len(options) <= 10:
+                    raise ApiError("invalid_params", "options must contain 2 to 10 quoted choices")
+                for option in options:
+                    self._need_text({"text": option}, "text", 1000, "option")
+            if "recommended" in params and (type(params["recommended"]) is not int or
+                    not 0 <= params["recommended"] < len(params.get("options", []))):
+                raise ApiError("invalid_params", "recommended must index the options")
+            return
         else:
-            self._need_str(params, "id")
+            self._goal_fields(params, {"id", "change"} if method == "goal.update" else
+                              {"id", "reason"} if method == "goal.stop" else {"id"})
+            self._goal_id(params.get("id"), "G")
         if method == "goal.update":
             change = params.get("change")
             if not isinstance(change, dict) or not change or set(change) - {"text", "checks", "step_order", "ask_list", "ceiling"}:
@@ -2155,14 +2303,43 @@ class CoreService:
             change = params
         if "ceiling" in change and (type(change["ceiling"]) is not int or not 1 <= change["ceiling"] <= 6):
             raise ApiError("invalid_params", "ceiling must be an integer from 1 to 6")
-        for key, cap in (("steps", 40), ("checks", 40), ("step_order", 40), ("ask_list", 40)):
-            if key in change and (not isinstance(change[key], list) or len(change[key]) > cap):
-                raise ApiError("invalid_params", "%s must be a bounded list" % key)
+        if "text" in change:
+            self._need_text(change, "text", GOAL_TEXT_BYTES, "goal")
+        if "checks" in change:
+            self._goal_checks_input(change["checks"])
+        if "ask_list" in change:
+            self._goal_string_list(change["ask_list"], "ask_list")
+        if "steps" in change:
+            if not isinstance(change["steps"], list) or len(change["steps"]) > 40:
+                raise ApiError("invalid_params", "steps must be a bounded list")
+            seen = set()
+            check_ids = {c["id"] for c in change.get("checks", []) if "id" in c}
+            for step in change["steps"]:
+                self._goal_step_input(step)
+                if "id" in step:
+                    if step["id"] in seen:
+                        raise ApiError("invalid_params", "steps must have distinct ids")
+                    seen.add(step["id"])
+                if set(step.get("checks", [])) - check_ids:
+                    raise ApiError("invalid_params", "a step references an unknown check")
+        if "step_order" in change:
+            self._goal_string_list(change["step_order"], "step_order", prefix="S")
+        if method == "goal.update":
+            with self._goal_directory() as directory:
+                goal = _read_json(directory / "goal.json")
+                if not isinstance(goal, dict):
+                    raise ApiError("unavailable", "the goal record is missing or unreadable")
+                if goal.get("id") != params["id"]:
+                    raise ApiError("not_found", "no such goal")
+                if "step_order" in change:
+                    known = {s.get("id") for s in self._goal_steps(directory)}
+                    if set(change["step_order"]) - known:
+                        raise ApiError("invalid_params", "step_order references an unknown step")
         if method == "goal.stop":
             self._need_text(params, "reason", 2000, "stop reason")
 
     def _goal_command(self, session, method, params):
-        command_id = self._write_command(session, method, None, {"params": params})
+        command_id = self._write_command(session, method, None, {"params": _clean(params)})
         self._emit_after("command.requested", {"method": method, "command_id": command_id})
         return {"outcome": "requested", "command_id": command_id, "state": "requested"}
 
@@ -2176,6 +2353,14 @@ class CoreService:
             opened = [r for r in rows if r.get("state") == "open"]
             if len(opened) >= GOAL_OPEN_PROPOSALS:
                 raise ApiError("rate_limited", "100 proposals are waiting for the runner")
+            now = self.clock()
+            live = {r["id"] for r in self._token_rows() if not r.get("revoked")}
+            for key in list(self._goal_proposals):
+                if key not in live or not any(t > now - GOAL_PROPOSAL_WINDOW_SECONDS for t in self._goal_proposals[key]):
+                    del self._goal_proposals[key]
+            window = [t for t in self._goal_proposals[session.token_id] if t > now - GOAL_PROPOSAL_WINDOW_SECONDS]
+            if len(window) >= GOAL_PROPOSALS_PER_WINDOW:
+                raise ApiError("rate_limited", "too many proposals; try again in a minute")
             # Share the existing P counter with pushes. Seed from both records before
             # the first allocation; closed-row retention can never make ids repeat.
             ids = _read_json(self.records / "ids.json") or {}
@@ -2191,11 +2376,13 @@ class CoreService:
                 "ts": self.clock(), "caller": session.caller, "method": "goal.propose",
                 "outcome": "intent", "params": {"kind": params["kind"]}, "op": op})
             _CALL.op = op
-            row = {**params, "id": proposal_id, "by": "orchestrator", "ts": self.clock(), "state": "open", "op": op}
+            row = {"kind": params["kind"], "body": _clean({k: v for k, v in params.items() if k != "kind"}),
+                   "untrusted": True, "id": proposal_id, "by": "orchestrator", "ts": self.clock(), "state": "open", "op": op}
             closed = [r for r in rows if r.get("state") != "open"]
             if len(closed) > GOAL_CLOSED_PROPOSALS:
                 self._retain_proposals(directory, [*closed[-GOAL_CLOSED_PROPOSALS:], *opened])
             self._write_or_unavailable(directory / "proposals.jsonl", row)
+            self._goal_proposals[session.token_id] = [*window, now]
         return {"id": proposal_id, "state": "open"}
 
     def _retain_proposals(self, directory, rows):
@@ -2217,7 +2404,8 @@ class CoreService:
             raise ApiError("unavailable", "the proposal record could not be retained") from None
         finally:
             if tmp is not None:
-                os.unlink(tmp, dir_fd=directory_fd)
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp, dir_fd=directory_fd)
 
     def _message_params(self, params):
         unit_id = self._need_str(params, "id")
