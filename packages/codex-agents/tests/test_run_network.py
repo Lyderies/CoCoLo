@@ -712,7 +712,7 @@ class ProxyContainerTests(NetworkCase):
         self.prepared("run:a")
         create = list(self.podman.commands("create")[0])
         self.assertIn("--entrypoint=" + json.dumps(["python3"]), create)
-        program = create[create.index("python:3.12-slim") + 1:]
+        program = create[create.index(self.fake_recipe["output_image"]) + 1:]
         self.assertEqual(["-I", "-c", Path(ep.__file__).read_text()], program[:3])
         execs = [list(call) for call in self.podman.commands("exec") if "--set-policy" in call]
         self.assertTrue(execs)
