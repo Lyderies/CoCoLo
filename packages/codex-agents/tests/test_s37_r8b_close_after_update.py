@@ -678,6 +678,102 @@ class CloseAfterUpdateTests(unittest.TestCase):
                 self.cli()
 
 
+    @contextmanager
+    def real_lane(self):
+        """S37-R8b-8a: this store behind a real runtime and writer thread (no substituted lane, `_stored` or store)."""
+        import threading
+        import time
+        from tests.test_project_runtime import limits
+        from codex_agents import project_runtime
+        self.store.close()
+        with mock.patch.object(project_runtime, 'COLLECTOR_RUNTIME_DIGEST', self.runtime):  # this build's identity
+            runtime = project_runtime.ProjectRuntime(self.host._scope, self.open_history, limits())
+        try:
+            host = ProjectServiceHost.__new__(ProjectServiceHost)
+            host._driver, host._runtime = object(), runtime
+            yield host, runtime.persistence
+        finally:
+            runtime.request_close()
+            end = time.monotonic() + 6
+            while not runtime.threads_stopped():
+                self.assertLess(time.monotonic(), end)
+                time.sleep(.002)
+            self.assertIsNot(threading.current_thread(), runtime.persistence._writer)
+            self.store = self.open_history()
+
+    @requirements('S37-R8b-8a', 'S37-R8b-8')
+    def test_R8b_8a_owner_thread_hint_read_runs_on_the_real_writer(self):
+        import threading
+        self.update()
+        with self.real_lane() as (host, lane):
+            ran = []
+            def read(given):
+                ran.append(threading.current_thread())
+                return given.earlier_runtimes()
+            # The host's startup publication asks from its owner thread (this one); the read runs on the writer.
+            self.assertEqual([A], ProjectServiceHost._stored(host, read))
+            self.assertEqual([lane._writer], ran)
+            # The writer-only store is still refused off the writer, and so is a read from a thread not the owner's.
+            with self.assertRaises(HistoryError) as caught:
+                lane.earlier_runtimes()
+            self.assertEqual('history_wrong_owner', caught.exception.reason_code)
+            other = []
+            thread = threading.Thread(target=lambda: other.append(ProjectServiceHost._stored(host, read)))
+            thread.start()
+            thread.join(10)
+            self.assertEqual([None], other)
+            self.assertEqual([lane._writer], ran)
+
+    @requirements('S37-R8b-8a')
+    def test_R8b_8a_owner_thread_read_is_bounded_while_the_writer_is_busy(self):
+        import threading
+        from codex_agents import result_persistence
+        self.update()
+        with self.real_lane() as (host, lane):
+            release, started = threading.Event(), threading.Event()
+            def blocking(given):
+                started.set()
+                return release.wait(10)
+            with mock.patch.object(result_persistence, 'WRITER_READ_SECONDS', 0.05):
+                with self.assertRaises(HistoryError) as caught:
+                    lane.read_on_writer(blocking)
+                self.assertEqual('history_writer_busy', caught.exception.reason_code)
+                self.assertTrue(started.wait(5))
+                # A host read while the writer is held gives the plain refusal (None), never a hang.
+                self.assertIsNone(ProjectServiceHost._stored(host, lambda given: given.earlier_runtimes()))
+            release.set()
+            self.assertEqual([A], ProjectServiceHost._stored(host, lambda given: given.earlier_runtimes()))
+
+    def exact_records(self):
+        records = {}
+        for (name,) in self.store._connection.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+            records[name] = [tuple(r) for r in self.store._connection.execute('SELECT * FROM ' + name + ' ORDER BY rowid')]
+        return records
+
+    @requirements('S37-R8b-3', 'S37-R8b-6', 'S37-R8b-12')
+    def test_R8b_refusals_before_the_store_keep_every_cell_including_the_clock_floor(self):
+        # Review LOW-2: decision 640 allows the clock-floor write only to refusals made by the store. A refusal by
+        # either authorizer never reaches it, so every cell, the clock floor too, stays as it was.
+        self.update()
+        self.now += 5000
+        payload = self.payload(goal_tokens_used=1, goal_time_used_seconds=0)
+        refusals = [('history_orchestration_other_scope', lambda: self.call('checkpoint', payload, 'early')),
+                    ('history_not_authorized', lambda: self.call('open', {}, 'early'))]
+        for scope in (replace(self.scope, primary_session_id='another'), replace(self.scope, runtime_digest='d' * 64)):
+            refusals.append(('history_not_authorized', lambda scope=scope: self.call('close', self.close_payload(),
+                                                                                       'early', scope)))
+        for code, action in refusals:
+            before = self.exact_records()
+            with self.assertRaises(HistoryError) as caught:
+                action()
+            self.assertEqual(code, caught.exception.reason_code)
+            self.assertEqual(before, self.exact_records())
+        self.entry = SimpleNamespace(kind='control', enrolled=SimpleNamespace(role='host', host_client=self.host_class))
+        before = self.exact_records()
+        with self.assertRaises(HistoryError) as caught:
+            self.call('close', self.close_payload(), 'early')
+        self.assertEqual(('history_not_authorized', before), (caught.exception.reason_code, self.exact_records()))
+
 def matrix_test(operation, replay):
     @requirements('S37-R8b-6')
     def test(self):

@@ -34,6 +34,10 @@ Keep strict decoder scope matching for original-scope close and status replies.
 
 Publish and validate bounded verified predecessor hints, keeping ambiguous successors and excluding cycles.
 
+## S37-R8b-8a
+
+Fix round 2 (review HIGH-1, `reviews/040-s37g-build/RESULT-review.md`): a real host computes the earlier-runtime chain on its store's writer thread, also when its owner thread publishes the hint (one bounded queued writer read, `history_writer_busy` after 5 s, never a store read off the writer); a real CLI closes an orchestration opened before a real update. Shown natively with no substituted lane, `_stored`, store or transport (`tests.test_s37g_native_close_after_update`) and socket-free on a real runtime and writer thread.
+
 ## S37-R8b-9
 
 Print plain close-after-update success and fixed state/other-scope guidance.

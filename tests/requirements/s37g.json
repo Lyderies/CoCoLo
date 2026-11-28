@@ -42,6 +42,11 @@
    "statement": "Publish and validate bounded verified predecessor hints, keeping ambiguous successors and excluding cycles."
   },
   {
+   "id": "S37-R8b-8a",
+   "source": "tests/requirements/s37g.json#S37-R8b-8a",
+   "statement": "A real host computes the earlier-runtime chain on its store's writer thread, also when its owner thread publishes the hint, bounded in time; a real CLI closes an orchestration opened before a real update."
+  },
+  {
    "id": "S37-R8b-9",
    "source": "tests/requirements/s37g.json#S37-R8b-9",
    "statement": "Print plain close-after-update success and fixed state/other-scope guidance."
