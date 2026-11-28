@@ -3410,5 +3410,6 @@
  "root:test_setup_wizard_direct_j": 15.41,
  "root:test_setup_wizard_direct_k": 10.38,
  "root:test_setup_wizard_direct_l": 10.68,
- "root:test_setup_wizard_direct_m": 11.26
+ "root:test_setup_wizard_direct_m": 11.26,
+ "codex:tests.test_test_receipt": 18.0
 }

@@ -560,5 +560,6 @@
  "root:test_setup_wizard_direct_j": "integration",
  "root:test_setup_wizard_direct_k": "integration",
  "root:test_setup_wizard_direct_l": "integration",
- "root:test_setup_wizard_direct_m": "integration"
+ "root:test_setup_wizard_direct_m": "integration",
+ "codex:tests.test_test_receipt": "integration"
 }
