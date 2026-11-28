@@ -42,6 +42,24 @@ class GoalRecordsTests(unittest.TestCase):
                     path.write_text(kept)
         self.assertEqual('Ship', self.store.load()['goal']['text'])
 
+    @requirements('GL-19.G1', why_not_scenario='Real goal record files on disk read by the store; no process or socket is used.')
+    def test_a_json_value_spanning_lines_is_a_malformed_record_as_before(self):
+        # Decision 686: a speed-up never changes what the store accepts. Each JSON Lines line is one record, parsed on
+        # its own (780adfd2): a value spanning lines is malformed, even where the lines joined would parse.
+        self.store.create('Ship', [step('One')], origin='owner')
+        path = self.store.root / 'log.jsonl'
+        kept = path.read_text()
+        path.write_text('{"ts":1,"text":[1\n2]}\n{"ts":2,"text":"b"},{"ts":3,"text":"c"}\n')
+        try:
+            with self.assertRaises(ValueError):
+                self.store.load()
+            with self.assertRaises(ValueError):
+                self.store.log('more')
+            self.assertEqual('{"ts":1,"text":[1\n2]}\n{"ts":2,"text":"b"},{"ts":3,"text":"c"}\n', path.read_text())
+        finally:
+            path.write_text(kept)
+        self.assertEqual('Ship', self.store.load()['goal']['text'])
+
     @requirements('S36B-MED1', 'GL-19.G1')
     def test_moving_clock_failure_history_has_a_window_and_a_bin_cap(self):
         self.store.create('Ship', [step('One')], origin='owner')

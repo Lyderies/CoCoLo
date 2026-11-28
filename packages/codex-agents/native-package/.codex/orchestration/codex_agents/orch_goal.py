@@ -75,7 +75,7 @@ def _empty():
 
 
 # Decision 683 (speed only, same bytes): one encoder object, exactly what json.dumps builds for these options on
-# every call, and a JSON Lines file parsed in one decoder call when that gives one value per line.
+# every call.
 _ENCODER = json.JSONEncoder(ensure_ascii=False, separators=(',', ':'), allow_nan=False)
 
 
@@ -93,14 +93,8 @@ def _loads(text):
 
 
 def _lines(raw):
-    lines = [line for line in raw.splitlines() if line.strip()]
-    try:
-        rows = _loads('[' + ','.join(lines) + ']')
-    except ValueError:
-        rows = None
-    if type(rows) is list and len(rows) == len(lines):
-        return rows
-    return [_loads(line) for line in lines]  # the per-line parse, and its error, as before
+    """One record per line, each line parsed on its own (decision 686: exactly what the store accepted before)."""
+    return [_loads(line) for line in raw.splitlines() if line.strip()]
 
 
 def _jsonl(rows, previous, array=None):
@@ -230,7 +224,8 @@ class GoalStore:
                     pass
         self._texts = None
         written = {}
-        for name, text in self._flat(data, current, parts).items():
+        # Decision 686: kept lines come only from texts this transaction itself read (each line parsed alone).
+        for name, text in self._flat(data, current if known else {}, parts).items():
             path = self.root / name
             try:
                 if name in current:
