@@ -22,6 +22,8 @@ from tests import test_account_observation_jobs as jobs_tests
 from tests import test_admission_history_growth as growth
 from tests.support import ORCHESTRATION_ROOT
 from tests.test_s17c_provider_adapters import StubAdapter, configuration
+from tests.test_owner_backup_streamed import OwnerBackupStreamedTestsBase, SCRIPT_GLOBALS as OWNER_GLOBALS, TOOL as OWNER_TOOL
+from tests.test_owner_backup_streamed import child_runs as owner_child_runs
 
 from codex_agents import learning_store, run_retention
 from codex_agents.admission_inputs import AdmissionCaptureLimits
@@ -739,7 +741,8 @@ class WholeLedgerCopyTests(unittest.TestCase):
     def test_the_copy_predicate_reports_18_and_the_records_predicate_does_not(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory).resolve() / "ledger.sqlite3"
-            expected = {15: (15, 15), 16: (None, None), 17: (None, None), 18: (None, 18), 19: (None, None)}
+            # Decision 520 (PP-8.16): 16 and 17 now pass the 18 -> 19 step, so they are copied too (was (None, None)).
+            expected = {15: (15, 15), 16: (None, 16), 17: (None, 17), 18: (None, 18), 19: (None, None)}
             for version, (behind, edited) in expected.items():
                 with closing(sqlite3.connect(path)) as db:
                     db.execute(f"PRAGMA user_version={version}")
@@ -1012,6 +1015,125 @@ class ObservationWorkerFaultVisibleTests(unittest.TestCase):
                          (view["last_failure"]["cause"], view["last_failure"]["type"]))
         self.assertNotIn("call shape", repr(view))
         self.keeps_custody = True
+
+
+
+class OwnerBackupHelperSchemaTests(OwnerBackupStreamedTestsBase):
+    """PP-8.15 (decision 520): the standalone helper backs up a ledger at its own schema's exact inventory."""
+
+    def evidence_columns(self):
+        return [row[1] for row in self.source._connection.execute("PRAGMA table_xinfo(admission_evidence)")]
+
+    def backed_up(self, file_id, version):
+        from codex_agents import project_backup
+        report = self.owner_backup(file_id)
+        self.assertEqual(version, report["ledger_schema_version"])
+        self.assertEqual([file_id + ".sqlite3"], self.partition_files())
+        self.assertEqual(report["backup_sha256"], self.registered(file_id)["content_digest"])
+        path = self.source.state.backups / self.project / (file_id + ".sqlite3")
+        self.assertEqual(version, project_backup.verify(path, project_id=self.project, schema_version=version)
+                         ["ledger_schema_version"])
+
+    def refused_by_parent_and_child(self, file_id, version):
+        with self.assertRaisesRegex(RuntimeError, "admission_evidence exactly"):
+            OWNER_TOOL["check_inventory"](self.source._connection, version)  # the parent's exact check (_main)
+        self.refused_inventory(file_id, "admission_evidence exactly")  # backup_partition's check, before anything
+        launched = []
+        with mock.patch.dict(OWNER_GLOBALS, {"check_inventory": lambda *a, **k: None}), owner_child_runs(launched=launched):
+            self.refused_inventory(file_id + "_child", "admission_evidence exactly")  # the isolated child's own check
+        self.assertEqual(1, len(launched))
+        self.assert_nothing_left(file_id + "_child")
+
+    @requirements("PP-8.15", why_not_scenario=WHY)
+    def test_a_ledger_as_released_0874_and_0875_wrote_it_is_backed_up_by_the_helper(self):
+        as_0874(self.source)
+        self.assertEqual(18, self.source._connection.execute("PRAGMA user_version").fetchone()[0])
+        self.assertIn("claude_pass", self.evidence_columns())
+        OWNER_TOOL["check_inventory"](self.source._connection, 18)  # the parent's exact check passes
+        self.backed_up("schema18_helper", 18)
+
+    @requirements("PP-8.15", why_not_scenario=WHY)
+    def test_the_helpers_inventory_equals_the_runtimes_at_every_supported_schema(self):
+        for version in range(5, 20):
+            self.assertEqual(learning_store.other_table_columns(version), OWNER_GLOBALS["_other_table_columns"](version))
+        self.assertEqual("claude_pass", learning_store.other_table_columns(18)["admission_evidence"][-1])
+        self.assertEqual("bootstrap_pass", learning_store.other_table_columns(19)["admission_evidence"][-1])
+
+    @requirements("PP-8.15", why_not_scenario=WHY)
+    def test_a_schema_19_ledger_is_backed_up_by_the_helper(self):
+        self.assertEqual(19, self.source._connection.execute("PRAGMA user_version").fetchone()[0])
+        self.assertIn("bootstrap_pass", self.evidence_columns())
+        OWNER_TOOL["check_inventory"](self.source._connection, 19)
+        self.backed_up("schema19_helper", 19)
+
+    @requirements("PP-8.15", why_not_scenario=WHY)
+    def test_a_column_of_another_schema_version_is_refused_by_the_parent_and_the_child(self):
+        self.source._connection.execute("PRAGMA user_version=18")  # schema 18 holding schema 19's bootstrap_pass
+        self.refused_by_parent_and_child("schema18_with_19_columns", 18)
+        as_0874(self.source)
+        self.source._connection.execute("PRAGMA user_version=19")  # schema 19 holding schema 18's claude_pass
+        self.assertIn("claude_pass", self.evidence_columns())
+        self.refused_by_parent_and_child("schema19_with_18_columns", 19)
+
+    @requirements("PP-8.15", why_not_scenario=WHY)
+    def test_the_runtimes_own_upgrade_backup_of_a_released_layout_selects_the_same_inventory(self):
+        from codex_agents import project_backup
+        as_0874(self.source)  # admission_evidence as every release before schema 19 wrote it (claude_pass)
+        for version in (15, 18):
+            with self.subTest(schema=version):
+                self.source._connection.execute(f"PRAGMA user_version={version}")
+                project_backup.check_inventory(self.source._connection)
+                _project, file_id, path = self.source._write_upgrade_backup(self.project, version, 1_000 + version)
+                self.assertEqual(version, project_backup.verify(path, project_id=self.project, schema_version=version)
+                                 ["ledger_schema_version"])
+        self.source._connection.execute("PRAGMA user_version=19")  # a schema-19 ledger holding claude_pass
+        with self.assertRaisesRegex(learning_store.LedgerError, "admission_evidence exactly"):
+            project_backup.check_inventory(self.source._connection)
+
+
+class OlderStartWholeLedgerCopyTests(unittest.TestCase):
+    """PP-8.16 (decision 520): a chain that passes 18 -> 19 is copied whole first, from 16 and 17 too."""
+
+    setUp = InstallerPathUpgradeTests.setUp
+    user_version = InstallerPathUpgradeTests.user_version
+
+    def older_ledger(self, version):
+        ledger = LearningLedger(LearningState(self.cli.state_root, create=False))
+        as_0874(ledger)
+        ledger.close()
+        with closing(sqlite3.connect(self.database)) as db:
+            if version < 17:  # the 16 -> 17 step adds the machine-local owner epoch (RSF-S2)
+                for table in ("runtime_floor", "runtime_lineage", "runtime_takeover"):
+                    db.execute(f"DROP TABLE IF EXISTS {table}")
+            db.execute(f"PRAGMA user_version={version}")
+
+    def picture(self, path):
+        with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as db:
+            tables = [row[0] for row in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+            return (db.execute("PRAGMA user_version").fetchone()[0],
+                    sorted(tuple(row) for row in db.execute("SELECT type,name,sql FROM sqlite_master")),
+                    {name: sorted((tuple(row) for row in db.execute(f'SELECT * FROM "{name}"')), key=repr)
+                     for name in tables})
+
+    def upgraded_with_a_copy(self, version):
+        self.older_ledger(version)
+        before = self.picture(self.database)
+        self.assertEqual(version, before[0])
+        self.assertIsNone(learning_store._schema_behind(self.database))  # no per-project record backups
+        report = self.cli._run("learning-register", "--upgrade-ledger")
+        self.cli._stop_collector()
+        self.assertIsNotNone(report["ledger_copy"])
+        self.assertEqual(before, self.picture(report["ledger_copy"]))
+        self.assertEqual(19, self.user_version())
+
+    @requirements("PP-8.16", why_not_scenario=WHY)
+    def test_a_schema_17_ledger_is_copied_whole_before_its_upgrade_to_19(self):
+        self.upgraded_with_a_copy(17)
+
+    @requirements("PP-8.16", why_not_scenario=WHY)
+    def test_a_schema_16_ledger_is_copied_whole_before_its_upgrade_to_19(self):
+        self.upgraded_with_a_copy(16)
 
 
 if __name__ == "__main__":

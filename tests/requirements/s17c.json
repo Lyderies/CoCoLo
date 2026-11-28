@@ -299,7 +299,7 @@
   },
   {
    "id": "PP-8.9",
-   "statement": "The whole-ledger copy is taken before any step that edits the store, including 18 -> 19, while per-project record consent stays off for 18. Check: `ledger_schema_edited` reports 18 (and not 16, 17 or 19) while `ledger_schema_behind` still reports none for 18; the registration upgrade (`--upgrade-ledger`) and the takeover adoption both leave a copy whose bytes and rows equal the ledger before the step, then upgrade.",
+   "statement": "The whole-ledger copy is taken before any step that edits the store, including 18 -> 19, while per-project record consent stays off for 18. Check: `ledger_schema_edited` reports 18, and 16 and 17 too (decision 520, PP-8.16: their chain now reaches the 18 -> 19 step), and not 19, while `ledger_schema_behind` still reports none for 16, 17 and 18; the registration upgrade (`--upgrade-ledger`) and the takeover adoption both leave a copy whose bytes and rows equal the ledger before the step, then upgrade.",
    "source": "tests/requirements/s17c.json#PP-8.9",
    "checks": [
     "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_a_failed_18_to_19_registration_tells_the_owner_where_the_copy_is_and_success_names_the_step",
@@ -354,6 +354,27 @@
    "checks": [
     "codex:tests.test_s17c_stored_records.ObservationFailureKindsTests.test_expected_failures_are_unavailable_and_programming_errors_reach_the_worker_fault_path",
     "codex:tests.test_s17c_stored_records.ObservationWorkerFaultVisibleTests.test_a_programming_error_in_the_probe_path_is_published_as_a_worker_fault_with_its_type"
+   ]
+  },
+  {
+   "id": "PP-8.15",
+   "statement": "The owner's standalone backup helper (`scripts/backup_installed_project.py`) backs up a ledger at every supported schema before its upgrade, with the exact column inventory of that schema: the `admission_evidence` table of a ledger at schema 18 or older has the released `claude_pass` column, at 19 the provider-neutral `bootstrap_pass`. The parent's checks (before anything is created) and the isolated child's check (inside its one snapshot) select the inventory by the schema the ledger file is at (its `user_version`, read on each one's own connection); a table whose columns belong to another schema version is refused. The runtime's own per-project backup check (`project_backup.check_inventory`, the backup a 14 or 15 ledger's upgrade takes first) accepts the released layout of the ledger's version (`learning_store.other_table_columns`, which the helper's copy is pinned equal to at every supported schema) and, below 19 only, the current layout as well, exactly as the runtime's admission evidence layout check reads a ledger below 19; at 19 it accepts only the current layout. Check: a ledger shaped exactly as released 0.8.74/0.8.75 wrote it (schema 18) is backed up, written, checked and registered by the helper; a schema-19 ledger too; a schema-18 ledger with `bootstrap_pass` and a schema-19 ledger with `claude_pass` are refused by the helper's parent and child checks before anything is written; the runtime's upgrade backup of the released layout at 15 and 18 is written and verifies, and its check refuses that layout at 19.",
+   "source": "tests/requirements/s17c.json#PP-8.15",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_a_column_of_another_schema_version_is_refused_by_the_parent_and_the_child",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_a_ledger_as_released_0874_and_0875_wrote_it_is_backed_up_by_the_helper",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_a_schema_19_ledger_is_backed_up_by_the_helper",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_the_helpers_inventory_equals_the_runtimes_at_every_supported_schema",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_the_runtimes_own_upgrade_backup_of_a_released_layout_selects_the_same_inventory"
+   ]
+  },
+  {
+   "id": "PP-8.16",
+   "statement": "The whole-ledger copy is taken whenever the consented upgrade chain will pass the 18 -> 19 step, whatever schema it starts from (\"copy before any schema edit\"): a ledger at 16 or 17 is copied whole before it is upgraded, although its 16 -> 17 and 17 -> 18 steps alone are additive. Per-project record backups stay off for 16 and 17. Check: `learning-register --upgrade-ledger` from schema 16 and from 17 reports a copy whose schema, objects and rows equal the ledger before the upgrade, and the ledger ends at 19.",
+   "source": "tests/requirements/s17c.json#PP-8.16",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.OlderStartWholeLedgerCopyTests.test_a_schema_16_ledger_is_copied_whole_before_its_upgrade_to_19",
+    "codex:tests.test_s17c_stored_records.OlderStartWholeLedgerCopyTests.test_a_schema_17_ledger_is_copied_whole_before_its_upgrade_to_19"
    ]
   }
  ]

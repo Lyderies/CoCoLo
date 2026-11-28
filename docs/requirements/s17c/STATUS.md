@@ -1,3 +1,18 @@
+# S17c round 6 (decision 520) - 0.8.76 merge-review corrections, status
+
+DONE (Claude Opus builder, batch23 merge/batch-0876). Review `reviews/040-0876-merge/RESULT-codex.md`.
+- PP-8.15 (MED): `scripts/backup_installed_project.py` selects the extra-table inventory by the ledger file's own `user_version`
+  (`_other_table_columns`: <19 `claude_pass`, 19 `bootstrap_pass`) in the parent and child checks; pinned equal to new
+  `learning_store.other_table_columns` at 5..19. Same latent defect found in the runtime's own `project_backup.check_inventory`
+  (a released 14/15 ledger with `claude_pass` was refused before its upgrade backup): it now accepts the released layout of the
+  version and, below 19 only, the current one (as `admission_evidence_schema._layout` reads it); 19 accepts only the current.
+- PP-8.16 (LOW): `_schema_behind(edited=True)` reports every 5..18 start (16 and 17 now copied whole before the chain that reaches
+  18 -> 19). One assertion change, listed in `assertions.md` round 6.
+- Tests: `OwnerBackupHelperSchemaTests` (5) and `OlderStartWholeLedgerCopyTests` (2) in `test_s17c_stored_records.py`, red on
+  33bf6f07 (4 helper/copy tests + the native-backup test), green after. 0.8.76 digest refreshed; 0.8.75 untouched.
+
+---
+
 # S17c round 5 (decision 457) - review corrections, status
 
 Requirements PP-8.8..PP-8.12 (`s17c.md`); tests added to `test_s17c_stored_records.py` (now 34), each shown red on 589322ff

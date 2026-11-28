@@ -209,3 +209,12 @@ No existing assertion was edited. Setup-only or data changes, each listed:
   dict variant of the invalid decisions through the fixture owner, so the fixture authority would accept them and only the product's own
   field checks (`registered_gate`) can refuse them (restores the pre-round-5 proof; assertions unchanged). New
   `GateFieldChecksTests` proves it directly; with the product field checks removed both tests fail (mutation run, then restored).
+
+## Round 6 (decision 520): 0.8.76 merge-review corrections (PP-8.15, PP-8.16)
+
+- `tests/test_s17c_stored_records.py::WholeLedgerCopyTests::test_the_copy_predicate_reports_18_and_the_records_predicate_does_not`:
+  expected `_schema_edited` for 16 and 17 changes `None -> 16` and `None -> 17` (the dict entry
+  `16: (None, None), 17: (None, None)` -> `16: (None, 16), 17: (None, 17)`). Reason: the decided requirement "copy before any
+  schema edit" (PP-8.9, decision 457) now reaches 16 and 17 because their chain continues through the store-editing 18 -> 19
+  step (review LOW, PP-8.16). `_schema_behind` expectations (records consent) are unchanged: 16, 17, 18 stay `None`; 15 and 19
+  unchanged. PP-8.9's statement is updated to match. No other existing assertion changed; no test setup changed.

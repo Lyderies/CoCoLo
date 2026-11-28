@@ -216,6 +216,17 @@ OTHER_TABLE_COLUMNS = {
                            "account_fingerprint", "live_until_ms", "bootstrap_pass"),
 }
 _OTHER_TABLES = frozenset(OTHER_TABLE_COLUMNS)
+# S17c PP-8.15 (decision 520): admission_evidence as a ledger at schema 18 or older holds it (released 0.8.74 and
+# 0.8.75: the Claude-only `claude_pass`); schema 19 renamed it `bootstrap_pass`. The inventory follows the schema.
+_LEGACY_ADMISSION_EVIDENCE_COLUMNS = OTHER_TABLE_COLUMNS["admission_evidence"][:-1] + ("claude_pass",)
+
+
+def _other_table_columns(schema_version: int) -> dict[str, tuple[str, ...]]:
+    """The exact columns of the non-partition tables a ledger at `schema_version` holds
+    (learning_store.other_table_columns; a test pins the two equal at every supported schema)."""
+    if schema_version < 19:
+        return {**OTHER_TABLE_COLUMNS, "admission_evidence": _LEGACY_ADMISSION_EVIDENCE_COLUMNS}
+    return dict(OTHER_TABLE_COLUMNS)
 _PROJECT_COLUMNS = (
     "project_id", "canonical_root", "root_digest", "status", "created_at_ms",
     "deleted_at_ms",
@@ -429,7 +440,9 @@ def check_inventory(connection, schema_version: int, *, exact_columns: bool = Tr
              if not str(row[0]).startswith("sqlite_")}
     if found - backed - {"projects"} - set(LOCAL_TABLE_COLUMNS) - _OTHER_TABLES:
         raise RuntimeError("project backup cannot represent the ledger's tables exactly")
-    exact = {**LOCAL_TABLE_COLUMNS, **OTHER_TABLE_COLUMNS}
+    # PP-8.15 (decision 520): the extra tables' columns are those of the schema the ledger file itself is at.
+    ledger_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+    exact = {**LOCAL_TABLE_COLUMNS, **_other_table_columns(ledger_version)}
     for table in sorted(found & set(exact)):
         columns = named(table)
         if tuple(name for name, _ in columns) != exact[table] or any(hidden for _, hidden in columns):
