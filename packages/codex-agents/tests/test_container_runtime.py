@@ -409,6 +409,9 @@ class LaunchIdentityTests(RuntimeCase):
         profiles = [arg for arg in args if arg.startswith("--security-opt=seccomp=")]
         self.assertEqual(1, len(profiles))
         self.assertNotEqual(f"--security-opt=seccomp={self.seccomp}", profiles[0])
+        # Location (decision 501): the copy lives under this run's private profile folder inside the test's state root.
+        private = os.path.join(self.root, 'state', 'container-profiles') + os.sep
+        self.assertTrue(profiles[0].removeprefix("--security-opt=seccomp=").startswith(private), profiles[0])
         self.assertEqual([f"{self.workspace}:/workspace:ro"], option_values(args, "--volume"))
         self.assertFalse([arg for arg in args if arg.startswith(("--mount", "-v", "--privileged", "--cap-add",
                                                                  "--device", "--env-host", "--pid=", "--ipc=host"))])

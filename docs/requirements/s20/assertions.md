@@ -33,7 +33,8 @@ in this round. The pre-existing round-1 assertion delta above is historical and 
 - test_container_runtime LaunchIdentityTests.test_hardened_profile_arguments: OLD expected `--security-opt=seccomp={self.seccomp}`
   (the mutable source path) in the create argv. NEW: exactly one `--security-opt=seccomp=` argument and it is NOT the mutable
   source path; the bytes, modes and cleanup of the private hashed copy are proven by
-  SecurityTests.test_engine_consumes_exact_hashed_private_profile_copy. Stricter (forbids the source path).
+  SecurityTests.test_engine_consumes_exact_hashed_private_profile_copy. Stricter (forbids the source path). Decision 501: it now
+  also asserts the profile path is under `<state_root>/container-profiles/` (the test's own state root).
 - test_run_network LaunchTests.test_commands_only_runs_keep_no_network: OLD rejected any argv containing "PROXY". NEW: rejects any
   argv containing "PROXY" except the exact `--http-proxy=false`, and requires that flag. Same intent (no proxy can be enabled), plus
   the disabling flag must be present.
