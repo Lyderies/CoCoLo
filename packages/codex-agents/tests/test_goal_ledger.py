@@ -13,9 +13,8 @@ Producer: `lifecycle` (the runner's collector client). Links: goal -> goal_evide
 goal -> goal_decision (relation "decision"), goal_evidence -> source_record_id when that record exists ("derived").
 Retention: goal milestones are high weight: expires_at_ms = ingested + 90 days (the 90-day learning window).
 
-S36a pending: per-method expectedFailure markers; GL ownership is registered in
-tests/requirements/s36a.json. GL coverage links stay unproved until the owner removes
-the marker/registry row and adds normal requirements metadata (TF-5).
+S36f: these tests are green and carry normal GL-20 requirement metadata (the S36a pending markers and registry rows
+were removed with the G5 build).
 """
 from __future__ import annotations
 
@@ -30,6 +29,7 @@ from codex_agents.learning_store import (
     LearningLedger, LearningState, LedgerError, authorize_collector_runtime,
 )
 from codex_agents.collector_contracts import LEDGER_SCHEMA_VERSION
+from test_framework import requirements
 
 DAY_MS = 86_400_000
 NEW_TYPES = ("goal", "goal_evidence", "goal_decision")
@@ -52,7 +52,7 @@ def decision(rid="gdec_q12"):
 
 
 class GoalLedgerContracts(unittest.TestCase):
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Ledger contract and storage rules need no runner, session or collector process.')
     def test_GL20_the_three_goal_record_types_exist_and_validate(self):
         """GL-20 Ledger copy without a schema change: `goal`, `goal_evidence`, `goal_decision` are record types and their
         well-formed records validate (a code change to RECORD_TYPES and the ingestion validator, not a new table)."""
@@ -61,7 +61,7 @@ class GoalLedgerContracts(unittest.TestCase):
         for record in (goal(), evidence(), decision()):
             self.assertEqual(record, validate_learning_record(record))
 
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Ledger contract and storage rules need no runner, session or collector process.')
     def test_GL20_goal_records_are_closed_and_clipped(self):
         """GL-20: a goal record with an unknown field, a bad state or an over-long summary is refused (no transcript text
         or secret can ride along)."""
@@ -88,7 +88,7 @@ class GoalLedgerStore(unittest.TestCase):
     def rows(self, sql, *args):
         return [tuple(r) for r in self.ledger._connection.execute(sql, args).fetchall()]
 
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Ledger contract and storage rules need no runner, session or collector process.')
     def test_GL20_goal_records_ingest_into_records_with_links_and_schema_stays_15(self):
         """GL-20: goal, goal_evidence, goal_decision ingest into `records` with links (goal -> evidence, goal -> decision,
         evidence -> the unit/review record it came from); the ledger schema stays 19 (15 on the source base)."""
@@ -104,7 +104,7 @@ class GoalLedgerStore(unittest.TestCase):
         self.assertIn(("goal_g1", "gdec_q12", "decision"), links)
         self.assertEqual(19, self.rows("PRAGMA user_version")[0][0])
 
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Ledger contract and storage rules need no runner, session or collector process.')
     def test_GL20_only_the_lifecycle_producer_may_write_goal_records(self):
         """GL-20: a hook, host or evaluator producer cannot write goal records (the runner's collector client does)."""
         self.ledger.append(self.pid, goal("goal_ok"), producer="lifecycle", now_ms=2000)  # allowed
@@ -112,14 +112,14 @@ class GoalLedgerStore(unittest.TestCase):
             with self.assertRaises(LedgerError, msg=producer):
                 self.ledger.append(self.pid, goal(), producer=producer, now_ms=2000)
 
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Ledger contract and storage rules need no runner, session or collector process.')
     def test_GL20_goal_milestones_take_the_90_day_learning_window(self):
         """GL-20 (retention): goal milestones are high weight and keep the 90-day learning window."""
         self.ledger.append(self.pid, goal(), producer="lifecycle", now_ms=5000)
         expires = self.rows("SELECT expires_at_ms FROM records WHERE record_id='goal_g1'")[0][0]
         self.assertEqual(5000 + 90 * DAY_MS, expires)
 
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Ledger contract and storage rules need no runner, session or collector process.')
     def test_GL20_a_repeated_record_is_stored_once(self):
         """GL-20: the outbox may resend after a restart; the same record twice is stored once, a changed one with the
         same id is refused."""
