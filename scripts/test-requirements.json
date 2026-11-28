@@ -6647,6 +6647,52 @@
   "source": "tests/requirements/s24.json#S24-9",
   "statement": "The module ships in RUNTIME_FILES, is inert at import and never enables container_launch.SETTINGS."
  },
+ "S25-1": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_each_binding_mismatch_refuses",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_envelope_receipt_and_base_tamper_refuse",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_type_confusion_and_malformed_inputs_refuse"
+  ],
+  "source": "tests/requirements/s25.json#S25-1",
+  "statement": "Review binds exact S23 patch, envelope, manifest, base and sealed S24 receipt/test-result digests; every mismatch refuses."
+ },
+ "S25-2": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_finished_builder_need_not_still_be_enabled",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_no_other_provider_is_held",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_no_selected_reviewer_with_no_other_provider_is_held",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_provider_identity_is_catalogue_owned",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_same_provider_is_not_independent"
+  ],
+  "source": "tests/requirements/s25.json#S25-2",
+  "statement": "S17c catalogue/adapter provider identities must differ; same provider is not independent, no other available provider holds work."
+ },
+ "S25-3": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_changed_undo_input_refuses",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_crash_before_body_and_before_commit",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_restart_keeps_all_records_and_retry_identity",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_undo_is_exact_reverse"
+  ],
+  "source": "tests/requirements/s25.json#S25-3",
+  "statement": "Patch, receipt, review and base-bound exact reverse undo survive restart in atomic immutable RS-D custody; crashes expose no partial bundle."
+ },
+ "S25-4": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_body_cap_and_retention_allow_later_work",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_consented_upgrade_keeps_bundle_and_before_copy",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_private_copy_restore_keeps_bundle_and_older_result"
+  ],
+  "source": "tests/requirements/s25.json#S25-4",
+  "statement": "Existing RS-D private-copy/restore, consented upgrade, older readability and bounded body/live capacity/retention rules cover review custody without a ledger shape change."
+ },
+ "S25-5": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_dormant_shipped_and_inert"
+  ],
+  "source": "tests/requirements/s25.json#S25-5",
+  "statement": "S25 only records and checks; ships inertly, never lands or enables write children."
+ },
  "S29a-1": {
   "checks": [
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",

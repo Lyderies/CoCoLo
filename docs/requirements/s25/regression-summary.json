@@ -1,0 +1,116 @@
+{
+ "modules": [
+  {
+   "module": [
+    "test_test_receipt"
+   ],
+   "tests": 44,
+   "seconds": 19.032,
+   "outcomes": {
+    "passed": 44
+   }
+  },
+  {
+   "module": [
+    "test_result_lifetime"
+   ],
+   "tests": 5,
+   "seconds": 1.774,
+   "outcomes": {
+    "failed": 5
+   }
+  },
+  {
+   "module": [
+    "test_result_lifetime"
+   ],
+   "tests": 5,
+   "seconds": 1.767,
+   "outcomes": {
+    "failed": 5
+   }
+  },
+  {
+   "module": [
+    "test_record_context"
+   ],
+   "tests": 27,
+   "seconds": 8.394,
+   "outcomes": {
+    "passed": 27
+   }
+  },
+  {
+   "module": [
+    "test_publication_replay"
+   ],
+   "tests": 40,
+   "seconds": 1.059,
+   "outcomes": {
+    "passed": 40
+   }
+  },
+  {
+   "module": [
+    "test_deadlines_retention"
+   ],
+   "tests": 36,
+   "seconds": 8.169,
+   "outcomes": {
+    "passed": 36
+   }
+  },
+  {
+   "module": [
+    "test_project_results"
+   ],
+   "tests": 46,
+   "seconds": 2.095,
+   "outcomes": {
+    "passed": 46
+   }
+  },
+  {
+   "module": [
+    "test_s17c_provider_adapters"
+   ],
+   "tests": 25,
+   "seconds": 0.955,
+   "outcomes": {
+    "passed": 25
+   }
+  },
+  {
+   "module": [
+    "test_result_publication"
+   ],
+   "tests": 14,
+   "seconds": 0.889,
+   "outcomes": {
+    "passed": 14
+   }
+  },
+  {
+   "module": [
+    "test_history_service_upgrade"
+   ],
+   "tests": 30,
+   "seconds": 0.63,
+   "outcomes": {
+    "passed": 30
+   }
+  },
+  {
+   "module": [
+    "test_legacy_history_compatibility"
+   ],
+   "tests": 5,
+   "seconds": 0.304,
+   "outcomes": {
+    "passed": 5
+   }
+  }
+ ],
+ "note": "test_result_lifetime mistakenly included: 10 service/socket failures; remaining 267 tests passed. Socket module requires primary rerun.",
+ "metadata_errors": []
+}
