@@ -272,11 +272,21 @@ def _bounded_input(path: str) -> bytes:
         return stream.read(1_048_577)
 
 
+# N2 (S37-N2-1): fixed, plain wording for refusals that used to print only "input validation failed".
+_INPUT_UNAVAILABLE_REASON = "the input file (or standard input) could not be read"
+_INPUT_UNAVAILABLE_NEXT_STEP = "check that the path exists and can be read, then run the command again"
+_FUTURE_TIME_REASON = "the retention time is in the future"
+_FUTURE_TIME_NEXT_STEP = "give a time up to now, or leave it out to use the current time"
+_MAX_AGE_REASON = "the maximum age is less than 1 millisecond"
+_MAX_AGE_NEXT_STEP = "give a maximum age of 1 or more milliseconds"
+
+
 def _json_input(path: str) -> object:
     try:
         raw = _bounded_input(path)
     except OSError as exc:
-        raise ContractError("input file is unavailable") from exc
+        raise ContractError("input file is unavailable", reason=_INPUT_UNAVAILABLE_REASON,
+                            next_step=_INPUT_UNAVAILABLE_NEXT_STEP) from exc
     return parse_bounded_json_value(raw, max_bytes=1_048_576)
 
 
@@ -308,7 +318,8 @@ def _bounded_json_input(path: str) -> dict:
     try:
         raw = sys.stdin.buffer.read(65_537) if path == "-" else Path(path).read_bytes()
     except OSError as exc:
-        raise ContractError("input file is unavailable") from exc
+        raise ContractError("input file is unavailable", reason=_INPUT_UNAVAILABLE_REASON,
+                            next_step=_INPUT_UNAVAILABLE_NEXT_STEP) from exc
     return parse_bounded_json(raw)
 
 
@@ -956,7 +967,7 @@ def _moved_learning_command(args):
     try:
         if args.command in {"learning-run-cycle", "learning-analyze"}:
             if args.max_age_ms < 1:
-                raise ContractError("max age must be positive")
+                raise ContractError("max age must be positive", reason=_MAX_AGE_REASON, next_step=_MAX_AGE_NEXT_STEP)
             report, reason = cycle(120.0)
             if report is None:
                 return unavailable(reason)
@@ -4090,7 +4101,8 @@ def main() -> int:
             try:
                 trusted_now_ms = time.time_ns() // 1_000_000
                 if args.now_ms is not None and args.now_ms > trusted_now_ms:
-                    raise ContractError("retention time cannot be in the future")
+                    raise ContractError("retention time cannot be in the future", reason=_FUTURE_TIME_REASON,
+                                        next_step=_FUTURE_TIME_NEXT_STEP)
                 expired = ledger.expire(
                     project_id,
                     now_ms=args.now_ms if args.now_ms is not None else trusted_now_ms,
@@ -4105,7 +4117,7 @@ def main() -> int:
                 return 2
         elif args.command == "learning-run-cycle":
             if args.max_age_ms < 1:
-                raise ContractError("max age must be positive")
+                raise ContractError("max age must be positive", reason=_MAX_AGE_REASON, next_step=_MAX_AGE_NEXT_STEP)
             ledger, project_id = _learning_ledger(args)
             try:
                 trusted_now_ms = time.time_ns() // 1_000_000
@@ -4918,6 +4930,9 @@ def main() -> int:
         report = {"ready": False, "error": "input validation failed"}
         if exc.field is not None:
             report["field"] = exc.field
+        if exc.reason is not None:  # N2: fixed wording from this code, never from the input.
+            report["reason"] = exc.reason
+            report["next_step"] = exc.next_step
         if args.command == "dispatch-preflight":
             report["admission_created"] = False
         _print(report)

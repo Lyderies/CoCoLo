@@ -8288,6 +8288,16 @@
   "source": "tests/requirements/s36f.json#S36F-WIRE-AUTH",
   "statement": "ingest_goal acts only for the project whose goal delivery key (issued by the collector per active project, verified in memory, with a proof written in the collector's owner-only goal proof folder) signed exactly this request; the project is derived from that key and a request naming another root is refused; no other credential (host, account, owner, wake), a key reader without a proof, an unsigned request or a replay is accepted; a goal_decision is stored only as an owner answer."
  },
+ "S37-N2-1": {
+  "checks": [
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_a_future_retention_time_says_why_and_what_to_do",
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_a_refusal_without_fixed_wording_stays_as_before",
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_an_invalid_maximum_age_says_why_and_what_to_do",
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_an_unreadable_input_file_says_why_and_what_to_do"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-N2-1",
+  "statement": "A bare input validation failed text gives a plain reason and a next step in fixed wording, ContractError carries reason and next_step, and existing codes and exit statuses are unchanged."
+ },
  "S37-POOL-1": {
   "checks": [
    "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_five_children_of_one_project",
@@ -8296,6 +8306,30 @@
   ],
   "source": "tests/requirements/s37h.json#S37-POOL-1",
   "statement": "With 4, 5 and 6 runs of one project dispatched together, three children launch and the rest are refused with preparation_full (never dispatch_invalid_response); a cancel stops that child's process group only, every dispatch of a cancelled child ends cancelled, and no child process is left."
+ },
+ "S37-POOL-1a": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1a_a_cancel_ends_that_runs_group_and_no_other"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1a",
+  "statement": "A cancel ends the cancelled run's own process group, bound by the child pid the launch journal recorded for that run, and every other run's provider group is still alive right after."
+ },
+ "S37-POOL-1b": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1b_five_submissions_three_complete",
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1b_four_submissions_three_complete",
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1b_six_submissions_three_complete"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1b",
+  "statement": "With 4, 5 and 6 submissions in one project the three that launch complete successfully while the rest end preparation_full, and no dispatch ends dispatch_invalid_response."
+ },
+ "S37-POOL-1c": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_failed_owned_stop_signal_is_followed_by_the_executors_own_kill",
+   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_acknowledged_cancel_ends_a_child_that_ignores_term"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1c",
+  "statement": "An acknowledged cancel ends with the child's whole process group gone even when members ignore SIGTERM and SIGHUP; a failed stop signal is escalated, and a group that cannot be stopped is reported plainly."
  },
  "S37-R4a": {
   "checks": [

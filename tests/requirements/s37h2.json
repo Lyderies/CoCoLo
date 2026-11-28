@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/s37h2.md",
+ "requirements": [
+  {
+   "id": "S37-POOL-1a",
+   "statement": "A cancel ends the cancelled run's own process group, bound by the child pid the launch journal recorded for that run, and every other run's provider group is still alive right after.",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1a"
+  },
+  {
+   "id": "S37-POOL-1b",
+   "statement": "With 4, 5 and 6 submissions in one project the three that launch complete successfully while the rest end preparation_full, and no dispatch ends dispatch_invalid_response.",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1b"
+  },
+  {
+   "id": "S37-POOL-1c",
+   "statement": "An acknowledged cancel ends with the child's whole process group gone even when members ignore SIGTERM and SIGHUP; a failed stop signal is escalated, and a group that cannot be stopped is reported plainly.",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1c"
+  },
+  {
+   "id": "S37-N2-1",
+   "statement": "A bare input validation failed text gives a plain reason and a next step in fixed wording, ContractError carries reason and next_step, and existing codes and exit statuses are unchanged.",
+   "source": "tests/requirements/s37h2.json#S37-N2-1"
+  }
+ ]
+}
