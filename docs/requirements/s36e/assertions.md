@@ -23,3 +23,28 @@ Assertions questioned against the design: none. One reading to confirm (design G
 | GL22Refusals coded refusal | expectedFailure | requirements('GL-6', 'GL-22') |
 | GL22Refusals silent refusal | expectedFailure | requirements('GL-22') |
 | GL23CrashRecovery x2 | expectedFailure | requirements('GL-23') |
+
+## Round 2 (2026-11-29)
+
+No existing assertion was changed, added to or removed: every G0 test and every round-1 test in
+test_s36e_goal_runner.py is unchanged; round 2 only appends new test classes (Round2*). One metadata pin moved:
+`tests/requirements/s36a.json`, pending row GL20Outbox.test_GL20_the_outbox_is_capped_at_500_oldest_summarised,
+`red_observation.failure_site` orch_goal.py:470 -> orch_goal.py:491 (the same `raise GoalRefused('evidence_cap')` in
+`add_evidence`, moved by the new store helpers above it; same exception, message and function; S36f removes the row).
+
+The round-1 reading of GL-22 is withdrawn (global hold, failures counted only at the third refusal). Round 2: every
+coded refusal is in the failure history at once; the backoff holds only that unit and other units on the same route
+(provider and model), never other routes or recurring analysis, and nothing waits after the terminal failure.
+
+G0 conflict to decide (not changed; listed per the brief). DESIGN-0.4.0-goal-loop.md line 227-228 (GL-22: "a repeat
+triggers GL-6") and section 6 "Refusals" ("the code is a failure class, so a repeat triggers the recurring rule"):
+- If every refusal is an occurrence for GL-6, the second refusal of one unit inserts the recurring step, its
+  analysis unit is launched (and refused by the fake's ten refusals), and the unit is held behind it, so
+  `test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class` cannot pass:
+  old `self.assertEqual(3, len(self.launcher.launches))` -> proposed
+  `self.assertEqual(3, len([x for x in self.launcher.launches if x["unit"] == u]))` (and its
+  `failure_class` assertion would need the unit to finish its retries while the analysis waits).
+- Built instead (G0 passes unchanged): one unit's retries of the same refusal are ONE occurrence for GL-6 (bins
+  carry `retries`); `failures[code].count` still counts every refusal (3 in that test). A second occurrence
+  (another unit, a reported failure, a later series) triggers GL-6, also after the first unit's retries succeeded
+  (test_every_refusal_is_in_the_failure_history_even_when_a_later_try_succeeds).
