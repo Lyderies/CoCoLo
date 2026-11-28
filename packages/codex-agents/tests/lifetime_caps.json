@@ -3846,6 +3846,18 @@
    "ends": "S38 (P6 integration fix): at most MAX_RUNS usage recoveries per project host. A finished recovery (resent and no longer running on this host, failed or cancelled, with no send in flight) is forgotten, first listed first, to make room for the next wait or cut-off run; only live ones (waiting, cut off, resending, or a resent run still here) fill the bound, and each ends by its resend, its failure after two resets or one fresh resend, or the owner's cancel. A wait past a bound of live ones is refused plainly (history_service_unavailable) and a cut-off run past it simply ends usage_exhausted without an automatic resend. The past-the-bound tests run twice the bound of finished recoveries through it, refuse only while live ones fill it, keep a resent run still here and a send in flight, and take the next wait or cut-off once one ends; the cut-off path has its own test (test_S38_usage_cutoffs_past_the_bound_take_a_finished_recoverys_place_and_never_exceed_it).",
    "test": "test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones",
    "kind": "count"
+  },
+  "runner_core_records.py::_diff": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Decision 676: one diff reads at most DIFF_MAX * 4 bytes of each side (the HEAD blob through cat-file's output bound, the working file here); a larger file is listed with its status and no diff text. Nothing is counted or kept.",
+   "test": "test_a_file_past_the_diff_read_bound_is_listed_without_diff_text"
+  },
+  "runner_core_records.py::_working": {
+   "checks": 0,
+   "kind": "bytes",
+   "ends": "Decision 676: one update hashes at most HASH_BUDGET_BYTES of working files; past it the view says it is still reading and the next update goes on from the stat cache (entries only for files in the current index, pruned each update).",
+   "test": "test_hashing_past_its_budget_says_so_and_a_later_update_completes_the_view"
   }
  }
 }
