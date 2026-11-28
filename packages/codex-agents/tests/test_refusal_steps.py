@@ -37,7 +37,8 @@ class RefusalStepTests(unittest.TestCase):
                 self.assertRegex(step, r"^[A-Z][^/\\\\]{9,239}[.)]$")  # plain text, no path
 
     def test_H1b_1_specific_codes_name_their_specific_step(self):
-        for code, words in (('result_capacity_full', 'learning-close-orchestration'),
+        for code, words in (('route_stale', 'route again'),
+                            ('result_capacity_full', 'learning-close-orchestration'),
                             ('result_capacity_busy', 'running'),  # O10 RC-1
                             ('open_service_other_version', 'learning-start-project-service'),
                             ('billing_attestation_missing', 'attest.py')):

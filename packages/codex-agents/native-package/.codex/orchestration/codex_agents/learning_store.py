@@ -2392,6 +2392,7 @@ class LearningLedger:
         # each decision; a caller-supplied policy is for tests only.
         self._admission_policy = admission_policy
         self._lock = threading.RLock()
+        self._claim_admission_stopped = False  # S37-R4c: guarded by this admission lock
         self._attestation_origin = object()
         self._capacity_executions = OwnedExecutionRegistry()
         self._capacity_execution_origin = secrets.token_hex(32)
@@ -4879,8 +4880,9 @@ class LearningLedger:
 
         with self._held():
             try:
-                _drained(self._connection, self._clock_ms(), children_only=children_only)
-            except HistoryError:
+                _drained(self._connection, self._clock_ms(), self._capacity_clock_reference(),
+                         children_only=children_only)
+            except (HistoryError, ClaimError):
                 return False
             return True
 
@@ -7949,7 +7951,8 @@ class LearningLedger:
             raise ClaimError("claim_busy")
         return policy
 
-    def _capacity_clock_reference(self):
+    @staticmethod
+    def _capacity_clock_reference():
         try:
             reference = time.monotonic_ns()
         except Exception:
@@ -8745,6 +8748,8 @@ class LearningLedger:
         known = self._known_claim_for_request_locked(context)
         if known is not None:
             return (known, None, None) if capture_clock else (known, None)
+        if self._claim_admission_stopped:
+            raise ClaimError("claim_unavailable")
         reference = self._capacity_clock_reference() if capture_clock else None
         timestamp = self._clock_ms()
         if type(timestamp) is not int or not 0 <= timestamp <= MAX_CLAIM_INTEGER:
@@ -14710,10 +14715,14 @@ class CollectorServer:
             if request.get("op") == "shutdown_if_drained" and set(request) == {"protocol", "op"}:
                 # For a migration tool: never taken away from under an active run. Runs an
                 # earlier version left never ran under a collector, so they do not count.
-                if not self.ledger.drained(children_only=True):
-                    return {"ok": False, "code": "collector_busy"}
-                self._stop.set()
-                return {"ok": True}
+                # S37-R4c: claim preflight and commit use this same lock. Close
+                # admission before publishing stop, including to in-flight claims.
+                with self.ledger._held():
+                    if not self.ledger.drained(children_only=True):
+                        return {"ok": False, "code": "collector_busy"}
+                    self.ledger._claim_admission_stopped = True
+                    self._stop.set()
+                    return {"ok": True}
             if request.get("op") == "shutdown" and set(request) == {"protocol", "op"}:
                 self._stop.set()
                 return {"ok": True}

@@ -6771,6 +6771,36 @@
   "source": "tests/requirements/s29a.json#S29a-8",
   "statement": "ci.yml has a linux-limits job on ubuntu-24.04 with rootless podman and the git check; existing job names are unchanged and the job is not in the requirements job's needs."
  },
+ "S37-R4a": {
+  "checks": [
+   "codex:tests.test_s37bcd.RouteStaleTests.test_preinstall_route_cannot_hide_behind_provider_refresh",
+   "codex:tests.test_s37bcd.RouteStaleTests.test_preinstall_route_names_route_stale_and_route_again",
+   "codex:tests.test_s37bcd.RouteStaleTests.test_real_package_artifact_refresh_invalidates_the_saved_route",
+   "codex:tests.test_s37bcd.RouteStaleTests.test_route_stale_next_step_is_specific"
+  ],
+  "source": "tests/requirements/s37bcd.json#S37-R4a",
+  "statement": "A route made before an install is refused as route_stale with plain route again guidance, never bare input validation failed."
+ },
+ "S37-R4b": {
+  "checks": [
+   "codex:tests.test_s37bcd.DrainAdmissionTests.test_drained_uses_account_clock_for_crashed_claim",
+   "codex:tests.test_s37bcd.DrainAdmissionTests.test_unavailable_account_clock_refuses_drain",
+   "codex:tests.test_s37bcd.DrainAdmissionTests.test_update_check_uses_account_clock",
+   "codex:tests.test_s37bcd.SourceImageClockTests.test_capture_and_revalidation_use_account_clock",
+   "codex:tests.test_s37bcd.SourceImageClockTests.test_unavailable_account_clock_refuses_capture"
+  ],
+  "source": "tests/requirements/s37bcd.json#S37-R4b",
+  "statement": "Every drained decision uses LearningLedger._capacity_clock_reference, including source-image capture and revalidation."
+ },
+ "S37-R4c": {
+  "checks": [
+   "codex:tests.test_s37bcd.DrainAdmissionTests.test_foreign_callers_cannot_stop_an_active_claim",
+   "codex:tests.test_s37bcd.DrainAdmissionTests.test_one_lock_covers_drain_stop_and_later_admission",
+   "codex:tests.test_s37bcd.DrainAdmissionTests.test_prepared_claim_cannot_commit_after_stop"
+  ],
+  "source": "tests/requirements/s37bcd.json#S37-R4c",
+  "statement": "One admission lock covers the drained check and stop, later claims refuse retryably, and foreign callers cannot drain-stop an active claim."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

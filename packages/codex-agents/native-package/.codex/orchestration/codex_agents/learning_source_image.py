@@ -13,7 +13,6 @@ import os
 import sqlite3
 import stat
 import threading
-import time
 from dataclasses import dataclass
 
 from .collector_paths import StateError, _assert_no_symlink_components, _check_owner_mode
@@ -162,7 +161,7 @@ def _registry(connection, project_id, file_id):
     return tuple(row)
 
 
-def _drained(connection, now, monotonic_ns=None, *, children_only=False):
+def _drained(connection, now, monotonic_ns, *, children_only=False):
     # A run the project's own service drove settles by releasing its claim; the
     # ledger never consumes its binding. A claim more than the crash grace past
     # its hard deadline belongs to a run whose host is gone (the account already
@@ -176,7 +175,6 @@ def _drained(connection, now, monotonic_ns=None, *, children_only=False):
     # admitted but never claimed has none, and a run 0.2.x left never ran under either.
     # Otherwise an unclaimed run counts until its binding expires: no claim can be
     # admitted after that, so it can never record anything.
-    monotonic_ns = time.monotonic_ns() if monotonic_ns is None else monotonic_ns
     # Only an unreleased earlier-version slot can be decided by its recorded dispatch
     # deadline; with none (read in this same hold) that branch is left out.
     legacy = _one(connection, "SELECT 1 FROM active_run_capacity WHERE kind='legacy_unknown' "
@@ -291,12 +289,12 @@ def _page(connection, store, project_id, file_id, table, last):
     return rows, encoded
 
 
-def _compare(connection, store, project_id, file_id, backup, limits, now):
+def _compare(ledger, connection, store, project_id, file_id, backup, limits, now):
     """Every live row equals the backup's, page by page, in key order; neither side is held."""
     from .project_backup import table_rows
 
     def project():
-        _drained(connection, now)
+        _drained(connection, now, ledger._capacity_clock_reference())
         row = _one(connection, "SELECT " + ",".join(store._BACKUP_PROJECT_COLUMNS)
                    + " FROM projects WHERE project_id=? AND status='active'", (project_id,))
         return None if row is None else {
@@ -388,7 +386,7 @@ def _capture(ledger, project_id, file_id, expected_domain_digest, limits):
         changes, started = connection.total_changes, _clock(ledger)
 
         def registry():
-            _drained(connection, started)
+            _drained(connection, started, ledger._capacity_clock_reference())
             return _registry(connection, project_id, file_id)
 
         registration = connection.read_call(limits, registry)
@@ -422,7 +420,7 @@ def _capture(ledger, project_id, file_id, expected_domain_digest, limits):
                 # Key I/O stays outside it, including on failure.
                 connection.execute("BEGIN").close()
                 try:
-                    _compare(connection, store, project_id, file_id, backup, limits, started)
+                    _compare(ledger, connection, store, project_id, file_id, backup, limits, started)
                 finally:
                     connection.rollback()
             except sqlite3.Error:
@@ -473,6 +471,7 @@ def _capture(ledger, project_id, file_id, expected_domain_digest, limits):
 def capture_source_image(ledger, project_id, file_id, *, expected_domain_digest, work_limits):
     """Observe a full registered current image; return no activation permission."""
     from .learning_store import LedgerError
+    from .account_claim_contracts import ClaimError
 
     reason = "history_unavailable"
     try:
@@ -493,7 +492,7 @@ def capture_source_image(ledger, project_id, file_id, *, expected_domain_digest,
     except StateError:
         reason = "history_unsafe_path"
     except (sqlite3.Error, OSError, ValueError, TypeError, KeyError, AttributeError,
-            LedgerError):
+            LedgerError, ClaimError):
         pass
     # No raw SQL, payload, path or underlying exception chain crosses the boundary.
     raise HistoryError(reason)
