@@ -3444,5 +3444,7 @@
  "codex:tests.test_s37g_native_close_after_update": 12.0,
  "codex:tests.test_s37h_project_pool": 21.03,
  "codex:tests.test_review_binding": 3.0,
- "root:test_s33e_wizard": 0.1
+ "root:test_s33e_wizard": 0.1,
+ "codex:tests.test_s38_usage_recovery": 0.5,
+ "codex:tests.test_s38_usage_recovery_live": 90.0
 }

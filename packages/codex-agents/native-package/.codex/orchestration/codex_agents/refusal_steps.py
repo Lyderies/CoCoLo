@@ -9,6 +9,8 @@ DEFAULT = "Run learning-status to see what is held, then try again."
 
 EXACT = {
     'route_stale': "The installed route has changed: route again, then open the run with that route.",
+    'waiting_for_usage': "CoCoLo will resend after the displayed usage reset; use learning-cancel-run to cancel the waiting request.",
+    'usage_exhausted': "Partial work was discarded; CoCoLo will resend fresh once after cleanup and the usage reset, or you can cancel.",
     # S44a: the usage report's refusals, each naming what to check.
     'usage_project_root_invalid': "The project root is not a folder this command can read: run it from the project "
                                   "folder with --project-root ., or give the project's full path.",

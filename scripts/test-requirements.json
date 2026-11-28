@@ -8548,6 +8548,66 @@
   "source": "tests/requirements/s37g.json#S37-R8b-9",
   "statement": "Print plain close-after-update success and fixed state/other-scope guidance."
  },
+ "S38-1": {
+  "checks": [
+   "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner",
+   "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver",
+   "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_wait_register_describe_cancel_and_foreign_caller",
+   "codex:tests.test_s38_usage_recovery.UsageQueueTests.test_host_sweep_resumes_due_requests_once_and_cancellation_stops_waiting",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_refused_waits_shows_reset_and_resends_only_after_it",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_round_trip_preserves_reset_budget_and_original_task",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_unknown_reset_never_spins_or_invents_a_reset",
+   "codex:tests.test_s38_usage_recovery.UsageReplyShapeTests.test_wait_reply_is_closed_and_has_scoped_handles",
+   "codex:tests.test_s38_usage_recovery_live.UsageRecoveryLiveTests.test_refused_cli_request_is_resent_by_host_after_reset"
+  ],
+  "source": "tests/requirements/s38.json#S38-1",
+  "statement": "A usage refusal waits as waiting_for_usage, displays the measured reset, and is resent after that reset through fresh routing and authoritative admission."
+ },
+ "S38-2": {
+  "checks": [
+   "codex:tests.test_s38_usage_recovery.AdapterUsageCutoffTests.test_usage_errors_require_structured_error_code",
+   "codex:tests.test_s38_usage_recovery.CutoffQueueTests.test_released_cutoff_is_queued_without_partial_work",
+   "codex:tests.test_s38_usage_recovery.UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff",
+   "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_usage_terminal_fences_and_discards_even_a_partial_result",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_mid_run_discards_partial_and_resends_fresh_once_after_cleanup"
+  ],
+  "source": "tests/requirements/s38.json#S38-2",
+  "statement": "A run cut off by usage ends usage_exhausted, discards partial work, and permits one fresh resend after confirmed cleanup."
+ },
+ "S38-3": {
+  "checks": [
+   "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_round_trip_preserves_reset_budget_and_original_task",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_two_resets_give_up_with_plain_line"
+  ],
+  "source": "tests/requirements/s38.json#S38-3",
+  "statement": "A waiting request stops after two reset opportunities, with a plain line; repeated polls do not count as resets."
+ },
+ "S38-4": {
+  "checks": [
+   "codex:tests.test_s38_usage_recovery.CancelBeforeLaunchTests.test_cancelled_recovery_cannot_prepare_its_newly_opened_run",
+   "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner",
+   "codex:tests.test_s38_usage_recovery.UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff",
+   "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver",
+   "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_wait_register_describe_cancel_and_foreign_caller",
+   "codex:tests.test_s38_usage_recovery.UsageQueueTests.test_host_sweep_resumes_due_requests_once_and_cancellation_stops_waiting",
+   "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_only_owner_or_cocolo_resumes_and_owner_can_cancel",
+   "codex:tests.test_s38_usage_recovery.UsageReplyShapeTests.test_wait_reply_is_closed_and_has_scoped_handles",
+   "codex:tests.test_s38_usage_recovery_live.UsageRecoveryLiveTests.test_owner_cancels_waiting_request_before_any_provider_launch"
+  ],
+  "source": "tests/requirements/s38.json#S38-4",
+  "statement": "Only CoCoLo or the owner resumes; the owner can cancel, and cancelled work is never resent."
+ },
+ "S38-5": {
+  "checks": [
+   "codex:tests.test_s38_usage_recovery.RecoveryRoutingTests.test_resend_uses_fresh_routing_and_only_the_routing_rows_candidate",
+   "codex:tests.test_s38_usage_recovery.RecoveryRoutingTests.test_reset_comes_only_from_usage_blocked_candidates",
+   "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner",
+   "codex:tests.test_s38_usage_recovery_live.UsageRecoveryLiveTests.test_refused_cli_request_is_resent_by_host_after_reset"
+  ],
+  "source": "tests/requirements/s38.json#S38-5",
+  "statement": "Usage is per provider. Fresh routing may switch providers only when the routing row permits; no provider names are embedded in recovery logic."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

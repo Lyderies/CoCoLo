@@ -67,6 +67,7 @@ a result a stopped one left on disk, and this service may stop when idle. `run.r
 
 from .installed_catalogue import provider_adapter
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 import contextlib
 from dataclasses import dataclass, field, replace
 import hashlib
@@ -75,6 +76,7 @@ import math
 import os
 from pathlib import Path
 import stat
+import secrets
 from threading import Lock, local
 import time
 import types
@@ -142,6 +144,113 @@ FAILED_VIEW_SECONDS = 30.0  # a failed run is kept this long for a dispatch that
 _RETRYING = object()
 
 
+class UsageRecovery:
+    """S38: one logical request's bounded recovery, independent of provider identity.
+
+    The host owns this object. ``resend`` must route again and make a new
+    authoritative open; it receives only the original task, never child output.
+    This object grants no execution authority and never reuses a launch claim.
+    """
+
+    STATES = frozenset({'registered', 'waiting_for_usage', 'usage_exhausted', 'resending',
+                        'running', 'failed', 'cancelled'})
+
+    def __init__(self, request_id, task, *, owner):
+        self.request_id, self.task, self.owner = request_id, deepcopy(task), owner
+        self.state, self.reset_at_ms = 'registered', None
+        self.resets, self.fresh_resends = 0, 0
+        self.mid_run, self.message = False, ''
+
+    @staticmethod
+    def _reset(value):
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError('invalid usage reset')
+        return value
+
+    def refused(self, *, reset_at_ms):
+        if self.state in {'cancelled', 'failed'}:
+            return
+        self.reset_at_ms = self._reset(reset_at_ms)
+        if self.resets >= 2:
+            self.state, self.message = 'failed', 'Usage is still unavailable after two resets; this run has stopped.'
+            return
+        self.state = 'usage_exhausted' if self.mid_run else 'waiting_for_usage'
+        self.message = ('Waiting for usage; reset time is unknown.' if reset_at_ms is None else
+                        f'Waiting for usage; reset at {reset_at_ms} milliseconds since the Unix epoch.')
+
+    def exhausted(self, *, reset_at_ms, discard, partial):
+        # Discard before recording or sending anything. Failure to discard must
+        # propagate, so no fresh run can start on uncertain partial work.
+        discard(partial)
+        if self.state in {'cancelled', 'failed'}:
+            return
+        self.mid_run = True
+        if self.fresh_resends:
+            self.state, self.message = 'failed', 'Usage ran out again after the fresh resend; this run has stopped.'
+            return
+        self.refused(reset_at_ms=reset_at_ms)
+
+    def _authorize(self, actor):
+        if actor not in {'cocolo', self.owner}:
+            raise PermissionError('only CoCoLo or the owner may resume usage recovery')
+
+    def cancel(self, *, actor):
+        if actor != self.owner:
+            raise PermissionError('only the owner may cancel usage recovery')
+        self.state, self.message = 'cancelled', 'This run was cancelled by its owner.'
+
+    def resume(self, *, now_ms, actor, resend, cleanup_confirmed=True):
+        if not self.begin_resend(now_ms=now_ms, actor=actor, cleanup_confirmed=cleanup_confirmed):
+            return None
+        return self.resent(resend(deepcopy(self.task)), now_ms=now_ms)
+
+    def begin_resend(self, *, now_ms, actor, cleanup_confirmed=True):
+        self._authorize(actor)
+        if (self.state not in {'waiting_for_usage', 'usage_exhausted'} or self.reset_at_ms is None
+                or now_ms < self.reset_at_ms or (self.mid_run and not cleanup_confirmed)):
+            return False
+        self.resets += 1
+        # An exception or ambiguous response must never cause an automatic
+        # duplicate send. It stays resending until the host reconciles it.
+        self.state = 'resending'
+        return True
+
+    def resent(self, reply, *, now_ms):
+        if self.state == 'cancelled':
+            return reply
+        if reply.get('ready') is True:
+            self.state, self.message = 'running', 'The request was resent fresh.'
+            if self.mid_run:
+                self.fresh_resends += 1
+        elif reply.get('reason_code') in {'provider_exhausted', 'no_provider_allowance', 'no_eligible_provider'}:
+            reset = reply.get('reset_at_ms')
+            # A stale reset is not another opportunity, even if polled again.
+            self.refused(reset_at_ms=reset if type(reset) is int and reset > now_ms else None)
+        else:
+            self.state, self.message = 'failed', 'The request could not be resent; this run has stopped.'
+        return reply
+
+    def snapshot(self):
+        return {'request_id': self.request_id, 'task': deepcopy(self.task), 'owner': self.owner,
+                'state': self.state, 'reset_at_ms': self.reset_at_ms, 'resets': self.resets,
+                'fresh_resends': self.fresh_resends, 'mid_run': self.mid_run, 'message': self.message}
+
+    @classmethod
+    def restore(cls, value):
+        fields = {'request_id', 'task', 'owner', 'state', 'reset_at_ms', 'resets', 'fresh_resends', 'mid_run', 'message'}
+        if (type(value) is not dict or value.keys() != fields or value['state'] not in cls.STATES
+                or type(value['resets']) is not int or not 0 <= value['resets'] <= 2
+                or type(value['fresh_resends']) is not int or not 0 <= value['fresh_resends'] <= 1
+                or type(value['mid_run']) is not bool or type(value['task']) is not dict
+                or any(type(value[n]) is not str for n in ('request_id', 'owner', 'message'))):
+            raise ValueError('invalid usage recovery')
+        restored = cls(value['request_id'], value['task'], owner=value['owner'])
+        cls._reset(value['reset_at_ms'])
+        for name in fields - {'request_id', 'task', 'owner'}:
+            setattr(restored, name, value[name])
+        return restored
+
+
 def _wall_ms():
     """Wall-clock milliseconds, the clock of a claim's `deadline_at_ms`."""
     return time.time_ns() // 1_000_000
@@ -197,7 +306,7 @@ SETTLE_TIMEOUT_SECONDS = 10
 RUNTIME_ROOT = Path(__file__).resolve().parents[3]
 REASON_CODES = frozenset({
     'run_invalid_request', 'run_not_found', 'run_conflict', 'run_full', 'run_failed', 'run_unavailable', 'run_abandoned',
-    'run_closed', 'run_settling',
+    'run_closed', 'run_settling', 'waiting_for_usage', 'usage_exhausted',
     # The client the account observed before launch is not the one prepared.
     'run_client_changed',
     # An account or collector call for the run failed without a reason of its own.
@@ -292,6 +401,7 @@ class _Run:
     own_settle_at: float | None = None
     own_reply: dict | None = None  # B4s r1: the account's answer, kept until the workspace is confirmed gone
     own_workspace: str | None = None
+    usage_cutoff: bool = False
 
 
 class _Call(local):
@@ -368,7 +478,8 @@ class _RateLimitRecorder:
 
 
 # run.check (S10): may a new run open, asked before the account admits it.
-_OPERATIONS = frozenset({'run.check', 'run.register', 'run.prepare', 'run.recorded', 'run.describe', 'run.abandon'})
+_OPERATIONS = frozenset({'run.check', 'run.register', 'run.prepare', 'run.recorded', 'run.describe', 'run.abandon',
+                         'run.wait', 'run.usage_cancel'})
 
 
 class RunDriver:
@@ -388,12 +499,16 @@ class RunDriver:
     # (rebound, never mutated, so the class default stays empty).
     _stuck_monitor = frozenset()
 
+    _usage = types.MappingProxyType({})
+
     def __init__(self, state, project_root, bundle_root, scope, runtime, *, clock=time.monotonic, history_endpoint=None):
         self._state, self._root, self._bundle = state, Path(project_root), Path(bundle_root)
         # This host's own project API, read from the helper thread for a verifier's worker result.
         self._history_endpoint = None if history_endpoint is None else Path(history_endpoint)
         self._scope, self._runtime, self._clock = scope, runtime, clock
         self._runs, self._closed, self._intake = {}, False, []
+        self._usage, self._wall_clock = {}, _wall_ms
+        self._usage_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='project-usage-recovery')
         # Preparations of runs that failed or were abandoned before launch, until their slot is free;
         # and, for one whose cleanup did not finish, (attempts, when it is tried again).
         self._giving_back, self._cleanup_retry = [], {}
@@ -426,6 +541,8 @@ class RunDriver:
             self._journal = LaunchJournal(Path(state.root) / 'projects' / scope.project_id / 'launches')
         except JournalError:
             raise HistoryError('history_service_unavailable') from None
+        self._usage_path = self._journal.directory.parent / 'usage-recovery.json'
+        self._load_usage()
         # HM-2a: every preparation folder names this instance (whose lock it holds while it runs) as its owner.
         # Without the marker a leftover folder is only reported, never removed, so a refusal here costs nothing.
         with contextlib.suppress(PreparationError):
@@ -567,6 +684,29 @@ class RunDriver:
 
     def _answer(self, connection, enrolled, request, context):
         key = (request['run_handle'], request['attempt'])
+        if request['operation'] == 'run.wait':
+            try:
+                self._queue_usage(request, context, enrolled.host_client)
+                self._reply(connection, self._usage_view(request['run_handle']))
+            except HistoryError as error:
+                self._reply(connection, {'state': 'refused', 'reason_code': error.reason_code})
+            return
+        if request['run_handle'] in self._usage and request['operation'] in {
+                'run.describe', 'run.abandon', 'run.usage_cancel'}:
+            entry = self._usage[request['run_handle']]
+            if entry['recovery'].owner != enrolled.host_client:
+                self._reply(connection, {'state': 'refused', 'reason_code': 'history_not_authorized'})
+                return
+            if request['operation'] != 'run.describe':
+                entry['recovery'].cancel(actor=enrolled.host_client)
+                self._persist_usage()
+                if entry.get('active'):
+                    from .client_runtime import run_control_client
+                    handle, attempt = entry['active']
+                    self._executor.submit(run_control_client, self._state.root, self._root, 'project.cancel',
+                        entry['originals']['orchestration_handle'], handle, attempt, host_client=enrolled.host_client)
+            self._reply(connection, self._usage_view(request['run_handle']))
+            return
         if request['operation'] == 'run.check':
             # S10 review r1: asked by the opening CLI before the account admits anything (no binding, provenance,
             # receipt or run state yet). Its run handle names the orchestration; the account gives the run's later.
@@ -738,6 +878,10 @@ class RunDriver:
             raise HistoryError('history_not_authorized')  # Only the host class that opened it.
         if run.inputs_digest != inputs_digest:
             raise HistoryError('history_conflict')
+        if self._usage_cancelled(key):
+            run.withdraw_reason = 'cancelled_before_claim'
+            self._fail(run, 'run_abandoned')
+            return
         if run.state != 'registered':
             return  # Already under way: report its state, never start it twice.
         if value.keys() != _PREPARE_FIELDS or value['purpose'] != 'prepare':
@@ -1176,6 +1320,8 @@ class RunDriver:
         connection has closed; the driver keeps honouring exactly that request
         while it holds the run, and never another request on that token.
         """
+        if self._usage_cancelled((request.run_handle, request.attempt)):
+            return None
         run = self._runs.get((request.run_handle, request.attempt))
         if run is None or run.context is None or run.state not in _AFTER - {'released'}:
             return None
@@ -1223,9 +1369,247 @@ class RunDriver:
         return run.host_client == host_client and run.prospective.orchestration_handle == target.orchestration_handle
 
     # Owner-thread state machine.
+    def _usage_cancelled(self, key):
+        return any(entry.get('active') == key and entry['recovery'].state == 'cancelled'
+                   for entry in self._usage.values())
+
+    def _load_usage(self):
+        self._usage = {}
+        try:
+            descriptor = os.open(self._usage_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return
+        try:
+            info = os.fstat(descriptor)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+                    or info.st_mode & 0o077 or info.st_size > 5 * 1_048_576):
+                raise HistoryError('history_service_unavailable')
+            with os.fdopen(descriptor, 'rb') as stream:
+                descriptor = -1
+                value = parse_bounded_json(stream.read(5 * 1_048_576 + 1), max_bytes=5 * 1_048_576)
+            if (value.keys() != {'version', 'project_id', 'requests'} or value['version'] != 1
+                    or value['project_id'] != self._scope.project_id or type(value['requests']) is not dict
+                    or len(value['requests']) > MAX_RUNS):
+                raise ValueError()
+            restored = {}
+            for handle, entry in value['requests'].items():
+                recovery = UsageRecovery.restore(entry['recovery'])
+                if recovery.request_id != handle or type(entry['originals']) is not dict:
+                    raise ValueError()
+                restored[handle] = {**entry, 'recovery': recovery, 'future': None}
+            self._usage = restored
+        except (ValueError, TypeError, KeyError):
+            raise HistoryError('history_service_unavailable') from None
+        finally:
+            if descriptor != -1:
+                os.close(descriptor)
+
+    def _persist_usage(self):
+        # The project host is the sole writer, as for its launch journal. No
+        # partial result body is part of this record. An uncertain in-flight
+        # resend remains resending after restart and is never sent twice.
+        if not hasattr(self, '_usage_path'):
+            return  # In-memory driver fixtures have no persistence owner.
+        value = {'version': 1, 'project_id': self._scope.project_id, 'requests': {
+            handle: {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals'],
+                     **({'reply': entry['reply']} if 'reply' in entry else {})}
+            for handle, entry in self._usage.items()}}
+        body = canonical_json(value)
+        if len(body) > 5 * 1_048_576:
+            raise HistoryError('history_service_unavailable')
+        temporary = self._usage_path.with_name('.usage-' + secrets.token_hex(16) + '.tmp')
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(descriptor, 'wb') as stream:
+                stream.write(body)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self._usage_path)
+            parent = os.open(self._usage_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                temporary.unlink()
+
+    def _queue_usage(self, request, value, host_client):
+        fields = {'purpose', 'orchestration_handle', 'assignment', 'task', 'route', 'parent_grant', 'reset_at_ms'}
+        if type(value) is not dict or value.keys() != fields or value['purpose'] != 'usage_wait':
+            raise HistoryError('history_invalid_input')
+        if open_inputs_digest(value['assignment'], value['task'], value['route'], value['parent_grant']) != request['inputs_digest']:
+            raise HistoryError('history_conflict')
+        OpenScopeContext(self._scope, value['orchestration_handle'], value['assignment'], value['task'],
+                         value['route'], value['parent_grant'], None).snapshot()
+        known = self._usage.get(request['run_handle'])
+        if known is not None:
+            if known['recovery'].owner != host_client or known['originals'] != value:
+                raise HistoryError('history_not_authorized')
+            return
+        if len(self._usage) >= MAX_RUNS:
+            raise HistoryError('history_service_unavailable')
+        recovery = UsageRecovery(request['run_handle'], value['task'], owner=host_client)
+        try:
+            recovery.refused(reset_at_ms=value['reset_at_ms'])
+        except ValueError:
+            raise HistoryError('history_invalid_input') from None
+        self._usage[request['run_handle']] = {'recovery': recovery, 'originals': deepcopy(value), 'future': None}
+        self._persist_usage()
+
+    def _usage_view(self, handle):
+        entry = self._usage[handle]
+        recovery = entry['recovery']
+        reply = entry.get('reply', {}).get('open', {})
+        return {'state': recovery.state, 'reason_code': ('waiting_for_usage' if recovery.state == 'waiting_for_usage'
+                else 'usage_exhausted' if recovery.state == 'usage_exhausted' else None),
+                'run_handle': handle, 'reset_at_ms': recovery.reset_at_ms, 'message': recovery.message,
+                'resets': recovery.resets, 'orchestration_handle': entry['originals']['orchestration_handle'],
+                'replacement_run_handle': reply.get('run_handle')}
+
+    def _queue_usage_cutoff(self, run):
+        # Called only after release and preparation retirement. A resend is
+        # collected by its existing future, preserving the one-resend budget.
+        if run.key[0] in self._usage or any(entry.get('active') == run.key for entry in self._usage.values()):
+            return
+        if len(self._usage) >= MAX_RUNS:
+            return
+        prospective = run.prospective
+        recovery = UsageRecovery(run.key[0], prospective.task, owner=run.host_client)
+        recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
+        self._usage[run.key[0]] = {'recovery': recovery, 'future': None, 'originals': {
+            'orchestration_handle': prospective.orchestration_handle, 'task': deepcopy(prospective.task),
+            'assignment': deepcopy(prospective.assignment), 'parent_grant': deepcopy(prospective.parent_grant),
+            'route': deepcopy(prospective.route)}}
+        self._persist_usage()
+
+    def _usage_reset(self, entry):
+        from .client_runtime import provider_state_snapshot_client
+        current = provider_state_snapshot_client(self._state.root, self._root, host_client=entry['recovery'].owner)
+        if current is None:
+            return None
+        provider = entry['originals']['route'].get('provider')
+        facts = current.providers.get(provider, {})
+        return (self._wall_clock() if facts.get('known') and facts.get('state') in {'ample', 'constrained'}
+                else facts.get('next_reset_ms'))
+
+    def _step_usage(self):
+        """S38: only the owner thread advances recovery or collects a send.
+
+        A send whose reply is lost remains resending; it is never guessed safe
+        to send twice. Each future executes normal routing/open/dispatch.
+        """
+        for entry in self._usage.values():
+            recovery, future = entry['recovery'], entry['future']
+            if future is not None:
+                if not future.done():
+                    continue
+                try:
+                    reply = future.result()
+                except Exception:
+                    entry['future'] = None
+                    entry.pop('reading_reset', None)
+                    recovery.message = 'The resend could not be confirmed; check the run before trying again.'
+                    self._persist_usage()
+                    continue
+                if (type(reply) is dict and reply.get('open', {}).get('terminal_state') == 'usage_exhausted'
+                        and entry.get('active') in self._runs):
+                    # Keep the reservation resending until the original driver's
+                    # account release and preparation retirement are confirmed.
+                    # A restart in this interval must never authorize a resend.
+                    continue
+                entry['future'] = None
+                if entry.pop('reading_reset', False):
+                    if recovery.state not in {'cancelled', 'failed'}:
+                        recovery.refused(reset_at_ms=reply)
+                        self._persist_usage()
+                    continue
+                recovery.resent(reply, now_ms=self._wall_clock())
+                entry['reply'] = reply
+                if (recovery.state != 'cancelled' and reply.get('ready') and
+                        reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
+                    recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
+                self._persist_usage()
+            elif (recovery.state in {'waiting_for_usage', 'usage_exhausted'} and recovery.reset_at_ms is None
+                  and self._wall_clock() >= entry.get('read_reset_at', 0)):
+                entry['reading_reset'] = True
+                entry['read_reset_at'] = self._wall_clock() + 60_000
+                entry['future'] = self._usage_executor.submit(self._usage_reset, entry)
+            elif recovery.begin_resend(now_ms=self._wall_clock(), actor='cocolo',
+                    cleanup_confirmed=entry.get('active') not in self._runs if hasattr(self, '_runs') else True):
+                self._persist_usage()  # Commit the resend reservation before any I/O.
+                entry['future'] = self._usage_executor.submit(self._send_usage, entry)
+
+    def _send_usage(self, entry):
+        """Helper thread: route, open and dispatch fresh originals, never partial output."""
+        from . import client_runtime, routing
+        from .installed_catalogue import host_provider
+        from .learning_adapters import load_client_capabilities
+        from .learning_engine import installed_execution_configuration
+        from .providers import AdmissionDenied
+        from .dispatch_api import DispatchError
+        from .contracts import validate_assignment
+        original, recovery = entry['originals'], entry['recovery']
+        host = recovery.owner
+        policy = routing.load_effective_policy(self._root, RUNTIME_ROOT / '.codex/orchestration/config/routing-policy.json',
+                                               RUNTIME_ROOT / '.codex/orchestration/config/discovery-policy.json')
+        trusted = client_runtime.routing_evidence_client(self._state.root, self._root, recovery.task, host_client=host)
+        if trusted is None and recovery.task.get('routing_evidence_refs'):
+            return {'ready': False, 'reason_code': 'history_not_authorized'}
+
+        def snapshot():
+            return client_runtime.provider_state_snapshot_client(self._state.root, self._root, host_client=host)
+
+        def resolve(current):
+            # A failed account read never wakes a waiting request into model work.
+            if current is None:
+                raise HistoryError('history_service_unavailable')
+            return routing.route_task(recovery.task, policy, project_id=current.project_id,
+                provider_snapshot=current, primary_provider=host_provider(host),
+                trusted_routing_evidence_refs=frozenset(trusted or ()))
+
+        def open_route(route):
+            if recovery.state == 'cancelled':
+                raise HistoryError('history_not_authorized')
+            assignment = {**original['assignment'], 'assignment_id':
+                          original['assignment']['assignment_id'][:96] + '-usage-' + content_digest(
+                              {'request': recovery.request_id, 'reset': recovery.resets})[:16]}
+            for name in ('model', 'effort', 'role', 'verification_required'):
+                assignment[name] = route[name]
+            clients = load_client_capabilities(RUNTIME_ROOT / '.codex/orchestration/config/learning-clients.json')
+            route['execution_configuration'] = installed_execution_configuration(
+                self._bundle, route, client_capability=clients['bridge-v1'])
+            route['learning_candidate_digests'] = []
+            route['ready'] = True
+            validate_assignment(assignment, task=recovery.task, route=route, parent_grant=original['parent_grant'])
+            opened = client_runtime.open_codex_client(self._state.root, self._root, original['orchestration_handle'],
+                recovery.task, route, assignment, original['parent_grant'], host_client=host)
+            if opened['state'] == 'denied':
+                raise AdmissionDenied(opened['reason_code'])
+            entry['active'] = (opened['run_handle'], assignment['attempt'])
+            if recovery.state == 'cancelled':
+                client_runtime.abandon_bridged_run(self._state.root, self._root, opened['run_handle'],
+                                                  'cancelled_before_claim', host_client=host)
+                return opened
+            try:
+                dispatched = client_runtime.dispatch_codex_client(self._state.root, self._root, opened['run_handle'],
+                    recovery.task, route, assignment, original['parent_grant'], host_client=host)
+            except DispatchError as error:
+                if error.reason_code != 'provider_exhausted':
+                    raise
+                # The driver's authoritative before-launch claim refusal is
+                # known not to have launched, so it can use normal rerouting.
+                raise AdmissionDenied('provider_exhausted') from None
+            return {**opened, 'route': route, 'assignment': assignment,
+                    'terminal_state': dispatched['bridge_report'].get('terminal_state')}
+
+        return routing.resend_usage_task(recovery.task, policy, project_id=self._scope.project_id,
+            primary_provider=host_provider(host), snapshot=snapshot, resolve_route=resolve, open_route=open_route)
+
     def step(self):
         if self._closed:
             return
+        self._step_usage()
         if self._memory is not None:
             self._release_registers()
             if self._memory_start.state == 'failed':
@@ -1475,6 +1859,10 @@ class RunDriver:
 
     def _advance(self, run):
         lane, prep = self._runtime.persistence, self._preparation
+        if (run.state not in _AFTER | _CLOSING | {'failed'} and self._usage_cancelled(run.key)):
+            run.withdraw_reason = 'cancelled_before_claim'
+            self._fail(run, 'run_abandoned')
+            return
         if run.state == 'failed':
             if self._memory is not None and run.hand_over_due:
                 self._memory.hand_over(run)
@@ -1738,6 +2126,11 @@ class RunDriver:
                 return
             delivery = lane.delivery(run.persistence)
             run.terminal_evidence = lane.terminal_evidence(run.persistence)
+            try:
+                terminal = parse_bounded_json(run.terminal_evidence)['evidence']['delivery']['dispatch_result']
+                run.usage_cutoff = terminal.get('terminal_state') == 'usage_exhausted'
+            except (ValueError, KeyError, TypeError):
+                run.usage_cutoff = False  # The account remains responsible for rejecting invalid evidence.
             run.submission = TerminalSubmissionInput(run.registration, run.registered['grant']['registration_digest'],
                 delivery.record_id, delivery.record_content_digest, delivery.result_digest)
             self._account_call(run, 'project', 'submit_terminal', run.submission, request_id='terminal-' + self._id(run),
@@ -1827,6 +2220,8 @@ class RunDriver:
                     self._retired.pop(next(iter(self._retired)))
                 self._forgetting[run.binding] = (0, self._clock())
                 run.state = 'released'
+                if run.usage_cutoff:
+                    self._queue_usage_cutoff(run)
 
     def _forget_retired(self):
         """Free the monitor slots of retired runs.
@@ -2624,6 +3019,7 @@ class RunDriver:
         Without `settle` (O10 D13: its result writer faulted) it settles nothing and
         only frees its journal lock, so the next host settles its runs.
         """
+        self._usage_executor.shutdown(wait=True)
         self._sweeper.shutdown(wait=True)
         self._executor.shutdown(wait=True)
         if self._removal_pool is not None:
@@ -2673,7 +3069,9 @@ class RunDriver:
         return hashlib.sha256(canonical_json([run.key[0], run.key[1], run.inputs_digest])).hexdigest()[:32]
 
     def busy(self):
-        return any(run.state not in {'registered', 'failed', 'released'} | _HELD for run in self._runs.values())
+        return (any(entry['recovery'].state in {'waiting_for_usage', 'usage_exhausted', 'resending'}
+                    for entry in self._usage.values()) or
+                any(run.state not in {'registered', 'failed', 'released'} | _HELD for run in self._runs.values()))
 
     def _cleanup_unconfirmed(self, run):
         """O0c M1: whether the run's execution can never be confirmed clean here: its worker returned
@@ -2731,6 +3129,7 @@ class RunDriver:
         if self._closed:
             return
         self._closed = True
+        self._usage_executor.shutdown(wait=False, cancel_futures=True)
         install_enrollment(None, owner=self._owner_name)
         for connection, *_ in self._intake + self._register_waiting:
             connection.close()

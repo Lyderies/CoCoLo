@@ -1980,6 +1980,19 @@ def open_routed_task(task, policy, *, project_id, snapshot, open_route, primary_
         return {"ready": True, "route": route, "open": opened}
 
 
+def resend_usage_task(task, policy, **options):
+    """S38: a resend uses exactly the normal route and authoritative open path.
+
+    No provider fallback list is constructed here: the current routing row,
+    project configuration and current provider snapshot choose the candidate.
+    """
+    from .admission_metadata import usage_reset_at
+    reply = open_routed_task(task, policy, **options)
+    if not reply['ready']:
+        reply['reset_at_ms'] = usage_reset_at(reply['route'])
+    return reply
+
+
 def route_registered(request, *, registry, catalogue):
     """Select only explicit catalogue entries; fallbacks require a named selector."""
     from .provider_registry import ConfigurationError, thaw, write_gate_ready

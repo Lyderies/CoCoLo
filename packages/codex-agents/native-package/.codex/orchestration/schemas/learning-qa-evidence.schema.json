@@ -27,7 +27,7 @@
     "required_criteria_passed": {"type": "integer", "minimum": 0, "maximum": 10000},
     "verifier_disagreement": {"type": "boolean"},
     "accepted": {"type": "boolean"},
-    "execution_state": {"enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid"]},
+    "execution_state": {"enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid", "usage_exhausted"]},
     "semantic_verdict": {"enum": ["pass", "ready", "ready-with-corrections", "not-ready", "blocked", "reject", "not-applicable"]},
     "observed_at_ms": {"type": "integer", "minimum": 0}
   },
