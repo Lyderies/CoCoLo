@@ -1,0 +1,16 @@
+{
+ "requirements": [
+  {
+   "id": "S36E-1",
+   "statement": "The runner applies the orchestrator's open goal proposals through the engine only, once each, bounded per pass, leaving damaged or linked records alone; goal changes become one owner question that never blocks a step or pauses the goal."
+  },
+  {
+   "id": "S36E-2",
+   "statement": "Goal launch records survive a crash: results taken before a failed launch are committed, a child launched but never recorded is reattached (or its waiting result recorded) and never started twice, and a refusal backoff lives in the records."
+  },
+  {
+   "id": "S36E-3",
+   "statement": "The goal message to the session is one digest within 1.5k tokens that names each new result once, and the idle sweep runs at most every five minutes and only while there is work."
+  }
+ ]
+}

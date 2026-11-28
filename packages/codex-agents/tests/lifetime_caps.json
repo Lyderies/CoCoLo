@@ -1495,7 +1495,7 @@
   },
   "learning_store.py::__init__": {
    "checks": 1,
-   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16\u219217 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
+   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16→17 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
    "test": "test_schema16_registration_gate_waits_for_writer_then_upgrades_without_record_consent",
    "kind": "validation"
   },
@@ -2288,7 +2288,7 @@
   },
   "project_history.py::replay_candidates": {
    "checks": 1,
-   "ends": "D4 (RS-D draft 3 \u00a76): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
+   "ends": "D4 (RS-D draft 3 §6): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
    "test": "test_the_replay_pass_completes_at_most_four_publications_and_the_next_pass_the_rest",
    "kind": "count"
   },
@@ -2581,7 +2581,7 @@
   },
   "project_result_contexts.py::_sweep_candidates": {
    "checks": 1,
-   "ends": "D3 (RS-D draft 4 \u00a71): a per-pass batch bound over the live partial index (rows not `ended` or `expired`); a selected context ends `ended` when its files are gone, so only unfinished custody is ever scanned and tombstones cost nothing",
+   "ends": "D3 (RS-D draft 4 §1): a per-pass batch bound over the live partial index (rows not `ended` or `expired`); a selected context ends `ended` when its files are gone, so only unfinished custody is ever scanned and tombstones cost nothing",
    "test": "test_U8_the_context_sweep_is_bounded_and_fair_across_passes",
    "kind": "count"
   },
@@ -2599,7 +2599,7 @@
   },
   "project_result_contexts.py::repairs": {
    "checks": 1,
-   "ends": "D3 (RS-D draft 3 \u00a74): three report bounds per page, over contexts in `repair_required`, over reservations in `retiring` that have no context row, and over contexts in `retiring`, in that order with a cursor for the next page; each ends `ended` or `expired` once the retry succeeds or an operator removes the directory under its fixed name",
+   "ends": "D3 (RS-D draft 3 §4): three report bounds per page, over contexts in `repair_required`, over reservations in `retiring` that have no context row, and over contexts in `retiring`, in that order with a cursor for the next page; each ends `ended` or `expired` once the retry succeeds or an operator removes the directory under its fixed name",
    "test": "test_R2_a_truncated_report_says_so_and_its_continuation_reaches_every_remaining_entry",
    "kind": "count"
   },
@@ -3717,6 +3717,30 @@
    "kind": "count",
    "test": "test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence",
    "ends": "Each recurring analysis retries at 60/120/240 seconds, at most three retries; failed or completed attempts release other steps. A resolved recurring step retires the retry timer."
+  },
+  "orch_goal_engine.py::propose": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Refused proposals are counted in memory per orchestrator session; the tenth pauses the goal with one alert and the count restarts, and a new session starts from zero. Nothing persists.",
+   "test": "test_a_new_session_counts_refused_proposals_from_zero"
+  },
+  "orch_goal_engine.py::_propose_change": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most ten owner questions wait at once, the existing question cap; an answer moves its question into decisions, and a proposal past the cap is refused plainly without pausing the goal.",
+   "test": "test_open_questions_waiting_never_pause_the_goal"
+  },
+  "orch_goal_engine.py::_refused_launch": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A coded launch refusal is tried three times with a doubling wait, then the unit is failed with its class; a code-less refusal fails it at once. Failed units compact like any finished unit and the wait lives on the unit row.",
+   "test": "test_a_refusal_backoff_survives_a_restart_and_a_silent_refusal_is_not_retried"
+  },
+  "runner.py::_goal_proposals": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most 25 open proposals are decided per runner pass and each decided row closes; the core already caps open rows at 100 and rolls closed ones, so the rest wait for the next pass.",
+   "test": "test_each_pass_decides_a_bounded_number_and_leaves_the_rest_open"
   }
  }
 }

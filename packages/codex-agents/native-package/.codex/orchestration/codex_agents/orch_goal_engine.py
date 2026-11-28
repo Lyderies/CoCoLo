@@ -7,12 +7,16 @@ provides event delivery and proposal/command draining; ledger delivery is G5.
 import copy
 
 from .installed_catalogue import installed_context
-from .orch_goal import GoalRefused, WINDOW_SECONDS
+from .orch_goal import GoalRefused, QUESTIONS_MAX, WINDOW_SECONDS
 from .routing import escalate_goal_route
 
 ACTIVE = ('running', 'opening')
 ANALYSIS_RETRY_SECONDS = 60
 ANALYSIS_RETRIES_MAX = 3
+REFUSAL_TRIES_MAX = 3            # launch attempts for one unit that a coded refusal keeps back
+REFUSAL_RETRY_SECONDS = 3600     # wait after the first coded refusal; doubles with each further one
+SWEEP_SECONDS = 300              # the idle sweep: results, due blocks and lost units are looked at, no session turn
+REFUSED_PROPOSALS_PAUSE = 10     # refused proposals in one orchestrator session pause the goal
 
 
 class GoalEngine:
@@ -24,6 +28,10 @@ class GoalEngine:
         self.events = events if events is not None else []
         self.alerts = alerts if alerts is not None else []
         self._judgement = False
+        self._news = []                  # one line per result collected since the session was last sent a message
+        self._refused = 0                # refused proposals in this orchestrator session (runner resets at a session start)
+        self._next_sweep = 0.0
+        self.boundary = None             # the runner's hook: an iteration ended, which is a phase boundary (GL-13)
 
     def _event(self, kind, **data):
         self.events.append({'kind': kind, **data})
@@ -64,28 +72,94 @@ class GoalEngine:
         return bool(reviews and reviews[-1].get('verdict') == 'ready')
 
     def propose(self, proposal):
-        """Apply an in-step unit only. G3 owns owner-change proposal handling."""
+        """Unit proposals inside an approved step apply; step, check and goal changes become an owner question.
+
+        Ten refused proposals in one orchestrator session pause the goal and alert once (GL-17)."""
         try:
-            if self._named_route(proposal):
-                raise GoalRefused('model_named')
-            if proposal.get('kind') != 'unit':
-                raise GoalRefused('proposal_requires_runner')
-            kind = proposal.get('task_kind')
-            if kind not in self.routing.kinds():
-                raise GoalRefused('unknown_task_kind')
-            with self.store.transaction() as data:
-                if self._goal(data)['state'] != 'running':
-                    raise GoalRefused('goal_not_running')
-                step = self.store._step(data, proposal.get('step'))
-                if proposal.get('merge') and not self._cross_review(data, step['id'], proposal.get('commit')):
-                    raise GoalRefused('no_cross_review')
-                extras = {k: copy.deepcopy(proposal[k]) for k in
-                          ('native', 'commit', 'merge', 'requirements', 'test_first_plan', 'branch', 'heavy') if k in proposal}
-                row = self._unit(data, step['id'], kind, proposal.get('text', ''), **extras)
-                uid = row['id']
-            return {'state': 'applied', 'id': uid}
+            out = self._propose(proposal)
         except GoalRefused as exc:
-            return {'state': 'refused', 'reason': exc.code}
+            out = {'state': 'refused', 'reason': exc.code}
+        if out['state'] == 'refused':
+            self._refused += 1
+            if self._refused >= REFUSED_PROPOSALS_PAUSE:
+                self._refused = 0
+                self._pause_for_refusals()
+        return out
+
+    def _pause_for_refusals(self):
+        with self.store.transaction() as data:
+            goal = data['goal']
+            if not goal or goal['state'] != 'running':
+                return
+            self.store._pause(data, 'ten_refused_proposals')
+            self._alert(data, 'Goal paused: ten proposals from the orchestrator were refused.')
+        self._deliver()
+
+    def session_started(self):
+        """A new orchestrator session starts counting refused proposals from zero."""
+        self._refused = 0
+
+    def _propose(self, proposal):
+        if not isinstance(proposal, dict):
+            raise GoalRefused('invalid_proposal')
+        if self._named_route(proposal):
+            raise GoalRefused('model_named')
+        kind = proposal.get('kind')
+        if kind == 'unit':
+            return self._propose_unit(proposal)
+        if kind in ('check', 'step'):
+            return self._propose_change(kind, proposal)
+        if kind == 'question':
+            qid = self.ask(str(proposal.get('question_kind', '')), proposal.get('text', ''), proposal.get('step'),
+                           proposal.get('options'), str(proposal.get('why', '')))
+            return {'state': 'applied', 'id': qid}
+        if kind == 'failure':
+            code = proposal.get('failure_class')
+            if not isinstance(code, str) or not code:
+                raise GoalRefused('invalid_proposal')
+            self.report_failure(code, proposal.get('step'))
+            return {'state': 'applied'}
+        raise GoalRefused('unknown_proposal_kind')
+
+    def _propose_unit(self, proposal):
+        kind = proposal.get('task_kind')
+        if kind not in self.routing.kinds():
+            raise GoalRefused('unknown_task_kind')
+        with self.store.transaction() as data:
+            if self._goal(data)['state'] != 'running':
+                raise GoalRefused('goal_not_running')
+            step = self.store._step(data, proposal.get('step'))
+            if proposal.get('merge') and not self._cross_review(data, step['id'], proposal.get('commit')):
+                raise GoalRefused('no_cross_review')
+            extras = {k: copy.deepcopy(proposal[k]) for k in
+                      ('native', 'commit', 'merge', 'requirements', 'test_first_plan', 'branch', 'heavy') if k in proposal}
+            row = self._unit(data, step['id'], kind, proposal.get('text', ''), **extras)
+            uid = row['id']
+        return {'state': 'applied', 'id': uid}
+
+    def _propose_change(self, kind, proposal):
+        """A change to the approved goal is never applied here: it becomes one owner question, quoted and bounded."""
+        what = proposal.get('text') if kind == 'check' else proposal.get('title', proposal.get('text'))
+        if not isinstance(what, str) or not what.strip():
+            raise GoalRefused('invalid_proposal')
+        step = proposal.get('step')
+        text = ('Proposed new check for %s: %s' if kind == 'check' else 'Proposed new step%s: %s') % (
+            step if kind == 'check' else '', what.strip()[:300])
+        with self.store.transaction() as data:
+            self._goal(data)
+            if kind == 'check':
+                self.store._step(data, step)
+            questions = data['questions'] + [d['question'] for d in data['decisions']]
+            if any(q['kind'] == 'goal_change' and q['text'] == text for q in questions):
+                raise GoalRefused('already_asked')
+            if sum(q.get('state', 'open') == 'open' for q in data['questions']) >= QUESTIONS_MAX:
+                raise GoalRefused('too_many_open_questions_waiting')
+            qid = self.store._id(data, 'Q')
+            data['questions'].append({'id': qid, 'kind': 'goal_change', 'text': text[:500], 'step': step if kind == 'check' else None,
+                                      'options': ['approve', 'decline'],
+                                      'why': 'The orchestrator proposed a change to the approved goal.',
+                                      'state': 'open', 'ts': self.clock()})
+        return {'state': 'owner_question', 'id': qid}
 
     def ask(self, kind, text, step, options=None, why=''):
         text = str(text)[:500]
@@ -216,13 +290,17 @@ class GoalEngine:
     def _collect(self, data, results):
         for result in results:
             unit = next((u for u in data['units'] if u.get('id') == result['unit_id']), None)
-            if not unit or unit.get('state') not in ACTIVE:
+            # A unit still queued with a result was launched; the crash came before its launch was recorded (GL-23).
+            if not unit or unit.get('state') not in (*ACTIVE, 'queued'):
                 continue
             expected_commit = unit.get('commit')
             unit.update(state='done' if result['ok'] else 'failed', result=copy.deepcopy(result),
-                        commit=result.get('commit'), author_provider=result.get('provider') or unit['route']['provider'],
+                        commit=result.get('commit'),
+                        author_provider=result.get('provider') or (unit.get('route') or {}).get('provider'),
                         failure_class=result.get('failure_class'))
             self._judgement = True
+            self._news.append(('%s %s %s%s' % (unit['id'], unit['state'], unit['task_kind'],
+                                               (' commit ' + result['commit']) if result.get('commit') else ''))[:150])
             if result.get('failure_class'):
                 self.store._record_failure(data, result['failure_class'], unit['step'])
             if unit['task_kind'] == 'recurring_bug' and not result['ok']:
@@ -360,6 +438,59 @@ class GoalEngine:
             return None
         return {k: v for k, v in row.items() if k not in ('fallback', 'models')}
 
+    def _refused_launch(self, data, unit, code):
+        """GL-22: a coded refusal waits and retries (3 tries, backoff doubling from one hour), then is a failure class
+        counted once per refusal; a refusal with no code is the class `silent_refusal` at once."""
+        self.store._log(data, 'launch refused: ' + str(code), unit['step'])
+        if not isinstance(code, str) or not code.strip():
+            tries, code = 1, 'silent_refusal'
+        else:
+            code = code.strip()[:80]
+            tries = unit['refusals'] = unit.get('refusals', 0) + 1
+            unit['retry_at'] = self.clock() + REFUSAL_RETRY_SECONDS * 2 ** (tries - 1)
+            if tries < REFUSAL_TRIES_MAX:
+                return
+        unit.update(state='failed', failure_class=code)
+        for _ in range(tries):
+            self.store._record_failure(data, code, unit['step'])
+        self._judgement = True
+
+    def _alive_ids(self):
+        return set(self.launcher.running())
+
+    def _recover(self, data, results):
+        """GL-23: collect results, reattach a child that was launched but never recorded (a crash between the launch
+        and the commit), and re-queue a native unit lost with its session once; a second loss is `unit_lost`."""
+        self._collect(data, results)
+        alive = self._alive_ids()
+        opening = set(self.launcher.opening())
+        for unit in data['units']:
+            if unit.get('state') == 'queued' and unit['id'] in alive:
+                unit['state'] = 'opening' if unit['id'] in opening else 'running'
+                self.store._step(data, unit['step'])['state'] = 'RUNNING'
+                self.store._log(data, 'reattached ' + unit['id'], unit['step'])
+        lost = [u for u in data['units'] if u.get('state') in ACTIVE and u.get('native') and u['id'] not in alive]
+        if lost:
+            self._collect(data, self.launcher.poll())      # a result that arrived since is not a loss
+        for unit in lost:
+            if unit.get('state') not in ACTIVE:
+                continue
+            unit['lost'] = unit.get('lost', 0) + 1
+            if unit['lost'] == 1:
+                unit.update(state='queued', orchestration_id=None)
+                self.store._log(data, 'unit lost; queued once more: ' + unit['id'], unit['step'])
+            else:
+                unit.update(state='failed', failure_class='unit_lost')
+                self.store._record_failure(data, 'unit_lost', unit['step'])
+                self.store._log(data, 'unit lost again: ' + unit['id'], unit['step'])
+            self._judgement = True
+
+    def _needs_recovery(self, snapshot, results):
+        alive = self._alive_ids()
+        return bool(results) or any(
+            (u.get('state') == 'queued' and u['id'] in alive)
+            or (u.get('state') in ACTIVE and u.get('native') and u['id'] not in alive) for u in snapshot['units'])
+
     def _launch(self, data, result):
         usage = self.windows.read()
         if usage and all(value is not None and value < 80 for value in usage.values()):  # every known provider under the reserve; no provider names in code
@@ -399,12 +530,13 @@ class GoalEngine:
                     continue
                 if unit.get('heavy') and any(u['task_kind'] == 'review' for u in active()):
                     continue
+                if self.clock() < max((u.get('retry_at', 0) for u in data['units']), default=0):
+                    continue            # a coded refusal is waiting out its backoff: nothing is launched meanwhile
                 unit['route'] = route
                 unit['extra'] = {'route': copy.deepcopy(route)}
                 opened = self.launcher.launch(copy.deepcopy(unit))
                 if not opened.get('ok'):
-                    # Retry/backoff is the G3 refusal lane; leave queued here.
-                    self.store._log(data, 'launch refused: ' + str(opened.get('code')), step['id'])
+                    self._refused_launch(data, unit, opened.get('code'))
                     break
                 unit.update(state='opening' if unit['id'] in self.launcher.opening() else 'running',
                             orchestration_id=opened.get('orchestration_id'))
@@ -425,9 +557,12 @@ class GoalEngine:
         if not snapshot['goal'] or snapshot['goal']['state'] == 'draft':
             return result
         results = self.launcher.poll()
+        if self._needs_recovery(snapshot, results):
+            # Committed on its own: a crash while launching must not lose results already taken from the launcher.
+            with self.store.transaction() as data:
+                self._recover(data, results)
         with self.store.transaction() as data:
             goal = data['goal']
-            self._collect(data, results)
             if goal['state'] == 'running':
                 self._blocks(data)
                 self._recurring(data)
@@ -440,9 +575,42 @@ class GoalEngine:
                 self.store._log(data, 'iteration %d' % result['n'])
         self._deliver()
         self._finish_stop()
-        # G3 sends judgement digests on its event path; G2 returns readiness.
+        # Event-driven: the session hears from the engine only when there is something to judge (GL-14).
         result['messaged'] = self._judgement and data['goal']['state'] == 'running'
         self._judgement = False
         self.export()
         self._event('goal.iteration', n=result['n'], slots_used=result['slots_used'], picked=result['picked'])
+        if result['messaged']:
+            self.session.send(self.message(result))
+        if self.boundary is not None:
+            self.boundary(result, trigger)
         return result
+
+    def message(self, result=None):
+        """The one message the session gets: the goal digest, then what is new, within 1.5k tokens."""
+        news, self._news = self._news[-10:], []
+        text = self.digest()
+        tail = ''.join('\n' + line for line in (['New results:'] + news if news else []))
+        if result and result.get('launched'):
+            tail += '\nStarted: ' + ', '.join(result['launched'])
+        return (text + tail).encode()[:1500].decode('utf-8', errors='ignore')
+
+    def tick(self):
+        """The idle heartbeat (once a minute): looks at what is due and takes no session turn of its own. Results,
+        due blocks, lost units and backoffs are handled by a sweep every SWEEP_SECONDS or when a retry time passes."""
+        snapshot = self.store.load()
+        goal = snapshot['goal']
+        if not goal or goal['state'] == 'draft':
+            return None
+        now = self.clock()
+        due = any((u.get('state') == 'queued' and u.get('retry_at', 0) and now >= u['retry_at'])
+                  for u in snapshot['units'])
+        due = due or any(s.get('analysis_retry_at') is not None and now >= s['analysis_retry_at'] for s in snapshot['steps'])
+        busy = (goal.get('stop_requested') or any(u.get('state') in (*ACTIVE, 'queued') for u in snapshot['units'])
+                or any(s['blocks'] for s in snapshot['steps']))
+        if not due and busy and now >= self._next_sweep:
+            due = True
+        if not due:
+            return None
+        self._next_sweep = now + SWEEP_SECONDS
+        return self.iterate('tick')

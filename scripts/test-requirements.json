@@ -1103,12 +1103,24 @@
   "statement": "Serial rules. One CoCoLo open at a time, one Claude child per account, no heavy test while a review runs. Test: concurrent launch requests are serialised in order."
  },
  "GL-13": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL13Handoff.test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end",
+   "codex:tests.test_orch_16_goal.GL13Handoff.test_GL13_at_255k_the_hand_off_happens_at_the_next_safe_point",
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_a_new_session_is_not_a_phase_boundary_but_an_event_iteration_is",
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_resume_packet_and_the_fallback_carry_the_goal_digest"
+  ],
   "source": "tests/requirements/s36a.json#GL-13",
   "statement": "Hand-off at iteration boundaries. Test: fake context at 205k hands off at the next iteration end; 255k at the next safe point; the next session resumes with the goal digest; CoCoLo children keep running; the owner sees one plain line and no question."
  },
  "GL-14": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL14NoIdleTurns.test_GL14_two_hours_of_nothing_sends_the_session_no_message",
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_a_goal_loop_problem_is_alerted_once_and_never_stops_the_runner",
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_collects_a_result_and_the_digest_is_held_for_the_gate",
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_ticks_each_minute_and_only_an_event_starts_an_iteration",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_idle_sweep_runs_at_most_every_five_minutes_and_only_while_busy",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_message_is_one_bounded_digest_and_names_each_result_once"
+  ],
   "source": "tests/requirements/s36a.json#GL-14",
   "statement": "Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."
  },
@@ -1144,7 +1156,15 @@
   "statement": "Scopes. Test: the scope matrix for every goal method (read, agent, orchestrator, confirm, owner)."
  },
  "GL-17": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL17Proposals.test_GL17_ten_refused_proposals_pause_the_goal_and_alert",
+   "codex:tests.test_orch_16_goal.GL17Proposals.test_GL17_unit_proposals_apply_goal_changes_become_questions",
+   "codex:tests.test_s36e_goal_runner.ProposalDrain.test_open_proposals_are_decided_by_the_engine_and_recorded_once",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_a_goal_change_question_does_not_block_the_step_and_is_asked_once",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_a_new_session_counts_refused_proposals_from_zero",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_open_questions_waiting_never_pause_the_goal",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_question_and_failure_proposals_use_the_engine_rules"
+  ],
   "source": "tests/requirements/s36a.json#GL-17",
   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
  },
@@ -1252,7 +1272,11 @@
   "statement": "Stale collector. Test: a fake collector digest older than the merged one blocks live checks, asks the install question once, and clears after the digest matches."
  },
  "GL-22": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class",
+   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_refusal_without_a_code_is_silent_refusal",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_refusal_backoff_survives_a_restart_and_a_silent_refusal_is_not_retried"
+  ],
   "source": "tests/requirements/s36a.json#GL-22",
   "statement": "Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code becomes `silent_refusal`."
  },
@@ -1264,7 +1288,14 @@
   "statement": "G2 deterministic engine proof for GL-22; other parts graduate separately."
  },
  "GL-23": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL23CrashRecovery.test_GL23_a_crash_mid_launch_reattaches_and_never_double_starts",
+   "codex:tests.test_orch_16_goal.GL23CrashRecovery.test_GL23_a_lost_native_unit_is_requeued_once_then_unit_lost",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_child_that_finished_before_the_restart_is_recorded_not_started_again",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_lost_unit_that_actually_finished_is_a_result_not_a_loss",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_results_taken_before_a_crashing_launch_are_not_lost",
+   "codex:tests.test_s36e_goal_runner.EventTriggers.test_the_heartbeat_collects_a_result_and_the_digest_is_held_for_the_gate"
+  ],
   "source": "tests/requirements/s36a.json#GL-23",
   "statement": "Crash recovery. Test: kill the runner mid-iteration and mid-launch; restart reattaches live children, re-queues a lost native unit once, and never double-starts a unit."
  },
@@ -1363,7 +1394,9 @@
   "statement": "Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused; the step goes BLOCKED (owner) and the next step is picked in the same iteration."
  },
  "GL-6": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_orch_16_goal.GL22Refusals.test_GL22_a_coded_refusal_retries_three_times_then_is_a_failure_class"
+  ],
   "source": "tests/requirements/s36a.json#GL-6",
   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
  },
@@ -7700,6 +7733,37 @@
   ],
   "source": "tests/requirements/s36d-round4.json#S36D-R4-PLUGGABLE",
   "statement": "Goal reviews accept every installed catalogue provider except commit authors, and per-account child limits come only from optional positive-integer provider policy."
+ },
+ "S36E-1": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.ProposalDrain.test_a_damaged_or_linked_proposal_record_is_left_alone",
+   "codex:tests.test_s36e_goal_runner.ProposalDrain.test_each_pass_decides_a_bounded_number_and_leaves_the_rest_open",
+   "codex:tests.test_s36e_goal_runner.ProposalDrain.test_open_proposals_are_decided_by_the_engine_and_recorded_once",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_a_goal_change_question_does_not_block_the_step_and_is_asked_once",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_a_new_session_counts_refused_proposals_from_zero",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_open_questions_waiting_never_pause_the_goal",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_question_and_failure_proposals_use_the_engine_rules"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-1",
+  "statement": "The runner applies the orchestrator's open goal proposals through the engine only, once each, bounded per pass, leaving damaged or linked records alone; goal changes become one owner question that never blocks a step or pauses the goal."
+ },
+ "S36E-2": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_child_that_finished_before_the_restart_is_recorded_not_started_again",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_lost_unit_that_actually_finished_is_a_result_not_a_loss",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_a_refusal_backoff_survives_a_restart_and_a_silent_refusal_is_not_retried",
+   "codex:tests.test_s36e_goal_runner.CrashSafety.test_results_taken_before_a_crashing_launch_are_not_lost"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-2",
+  "statement": "Goal launch records survive a crash: results taken before a failed launch are committed, a child launched but never recorded is reattached (or its waiting result recorded) and never started twice, and a refusal backoff lives in the records."
+ },
+ "S36E-3": {
+  "checks": [
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_idle_sweep_runs_at_most_every_five_minutes_and_only_while_busy",
+   "codex:tests.test_s36e_goal_runner.ProposalKinds.test_the_message_is_one_bounded_digest_and_names_each_result_once"
+  ],
+  "source": "tests/requirements/s36e.json#S36E-3",
+  "statement": "The goal message to the session is one digest within 1.5k tokens that names each new result once, and the idle sweep runs at most every five minutes and only while there is work."
  },
  "S44A-1": {
   "checks": [

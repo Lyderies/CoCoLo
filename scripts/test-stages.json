@@ -581,5 +581,6 @@
  "codex:tests.test_goal_ledger": "integration",
  "codex:tests.test_s36a_pending": "unit",
  "codex:tests.test_s36b_goal_records": "integration",
- "codex:tests.test_s36d_goal_engine": "integration"
+ "codex:tests.test_s36d_goal_engine": "integration",
+ "codex:tests.test_s36e_goal_runner": "integration"
 }
