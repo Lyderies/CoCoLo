@@ -8598,7 +8598,8 @@
  },
  "S38-11": {
   "checks": [
-   "codex:tests.test_s38_usage_recovery.CutoffControlTests.test_cancel_of_a_cut_off_run_cancels_its_recovery_while_the_control_service_still_answers"
+   "codex:tests.test_s38_usage_recovery.CutoffControlTests.test_cancel_of_a_cut_off_run_cancels_its_recovery_while_the_control_service_still_answers",
+   "codex:tests.test_s38_usage_recovery.UnconfirmedCancelTests.test_a_failed_recovery_cancel_is_reported_unconfirmed_not_as_the_original_run"
   ],
   "source": "tests/requirements/s38.json#S38-11",
   "statement": "Status and cancel of a cut-off run reach its usage recovery first, even while the control service still answers for the original run, so a cancel always wins over the pending resend."
@@ -8626,6 +8627,7 @@
  },
  "S38-3": {
   "checks": [
+   "codex:tests.test_s38_usage_recovery.CutoffHoldDeadlineTests.test_the_hold_ends_at_its_own_reset_even_when_the_snapshot_names_the_next_window",
    "codex:tests.test_s38_usage_recovery.ResendNeverStuckTests.test_a_resend_that_cannot_start_waits_again_within_the_two_chances_then_stops_plainly",
    "codex:tests.test_s38_usage_recovery.TrustedResetTests.test_a_caller_given_reset_is_checked_against_the_account_before_any_resend",
    "codex:tests.test_s38_usage_recovery.TrustedResetTests.test_two_resends_are_at_least_the_minimum_wait_apart",
@@ -8642,6 +8644,7 @@
    "codex:tests.test_s38_usage_recovery.CutoffControlTests.test_cancel_of_a_cut_off_run_cancels_its_recovery_while_the_control_service_still_answers",
    "codex:tests.test_s38_usage_recovery.ResendNeverStuckTests.test_a_resend_that_fails_after_its_open_stops_plainly_stops_its_replacement_and_frees_its_slot",
    "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner",
+   "codex:tests.test_s38_usage_recovery.UnconfirmedCancelTests.test_a_failed_recovery_cancel_is_reported_unconfirmed_not_as_the_original_run",
    "codex:tests.test_s38_usage_recovery.UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff",
    "codex:tests.test_s38_usage_recovery.UsageBoundTests.test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones",
    "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver",
@@ -8687,6 +8690,7 @@
  },
  "S38-8": {
   "checks": [
+   "codex:tests.test_s38_usage_recovery.CutoffHoldDeadlineTests.test_the_hold_ends_at_its_own_reset_even_when_the_snapshot_names_the_next_window",
    "codex:tests.test_s38_usage_recovery.WakeEveryProviderTests.test_a_cutoff_does_not_wake_on_the_provider_that_just_ran_out",
    "codex:tests.test_s38_usage_recovery.WakeEveryProviderTests.test_a_refused_request_wakes_on_any_eligible_provider_not_only_its_first_one"
   ],

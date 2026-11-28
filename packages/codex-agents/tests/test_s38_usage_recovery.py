@@ -875,3 +875,58 @@ class ShortRateLimitTests(unittest.TestCase):
         from codex_agents.adapters.codex import usage_cutoff_event
         self.assertFalse(usage_cutoff_event({'type': 'turn.failed', 'error': {'code': 'rate_limit_exceeded'}}))
         self.assertTrue(usage_cutoff_event({'type': 'error', 'error': {'code': 'usage_limit_reached'}}))
+
+
+class CutoffHoldDeadlineTests(unittest.TestCase):
+    """Decision 696 (1): a cutoff's hold ends at the reset it was waiting for; a later window never extends it."""
+
+    @requirements('S38-8', 'S38-3', why_not_scenario='The production hold over fake account snapshots and a fake clock; no socket.')
+    def test_the_hold_ends_at_its_own_reset_even_when_the_snapshot_names_the_next_window(self):
+        from codex_agents.admission_metadata import ProviderStateSnapshot
+        cutoff_at, first, second = 10_000_000, 13_600_000, 31_600_000
+        entry = {'cutoff': {'provider': 'provider-a', 'at': cutoff_at}}
+
+        def view(reset, state='ample'):
+            return ProviderStateSnapshot(project_id='project', evaluated_at_ms=0, providers={
+                'provider-a': {'known': True, 'state': state, 'next_reset_ms': reset}})
+
+        held = project_driver.RunDriver._held_snapshot(entry, view(first), cutoff_at + 60_000)
+        self.assertEqual(('exhausted', first), (held.providers['provider-a']['state'],
+                                                held.providers['provider-a']['next_reset_ms']))
+        # After the awaited reset the account reads ample and names the next window: the hold is over.
+        after = view(second)
+        self.assertIs(after, project_driver.RunDriver._held_snapshot(entry, after, first + 1))
+        self.assertEqual(first, entry['cutoff']['until'])
+
+
+class UnconfirmedCancelTests(unittest.TestCase):
+    """Decision 696 (2): once a recovery is found, a failed cancel is reported plainly, never the original run."""
+
+    @requirements('S38-11', 'S38-4', why_not_scenario='The production control client with fake hint, enrollment and frames; no socket.')
+    def test_a_failed_recovery_cancel_is_reported_unconfirmed_not_as_the_original_run(self):
+        from codex_agents import client_runtime
+        view = {'protocol': 1, 'state': 'usage_exhausted', 'reason_code': 'usage_exhausted', 'run_handle': 'hrn_' + 'a' * 48,
+                'reset_at_ms': None, 'message': 'Waiting for usage; reset time is unknown.', 'resets': 0,
+                'orchestration_handle': 'orc_' + 'b' * 48, 'replacement_run_handle': None}
+        asked = []
+
+        def driver(contexts, control, operation, *args, **options):
+            asked.append(operation)
+            if operation == 'run.usage_cancel':
+                raise OSError('connection reset')
+            return view
+
+        control = mock.Mock()
+        control.return_value.cancel.return_value = mock.Mock(observed_at_ns=1, result={'state': 'usage_exhausted'})
+        with mock.patch.object(client_runtime, 'read_runtime_hint', return_value=(object(), '/unused/c.sock', '/unused/r.sock')), \
+                mock.patch.object(client_runtime, 'enroll_clients', return_value={}), \
+                mock.patch.object(client_runtime, 'CollectorPaths'), \
+                mock.patch.object(client_runtime, 'ControlClient', control), \
+                mock.patch.object(client_runtime, '_run_driver', side_effect=driver):
+            reply = client_runtime.run_control_client('/unused', '/unused', 'project.cancel', 'orc_' + 'b' * 48,
+                                                      'hrn_' + 'a' * 48, 1, host_client='owner-1')
+        self.assertFalse(reply['ready'])
+        self.assertIn('not confirmed', reply['error'])
+        self.assertTrue(reply['error'].isprintable())
+        control.return_value.cancel.assert_not_called()
+        self.assertGreaterEqual(asked.count('run.usage_cancel'), 2)  # retried before reporting

@@ -1449,8 +1449,9 @@ class RunDriver:
             restored['reset_source'] = entry['reset_source']
         if 'cutoff' in entry:
             cutoff = entry['cutoff']
-            if (type(cutoff) is not dict or cutoff.keys() != {'provider', 'at'} or type(cutoff['provider']) is not str
-                    or type(cutoff['at']) is not int or cutoff['at'] < 0):
+            if (type(cutoff) is not dict or cutoff.keys() - {'until'} != {'provider', 'at'}
+                    or type(cutoff['provider']) is not str or type(cutoff['at']) is not int or cutoff['at'] < 0
+                    or ('until' in cutoff and (type(cutoff['until']) is not int or cutoff['until'] < cutoff['at']))):
                 raise ValueError()
             restored['cutoff'] = dict(cutoff)
         if 'reply' in entry:
@@ -1632,11 +1633,17 @@ class RunDriver:
             return current
         facts = current.providers.get(cutoff['provider'])
         facts = facts if type(facts) is dict else {}
-        reset = facts.get('next_reset_ms')
-        measured = type(reset) is int and reset > cutoff['at']
-        if (reset <= now) if measured else (now >= cutoff['at'] + USAGE_RETRY_MIN_MS):
+        if 'until' not in cutoff:
+            # Decision 696: the hold's deadline is fixed once: the first reset measured after the cutoff, or the
+            # minimum wait when it passes with none measured. A later snapshot naming the next window never extends it.
+            reset = facts.get('next_reset_ms')
+            if type(reset) is int and reset > cutoff['at']:
+                cutoff['until'] = reset
+            elif now >= cutoff['at'] + USAGE_RETRY_MIN_MS:
+                cutoff['until'] = cutoff['at'] + USAGE_RETRY_MIN_MS
+        if 'until' in cutoff and now >= cutoff['until']:
             return current
-        held = {**facts, 'known': True, 'state': 'exhausted', 'next_reset_ms': reset if measured else None}
+        held = {**facts, 'known': True, 'state': 'exhausted', 'next_reset_ms': cutoff.get('until')}
         return replace(current, providers={**current.providers, cutoff['provider']: held})
 
     def _usage_reset(self, entry):
