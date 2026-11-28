@@ -586,5 +586,6 @@
  "codex:tests.test_s36f_goal_ledger": "integration",
  "codex:tests.test_s33c_core_reads": "integration",
  "codex:tests.test_s33g_check_client": "unit",
- "root:test_s33g_setup": "unit"
+ "root:test_s33g_setup": "unit",
+ "codex:tests.test_s33h_settings": "unit"
 }

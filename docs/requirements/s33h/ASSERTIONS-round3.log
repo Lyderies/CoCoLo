@@ -1,0 +1,58 @@
+decision 646: exactly four authorized Python test methods changed; every other method AST unchanged.
+--- round2/test_s33h_settings.py
++++ round3/test_s33h_settings.py
+@@ -37,7 +37,7 @@
+         GoalStore(self.goal, self.clock).create('Secret goal text', [{'title': 'Ship'}],
+                                                ask_list=['install', 'publish', 'design_choice'], ceiling=3)
+         before = {p.relative_to(self.records): p.read_bytes() for p in self.records.rglob('*') if p.is_file()}
+-        self.assertEqual({'owner_ask': ['install', 'publish', 'design_choice'],
++        self.assertEqual({'owner_ask': ['install', 'publish', 'design_choice'], 'goal_state': 'running',
+                           'limits': {'goal_ceiling': 3, 'reserve_pct': 80, 'health': 'not available yet'}},
+                          self.settings())
+         after = {p.relative_to(self.records): p.read_bytes() for p in self.records.rglob('*') if p.is_file()}
+@@ -50,16 +50,16 @@
+     def test_empty_and_changed_records_are_not_cached_or_defaulted(self):
+         self.save(ask_list=[], ceiling=1, reserve_pct=72)
+         self.assertEqual([], self.settings()['owner_ask'])
+-        self.assertEqual(72, self.settings()['limits']['reserve_pct'])
++        self.assertEqual(80, self.settings()['limits']['reserve_pct'])
+         self.save(ask_list=['merge'], ceiling=5)
+         self.assertEqual(['merge'], self.settings()['owner_ask'])
+         self.assertEqual(5, self.settings()['limits']['goal_ceiling'])
+-        self.assertEqual('unknown', self.settings()['limits']['reserve_pct'])
++        self.assertEqual(80, self.settings()['limits']['reserve_pct'])
+ 
+     @requirements('S33H-BOUND')
+     def test_missing_damaged_oversized_and_unsafe_records_are_unknown(self):
+         expected = {'owner_ask': 'unknown', 'limits': {
+-            'goal_ceiling': 'unknown', 'reserve_pct': 'unknown', 'health': 'not available yet'}}
++            'goal_ceiling': 'unknown', 'reserve_pct': 80, 'health': 'not available yet'}}
+         self.assertEqual(expected, self.settings())
+         path = self.goal / 'goal.json'
+         for content in ('{', '[]', 'null', ' ' * (self.mod.READ_MAX_BYTES + 1)):
+@@ -82,15 +82,20 @@
+             self.assertEqual('unknown', self.settings()['limits']['goal_ceiling'])
+         for value in (True, -1, 101, '80', {}, float('nan')):
+             self.save(reserve_pct=value)
+-            self.assertEqual('unknown', self.settings()['limits']['reserve_pct'])
+-        for value in ('install', ['install'] * 21, ['x' * 81], [None],
+-                      ['sk-abcdefghijk'], ['gpt-6.1-sol'], ['sonnet'], ['/private/secret'], ['api_key=hidden']):
++            self.assertEqual(80, self.settings()['limits']['reserve_pct'])
++        for value, expected, dropped in (
++                ('install', 'unknown', 0), (['install'] * 21, ['install'] * 21, 0),
++                (['x' * 81], [], 1), ([None], [], 1), (['sk-abcdefghijk'], [], 1),
++                (['gpt-6.1-sol'], ['gpt-6.1-sol'], 0), (['sonnet'], ['sonnet'], 0),
++                (['/private/secret'], [], 1), (['api_key=hidden'], [], 1)):
+             self.save(ask_list=value)
+-            self.assertEqual('unknown', self.settings()['owner_ask'])
++            settings = self.settings()
++            self.assertEqual(expected, settings['owner_ask'])
++            self.assertEqual(dropped, settings.get('owner_ask_dropped', 0))
+         self.save(ask_list=['install'], ceiling=4, reserve_pct=75,
+                   model='gpt-6.1-sol', api_key='hidden', budget_usd=123, text='/private/owner')
+         self.assertEqual({'owner_ask': ['install'], 'limits': {
+-            'goal_ceiling': 4, 'reserve_pct': 75, 'health': 'not available yet'}}, self.settings())
++            'goal_ceiling': 4, 'reserve_pct': 80, 'health': 'not available yet'}}, self.settings())
+ 
+     @requirements('S33H-BOUND')
+     def test_deadline_and_closed_parameter_allowlist(self):

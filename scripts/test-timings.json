@@ -3436,5 +3436,6 @@
  "codex:tests.test_s36f_goal_ledger": 2.0,
  "codex:tests.test_s33c_core_reads": 1.0,
  "codex:tests.test_s33g_check_client": 0.5,
- "root:test_s33g_setup": 0.5
+ "root:test_s33g_setup": 0.5,
+ "codex:tests.test_s33h_settings": 0.3
 }

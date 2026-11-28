@@ -1,0 +1,24 @@
+FF
+======================================================================
+FAIL: test_writer_kinds_remain_readable_and_bad_entries_are_counted (tests.test_s33h_settings.SettingsReadTests.test_writer_kinds_remain_readable_and_bad_entries_are_counted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33h-pkg/packages/codex-agents/tests/test_s33h_settings.py", line 146, in test_writer_kinds_remain_readable_and_bad_entries_are_counted
+    self.assertEqual(kinds, settings['owner_ask'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['design-choice', 'Install', 'claude_logi[40 chars]net'] != 'unknown'
+
+======================================================================
+FAIL: test_engine_reserve_is_fixed_and_goal_state_is_bounded (tests.test_s33h_settings.SettingsReadTests.test_engine_reserve_is_fixed_and_goal_state_is_bounded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33h-pkg/packages/codex-agents/tests/test_s33h_settings.py", line 157, in test_engine_reserve_is_fixed_and_goal_state_is_bounded
+    self.assertEqual(80, self.settings()['limits']['reserve_pct'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 80 != 'unknown'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (failures=2)
+Wall seconds: 0.017
