@@ -508,5 +508,7 @@
  "codex:tests.test_project_start_backoff": "scenario",
  "codex:tests.test_project_start_drain": "scenario",
  "codex:tests.test_project_start_stranded": "scenario",
+ "codex:tests.test_project_start_ledger": "scenario",
+ "codex:tests.test_project_start_more": "scenario",
  "codex:tests.test_project_start_stranded_b": "scenario"
 }

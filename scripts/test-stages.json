@@ -508,5 +508,7 @@
  "codex:tests.test_project_start_backoff": "integration",
  "codex:tests.test_project_start_drain": "integration",
  "codex:tests.test_project_start_stranded": "integration",
+ "codex:tests.test_project_start_ledger": "integration",
+ "codex:tests.test_project_start_more": "integration",
  "codex:tests.test_project_start_stranded_b": "integration"
 }
