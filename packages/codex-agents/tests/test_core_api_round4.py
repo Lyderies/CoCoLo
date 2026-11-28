@@ -31,14 +31,17 @@ ROUTING = {"profile": "p", "providers": ["a"], "rows": []}
 READS = {"schema.get", "state.get", "units.list", "units.get", "units.history", "runs.list", "usage.get",
          "usage.history", "ci.get", "versions.get", "history.list", "decisions.list", "queries.list", "queries.get",
          "health.get", "events.subscribe", "query.ask", "units.activity", "changes.list", "changes.diff",
-         "messages.list", "routing.get", "commands.get", "commands.list"}
+         "messages.list", "routing.get", "commands.get", "commands.list",
+         "goal.get", "goal.steps", "goal.step", "goal.log", "goal.list"}
 EXPECTED_SCOPES = {  # API-19 plus the owner decisions of 2026-11-21, written out by hand
     "read": READS,
     "agent": READS | {"context.push"},
-    "orchestrator": READS | {"context.push", "query.reply"},
-    "confirm": READS | {"context.push", "control.pause", "control.resume", "control.handoff", "unit.cancel"},
+    "orchestrator": READS | {"context.push", "query.reply", "goal.propose"},
+    "confirm": READS | {"context.push", "control.pause", "control.resume", "control.handoff", "unit.cancel",
+                        "goal.pause", "goal.resume"},
     "owner": READS | {"context.push", "query.reply", "control.pause", "control.resume", "control.handoff",
-                      "unit.cancel", "control.stop", "decision.answer", "unit.verdict", "unit.message", "routing.set"},
+                      "unit.cancel", "control.stop", "decision.answer", "unit.verdict", "unit.message", "routing.set",
+                      "goal.pause", "goal.resume", "goal.create", "goal.import", "goal.approve", "goal.update", "goal.stop"},
 }
 
 
@@ -635,6 +638,17 @@ class CoverageRound4(Helpers, CoreCase):
         jsonl(self.records / "commands.jsonl", [{"type": "command", "command_id": "C-0001", "action": "pause",
                                                  "unit_id": None, "caller": "x", "ts": 1, "v": 1, "state": "requested"}])
         jsonl(self.records / "diffs.jsonl", [{"path": "a.py", "diff": "+x", "ts": 1}])
+        goal = self.records / "goal"
+        goal.mkdir()
+        (goal / "goal.json").write_text(json.dumps({
+            "id": "G-1", "text": "Ship the parser", "state": "running", "created": 1,
+            "approved_by": "owner", "ask_list": [], "ceiling": 6, "reserve_pct": 80, "iteration": 1, "checks": []}))
+        (goal / "steps.json").write_text(json.dumps({"steps": [
+            {"id": "S-1", "order": 1, "title": "Check the parser", "state": "RUNNING", "pct": 0,
+             "checks": [], "blocks": [], "tags": [], "recurring": False}]}))
+        for name in ("units.jsonl", "evidence.jsonl", "ended.jsonl", "proposals.jsonl"):
+            jsonl(goal / name, [])
+        jsonl(goal / "log.jsonl", [{"ts": 1, "n": 1, "text": "Started"}])
 
     # Valid params per method and what an allowed call must give: a result key, or the confirm step (API-21).
     CALLS = {
@@ -655,17 +669,35 @@ class CoverageRound4(Helpers, CoreCase):
         "decision.answer": ({"id": "D-0001", "choice": "yes"}, "outcome"),
         "unit.verdict": ({"id": "U-0001", "verdict": "pass"}, "outcome"),
         "unit.message": ({"id": "U-0001", "text": "hi"}, "command_id"),
+        "goal.get": ({"id": "G-1"}, "goal"), "goal.steps": ({"goal_id": "G-1"}, "steps"),
+        "goal.step": ({"id": "S-1"}, "step"), "goal.log": ({"goal_id": "G-1", "limit": 1}, "rows"),
+        "goal.list": ({}, "active"),
+        "goal.propose": ({"kind": "unit", "step": "S-1", "task_kind": "research", "text": "Check parser"}, "id"),
+        "goal.pause": ({"id": "G-1"}, "confirm_required"), "goal.resume": ({"id": "G-1"}, "confirm_required"),
+        "goal.create": ({"text": "Ship the parser", "steps": [{"title": "Check the parser"}]}, "command_id"),
+        "goal.import": ({"markdown": "# Ship the parser"}, "confirm_required"),
+        "goal.approve": ({"id": "G-1"}, "confirm_required"),
+        "goal.update": ({"id": "G-1", "change": {"text": "Ship the checked parser"}}, "confirm_required"),
+        "goal.stop": ({"id": "G-1", "reason": "Owner requested stop"}, "confirm_required"),
     }
 
     EFFECT_FILES = {"context.push": "inbox.jsonl", "query.reply": "queries.jsonl", "decision.answer": "decisions.jsonl",
-                    "unit.verdict": "units.jsonl", "unit.message": "commands.jsonl"}  # where the change is recorded
+                    "unit.verdict": "units.jsonl", "unit.message": "commands.jsonl",
+                    "goal.propose": "goal/proposals.jsonl", "goal.create": "commands.jsonl",
+                    "goal.pause": "commands.jsonl", "goal.resume": "commands.jsonl", "goal.import": "commands.jsonl",
+                    "goal.approve": "commands.jsonl", "goal.update": "commands.jsonl",
+                    "goal.stop": "commands.jsonl"}  # where the change is recorded
 
     def test_every_method_against_every_scope(self):  # API-19 (valid params; an allowed call records its change, a refused one none)
-        self.assertEqual(EXPECTED_SCOPES["owner"], set(self.CALLS))
+        self.assertEqual(set().union(*EXPECTED_SCOPES.values()), set(self.CALLS))
 
         def size(method):
             name = self.EFFECT_FILES.get(method)
             path = self.records / name if name else None
+            if method.startswith("goal.") and name == "commands.jsonl":
+                # Confirm/audit rows are not the command effect requested from the runner.
+                return sum(row.get("type") == "command" and row.get("action") == method
+                           for row in read_jsonl(path))
             return path.stat().st_size if path is not None and path.exists() else 0
         for scope, allowed in EXPECTED_SCOPES.items():
             client = self.client(scope)
@@ -675,13 +707,17 @@ class CoverageRound4(Helpers, CoreCase):
                     try:
                         result, code = client.call(method, params), None
                     except self.mod.ApiError as error:
-                        result, code = None, error.code
+                        result, code = error.data, error.code
                     if method not in allowed:
                         self.assertEqual("forbidden", code)
                         self.assertEqual(before, size(method), "a refused call changed a record")
                     elif expect == "confirm_required":
                         self.assertEqual("confirm_required", code)
                         self.assertEqual(before, size(method), "an unconfirmed call changed a record")
+                        if method.startswith("goal."):
+                            result = client.call(method, {**params, "confirm_id": result["confirm_id"]})
+                            self.assertIn("command_id", result)
+                            self.assertGreater(size(method), before, "an allowed call recorded nothing")
                     else:
                         self.assertIsNone(code)
                         self.assertIn(expect, result)
@@ -691,7 +727,7 @@ class CoverageRound4(Helpers, CoreCase):
     def test_the_handler_table_equals_the_declared_methods(self):  # API-6 GUARD
         declared = set(self.client("read").call("schema.get")["methods"])
         self.assertEqual(declared, set(self.service._handlers))
-        self.assertEqual(EXPECTED_SCOPES["owner"], declared)
+        self.assertEqual(set().union(*EXPECTED_SCOPES.values()), declared)
 
     def test_two_racing_confirms_execute_once(self):  # API-21 GUARD
         token = self.mod._mint_token(str(self.records), "confirm")
