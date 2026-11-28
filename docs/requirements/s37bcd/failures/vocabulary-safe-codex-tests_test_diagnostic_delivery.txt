@@ -1,0 +1,14 @@
+E
+======================================================================
+ERROR: test_bridge_reason_survives_history_retry_restart_and_report_formats (tests.test_diagnostic_delivery.DiagnosticDeliveryTests.test_bridge_reason_survives_history_retry_restart_and_report_formats)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_diagnostic_delivery.py", line 32, in test_bridge_reason_survives_history_retry_restart_and_report_formats
+    self.assertEqual("missing_evidence", output["bridge_report"]["result_validation_reason_code"])
+                                         ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'result_validation_reason_code'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.477s
+
+FAILED (errors=1)

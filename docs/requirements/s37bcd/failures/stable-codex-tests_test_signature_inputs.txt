@@ -1,0 +1,29 @@
+.FF..........................................
+======================================================================
+FAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 870, in test_public_deferred_claim_uses_the_same_two_attestation_candidates
+    self._exercise_retained_history(deferred=True)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 981, in _exercise_retained_history
+    result = decode_account_response(fixture.pump(ticket), fixture.request())
+                                     ~~~~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py", line 119, in pump
+    self.assertLess(time.monotonic() - started, 10, "deferred claim did not finish")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 10.0022868339438 not less than 10 : deferred claim did not finish
+
+======================================================================
+FAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py", line 69, in tearDown
+    self.assertLess(time.monotonic() - started, 10, "disposable workers did not drain")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 10.000930042006075 not less than 10 : disposable workers did not drain
+
+----------------------------------------------------------------------
+Ran 44 tests in 35.457s
+
+FAILED (failures=2)

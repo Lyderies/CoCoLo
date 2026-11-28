@@ -3438,5 +3438,6 @@
  "codex:tests.test_s33g_check_client": 0.5,
  "root:test_s33g_setup": 0.5,
  "codex:tests.test_s33h_settings": 0.3,
- "root:test_s33d_terminal_release": 0.2
+ "root:test_s33d_terminal_release": 0.2,
+ "codex:tests.test_s37bcd": 3.0
 }

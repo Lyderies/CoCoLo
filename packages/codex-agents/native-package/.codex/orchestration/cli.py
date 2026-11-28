@@ -166,6 +166,7 @@ from codex_agents.collector_contracts import (  # noqa: E402
     CollectorVersionError,
 )
 from codex_agents.collector_runtime import validate_collector_runtime  # noqa: E402
+from codex_agents.account_claim_contracts import ClaimError  # noqa: E402
 from codex_agents.learning_store import (  # noqa: E402
     CollectorMaintenance,
     LearningLedger,
@@ -659,7 +660,7 @@ def _update_check_report(state_root, project_root):
                         or "locked" in str(error) or "busy" in str(error))
                 if attempt == 2 or not busy:
                     raise
-    except (StateError, OSError, sqlite3.Error, ValueError):
+    except (StateError, OSError, sqlite3.Error, ValueError, ClaimError):
         return _update_check_result(children, replace, unreadable=True)
     return _update_check_result(children, replace, unreadable=False)
 
@@ -680,7 +681,8 @@ def _update_check_children(database):
         # The same functions the collector's connection has: an unreleased earlier-version slot needs them.
         register_legacy_functions(connection)
         try:
-            _drained(connection, time.time_ns() // 1_000_000, children_only=True)
+            _drained(connection, time.time_ns() // 1_000_000,
+                     monotonic_ns=LearningLedger._capacity_clock_reference(), children_only=True)
         except HistoryError:
             return True
         return False
@@ -1596,6 +1598,10 @@ def _available_route(task, policy, **kwargs):
     if route.get("status") == "unsatisfied":
         raise RouteUnsatisfied(route)
     return route
+
+
+class RouteStale(ContractError):
+    """A previously advertised route no longer matches this installation."""
 
 
 def _same_route(left, right):
@@ -3299,6 +3305,14 @@ def main() -> int:
                 ORCHESTRATION_ROOT / "config" / "routing-policy.json",
                 ORCHESTRATION_ROOT / "config" / "discovery-policy.json")
             current_route = _installed_route(args, task)
+            supplied_configuration = supplied_route.get("execution_configuration")
+            current_configuration = current_route.get("execution_configuration")
+            if (args.fallback_receipt is None and isinstance(supplied_configuration, dict)
+                    and isinstance(current_configuration, dict)
+                    and supplied_configuration.get("package_digest") != current_configuration.get("package_digest")):
+                # An availability refresh may change providers; it cannot refresh an
+                # earlier installation's advertised route into a launch authorization.
+                raise RouteStale("route again")
             if args.fallback_receipt is None and not _same_route(supplied_route, current_route):
                 # A changed worker/verifier provider invalidates advertised execution
                 # settings. Only the fresh installed route supplies their replacements;
@@ -3312,7 +3326,7 @@ def main() -> int:
                 if (not changed_provider or
                         {k: v for k, v in supplied_route.items() if k not in selection_fields} !=
                         {k: v for k, v in current_route.items() if k not in selection_fields}):
-                    raise ContractError("supplied route does not match the installed route")
+                    raise RouteStale("route again")
 
             if current_route.get("dispatch") == "bridge" and supplied_route.get("dispatch") != "bridge":
                 # L6.2: a supplied route that the refresh resolved to a bridge route gets the same refusal.
@@ -4864,6 +4878,10 @@ def main() -> int:
         if exc.reason_code == "billing_attestation_missing":
             report["hint"] = BILLING_ATTESTATION_HINT
         _print(report)
+        return 2
+    except RouteStale:
+        _print({"ready": False, "error": "The installed route has changed: route again.",
+                "reason_code": "route_stale"})
         return 2
     except ContractError as exc:
         # Only the field's name is printed: the message can hold the input's values.

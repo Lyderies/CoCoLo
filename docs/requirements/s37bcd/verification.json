@@ -1,0 +1,1047 @@
+{
+  "runs": [
+    {
+      "elapsed_seconds": 38.75773383304477,
+      "job_seconds": 38.728611208847724,
+      "preflight_seconds": 8.809244292089716,
+      "discovery_seconds": 2.6523559999186546,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "core",
+      "workers": [
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_migration#1",
+          "tests": 11,
+          "seconds": 16.872794540948234,
+          "returncode": 1,
+          "summary": "failures=1",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "..........F\n======================================================================\nFAIL: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_learning_migration.py\", line 315, in test_command_moves_reports_refuses_and_rolls_back\n    store_cycle = self._run(\"learning-run-cycle\")\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_cli_support.py\", line 301, in _run\n    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 0 != 2 : {\n  \"error\": \"project learning has moved to its project store\",\n  \"ready\": false\n}\n\n\n----------------------------------------------------------------------\nRan 11 tests in 16.382s\n\nFAILED (failures=1)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_migration#0",
+          "tests": 6,
+          "seconds": 5.811139249941334,
+          "returncode": 1,
+          "summary": "failures=1",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": ".....F\n======================================================================\nFAIL: test_first_start_of_the_project_service_moves_the_history_by_itself (tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_learning_migration.py\", line 330, in test_first_start_of_the_project_service_moves_the_history_by_itself\n    opened = self._run(\"learning-open-orchestration\")\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_cli_support.py\", line 301, in _run\n    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 0 != 2 : {\n  \"error\": \"orchestration operation unavailable\",\n  \"next_step\": \"Run learning-status to see what is held, then try again.\",\n  \"ready\": false,\n  \"reason_code\": \"orchestration_client_unavailable\",\n  \"request_id\": \"cli-orc-5dd874105cc04106a2907f910663ce6b\"\n}\n\n\n----------------------------------------------------------------------\nRan 6 tests in 5.324s\n\nFAILED (failures=1)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_active_run_capacity",
+          "tests": 16,
+          "seconds": 9.0114253340289,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_reply_shape_compatibility",
+          "tests": 3,
+          "seconds": 0.16555783397052437,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_account_settlement_wire",
+          "tests": 6,
+          "seconds": 0.5573482080362737,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_s37bcd",
+          "tests": 8,
+          "seconds": 2.480466792010702,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_source_image",
+          "tests": 33,
+          "seconds": 3.039511707960628,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_refusal_steps",
+          "tests": 14,
+          "seconds": 0.5681287089828402,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_service_protocol",
+          "tests": 12,
+          "seconds": 0.103515625,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_rate_limit_contracts",
+          "tests": 7,
+          "seconds": 0.11872320796828717,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 8.553405167069286,
+      "job_seconds": 16.725249874056317,
+      "preflight_seconds": 8.623229291988537,
+      "discovery_seconds": 2.5851623750058934,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "vocabulary",
+      "workers": [
+        {
+          "suite": "codex",
+          "unit": "tests.test_rsf_s1_ingress",
+          "tests": 11,
+          "seconds": 1.0720188750419766,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_reply_shape_compatibility",
+          "tests": 3,
+          "seconds": 0.1667558749904856,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_batch2_b4s_integration",
+          "tests": 4,
+          "seconds": 0.5784023329615593,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_account_settlement_wire",
+          "tests": 6,
+          "seconds": 0.6130865829763934,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_s37bcd",
+          "tests": 9,
+          "seconds": 2.62354254105594,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "root",
+          "unit": "test_generate_test_metadata",
+          "tests": 4,
+          "seconds": 6.406523457961157,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_refusal_steps",
+          "tests": 14,
+          "seconds": 0.5770306249614805,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_result_diagnostics",
+          "tests": 30,
+          "seconds": 0.5229101669974625,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_contracts",
+          "tests": 18,
+          "seconds": 0.17779025004711002,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_billing_probe_api",
+          "tests": 9,
+          "seconds": 0.23230637493543327,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_service_protocol",
+          "tests": 12,
+          "seconds": 0.110121792065911,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_rate_limit_contracts",
+          "tests": 7,
+          "seconds": 0.16234437504317611,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_contracts",
+          "tests": 51,
+          "seconds": 3.4824166250182316,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 212.5076189589454,
+      "job_seconds": 0,
+      "preflight_seconds": 0.0,
+      "discovery_seconds": 0.0,
+      "metadata_errors": [
+        "runner interrupted: KeyboardInterrupt"
+      ],
+      "budget_failures": [],
+      "pending_workers": [
+        {
+          "log": "/private/tmp/pt1x2r5_my/1.log",
+          "suite": "codex",
+          "unit": "tests.test_account_claim_jobs#0"
+        },
+        {
+          "log": "/private/tmp/pt1x2r5_my/2.log",
+          "suite": "codex",
+          "unit": "tests.test_account_claim_jobs#1"
+        }
+      ],
+      "name": "vocabulary-extra",
+      "workers": []
+    },
+    {
+      "elapsed_seconds": 46.55703787505627,
+      "job_seconds": 92.96206937753595,
+      "preflight_seconds": 8.885213666944765,
+      "discovery_seconds": 2.711473541101441,
+      "metadata_errors": [
+        "codex:tests.test_s37bcd.DrainAdmissionTests.test_prepared_claim_cannot_commit_after_stop: S37-R4c does not list its check",
+        "codex:tests.test_s37bcd.RouteStaleTests.test_real_package_artifact_refresh_invalidates_the_saved_route: S37-R4a does not list its check"
+      ],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "records",
+      "workers": [
+        {
+          "suite": "codex",
+          "unit": "tests.test_active_run_capacity",
+          "tests": 16,
+          "seconds": 8.218117416952737,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_b4t_takeover_store",
+          "tests": 52,
+          "seconds": 11.526935458066873,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_owner_backup_streamed_b",
+          "tests": 20,
+          "seconds": 20.70552675006911,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_owner_backup_streamed#1",
+          "tests": 10,
+          "seconds": 6.933895917027257,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_source_transfer",
+          "tests": 13,
+          "seconds": 4.967284709098749,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_owner_backup_streamed#0",
+          "tests": 10,
+          "seconds": 15.429542709025554,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_backup_reply_private",
+          "tests": 11,
+          "seconds": 4.479087750078179,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_source_image_legacy",
+          "tests": 7,
+          "seconds": 2.614537583081983,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_b4t_takeover_owner",
+          "tests": 66,
+          "seconds": 2.7000674590235576,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_updfix",
+          "tests": 18,
+          "seconds": 8.390424750046805,
+          "returncode": 1,
+          "summary": "failures=4, errors=11",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 654, in _update_check_report\n    children = _update_check_children(state.database)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 683, in _update_check_children\n    _drained(connection, time.time_ns() // 1_000_000, children_only=True)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: _drained() missing 1 required positional argument: 'monotonic_ns'\n\n======================================================================\nERROR: test_UPDFIX_2_refused_needs_both_a_child_and_a_replacement (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_refused_needs_both_a_child_and_a_replacement) (children=True, case='a service of another version')\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 267, in test_UPDFIX_2_refused_needs_both_a_child_and_a_replacement\n    report = self.decide(**kwargs)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 250, in decide\n    return cli._update_check_report(self.fixture.state_root, self.fixture.project_a)\n           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 654, in _update_check_report\n    children = _update_check_children(state.database)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 683, in _update_check_children\n    _drained(connection, time.time_ns() // 1_000_000, children_only=True)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: _drained() missing 1 required positional argument: 'monotonic_ns'\n\n======================================================================\nERROR: test_UPDFIX_2_refused_needs_both_a_child_and_a_replacement (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_refused_needs_both_a_child_and_a_replacement) (children=True, case='no collector running')\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 267, in test_UPDFIX_2_refused_needs_both_a_child_and_a_replacement\n    report = self.decide(**kwargs)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 250, in decide\n    return cli._update_check_report(self.fixture.state_root, self.fixture.project_a)\n           ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 654, in _update_check_report\n    children = _update_check_children(state.database)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 683, in _update_check_children\n    _drained(connection, time.time_ns() // 1_000_000, children_only=True)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: _drained() missing 1 required positional argument: 'monotonic_ns'\n\n======================================================================\nFAIL: test_UPDFIX_2_a_capacity_table_that_cannot_be_read_still_refuses (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_a_capacity_table_that_cannot_be_read_still_refuses)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 174, in test_UPDFIX_2_a_capacity_table_that_cannot_be_read_still_refuses\n    self.assertEqual(0, code, report)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\nAssertionError: 0 != 1 : {}\n\n======================================================================\nFAIL: test_UPDFIX_2_a_claimed_unreleased_run_is_a_child_that_may_be_running (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_a_claimed_unreleased_run_is_a_child_that_may_be_running)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 94, in test_UPDFIX_2_a_claimed_unreleased_run_is_a_child_that_may_be_running\n    self.assertEqual(0, code, report)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\nAssertionError: 0 != 1 : {}\n\n======================================================================\nFAIL: test_UPDFIX_2_a_live_child_is_seen_even_when_an_unreleased_earlier_version_slot_exists (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_a_live_child_is_seen_even_when_an_unreleased_earlier_version_slot_exists)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 110, in test_UPDFIX_2_a_live_child_is_seen_even_when_an_unreleased_earlier_version_slot_exists\n    self.assertEqual(0, code, report)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\nAssertionError: 0 != 1 : {}\n\n======================================================================\nFAIL: test_UPDFIX_2_an_idle_ledger_and_a_run_admitted_but_never_claimed_are_not_children (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_an_idle_ledger_and_a_run_admitted_but_never_claimed_are_not_children)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 75, in test_UPDFIX_2_an_idle_ledger_and_a_run_admitted_but_never_claimed_are_not_children\n    self.assertEqual(0, code, report)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\nAssertionError: 0 != 1 : {}\n\n----------------------------------------------------------------------\nRan 18 tests in 7.962s\n\nFAILED (failures=4, errors=11)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_learning_source_image",
+          "tests": 33,
+          "seconds": 3.1272072920110077,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_account_observation_backup",
+          "tests": 2,
+          "seconds": 0.8397565420018509,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_legacy_capacity_upgrade",
+          "tests": 12,
+          "seconds": 1.9081360830459744,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_backup_installed_project",
+          "tests": 2,
+          "seconds": 1.121548958006315,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 20.487259374931455,
+      "job_seconds": 20.47816229297314,
+      "preflight_seconds": 9.442838708055206,
+      "discovery_seconds": 2.789887999999337,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "final",
+      "workers": [
+        {
+          "suite": "root",
+          "unit": "test_generate_test_metadata",
+          "tests": 4,
+          "seconds": 6.813615042017773,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_s37bcd",
+          "tests": 12,
+          "seconds": 3.775975791970268,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_updfix",
+          "tests": 18,
+          "seconds": 9.888571458985098,
+          "returncode": 1,
+          "summary": "errors=1",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": ".E................\n======================================================================\nERROR: test_UPDFIX_2_a_busy_ledger_is_tried_once_more_then_refuses_with_the_plain_reason (tests.test_updfix.UpdateCheckTests.test_UPDFIX_2_a_busy_ledger_is_tried_once_more_then_refuses_with_the_plain_reason)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_updfix.py\", line 240, in test_UPDFIX_2_a_busy_ledger_is_tried_once_more_then_refuses_with_the_plain_reason\n    report = cli._update_check_report(self.fixture.state_root, self.fixture.project_a)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 655, in _update_check_report\n    children = _update_check_children(state.database)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/cli.py\", line 684, in _update_check_children\n    _drained(connection, time.time_ns() // 1_000_000, LearningLedger._capacity_clock_reference(),\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n             children_only=True)\n             ^^^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py\", line 1176, in __call__\n    return self._mock_call(*args, **kwargs)\n           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py\", line 1180, in _mock_call\n    return self._execute_mock_call(*args, **kwargs)\n           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py\", line 1247, in _execute_mock_call\n    result = effect(*args, **kwargs)\nTypeError: UpdateCheckTests.test_UPDFIX_2_a_busy_ledger_is_tried_once_more_then_refuses_with_the_plain_reason.<locals>.busy_once() takes 2 positional arguments but 3 were given\n\n----------------------------------------------------------------------\nRan 18 tests in 9.402s\n\nFAILED (errors=1)"
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 68.70757683296688,
+      "job_seconds": 134.63160000159405,
+      "preflight_seconds": 9.299185374984518,
+      "discovery_seconds": 2.7739914580015466,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "vocabulary-safe",
+      "workers": [
+        {
+          "suite": "codex",
+          "unit": "tests.test_billing_probe_worker#1",
+          "tests": 18,
+          "seconds": 4.536587042035535,
+          "returncode": 1,
+          "summary": "failures=16",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "FAIL: test_nonzero_exit_cannot_refresh_clean_billing_even_after_a_success_frame (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_nonzero_exit_cannot_refresh_clean_billing_even_after_a_success_frame)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 47, in test_nonzero_exit_cannot_refresh_clean_billing_even_after_a_success_frame\n    self.assertEqual(1, len(infos))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n======================================================================\nFAIL: test_second_init_or_top_level_tool_event_cannot_refresh_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_second_init_or_top_level_tool_event_cannot_refresh_billing) (frame='system')\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 79, in test_second_init_or_top_level_tool_event_cannot_refresh_billing\n    self.assertEqual(1, len(infos))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n======================================================================\nFAIL: test_second_init_or_top_level_tool_event_cannot_refresh_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_second_init_or_top_level_tool_event_cannot_refresh_billing) (frame='tool_use')\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 79, in test_second_init_or_top_level_tool_event_cannot_refresh_billing\n    self.assertEqual(1, len(infos))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n======================================================================\nFAIL: test_CI_3_the_packet_keeps_the_init_reason_instead_of_probe_incomplete (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_CI_3_the_packet_keeps_the_init_reason_instead_of_probe_incomplete)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 174, in test_CI_3_the_packet_keeps_the_init_reason_instead_of_probe_incomplete\n    self.assertEqual('init_plugin_not_allowed', packet.reason_code)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'init_plugin_not_allowed' != 'probe_incomplete'\n- init_plugin_not_allowed\n+ probe_incomplete\n\n\n======================================================================\nFAIL: test_CI_4_the_version_is_kept_when_the_init_check_stops_the_probe (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_CI_4_the_version_is_kept_when_the_init_check_stops_the_probe)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 191, in test_CI_4_the_version_is_kept_when_the_init_check_stops_the_probe\n    self.assertEqual('2.1.323', json.loads(self.returned(handle).body)['client_version'])\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: '2.1.323' != None\n\n======================================================================\nFAIL: test_mutated_public_preparation_after_handoff_cannot_change_original_arguments (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_mutated_public_preparation_after_handoff_cannot_change_original_arguments)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 336, in test_mutated_public_preparation_after_handoff_cannot_change_original_arguments\n    self.assertIsNone(packet.reason_code)\n    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'probe_incomplete' is not None\n\n======================================================================\nFAIL: test_returned_failed_process_keeps_restrictive_events_and_drops_clean_refresh (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_returned_failed_process_keeps_restrictive_events_and_drops_clean_refresh)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 241, in test_returned_failed_process_keeps_restrictive_events_and_drops_clean_refresh\n    self.assertTrue(any(r['record_type'] == 'provider_headroom' and r['status'] == 'allowed_warning'\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n                        for r in records))\n                        ^^^^^^^^^^^^^^^^^^\nAssertionError: False is not true\n\n======================================================================\nFAIL: test_stream_read_failure_keeps_observed_restriction_after_actual_cleanup (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_stream_read_failure_keeps_observed_restriction_after_actual_cleanup)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 278, in test_stream_read_failure_keeps_observed_restriction_after_actual_cleanup\n    self.assertTrue(injected)\n    ~~~~~~~~~~~~~~~^^^^^^^^^^\nAssertionError: False is not true\n\n----------------------------------------------------------------------\nRan 18 tests in 3.948s\n\nFAILED (failures=16)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_rsf_s6_classify",
+          "tests": 11,
+          "seconds": 7.015022749896161,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_billing_probe_worker#0",
+          "tests": 17,
+          "seconds": 12.432621166924946,
+          "returncode": 1,
+          "summary": "failures=11",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "\n======================================================================\nFAIL: test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing) (terminal=[{'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'result': 'OK', 'usage': {'input_tokens': 120, 'output_tokens': 30, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}, 'total_cost_usd': 0.42, 'permission_denials': []}])\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 56, in test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing\n    self.assertEqual(1, len(infos))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n======================================================================\nFAIL: test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing) (terminal=[{'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'OK', 'usage': {'input_tokens': 120, 'output_tokens': 30, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}, 'total_cost_usd': 0.42, 'permission_denials': []}, {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'OK', 'usage': {'input_tokens': 120, 'output_tokens': 30, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}, 'total_cost_usd': 0.42, 'permission_denials': []}])\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 56, in test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing\n    self.assertEqual(1, len(infos))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n======================================================================\nFAIL: test_tool_use_refuses_and_keeps_prior_restrictions (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_tool_use_refuses_and_keeps_prior_restrictions)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 62, in test_tool_use_refuses_and_keeps_prior_restrictions\n    self.assertEqual(1, len(infos))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: 1 != 0\n\n======================================================================\nFAIL: test_CI_4_the_client_version_from_init_is_recorded_with_the_probe_evidence (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_CI_4_the_client_version_from_init_is_recorded_with_the_probe_evidence)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 185, in test_CI_4_the_client_version_from_init_is_recorded_with_the_probe_evidence\n    self.assertIsNone(packet.reason_code)\n    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'probe_incomplete' is not None\n\n======================================================================\nFAIL: test_cancel_during_held_process_is_prompt_and_keeps_reservation_until_return (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_cancel_during_held_process_is_prompt_and_keeps_reservation_until_return)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 221, in test_cancel_during_held_process_is_prompt_and_keeps_reservation_until_return\n    self.until(lambda: supervisor.snapshot()['state'] == 'active')\n    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 144, in until\n    self.fail('inert probe operation did not finish')\n    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: inert probe operation did not finish\n\n======================================================================\nFAIL: test_paid_usage_stops_before_another_frame_and_preserves_its_restriction (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_paid_usage_stops_before_another_frame_and_preserves_its_restriction)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 301, in test_paid_usage_stops_before_another_frame_and_preserves_its_restriction\n    self.assertTrue(supervisor.snapshot()['cleanup_confirmed'])\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: False is not true\n\n======================================================================\nFAIL: test_provider_rejection_stops_before_another_frame_and_preserves_its_restriction (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_provider_rejection_stops_before_another_frame_and_preserves_its_restriction)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 314, in test_provider_rejection_stops_before_another_frame_and_preserves_its_restriction\n    self.assertTrue(supervisor.snapshot()['cleanup_confirmed'])\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: False is not true\n\n======================================================================\nFAIL: test_real_process_return_requires_original_cleanup_before_local_retirement (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_real_process_return_requires_original_cleanup_before_local_retirement)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py\", line 199, in test_real_process_return_requires_original_cleanup_before_local_retirement\n    self.assertIsNone(packet.reason_code)\n    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'probe_incomplete' is not None\n\n----------------------------------------------------------------------\nRan 17 tests in 11.802s\n\nFAILED (failures=11)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_memory_holds",
+          "tests": 23,
+          "seconds": 1.0473224589368328,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_account_observation_failure",
+          "tests": 12,
+          "seconds": 4.871347583015449,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_holds_report",
+          "tests": 27,
+          "seconds": 1.2545083339791745,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_crashed_account",
+          "tests": 5,
+          "seconds": 3.6256169580155984,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_codex_worker",
+          "tests": 21,
+          "seconds": 10.390366207924671,
+          "returncode": 1,
+          "summary": "failures=10, errors=1",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "- invalid_result\n+ process_tracking_unavailable\n\n\n======================================================================\nFAIL: test_cancel_during_slow_result_validation_fences_and_discards_the_late_success (tests.test_codex_worker.CodexWorkerTests.test_cancel_during_slow_result_validation_fences_and_discards_the_late_success)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 168, in test_cancel_during_slow_result_validation_fences_and_discards_the_late_success\n    self.assertTrue(supervisor.snapshot()[\"cleanup_confirmed\"])\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: False is not true\n\n======================================================================\nFAIL: test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence (tests.test_codex_worker.CodexWorkerTests.test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence) (reason=None)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 273, in test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence\n    self.assertEqual(reason is not None, result.packet.fenced)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: False != True\n\n======================================================================\nFAIL: test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence (tests.test_codex_worker.CodexWorkerTests.test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence) (reason='work_silence')\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 272, in test_completion_receipt_before_at_and_after_limits_has_deterministic_precedence\n    self.assertEqual(reason, result.stop_reason)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'work_silence' != None\n\n======================================================================\nFAIL: test_fixed_return_before_late_owner_poll_and_cancel_retains_exact_valid_result (tests.test_codex_worker.CodexWorkerTests.test_fixed_return_before_late_owner_poll_and_cancel_retains_exact_valid_result)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 144, in test_fixed_return_before_late_owner_poll_and_cancel_retains_exact_valid_result\n    self.assertFalse(result.packet.fenced)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: True is not false\n\n======================================================================\nFAIL: test_process_signal_uses_custody_guard_after_worker_reaped_root (tests.test_codex_worker.CodexWorkerTests.test_process_signal_uses_custody_guard_after_worker_reaped_root)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 218, in test_process_signal_uses_custody_guard_after_worker_reaped_root\n    self.assertTrue(ready.wait(5))\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: False is not true\n\n======================================================================\nFAIL: test_safe_validator_reason_survives_worker_and_owner_delivery_without_rejected_content (tests.test_codex_worker.CodexWorkerTests.test_safe_validator_reason_survives_worker_and_owner_delivery_without_rejected_content)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 329, in test_safe_validator_reason_survives_worker_and_owner_delivery_without_rejected_content\n    self.assertEqual(\"missing_evidence\", result.packet.validation_reason)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'missing_evidence' != None\n\n======================================================================\nFAIL: test_supported_full_size_raw_result_is_handed_off_without_owner_body_parsing_or_copy (tests.test_codex_worker.CodexWorkerTests.test_supported_full_size_raw_result_is_handed_off_without_owner_body_parsing_or_copy)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 396, in test_supported_full_size_raw_result_is_handed_off_without_owner_body_parsing_or_copy\n    self.assertFalse(packet.fenced)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\nAssertionError: True is not false\n\n======================================================================\nFAIL: test_unknown_native_model_text_is_not_retained_as_report_metadata (tests.test_codex_worker.CodexWorkerTests.test_unknown_native_model_text_is_not_retained_as_report_metadata)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_codex_worker.py\", line 383, in test_unknown_native_model_text_is_not_retained_as_report_metadata\n    self.assertFalse(result.packet.reviewed)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: True is not false\n\n----------------------------------------------------------------------\nRan 21 tests in 9.742s\n\nFAILED (failures=10, errors=1)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_b2_service_outcome_hosts",
+          "tests": 20,
+          "seconds": 10.598478542058729,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_health_resources",
+          "tests": 25,
+          "seconds": 0.674914832925424,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_b2_service_outcome_round2",
+          "tests": 45,
+          "seconds": 33.43339320796076,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_admission_inputs",
+          "tests": 26,
+          "seconds": 1.9295798339881003,
+          "returncode": 1,
+          "summary": "errors=10",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / \"cli.py\")\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n======================================================================\nERROR: test_rollback_fault_poisons_and_refuses_reuse_without_database_work (tests.test_admission_inputs.AdmissionInputOwnerTests.test_rollback_fault_poisons_and_refuses_reuse_without_database_work)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 88, in validate_collector_runtime\n    raise ContractError(\"installed collector identity is inconsistent\")\ncodex_agents.contracts.ContractError: installed collector identity is inconsistent\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py\", line 58, in setUp\n    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / \"cli.py\")\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n======================================================================\nERROR: test_sql_work_limit_refuses_without_fetching_raw_values (tests.test_admission_inputs.AdmissionInputOwnerTests.test_sql_work_limit_refuses_without_fetching_raw_values)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 88, in validate_collector_runtime\n    raise ContractError(\"installed collector identity is inconsistent\")\ncodex_agents.contracts.ContractError: installed collector identity is inconsistent\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py\", line 58, in setUp\n    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / \"cli.py\")\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n======================================================================\nERROR: test_success_restores_scope_settings_and_closes_all_cursors (tests.test_admission_inputs.AdmissionInputOwnerTests.test_success_restores_scope_settings_and_closes_all_cursors)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 88, in validate_collector_runtime\n    raise ContractError(\"installed collector identity is inconsistent\")\ncodex_agents.contracts.ContractError: installed collector identity is inconsistent\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py\", line 58, in setUp\n    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / \"cli.py\")\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n----------------------------------------------------------------------\nRan 26 tests in 1.509s\n\nFAILED (errors=10)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_prepared_dispatch",
+          "tests": 11,
+          "seconds": 2.372181999962777,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_signature_job_intake",
+          "tests": 19,
+          "seconds": 1.9965419169748202,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_diagnostic_delivery",
+          "tests": 1,
+          "seconds": 1.0860530000645667,
+          "returncode": 1,
+          "summary": "errors=1",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "E\n======================================================================\nERROR: test_bridge_reason_survives_history_retry_restart_and_report_formats (tests.test_diagnostic_delivery.DiagnosticDeliveryTests.test_bridge_reason_survives_history_retry_restart_and_report_formats)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_diagnostic_delivery.py\", line 32, in test_bridge_reason_survives_history_retry_restart_and_report_formats\n    self.assertEqual(\"missing_evidence\", output[\"bridge_report\"][\"result_validation_reason_code\"])\n                                         ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nKeyError: 'result_validation_reason_code'\n\n----------------------------------------------------------------------\nRan 1 test in 0.477s\n\nFAILED (errors=1)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_usage_recheck",
+          "tests": 17,
+          "seconds": 1.5107539999298751,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_b7b_recovery",
+          "tests": 13,
+          "seconds": 0.7329467920353636,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_dispatch_delivery_cli",
+          "tests": 5,
+          "seconds": 0.528288415982388,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_signature_inputs",
+          "tests": 44,
+          "seconds": 34.59507495898288,
+          "returncode": 1,
+          "summary": "failures=2, errors=37",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n======================================================================\nERROR: test_utf8_and_nul_in_metadata_cannot_undercharge_before_body_copy (tests.test_signature_inputs.SignatureInputOwnerTests.test_utf8_and_nul_in_metadata_cannot_undercharge_before_body_copy)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 88, in validate_collector_runtime\n    raise ContractError(\"installed collector identity is inconsistent\")\ncodex_agents.contracts.ContractError: installed collector identity is inconsistent\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py\", line 92, in setUp\n    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / \"cli.py\")\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n======================================================================\nERROR: test_wrong_process_or_thread_never_uses_the_backend (tests.test_signature_inputs.SignatureInputOwnerTests.test_wrong_process_or_thread_never_uses_the_backend)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 88, in validate_collector_runtime\n    raise ContractError(\"installed collector identity is inconsistent\")\ncodex_agents.contracts.ContractError: installed collector identity is inconsistent\n\nThe above exception was the direct cause of the following exception:\n\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py\", line 92, in setUp\n    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / \"cli.py\")\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py\", line 2216, in authorize_collector_runtime\n    identity = validate_collector_runtime(cli_path)\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py\", line 95, in validate_collector_runtime\n    raise CollectorAuthorizationError(\n    ...<2 lines>...\n    ) from exc\ncodex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed\n\n======================================================================\nFAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py\", line 870, in test_public_deferred_claim_uses_the_same_two_attestation_candidates\n    self._exercise_retained_history(deferred=True)\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py\", line 981, in _exercise_retained_history\n    result = decode_account_response(fixture.pump(ticket), fixture.request())\n                                     ~~~~~~~~~~~~^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py\", line 119, in pump\n    self.assertLess(time.monotonic() - started, 10, \"deferred claim did not finish\")\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 10.001809957902879 not less than 10 : deferred claim did not finish\n\n======================================================================\nFAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py\", line 69, in tearDown\n    self.assertLess(time.monotonic() - started, 10, \"disposable workers did not drain\")\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 10.000657542026602 not less than 10 : disposable workers did not drain\n\n----------------------------------------------------------------------\nRan 44 tests in 34.123s\n\nFAILED (failures=2, errors=37)"
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 18.47692037501838,
+      "job_seconds": 18.46792458195705,
+      "preflight_seconds": 9.131179707939737,
+      "discovery_seconds": 2.95950629201252,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "final-green",
+      "workers": [
+        {
+          "suite": "root",
+          "unit": "test_generate_test_metadata",
+          "tests": 4,
+          "seconds": 6.338254040922038,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_s37bcd",
+          "tests": 12,
+          "seconds": 3.217706458061002,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_updfix",
+          "tests": 18,
+          "seconds": 8.91196408297401,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 35.92316433310043,
+      "job_seconds": 39.415921666892245,
+      "preflight_seconds": 9.27798445802182,
+      "discovery_seconds": 2.9835310420021415,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "stable",
+      "workers": [
+        {
+          "suite": "codex",
+          "unit": "tests.test_admission_inputs",
+          "tests": 26,
+          "seconds": 2.4926515829283744,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_diagnostic_delivery",
+          "tests": 1,
+          "seconds": 1.003682916983962,
+          "returncode": 1,
+          "summary": "errors=1",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": "E\n======================================================================\nERROR: test_bridge_reason_survives_history_retry_restart_and_report_formats (tests.test_diagnostic_delivery.DiagnosticDeliveryTests.test_bridge_reason_survives_history_retry_restart_and_report_formats)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_diagnostic_delivery.py\", line 32, in test_bridge_reason_survives_history_retry_restart_and_report_formats\n    self.assertEqual(\"missing_evidence\", output[\"bridge_report\"][\"result_validation_reason_code\"])\n                                         ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nKeyError: 'result_validation_reason_code'\n\n----------------------------------------------------------------------\nRan 1 test in 0.446s\n\nFAILED (errors=1)"
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_signature_inputs",
+          "tests": 44,
+          "seconds": 35.91958716697991,
+          "returncode": 1,
+          "summary": "failures=2",
+          "timed_out": false,
+          "violations": [],
+          "log_tail": ".FF..........................................\n======================================================================\nFAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py\", line 870, in test_public_deferred_claim_uses_the_same_two_attestation_candidates\n    self._exercise_retained_history(deferred=True)\n    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py\", line 981, in _exercise_retained_history\n    result = decode_account_response(fixture.pump(ticket), fixture.request())\n                                     ~~~~~~~~~~~~^^^^^^^^\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py\", line 119, in pump\n    self.assertLess(time.monotonic() - started, 10, \"deferred claim did not finish\")\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 10.0022868339438 not less than 10 : deferred claim did not finish\n\n======================================================================\nFAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py\", line 69, in tearDown\n    self.assertLess(time.monotonic() - started, 10, \"disposable workers did not drain\")\n    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 10.000930042006075 not less than 10 : disposable workers did not drain\n\n----------------------------------------------------------------------\nRan 44 tests in 35.457s\n\nFAILED (failures=2)"
+        }
+      ]
+    },
+    {
+      "elapsed_seconds": 21.739923750050366,
+      "job_seconds": 21.734004541882314,
+      "preflight_seconds": 9.3505808749469,
+      "discovery_seconds": 2.8494469169527292,
+      "metadata_errors": [],
+      "budget_failures": [],
+      "pending_workers": null,
+      "name": "large-backup",
+      "workers": [
+        {
+          "suite": "codex",
+          "unit": "tests.test_large_project_backups#1",
+          "tests": 4,
+          "seconds": 7.198495666962117,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        },
+        {
+          "suite": "codex",
+          "unit": "tests.test_large_project_backups#0",
+          "tests": 4,
+          "seconds": 14.535508874920197,
+          "returncode": 0,
+          "summary": "",
+          "timed_out": false,
+          "violations": []
+        }
+      ]
+    }
+  ],
+  "successful_modules": {
+    "codex:tests.test_active_run_capacity": {
+      "tests": 16,
+      "seconds": 8.218117416952737,
+      "fragments": 1
+    },
+    "codex:tests.test_reply_shape_compatibility": {
+      "tests": 3,
+      "seconds": 0.1667558749904856,
+      "fragments": 1
+    },
+    "codex:tests.test_account_settlement_wire": {
+      "tests": 6,
+      "seconds": 0.6130865829763934,
+      "fragments": 1
+    },
+    "codex:tests.test_s37bcd": {
+      "tests": 12,
+      "seconds": 3.217706458061002,
+      "fragments": 1
+    },
+    "codex:tests.test_learning_source_image": {
+      "tests": 33,
+      "seconds": 3.1272072920110077,
+      "fragments": 1
+    },
+    "codex:tests.test_refusal_steps": {
+      "tests": 14,
+      "seconds": 0.5770306249614805,
+      "fragments": 1
+    },
+    "codex:tests.test_service_protocol": {
+      "tests": 12,
+      "seconds": 0.110121792065911,
+      "fragments": 1
+    },
+    "codex:tests.test_rate_limit_contracts": {
+      "tests": 7,
+      "seconds": 0.16234437504317611,
+      "fragments": 1
+    },
+    "codex:tests.test_rsf_s1_ingress": {
+      "tests": 11,
+      "seconds": 1.0720188750419766,
+      "fragments": 1
+    },
+    "codex:tests.test_batch2_b4s_integration": {
+      "tests": 4,
+      "seconds": 0.5784023329615593,
+      "fragments": 1
+    },
+    "root:test_generate_test_metadata": {
+      "tests": 4,
+      "seconds": 6.338254040922038,
+      "fragments": 1
+    },
+    "codex:tests.test_result_diagnostics": {
+      "tests": 30,
+      "seconds": 0.5229101669974625,
+      "fragments": 1
+    },
+    "codex:tests.test_learning_contracts": {
+      "tests": 18,
+      "seconds": 0.17779025004711002,
+      "fragments": 1
+    },
+    "codex:tests.test_billing_probe_api": {
+      "tests": 9,
+      "seconds": 0.23230637493543327,
+      "fragments": 1
+    },
+    "codex:tests.test_contracts": {
+      "tests": 51,
+      "seconds": 3.4824166250182316,
+      "fragments": 1
+    },
+    "codex:tests.test_b4t_takeover_store": {
+      "tests": 52,
+      "seconds": 11.526935458066873,
+      "fragments": 1
+    },
+    "codex:tests.test_owner_backup_streamed_b": {
+      "tests": 20,
+      "seconds": 20.70552675006911,
+      "fragments": 1
+    },
+    "codex:tests.test_owner_backup_streamed": {
+      "tests": 20,
+      "seconds": 22.36343862605281,
+      "fragments": 2
+    },
+    "codex:tests.test_learning_source_transfer": {
+      "tests": 13,
+      "seconds": 4.967284709098749,
+      "fragments": 1
+    },
+    "codex:tests.test_backup_reply_private": {
+      "tests": 11,
+      "seconds": 4.479087750078179,
+      "fragments": 1
+    },
+    "codex:tests.test_learning_source_image_legacy": {
+      "tests": 7,
+      "seconds": 2.614537583081983,
+      "fragments": 1
+    },
+    "codex:tests.test_b4t_takeover_owner": {
+      "tests": 66,
+      "seconds": 2.7000674590235576,
+      "fragments": 1
+    },
+    "codex:tests.test_account_observation_backup": {
+      "tests": 2,
+      "seconds": 0.8397565420018509,
+      "fragments": 1
+    },
+    "codex:tests.test_legacy_capacity_upgrade": {
+      "tests": 12,
+      "seconds": 1.9081360830459744,
+      "fragments": 1
+    },
+    "codex:tests.test_backup_installed_project": {
+      "tests": 2,
+      "seconds": 1.121548958006315,
+      "fragments": 1
+    },
+    "codex:tests.test_rsf_s6_classify": {
+      "tests": 11,
+      "seconds": 7.015022749896161,
+      "fragments": 1
+    },
+    "codex:tests.test_memory_holds": {
+      "tests": 23,
+      "seconds": 1.0473224589368328,
+      "fragments": 1
+    },
+    "codex:tests.test_account_observation_failure": {
+      "tests": 12,
+      "seconds": 4.871347583015449,
+      "fragments": 1
+    },
+    "codex:tests.test_holds_report": {
+      "tests": 27,
+      "seconds": 1.2545083339791745,
+      "fragments": 1
+    },
+    "codex:tests.test_crashed_account": {
+      "tests": 5,
+      "seconds": 3.6256169580155984,
+      "fragments": 1
+    },
+    "codex:tests.test_b2_service_outcome_hosts": {
+      "tests": 20,
+      "seconds": 10.598478542058729,
+      "fragments": 1
+    },
+    "codex:tests.test_health_resources": {
+      "tests": 25,
+      "seconds": 0.674914832925424,
+      "fragments": 1
+    },
+    "codex:tests.test_b2_service_outcome_round2": {
+      "tests": 45,
+      "seconds": 33.43339320796076,
+      "fragments": 1
+    },
+    "codex:tests.test_prepared_dispatch": {
+      "tests": 11,
+      "seconds": 2.372181999962777,
+      "fragments": 1
+    },
+    "codex:tests.test_signature_job_intake": {
+      "tests": 19,
+      "seconds": 1.9965419169748202,
+      "fragments": 1
+    },
+    "codex:tests.test_usage_recheck": {
+      "tests": 17,
+      "seconds": 1.5107539999298751,
+      "fragments": 1
+    },
+    "codex:tests.test_b7b_recovery": {
+      "tests": 13,
+      "seconds": 0.7329467920353636,
+      "fragments": 1
+    },
+    "codex:tests.test_dispatch_delivery_cli": {
+      "tests": 5,
+      "seconds": 0.528288415982388,
+      "fragments": 1
+    },
+    "codex:tests.test_updfix": {
+      "tests": 18,
+      "seconds": 8.91196408297401,
+      "fragments": 1
+    },
+    "codex:tests.test_admission_inputs": {
+      "tests": 26,
+      "seconds": 2.4926515829283744,
+      "fragments": 1
+    },
+    "codex:tests.test_large_project_backups": {
+      "tests": 8,
+      "seconds": 21.734004541882314,
+      "fragments": 2
+    }
+  },
+  "unresolved_attempted_modules": {
+    "codex:tests.test_learning_migration": {
+      "tests": 17,
+      "seconds": 22.68393379088957,
+      "fragments": 2
+    },
+    "codex:tests.test_billing_probe_worker": {
+      "tests": 35,
+      "seconds": 16.96920820896048,
+      "fragments": 2
+    },
+    "codex:tests.test_codex_worker": {
+      "tests": 21,
+      "seconds": 10.390366207924671,
+      "fragments": 1
+    },
+    "codex:tests.test_diagnostic_delivery": {
+      "tests": 1,
+      "seconds": 1.003682916983962,
+      "fragments": 1
+    },
+    "codex:tests.test_signature_inputs": {
+      "tests": 44,
+      "seconds": 35.91958716697991,
+      "fragments": 1
+    }
+  },
+  "unique_successful_modules": 41,
+  "successful_module_seconds": 204.62272700096946,
+  "successful_tests": 720,
+  "all_recorded_run_seconds": 471.7106405001832
+}

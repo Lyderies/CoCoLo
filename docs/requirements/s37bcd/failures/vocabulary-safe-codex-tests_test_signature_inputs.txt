@@ -1,0 +1,843 @@
+.FF.....EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+======================================================================
+ERROR: test_P9_due_cursor_advances_past_cited_rows_with_bounded_work (tests.test_signature_inputs.SignatureInputOwnerTests.test_P9_due_cursor_advances_past_cited_rows_with_bounded_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_P9_failed_verification_is_retried_on_later_bounded_passes (tests.test_signature_inputs.SignatureInputOwnerTests.test_P9_failed_verification_is_retried_on_later_bounded_passes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_P9_invalid_verdicts_are_cached_and_verification_holds_no_lock (tests.test_signature_inputs.SignatureInputOwnerTests.test_P9_invalid_verdicts_are_cached_and_verification_holds_no_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_P9_projection_invalidates_mutations_and_rebuilds_after_restart (tests.test_signature_inputs.SignatureInputOwnerTests.test_P9_projection_invalidates_mutations_and_rebuilds_after_restart)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_P9_verifier_race_and_exceptions_leave_inputs_unchecked (tests.test_signature_inputs.SignatureInputOwnerTests.test_P9_verifier_race_and_exceptions_leave_inputs_unchecked)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_actual_replacement_is_fresh_and_does_not_reverify_old_inputs (tests.test_signature_inputs.SignatureInputOwnerTests.test_actual_replacement_is_fresh_and_does_not_reverify_old_inputs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_capture_busy_refusal_is_bounded_and_restores_the_previous_timeout (tests.test_signature_inputs.SignatureInputOwnerTests.test_capture_busy_refusal_is_bounded_and_restores_the_previous_timeout)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_capture_deadline_refuses_during_scan_and_restores_the_owner (tests.test_signature_inputs.SignatureInputOwnerTests.test_capture_deadline_refuses_during_scan_and_restores_the_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_capture_matches_legacy_inputs_without_crypto_connections_or_writes (tests.test_signature_inputs.SignatureInputOwnerTests.test_capture_matches_legacy_inputs_without_crypto_connections_or_writes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_capture_poisoning_overrides_a_domain_field_quota_refusal (tests.test_signature_inputs.SignatureInputOwnerTests.test_capture_poisoning_overrides_a_domain_field_quota_refusal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_capture_reports_unavailable_when_deadline_and_actual_restore_step_fail (tests.test_signature_inputs.SignatureInputOwnerTests.test_capture_reports_unavailable_when_deadline_and_actual_restore_step_fail)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_exact_field_byte_boundary_and_one_byte_overflow_before_body_copy (tests.test_signature_inputs.SignatureInputOwnerTests.test_exact_field_byte_boundary_and_one_byte_overflow_before_body_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_exact_maximal_body_is_captured_without_crypto (tests.test_signature_inputs.SignatureInputOwnerTests.test_exact_maximal_body_is_captured_without_crypto)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_foreign_progress_handler_is_preserved_before_any_capture_read (tests.test_signature_inputs.SignatureInputOwnerTests.test_foreign_progress_handler_is_preserved_before_any_capture_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_inputs_are_immutable_hidden_and_never_a_prepared_signature_proof (tests.test_signature_inputs.SignatureInputOwnerTests.test_inputs_are_immutable_hidden_and_never_a_prepared_signature_proof)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_invalid_digest_and_backend_exceptions_are_fixed_without_context (tests.test_signature_inputs.SignatureInputOwnerTests.test_invalid_digest_and_backend_exceptions_are_fixed_without_context)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_invalid_owner_history_refuses_before_fetching_signer_bytes (tests.test_signature_inputs.SignatureInputOwnerTests.test_invalid_owner_history_refuses_before_fetching_signer_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_invalid_requests_and_inactive_project_refuse_before_capture (tests.test_signature_inputs.SignatureInputOwnerTests.test_invalid_requests_and_inactive_project_refuse_before_capture)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_invalid_stored_body_and_signature_types_or_sizes_refuse_before_copy (tests.test_signature_inputs.SignatureInputOwnerTests.test_invalid_stored_body_and_signature_types_or_sizes_refuse_before_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_legacy_signer_encoding_is_captured_exactly_without_rewriting (tests.test_signature_inputs.SignatureInputOwnerTests.test_legacy_signer_encoding_is_captured_exactly_without_rewriting)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_malformed_sequence_never_returns_variable_data_from_preliminary_cursor (tests.test_signature_inputs.SignatureInputOwnerTests.test_malformed_sequence_never_returns_variable_data_from_preliminary_cursor)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_maximal_raw_owner_signer_is_captured_without_canonicalization (tests.test_signature_inputs.SignatureInputOwnerTests.test_maximal_raw_owner_signer_is_captured_without_canonicalization)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_maximal_unverified_signature_and_missing_signature_keep_exact_bytes (tests.test_signature_inputs.SignatureInputOwnerTests.test_maximal_unverified_signature_and_missing_signature_keep_exact_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_missing_or_empty_signer_is_not_recreated_or_implicitly_verified (tests.test_signature_inputs.SignatureInputOwnerTests.test_missing_or_empty_signer_is_not_recreated_or_implicitly_verified)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_nontext_record_metadata_refuses_before_copy (tests.test_signature_inputs.SignatureInputOwnerTests.test_nontext_record_metadata_refuses_before_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_other_provider_bytes_are_charged_independently_of_row_limit (tests.test_signature_inputs.SignatureInputOwnerTests.test_other_provider_bytes_are_charged_independently_of_row_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_other_provider_history_is_charged_before_filtering (tests.test_signature_inputs.SignatureInputOwnerTests.test_other_provider_history_is_charged_before_filtering)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_outer_transaction_refuses_without_body_or_signer_access (tests.test_signature_inputs.SignatureInputOwnerTests.test_outer_transaction_refuses_without_body_or_signer_access)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_owner_base_quota_refuses_before_fetching_signer_bytes (tests.test_signature_inputs.SignatureInputOwnerTests.test_owner_base_quota_refuses_before_fetching_signer_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_postcopy_underestimate_and_extra_rows_are_rejected (tests.test_signature_inputs.SignatureInputOwnerTests.test_postcopy_underestimate_and_extra_rows_are_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_repeated_capture_observes_new_generation_even_with_identical_key (tests.test_signature_inputs.SignatureInputOwnerTests.test_repeated_capture_observes_new_generation_even_with_identical_key)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_row_overflow_never_truncates_or_calls_body_copy (tests.test_signature_inputs.SignatureInputOwnerTests.test_row_overflow_never_truncates_or_calls_body_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_unconfigured_owner_is_observed_without_enrollment (tests.test_signature_inputs.SignatureInputOwnerTests.test_unconfigured_owner_is_observed_without_enrollment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_unrelated_history_scan_exhausts_work_before_body_copy_then_recovers (tests.test_signature_inputs.SignatureInputOwnerTests.test_unrelated_history_scan_exhausts_work_before_body_copy_then_recovers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_unsafe_database_hardening_refuses_before_owner_access (tests.test_signature_inputs.SignatureInputOwnerTests.test_unsafe_database_hardening_refuses_before_owner_access)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_utf8_and_nul_in_metadata_cannot_undercharge_before_body_copy (tests.test_signature_inputs.SignatureInputOwnerTests.test_utf8_and_nul_in_metadata_cannot_undercharge_before_body_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_wrong_process_or_thread_never_uses_the_backend (tests.test_signature_inputs.SignatureInputOwnerTests.test_wrong_process_or_thread_never_uses_the_backend)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 92, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+FAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 870, in test_public_deferred_claim_uses_the_same_two_attestation_candidates
+    self._exercise_retained_history(deferred=True)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_signature_inputs.py", line 981, in _exercise_retained_history
+    result = decode_account_response(fixture.pump(ticket), fixture.request())
+                                     ~~~~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py", line 119, in pump
+    self.assertLess(time.monotonic() - started, 10, "deferred claim did not finish")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 10.001809957902879 not less than 10 : deferred claim did not finish
+
+======================================================================
+FAIL: test_public_deferred_claim_uses_the_same_two_attestation_candidates (tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_deferred_claim_uses_the_same_two_attestation_candidates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_account_claim_jobs.py", line 69, in tearDown
+    self.assertLess(time.monotonic() - started, 10, "disposable workers did not drain")
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 10.000657542026602 not less than 10 : disposable workers did not drain
+
+----------------------------------------------------------------------
+Ran 44 tests in 34.123s
+
+FAILED (failures=2, errors=37)
