@@ -60,6 +60,20 @@ class GoalRecordsTests(unittest.TestCase):
             path.write_text(kept)
         self.assertEqual('Ship', self.store.load()['goal']['text'])
 
+    @requirements('GL-19.G1', why_not_scenario='Real goal record files on disk written by the store; no process or socket is used.')
+    def test_a_non_list_iterable_record_is_written_as_before_and_nothing_fails_after_the_journal(self):
+        # Decision 689: every value 780adfd2 accepted is written identically. A dict assigned as a JSON Lines record
+        # was written as its keys, one per line; the speed-up must neither refuse it nor fail after the journal.
+        self.store.create('Ship', [step('One')], origin='owner')
+        self.store.log('seed')
+        with self.store.transaction() as data:
+            data['log'] = {'a': 1}
+        self.assertEqual('"a"\n', (self.store.root / 'log.jsonl').read_text())
+        self.assertFalse((self.store.root / 'transaction.json').exists())
+        with self.store.transaction() as data:
+            data['log'] = {}
+        self.assertEqual('', (self.store.root / 'log.jsonl').read_text())
+
     @requirements('S36B-MED1', 'GL-19.G1')
     def test_moving_clock_failure_history_has_a_window_and_a_bin_cap(self):
         self.store.create('Ship', [step('One')], origin='owner')

@@ -1228,6 +1228,7 @@
    "codex:tests.test_orch_16_goal_caps.GL19Caps.test_GL19_step_check_block_and_text_caps",
    "codex:tests.test_s36b_goal_log_bounds.GoalLogBoundsTests.test_log_rolls_and_failure_classes_are_bounded",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_a_json_value_spanning_lines_is_a_malformed_record_as_before",
+   "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_a_non_list_iterable_record_is_written_as_before_and_nothing_fails_after_the_journal",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_backup_restore_upgrade_and_future_version_refusal",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_byte_cap_pauses_the_previous_state_and_oversized_reads_refuse",
    "codex:tests.test_s36b_goal_records.GoalRecordsTests.test_decision_cap_keeps_the_question_and_all_prior_answers",

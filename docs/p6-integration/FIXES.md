@@ -318,3 +318,17 @@ The caveat recorded above for 95888b99 no longer applies. Red first: tests.test_
 `test_a_json_value_spanning_lines_is_a_malformed_record_as_before` (a hand-written log.jsonl whose lines joined would
 parse: accepted on 95888b99, "ValueError not raised") -> green (load and log both refuse it; the file is untouched).
 Runs (decision 686): test_health_ledger_fix, the five goal modules, s36a/d/e/f, goal_ledger, core_api_goal, lifetime_cap_guard, root metadata (15 units): all green; test_s36b_goal_log_bounds 15.04 s in that run (per-line parse restored). Requirements twice identical; ruff clean.
+
+## Decision 689 (Codex goal-store review READY-WITH-CORRECTIONS, RESULT-goalstore.md MED)
+
+- `_jsonl` reuses kept lines only for a list or tuple; any other iterable (a dict assigned as a JSON Lines record,
+  written as its keys) is written with 780adfd2's own expression, byte for byte.
+- `_save` now prepares every file's text (`_prepare`) BEFORE it commits the journal; `_publish` only writes the
+  prepared texts for that data, so no encoding step can fail after the journal is durable (recovery publishes still
+  prepare their own).
+- Red first: tests.test_s36b_goal_records
+  `test_a_non_list_iterable_record_is_written_as_before_and_nothing_fails_after_the_journal` (daee7460: KeyError on
+  slicing after the journal) -> green ('"a"\n' written, no journal left; an empty dict writes '').
+- Runs: test_health_ledger_fix, the five goal modules, s36a/d/e/f, goal_ledger, core_api_goal, lifetime_cap_guard,
+  root metadata (15 units): all green; test_s36b_goal_log_bounds 15.1 s in that run. Requirements twice identical;
+  ruff clean.
