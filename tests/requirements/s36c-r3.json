@@ -1,0 +1,41 @@
+{
+ "authority": "docs/requirements/s36c/R3-requirements.md",
+ "requirements": [
+  {
+   "id": "S36C-R3-1",
+   "statement": "Proposal kinds accept only design-derived per-kind fields; reserved and money keys are refused, bounded text is quoted under body with untrusted true."
+  },
+  {
+   "id": "S36C-R3-2",
+   "statement": "Routing keys in goal intake are refused case-insensitively at every depth."
+  },
+  {
+   "id": "S36C-R3-3",
+   "statement": "Goal intake uses iterative bounded-depth validation; deeply nested input returns invalid_params."
+  },
+  {
+   "id": "S36C-R3-4",
+   "statement": "Goal proposals have a per-caller time window independent of runner drain; refusal adds no command intent."
+  },
+  {
+   "id": "S36C-R3-5",
+   "statement": "Proposal retention preserves its ApiError when temporary-file creation fails."
+  },
+  {
+   "id": "S36C-R3-6",
+   "statement": "Goal and step reads expose provider/model/effort only under extra.route."
+  },
+  {
+   "id": "S36C-R3-7",
+   "statement": "Goal create/import/update validate field allow-lists, types, sizes, and referenced ids before confirmation or command storage."
+  },
+  {
+   "id": "S36C-R3-8",
+   "statement": "Goal steps and log require goal_id."
+  },
+  {
+   "id": "S36C-R3-9",
+   "statement": "Goal list summaries are single-line, clipped and bounded with incomplete when cut."
+  }
+ ]
+}

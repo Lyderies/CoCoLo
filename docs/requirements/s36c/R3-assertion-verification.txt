@@ -1,0 +1,4 @@
+Compared every original goal-test assertion AST to 56055490.
+Original tests: 34
+Changed/deleted assertion lists: []
+Only existing fixture edit: advance the fake clock 61 seconds before each retention batch and its final intake.
