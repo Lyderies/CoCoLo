@@ -3433,5 +3433,6 @@
  "codex:tests.test_s36b_goal_records": 25.0,
  "codex:tests.test_s36d_goal_engine": 2.0,
  "codex:tests.test_s36e_goal_runner": 2.0,
- "codex:tests.test_s36f_goal_ledger": 2.0
+ "codex:tests.test_s36f_goal_ledger": 2.0,
+ "codex:tests.test_s33c_core_reads": 1.0
 }

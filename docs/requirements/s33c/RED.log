@@ -1,0 +1,32 @@
+EEE
+======================================================================
+ERROR: test_capacity_all_read_scopes_and_plain_bottleneck (tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_all_read_scopes_and_plain_bottleneck)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 15, in setUp
+    self.service = self.mod.CoreService(self.records, self.socket, project_root=self.dir, state_root=self.dir / 'state')
+                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: CoreService.__init__() got an unexpected keyword argument 'project_root'
+
+======================================================================
+ERROR: test_pending_preparation_warning_persists_then_clears (tests.test_s33c_core_reads.CapacityReadsTests.test_pending_preparation_warning_persists_then_clears)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 15, in setUp
+    self.service = self.mod.CoreService(self.records, self.socket, project_root=self.dir, state_root=self.dir / 'state')
+                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: CoreService.__init__() got an unexpected keyword argument 'project_root'
+
+======================================================================
+ERROR: test_unavailable_or_unbound_is_unknown (tests.test_s33c_core_reads.CapacityReadsTests.test_unavailable_or_unbound_is_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 15, in setUp
+    self.service = self.mod.CoreService(self.records, self.socket, project_root=self.dir, state_root=self.dir / 'state')
+                   ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: CoreService.__init__() got an unexpected keyword argument 'project_root'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.019s
+
+FAILED (errors=3)

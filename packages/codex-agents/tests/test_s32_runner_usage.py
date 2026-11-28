@@ -39,3 +39,14 @@ class RunnerUsageTests(unittest.TestCase):
         self.assertIsNone(usage)
         r.publish_reports(None, usage)
         self.assertEqual('unknown', c.call('usage.get')['usage'])
+
+    @requirements('TERM-6.R2.SNAPSHOT')
+    def test_report_timestamp_survives_unrelated_state_updates(self):
+        import json
+        self.addCleanup(self.store.close)
+        r = Runner(self.project, load_policy(), clock=lambda: 1_000_000, out=io.StringIO())
+        self.addCleanup(r.shutdown)
+        r.publish_reports({'runs': {'admitted': 3}}, {'models': []})
+        r.records._mutate(activity='later activity')
+        state = json.loads((r.core.dir / 'state.json').read_text())
+        self.assertEqual(1_000_000, state['report_saved_at'])

@@ -8395,6 +8395,14 @@
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Run counts through the API match learning-orchestration-report (its `runs`)."
  },
+ "TERM-6.R2.SNAPSHOT": {
+  "checks": [
+   "codex:tests.test_s32_runner_usage.RunnerUsageTests.test_report_timestamp_survives_unrelated_state_updates",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_stopped_runner_projections_are_saved_with_when_and_scope"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-6.R2.SNAPSHOT",
+  "statement": "Core report projections carry saved-snapshot scope and last report time without asserting current runner liveness."
+ },
  "TERM-7": {
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_report_projection_uses_product_counts_and_unknown_usage",
@@ -8402,6 +8410,54 @@
   ],
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Usage through the API matches `learning-usage-report --since --until` and is 'unknown' when unreadable."
+ },
+ "TERM-8": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_pending_preparation_warning_persists_then_clears"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-8",
+  "statement": "Health reports plain reasons; pending preparation removal stays in the terminal warnings list while the service retries with bounded backoff (d309)."
+ },
+ "TERM-9": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_all_read_scopes_and_plain_bottleneck",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_pending_preparation_warning_persists_then_clears",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_unavailable_or_unbound_is_unknown"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9",
+  "statement": "The terminal reports core-owned capacity counts and limits, plain bottleneck reasons, and unknown for unavailable capacity."
+ },
+ "TERM-9.R2.CACHE": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_cache_shared_bounded_and_failures_cached",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_core_reuses_enrollment_across_refreshes_and_releases_on_stop",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_failed_enrollment_is_retried_after_cache_expiry"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9.R2.CACHE",
+  "statement": "Core shares one bounded eight-second cache across sessions including failures, reuses enrollment for its binding, and leaves no proof per poll."
+ },
+ "TERM-9.R2.STARTUP": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_failure_has_plain_content_free_reason",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_main_real_argv_reaches_checked_project_and_real_capacity"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9.R2.STARTUP",
+  "statement": "Core main with real project argv reads actual capacity and gives plain failure reasons."
+ },
+ "TERM-9.R3.FLIGHT": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_concurrent_expiry_refresh_is_single_flight_including_failure",
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_waiter_with_short_deadline_gets_previous_capacity"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9.R3.FLIGHT",
+  "statement": "Capacity expiry refresh is single-flight; concurrent callers wait within their deadline or receive the previous cached value, including failed refreshes."
+ },
+ "TERM-9.R3.PROOFS": {
+  "checks": [
+   "codex:tests.test_s33c_core_reads.CapacityReadsTests.test_each_call_cleans_only_its_own_proofs_with_reused_enrollment"
+  ],
+  "source": "tests/requirements/s33c.json#TERM-9.R3.PROOFS",
+  "statement": "Each capacity call owns its proof cleanup list even with retained enrollment; finishing one call never withdraws another call's unsent proof."
  },
  "TESTSPEED-1": {
   "checks": [

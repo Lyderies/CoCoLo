@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_failed_enrollment_is_retried_after_cache_expiry (tests.test_s33c_core_reads.CapacityReadsTests.test_failed_enrollment_is_retried_after_cache_expiry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 201, in test_failed_enrollment_is_retried_after_cache_expiry
+    self.assertEqual(2, enroll.call_count)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+----------------------------------------------------------------------
+Ran 1 test in 0.102s
+
+FAILED (failures=1)
