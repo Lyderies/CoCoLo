@@ -93,7 +93,7 @@ def _safe_root(path, owner):
         raise ValueError("a mount or login root must not include the owner home")
     if any(written.is_relative_to(p) or p.is_relative_to(written) for p in protected):
         raise ValueError("an owner credential, configuration or socket root is forbidden")
-    if any(part.casefold() in OWNER_STORES or part.startswith(('com.apple.launchd.', 'ssh-'))
+    if any(part.casefold() in OWNER_STORES or part.casefold().startswith(('com.apple.launchd.', 'ssh-'))
            for part in path.parts):
         raise ValueError("credential, provider and agent-socket folders are forbidden")
     local = home / '.local'
@@ -106,7 +106,7 @@ def _no_secret_descendants(path):
     # Inspect directory names only, within the authorized root; never enter a secret folder.
     for current, directories, files in os.walk(path, followlinks=False, onerror=_walk_error):
         for name in (*directories, *files):
-            if name.casefold() in OWNER_STORES or name.startswith(('com.apple.launchd.', 'ssh-')):
+            if name.casefold() in OWNER_STORES or name.casefold().startswith(('com.apple.launchd.', 'ssh-')):
                 raise ValueError("the allowed root contains a credential or agent-socket folder")
         if '.local' in directories and (Path(current) / '.local/share').exists():
             raise ValueError("the allowed root contains a local data store")

@@ -61,6 +61,25 @@ class SecurityTests(RuntimeCase):
                 ls.safe_workspace(good, self.owner, workspace_base=base, state_root=self.state)
             folder.rmdir()
 
+    @requirements('S20-4a')
+    def test_agent_socket_prefixes_are_case_insensitive(self):
+        base = self.owner / 'workspaces'
+        base.mkdir()
+        with mock.patch.dict(os.environ):
+            os.environ.pop('SSH_AUTH_SOCK', None)
+            for folder in ('COM.APPLE.LAUNCHD.ABC', 'Com.Apple.Launchd.x', 'SSH-AbC123', 'Ssh-x'):
+                with self.subTest(folder=folder):
+                    root = base / folder
+                    root.mkdir()
+                    with self.assertRaises(ValueError):
+                        ls.safe_workspace(root, self.owner, workspace_base=base, state_root=self.state)
+                    with self.assertRaises(ValueError):
+                        ls.safe_workspace(root / 'inner', self.owner, workspace_base=base, state_root=self.state)
+                    inner = base / 'proj'
+                    (inner / folder).mkdir(parents=True)
+                    with self.assertRaises(ValueError):
+                        ls.safe_workspace(inner, self.owner, workspace_base=base, state_root=self.state)
+
     @requirements('S20-6a')
     def test_workspace_cannot_bypass_codex_lock_with_or_without_login(self):
         lease = self.store.start(CodexAdapter(), 'primary', login=True, run=lambda p: p)
