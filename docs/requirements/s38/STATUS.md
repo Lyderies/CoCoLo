@@ -27,3 +27,11 @@ process-wide "client" enrollment (its result read was refused when another calle
 `__init__` (`_usage_executor` class default None); the MAX_RUNS bound on recoveries was a lifetime cap (finished
 recoveries now end, `RunDriver._room_for_usage`, listed in lifetime_caps.json with past-the-bound tests); the S17c
 pinned transcript gained `usage_exhausted`. Open: CONFLICTS.md C4 (test_bridge#5 vs S38-2/S38-4), a primary decision.
+
+## Decision 691 fix step (Opus review NOT-READY; int/p6-runahead from be691a83)
+
+Fixed red -> green, no existing assertion changed: H1 (S38-6: a resend never stays resending; restart and failed sends stop
+plainly or wait again within the two chances; replacement journalled and stopped), M1 (S38-7: only account resets start a
+resend; 10-minute least gap), M2 (S38-8: wake-up dry-routes every eligible provider; cut-off provider held), M3 (S38-9:
+resend pool + reset reader), M4 (S38-10), M5 (S38-11), M6 (S38-12), L4, L5, L6. Left: M7/C4 (owner question 670), L1-L3 and
+the hold length (docs/p6-integration/FIXES.md "Decision 691 — owner"). Details and runs: FIXES.md "Decision 691".

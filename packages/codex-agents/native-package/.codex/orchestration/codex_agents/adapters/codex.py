@@ -878,4 +878,5 @@ def usage_cutoff_event(frame):
     if type(frame) is not dict or frame.get('type') not in {'turn.failed', 'error'}:
         return False
     error = frame.get('error')
-    return type(error) is dict and error.get('code') in {'usage_limit_reached', 'rate_limit_exceeded'}
+    # Decision 691 L4: a short rate limit is not a usage window running out; it fails the run like any error.
+    return type(error) is dict and error.get('code') == 'usage_limit_reached'

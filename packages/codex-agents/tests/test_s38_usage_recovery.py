@@ -464,3 +464,414 @@ class UsageBoundTests(unittest.TestCase):
         self.assertEqual('usage_exhausted', driver._usage['past-the-bound']['recovery'].state)
         self.assertNotIn('live-3', driver._usage)
         self.assertEqual(bound, len(driver._usage))
+
+
+class _SyncExecutor:
+    """Runs a submitted call at once and returns its finished future (no thread)."""
+
+    def __init__(self):
+        self.calls = []
+
+    def submit(self, function, *args, **options):
+        from concurrent.futures import Future
+        self.calls.append((function, args, options))
+        future = Future()
+        try:
+            future.set_result(function(*args, **options))
+        except BaseException as error:  # noqa: BLE001 - the future carries it, as a pool's would
+            future.set_exception(error)
+        return future
+
+
+def _review_driver(clock):
+    driver = object.__new__(project_driver.RunDriver)
+    driver._usage, driver._runs = {}, {}
+    driver._wall_clock = lambda: clock[0]
+    driver._usage_executor = _SyncExecutor()
+    driver._usage_enrolled = lambda function, *args, **options: function(*args, **options)
+    driver._executor = mock.Mock()
+    return driver
+
+
+def _waiting_entry(handle, reset_at_ms, **extra):
+    recovery = project_driver.UsageRecovery(handle, {'id': handle, 'routing_evidence_refs': []}, owner='owner-1')
+    recovery.refused(reset_at_ms=reset_at_ms)
+    return {'recovery': recovery, 'future': None, 'originals': {
+        'orchestration_handle': 'orc_' + 'b' * 48, 'assignment': {'assignment_id': 'a', 'attempt': 1},
+        'parent_grant': {}, 'task': {'id': handle}, 'route': {'provider': 'provider-a'}}, **extra}
+
+
+def _resend_patches(stack, *, snapshot, route=None, opened=None, dispatched=None):
+    """The production `_send_usage` with fake installed policy and enrolled clients (no socket, no provider)."""
+    from types import SimpleNamespace
+    from codex_agents import client_runtime, contracts, installed_catalogue, learning_adapters, learning_engine, routing
+    route = route or {'provider': 'provider-a', 'availability': {}, 'model': 'model-a', 'effort': 'high',
+                      'role': 'worker', 'verification_required': False, 'dispatch': 'bridge'}
+    stack.enter_context(mock.patch.object(routing, 'load_effective_policy', return_value={}))
+    stack.enter_context(mock.patch.object(routing, 'route_task', side_effect=lambda *a, **k: deepcopy(route)))
+    stack.enter_context(mock.patch.object(installed_catalogue, 'host_provider', return_value='provider-a'))
+    stack.enter_context(mock.patch.object(contracts, 'validate_assignment'))
+    stack.enter_context(mock.patch.object(learning_adapters, 'load_client_capabilities', return_value={'bridge-v1': {}}))
+    stack.enter_context(mock.patch.object(learning_engine, 'installed_execution_configuration', return_value={}))
+    stack.enter_context(mock.patch.object(client_runtime, 'routing_evidence_client', return_value=frozenset()))
+    stack.enter_context(mock.patch.object(client_runtime, 'provider_state_snapshot_client', side_effect=snapshot))
+    open_mock = stack.enter_context(mock.patch.object(client_runtime, 'open_codex_client',
+        **({'side_effect': opened} if callable(opened) else
+           {'return_value': opened or {'state': 'opened', 'run_handle': 'hrn_' + 'c' * 48}})))
+    dispatch_mock = stack.enter_context(mock.patch.object(client_runtime, 'dispatch_codex_client',
+        **({'side_effect': dispatched} if callable(dispatched) or isinstance(dispatched, BaseException) else
+           {'return_value': dispatched or {'bridge_report': {'terminal_state': None}}})))
+    return SimpleNamespace(open=open_mock, dispatch=dispatch_mock)
+
+
+def _install_paths(driver):
+    from pathlib import Path
+    from types import SimpleNamespace
+    driver._state = SimpleNamespace(root=Path('/unused/state'))
+    driver._root = driver._bundle = Path('/unused/project')
+    driver._scope = SimpleNamespace(project_id='project')
+
+
+class ResendNeverStuckTests(unittest.TestCase):
+    """Decision 691 H1: a resend never stays resending."""
+
+    @requirements('S38-6', 'S38-3', why_not_scenario='The production host step and resend run on an in-memory driver with fake clients; the account is simply unavailable.')
+    def test_a_resend_that_cannot_start_waits_again_within_the_two_chances_then_stops_plainly(self):
+        from contextlib import ExitStack
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        _install_paths(driver)
+        driver._usage['hrn_' + 'a' * 48] = entry = _waiting_entry('hrn_' + 'a' * 48, clock[0])
+        entry['reset_source'] = 'account'
+        recovery = entry['recovery']
+        with ExitStack() as stack:
+            fakes = _resend_patches(stack, snapshot=lambda *a, **k: None)  # the account is briefly unavailable
+            driver._step_usage()  # begins the resend; its future has already failed
+            driver._step_usage()  # collects it
+            self.assertEqual(('waiting_for_usage', 1, None, None),
+                             (recovery.state, recovery.resets, recovery.reset_at_ms, entry['future']))
+            self.assertTrue(recovery.message.isprintable())
+            fakes.open.assert_not_called()
+            # Its next chance needs a measured reset again; the second failure before any open stops it plainly.
+            recovery.reset_at_ms, entry['reset_source'] = clock[0], 'account'
+            clock[0] += project_driver.USAGE_RETRY_MIN_MS
+            driver._step_usage()
+            driver._step_usage()
+            fakes.open.assert_not_called()
+        self.assertEqual(('failed', 2), (recovery.state, recovery.resets))
+        self.assertTrue(recovery.message.isprintable())
+        self.assertIn('stopped', recovery.message)
+        self.assertFalse(driver.busy())
+
+    @requirements('S38-6', 'S38-4', why_not_scenario='The production resend fails after its account open on fake clients; no socket or provider process.')
+    def test_a_resend_that_fails_after_its_open_stops_plainly_stops_its_replacement_and_frees_its_slot(self):
+        from contextlib import ExitStack
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        _install_paths(driver)
+        driver._usage['hrn_' + 'a' * 48] = entry = _waiting_entry('hrn_' + 'a' * 48, clock[0], reset_source='account')
+        recovery = entry['recovery']
+        with ExitStack() as stack:
+            fakes = _resend_patches(stack, snapshot=lambda *a, **k: __import__('types').SimpleNamespace(project_id='project'),
+                                    dispatched=RuntimeError('result poll lost'))
+            for _ in range(4):
+                driver._step_usage()
+                clock[0] += project_driver.USAGE_RETRY_MIN_MS
+            self.assertEqual(1, fakes.open.call_count)  # never sent twice
+        self.assertEqual('failed', recovery.state)
+        self.assertTrue(recovery.message.isprintable())
+        self.assertEqual('hrn_' + 'c' * 48, driver._usage_view('hrn_' + 'a' * 48)['replacement_run_handle'])
+        stop = driver._executor.submit.call_args.args
+        self.assertEqual(('project.cancel', 'hrn_' + 'c' * 48, 1), (stop[4], stop[6], stop[7]))
+        self.assertFalse(driver.busy())
+        for index in range(project_driver.MAX_RUNS - 1):
+            driver._usage[f'live-{index}'] = _waiting_entry(f'live-{index}', 1000)
+        self.assertTrue(driver._room_for_usage())
+        self.assertNotIn('hrn_' + 'a' * 48, driver._usage)
+
+    @requirements('S38-6', why_not_scenario='A real temporary recovery journal is reloaded by a new driver object, as after a host restart; no service or provider process.')
+    def test_a_restart_during_a_resend_ends_it_plainly_without_sending_it_again(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temporary:
+            driver = object.__new__(project_driver.RunDriver)
+            driver._usage_path = Path(temporary) / 'usage-recovery.json'
+            driver._scope = SimpleNamespace(project_id='project')
+            opened = _waiting_entry('hrn_' + 'a' * 48, 1000)
+            unknown = _waiting_entry('hrn_' + 'd' * 48, 1000)
+            for entry in (opened, unknown):
+                entry['recovery'].begin_resend(now_ms=1000, actor='cocolo')
+            opened['active'] = ('hrn_' + 'c' * 48, 1)
+            driver._usage = {'hrn_' + 'a' * 48: opened, 'hrn_' + 'd' * 48: unknown}
+            driver._persist_usage()
+            # A crash during an earlier write left its temporary file behind (decision 691 L5).
+            stale = Path(temporary) / ('.usage-' + 'f' * 32 + '.tmp')
+            stale.write_bytes(b'{}')
+            os.chmod(stale, 0o600)
+            clock = [2_000_000]
+            restarted = _review_driver(clock)
+            restarted._scope, restarted._usage_path = driver._scope, driver._usage_path
+            restarted._load_usage()
+            self.assertFalse(stale.exists())
+            for handle in ('hrn_' + 'a' * 48, 'hrn_' + 'd' * 48):
+                recovery = restarted._usage[handle]['recovery']
+                self.assertEqual('failed', recovery.state, handle)
+                self.assertTrue(recovery.message.isprintable())
+            self.assertEqual('hrn_' + 'c' * 48, restarted._usage_view('hrn_' + 'a' * 48)['replacement_run_handle'])
+            self.assertFalse(restarted.busy())
+            restarted._step_usage()
+            self.assertEqual([], restarted._usage_executor.calls)
+
+
+class TrustedResetTests(unittest.TestCase):
+    """Decision 691 M1: a past, near or caller-given reset cannot use up a chance."""
+
+    @requirements('S38-7', 'S38-3', why_not_scenario='The production queue and host step run on an in-memory driver with a fake clock and fake send.')
+    def test_a_caller_given_reset_is_checked_against_the_account_before_any_resend(self):
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        driver._scope = mock.Mock()
+        value = {'purpose': 'usage_wait', 'orchestration_handle': 'orc_' + 'b' * 48, 'assignment': {},
+                 'task': {'id': 'task'}, 'route': {}, 'parent_grant': {}, 'reset_at_ms': 0}  # a past reset
+        request = {'operation': 'run.wait', 'run_handle': 'hrn_' + 'a' * 48, 'attempt': 1, 'inputs_digest': 'digest'}
+        with mock.patch.object(project_driver, 'OpenScopeContext'), \
+                mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'):
+            driver._queue_usage(request, value, 'owner-1')
+        driver._send_usage = mock.Mock(return_value={'ready': True})
+        driver._usage_reset = mock.Mock(return_value=None)  # the account knows no reset yet
+        for _ in range(5):
+            driver._step_usage()
+        driver._send_usage.assert_not_called()
+        driver._usage_reset.assert_called_once()
+        self.assertEqual(0, driver._usage['hrn_' + 'a' * 48]['recovery'].resets)
+
+    @requirements('S38-7', 'S38-3', why_not_scenario='The production host step runs with a fake clock, fake account reset reads and fake sends.')
+    def test_two_resends_are_at_least_the_minimum_wait_apart(self):
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        driver._usage['r'] = entry = _waiting_entry('r', clock[0], reset_source='account')
+        recovery = entry['recovery']
+        driver._send_usage = mock.Mock(return_value={'ready': False, 'reason_code': 'provider_exhausted', 'reset_at_ms': None})
+        driver._usage_reset = mock.Mock(side_effect=lambda entry: clock[0])  # the account says usage is back
+        start = clock[0]
+        while clock[0] < start + project_driver.USAGE_RETRY_MIN_MS - 60_000:
+            driver._step_usage()
+            clock[0] += 60_000
+        self.assertEqual((1, 'waiting_for_usage'), (driver._send_usage.call_count, recovery.state))
+        clock[0] = start + project_driver.USAGE_RETRY_MIN_MS
+        for _ in range(3):
+            driver._step_usage()
+        self.assertEqual(2, driver._send_usage.call_count)
+        self.assertEqual('failed', recovery.state)
+
+    @requirements('S38-7', why_not_scenario='The production reset read uses a fake account snapshot and fake routing; no socket.')
+    def test_a_past_measured_reset_is_unknown_not_due(self):
+        from contextlib import ExitStack
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        _install_paths(driver)
+        entry = _waiting_entry('r', None)
+        from codex_agents.admission_metadata import ProviderStateSnapshot
+        current = ProviderStateSnapshot(project_id='project', evaluated_at_ms=clock[0], providers={
+            'provider-a': {'known': True, 'state': 'exhausted', 'next_reset_ms': clock[0] - 5}})
+        unsatisfied = {'status': 'unsatisfied', 'reason_code': 'no_eligible_provider', 'availability': {
+            'providers': current.providers, 'candidates': [{'provider': 'provider-a', 'skip': 'usage'}]}}
+        with ExitStack() as stack:
+            _resend_patches(stack, snapshot=lambda *a, **k: current, route=unsatisfied)
+            self.assertIsNone(driver._usage_reset(entry))
+
+
+def _routing_row(eligible):
+    """A fake route_task: the first eligible provider whose usage is not exhausted, as the routing row allows."""
+    def route_task(task, policy, *, provider_snapshot, **_):
+        providers = provider_snapshot.providers
+        for provider in eligible:
+            if providers.get(provider, {}).get('state') != 'exhausted':
+                return {'provider': provider, 'availability': {}, 'model': 'm', 'effort': 'high', 'role': 'worker',
+                        'verification_required': False, 'dispatch': 'bridge'}
+        return {'status': 'unsatisfied', 'reason_code': 'no_eligible_provider', 'availability': {
+            'providers': deepcopy(providers), 'candidates': [{'provider': p, 'skip': 'usage'} for p in eligible]}}
+    return route_task
+
+
+class WakeEveryProviderTests(unittest.TestCase):
+    """Decision 691 M2: the wake-up routes over every eligible provider; a cut-off provider waits for its reset."""
+
+    def read(self, entry, providers, eligible, now):
+        from contextlib import ExitStack
+        from codex_agents import routing
+        driver = _review_driver([now])
+        _install_paths(driver)
+        from codex_agents.admission_metadata import ProviderStateSnapshot
+        current = ProviderStateSnapshot(project_id='project', evaluated_at_ms=now, providers=deepcopy(providers))
+        with ExitStack() as stack:
+            _resend_patches(stack, snapshot=lambda *a, **k: current)
+            stack.enter_context(mock.patch.object(routing, 'route_task', side_effect=_routing_row(eligible)))
+            return driver._usage_reset(entry)
+
+    @requirements('S38-8', 'S38-2', 'S38-5', why_not_scenario='The production reset read with a fake account snapshot and a fake routing row; no provider process.')
+    def test_a_cutoff_does_not_wake_on_the_provider_that_just_ran_out(self):
+        now = 10_000_000
+        run_type = __import__('types').SimpleNamespace
+        driver = _review_driver([now])
+        driver._queue_usage_cutoff(run_type(key=('hrn_' + 'a' * 48, 1), host_client='owner-1', prospective=run_type(
+            task={'id': 't', 'routing_evidence_refs': []}, assignment={'assignment_id': 'a', 'attempt': 1},
+            route={'provider': 'provider-a'}, parent_grant={}, orchestration_handle='orc_' + 'b' * 48)))
+        entry = driver._usage['hrn_' + 'a' * 48]
+        # The account has not yet seen the cutoff: provider-a still reads ample.
+        ample = {'provider-a': {'known': True, 'state': 'ample', 'next_reset_ms': None}}
+        self.assertIsNone(self.read(entry, ample, ['provider-a'], now + 60_000))
+        # A measured reset of that provider after the cutoff is waited for.
+        measured = {'provider-a': {'known': True, 'state': 'ample', 'next_reset_ms': now + 3_600_000}}
+        self.assertEqual(now + 3_600_000, self.read(entry, measured, ['provider-a'], now + 60_000))
+        # Another provider the routing row allows wakes it at once.
+        both = {**ample, 'provider-b': {'known': True, 'state': 'ample', 'next_reset_ms': None}}
+        self.assertEqual(now + 60_000, self.read(entry, both, ['provider-a', 'provider-b'], now + 60_000))
+
+    @requirements('S38-8', 'S38-5', why_not_scenario='The production reset read with a fake account snapshot and a fake routing row; no provider process.')
+    def test_a_refused_request_wakes_on_any_eligible_provider_not_only_its_first_one(self):
+        now = 10_000_000
+        entry = _waiting_entry('r', None)  # first refused on provider-a
+        providers = {'provider-a': {'known': True, 'state': 'exhausted', 'next_reset_ms': now + 7_200_000},
+                     'provider-b': {'known': True, 'state': 'ample', 'next_reset_ms': None}}
+        self.assertEqual(now, self.read(entry, providers, ['provider-a', 'provider-b'], now))
+        # Not eligible for provider-b: only provider-a's own measured reset can wake it.
+        self.assertEqual(now + 7_200_000, self.read(entry, providers, ['provider-a'], now))
+
+
+class ResendPoolTests(unittest.TestCase):
+    """Decision 691 M3: one long resent run does not hold up the other recoveries."""
+
+    @requirements('S38-9', why_not_scenario='The production host executors and step, with recording fakes for the pools (unit tests never block on a thread).')
+    def test_a_long_resend_does_not_block_other_resends_or_reset_reads(self):
+        from concurrent.futures import Future
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        driver._start_usage_executors()
+        self.addCleanup(driver._stop_usage_executors)
+        # One send per recovery can run at once, and reset reads have their own helper thread.
+        self.assertGreaterEqual(driver._usage_executor._max_workers, project_driver.MAX_RUNS)
+        self.assertIsNot(driver._usage_reader, driver._usage_executor)
+        sends, reads = mock.Mock(), mock.Mock()
+        running = Future()  # the long resent run, still polling for its result
+
+        def submit(function, *args, **options):
+            future = running if args[1]['recovery'].request_id == 'long' else Future()
+            if future is not running:
+                future.set_result({'ready': True} if args[0] == driver._send_usage else clock[0])
+            return future
+
+        sends.submit.side_effect = reads.submit.side_effect = submit
+        driver._usage_executor, driver._usage_reader = sends, reads
+        driver._usage['long'] = _waiting_entry('long', clock[0], reset_source='account')
+        driver._usage['short'] = _waiting_entry('short', clock[0], reset_source='account')
+        driver._usage['reading'] = _waiting_entry('reading', None)
+        driver._step_usage()
+        driver._step_usage()
+        self.assertEqual(2, sends.submit.call_count)
+        self.assertEqual(1, reads.submit.call_count)
+        self.assertEqual('resending', driver._usage['long']['recovery'].state)
+        self.assertEqual('running', driver._usage['short']['recovery'].state)
+        self.assertEqual(clock[0], driver._usage['reading']['recovery'].reset_at_ms)
+
+
+class HostDrivenOnlyTests(unittest.TestCase):
+    """Decision 691 M4: only a route the host runs is handed to it."""
+
+    @requirements('S38-10', why_not_scenario='The CLI decision both wait paths use, checked directly on route data.')
+    def test_the_cli_hands_only_host_driven_refusals_to_the_host(self):
+        from tests.test_bridge import cli
+        bridged = {'provider': 'claude', 'dispatch': 'bridge'}
+        for reason in ('provider_exhausted', 'no_provider_allowance', 'no_eligible_provider'):
+            self.assertTrue(cli._waits_for_usage(bridged, reason))
+            self.assertFalse(cli._waits_for_usage({'provider': 'claude', 'dispatch': 'native'}, reason))
+        self.assertFalse(cli._waits_for_usage(bridged, 'provider_api_key_present'))
+
+    @requirements('S38-10', 'S38-6', why_not_scenario='The production resend with a fresh route the host cannot run, on fake clients; nothing is opened.')
+    def test_a_fresh_route_the_host_cannot_run_ends_plainly_before_any_open(self):
+        from contextlib import ExitStack
+        clock = [10_000_000]
+        driver = _review_driver(clock)
+        _install_paths(driver)
+        driver._usage['r'] = entry = _waiting_entry('r', clock[0], reset_source='account')
+        native = {'provider': 'provider-a', 'availability': {}, 'model': 'm', 'effort': 'high', 'role': 'worker',
+                  'verification_required': False, 'dispatch': 'native'}
+        with ExitStack() as stack:
+            fakes = _resend_patches(stack, snapshot=lambda *a, **k: __import__('types').SimpleNamespace(project_id='project'), route=native)
+            driver._step_usage()
+            driver._step_usage()
+            fakes.open.assert_not_called()
+        self.assertEqual('failed', entry['recovery'].state)
+        self.assertTrue(entry['recovery'].message.isprintable())
+        self.assertFalse(driver.busy())
+
+
+class CutoffControlTests(unittest.TestCase):
+    """Decision 691 M5: status and cancel reach a cut-off run's recovery first."""
+
+    @requirements('S38-11', 'S38-4', why_not_scenario='The production control client with fake runtime hint, enrollment and frames; no socket.')
+    def test_cancel_of_a_cut_off_run_cancels_its_recovery_while_the_control_service_still_answers(self):
+        from codex_agents import client_runtime
+        view = {'protocol': 1, 'state': 'usage_exhausted', 'reason_code': 'usage_exhausted', 'run_handle': 'hrn_' + 'a' * 48,
+                'reset_at_ms': None, 'message': 'Waiting for usage; reset time is unknown.', 'resets': 0,
+                'orchestration_handle': 'orc_' + 'b' * 48, 'replacement_run_handle': None}
+        asked = []
+
+        def driver(contexts, control, operation, *args, **options):
+            asked.append(operation)
+            return {**view, 'state': 'cancelled', 'reason_code': None} if operation == 'run.usage_cancel' else view
+
+        control = mock.Mock()
+        control.return_value.cancel.return_value = mock.Mock(observed_at_ns=1, result={'state': 'usage_exhausted'})
+        control.return_value.status.return_value = mock.Mock(observed_at_ns=1, result={'state': 'usage_exhausted'})
+        with mock.patch.object(client_runtime, 'read_runtime_hint', return_value=(object(), '/unused/c.sock', '/unused/r.sock')), \
+                mock.patch.object(client_runtime, 'enroll_clients', return_value={}), \
+                mock.patch.object(client_runtime, 'CollectorPaths'), \
+                mock.patch.object(client_runtime, 'ControlClient', control), \
+                mock.patch.object(client_runtime, '_run_driver', side_effect=driver):
+            cancelled = client_runtime.run_control_client('/unused', '/unused', 'project.cancel', 'orc_' + 'b' * 48,
+                                                          'hrn_' + 'a' * 48, 1, host_client='owner-1')
+            status = client_runtime.run_control_client('/unused', '/unused', 'project.status', 'orc_' + 'b' * 48,
+                                                       'hrn_' + 'a' * 48, 1, host_client='owner-1')
+        self.assertEqual('cancelled', cancelled['state'])
+        self.assertIn('run.usage_cancel', asked)
+        self.assertEqual('usage_exhausted', status['state'])
+        self.assertIn('reset_at_ms', status)
+
+
+class ReadableResetTests(unittest.TestCase):
+    """Decision 691 M6: people read the reset in local time with how long remains."""
+
+    @requirements('S38-12', 'S38-1', why_not_scenario='The production client wait with a fake runtime hint and frame; the line is rendered for the local clock.')
+    def test_the_wait_reply_shows_the_reset_in_local_time_and_how_long_remains(self):
+        import time
+        from codex_agents import client_runtime
+        now = int(time.time() * 1000)
+        reset = now + 2 * 3_600_000 + 60_000
+        view = {'protocol': 1, 'state': 'waiting_for_usage', 'reason_code': 'waiting_for_usage',
+                'run_handle': 'hrn_' + 'a' * 48, 'reset_at_ms': reset, 'resets': 0,
+                'message': f'Waiting for usage; reset at {reset} milliseconds since the Unix epoch.',
+                'orchestration_handle': 'orc_' + 'b' * 48, 'replacement_run_handle': None}
+        with mock.patch.object(client_runtime, 'read_runtime_hint', return_value=(object(), '/unused/c.sock', '/unused/r.sock')), \
+                mock.patch.object(client_runtime, 'enroll_clients', return_value={}), \
+                mock.patch.object(client_runtime, 'CollectorPaths'), \
+                mock.patch.object(client_runtime, '_run_driver', return_value=view):
+            reply = client_runtime.wait_usage_client('/unused', '/unused', 'orc_' + 'b' * 48, {'id': 't'}, {}, {'attempt': 1},
+                                                     {}, host_client='owner-1', reset_at_ms=reset)
+        self.assertEqual(reset, reply['reset_at_ms'])
+        self.assertNotIn('Unix epoch', reply['message'])
+        self.assertIn(time.strftime('%H:%M', time.localtime(reset / 1000)), reply['message'])
+        self.assertIn('about 2 hours', reply['message'])
+        self.assertTrue(reply['message'].isprintable())
+        passed = client_runtime.usage_message({**view, 'reset_at_ms': now - 1}, now_ms=now)
+        self.assertIn('checking', passed['message'])
+
+
+class ShortRateLimitTests(unittest.TestCase):
+    @requirements('S38-2', why_not_scenario='Decision 691 L4: the structured adapter classifier, on frames only.')
+    def test_a_short_rate_limit_is_not_a_usage_cutoff(self):
+        from codex_agents.adapters.codex import usage_cutoff_event
+        self.assertFalse(usage_cutoff_event({'type': 'turn.failed', 'error': {'code': 'rate_limit_exceeded'}}))
+        self.assertTrue(usage_cutoff_event({'type': 'error', 'error': {'code': 'usage_limit_reached'}}))
