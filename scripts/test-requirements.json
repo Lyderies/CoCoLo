@@ -8170,6 +8170,15 @@
   "source": "tests/requirements/s36f.json#S36F-WIRE-AUTH",
   "statement": "ingest_goal acts only for the project whose goal delivery key (issued by the collector per active project, verified in memory, with a proof written in the collector's owner-only goal proof folder) signed exactly this request; the project is derived from that key and a request naming another root is refused; no other credential (host, account, owner, wake), a key reader without a proof, an unsigned request or a replay is accepted; a goal_decision is stored only as an owner answer."
  },
+ "S37-POOL-1": {
+  "checks": [
+   "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_five_children_of_one_project",
+   "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_four_children_of_one_project",
+   "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_six_children_of_one_project"
+  ],
+  "source": "tests/requirements/s37h.json#S37-POOL-1",
+  "statement": "With 4, 5 and 6 runs of one project dispatched together, three children launch and the rest are refused with preparation_full (never dispatch_invalid_response); a cancel stops that child's process group only, every dispatch of a cancelled child ends cancelled, and no child process is left."
+ },
  "S37-R4a": {
   "checks": [
    "codex:tests.test_s37bcd.RouteStaleTests.test_preinstall_route_cannot_hide_behind_provider_refresh",
