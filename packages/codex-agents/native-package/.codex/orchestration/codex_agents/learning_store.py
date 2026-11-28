@@ -2370,6 +2370,11 @@ def _resume_predecessor_migration(ledger):
 class LearningLedger:
     """The only SQLite writer. Callers receive scoped repositories, never its connection."""
 
+    # Decision 672 (S36F-LINEAGE): goal_evidence copies whose source record is not stored yet,
+    # (project id, source record id) -> evidence record ids; read at open, kept on write (see
+    # _backfill_goal_lineage_locked). None for a ledger object built without __init__.
+    _goal_lineage_pending = None
+
     def __init__(
         self,
         state: LearningState,
@@ -2534,6 +2539,7 @@ class LearningLedger:
                 "ON account_open_requests(observation_deadline_at_ms) WHERE state='committed'"
             )
             self._initialize_launch_and_wake()  # RS-E E2a-1: additive, no schema version change
+            self._goal_lineage_pending = self._read_goal_lineage_pending()
             self._record_first_owner_key()
             from .attestation_capture import initialize
             initialize(self._connection)
@@ -5274,6 +5280,13 @@ class LearningLedger:
                     [(project, record, record) for project, record in doomed])
                 self._connection.executemany(
                     "DELETE FROM records WHERE project_id=? AND record_id=?", doomed)
+            pending = self._goal_lineage_pending
+            if pending is not None:  # Decision 672: a removed evidence copy no longer waits for its source.
+                gone = set(doomed)
+                for key in list(pending):
+                    pending[key] = {e for e in pending[key] if (key[0], e) not in gone}
+                    if not pending[key]:
+                        del pending[key]
             return len(doomed)
 
     def ingest_goal_record(
@@ -11800,25 +11813,39 @@ class LearningLedger:
         nothing; the lookup reads only this project's goal_evidence rows (at most 400 per goal on the runner side, gone
         with the goal's 90-day sweep), and links each copy that names this record.
 
-        P6 integration fix: the JSON lookup runs only when the project has a goal_evidence copy at all (one plain
-        indexed probe first, records_type_project), so a project without goals, such as the account claim owner's
-        appends (test_account_claim_jobs: no SQL JSON parsing on the deferred owner), parses no JSON on append."""
-        if self._connection.execute(
-            "SELECT 1 FROM records WHERE record_type='goal_evidence' AND project_id=? LIMIT 1", (project_id,),
-        ).fetchone() is None:
+        Decision 672: no JSON is parsed on append. The evidence copies still waiting for their source are read once
+        when the ledger opens (_read_goal_lineage_pending) and kept on write (_link_goal_records_locked adds one, the
+        retention sweep drops its own), so an append only looks its record id up in memory; the account claim owner's
+        appends (test_account_claim_jobs) parse no JSON in SQL, with or without goal evidence in the project. An entry
+        whose evidence is gone (a rolled-back or removed copy) is never linked: the evidence row is checked by key."""
+        pending = self._goal_lineage_pending
+        if pending is None:
             return
-        rows = self._connection.execute(
-            "SELECT record_id FROM records WHERE project_id=? AND record_type='goal_evidence' "
-            "AND CASE WHEN json_valid(CAST(content AS TEXT)) THEN "
-            "json_extract(CAST(content AS TEXT),'$.source_record_id') END=?",
-            (project_id, record_id),
-        ).fetchall()
-        for row in rows:
-            if str(row[0]) != record_id:
+        for evidence in sorted(pending.get((project_id, record_id), ())):
+            if evidence != record_id and self._connection.execute(
+                "SELECT 1 FROM records WHERE project_id=? AND record_id=? AND record_type='goal_evidence'",
+                (project_id, evidence),
+            ).fetchone():
                 self._connection.execute(
                     "INSERT OR IGNORE INTO record_links VALUES(?,?,?,?)",
-                    (project_id, record_id, str(row[0]), "derived_from"),
+                    (project_id, record_id, evidence, "derived_from"),
                 )
+
+    def _read_goal_lineage_pending(self) -> dict[tuple[str, str], set[str]]:
+        """Decision 672: at open, the goal_evidence copies whose named source record is not stored (yet)."""
+        pending: dict[tuple[str, str], set[str]] = {}
+        try:
+            rows = self._connection.execute(
+                "SELECT r.project_id, r.record_id, src FROM (SELECT project_id, record_id, CASE WHEN "
+                "json_valid(CAST(content AS TEXT)) THEN json_extract(CAST(content AS TEXT),'$.source_record_id') END "
+                "AS src FROM records WHERE record_type='goal_evidence') r WHERE typeof(src)='text' AND NOT EXISTS "
+                "(SELECT 1 FROM records s WHERE s.project_id=r.project_id AND s.record_id=r.src)"
+            ).fetchall()
+        except sqlite3.Error:
+            return pending
+        for project_id, evidence, source in rows:
+            pending.setdefault((str(project_id), str(source)), set()).add(str(evidence))
+        return pending
 
     def _link_goal_records_locked(self, project_id: str, record: dict[str, Any]) -> None:
         """GL-20: goal -> its evidence ("evidence") and decisions ("decision"); evidence -> the stored record it came from
@@ -11857,6 +11884,9 @@ class LearningLedger:
             "SELECT 1 FROM records WHERE project_id=? AND record_id=?", (project_id, source)
         ).fetchone():
             link(source, target, "derived_from")
+        elif source is not None and self._goal_lineage_pending is not None:
+            # Decision 672: linked when the source is stored (_backfill_goal_lineage_locked), with no JSON lookup.
+            self._goal_lineage_pending.setdefault((project_id, str(source)), set()).add(target)
 
     def commit_granted_promotion(
         self,

@@ -518,6 +518,28 @@ class EvidenceLineage(LedgerBase):
             "SELECT from_record_id,to_record_id,relation FROM record_links WHERE relation='derived_from'"))
 
 
+    @requirements("S36F-LINEAGE", why_not_scenario="The ledger is real; it is closed and opened again.")
+    def test_a_source_arriving_after_the_ledger_reopens_is_linked_and_needs_no_sql_json(self):
+        # Decision 672: the waiting evidence copies are read when the ledger opens, so an append after a restart
+        # still links its evidence, and an append itself parses no JSON in SQL.
+        from tests.learning_support import event_record
+        self.assertEqual("stored", self.real.ingest_goal_record(
+            self.pid, evidence_row(source_record_id="evt_after_restart"), now_ms=2000)["state"])
+        self.real.close()
+        self.real = LearningLedger(self.state)
+        self.addCleanup(self.real.close)
+        traced = []
+        self.real._connection.set_trace_callback(lambda sql: traced.append("json_extract" in sql.lower()))
+        try:
+            self.real.append(self.pid, event_record("evt_unrelated"), producer="host", now_ms=2500)
+            self.real.append(self.pid, event_record("evt_after_restart"), producer="host", now_ms=3000)
+        finally:
+            self.real._connection.set_trace_callback(None)
+        self.assertTrue(traced)
+        self.assertFalse(any(traced))
+        self.assertEqual([("evt_after_restart", "gev-G-1-E-1", "derived_from")], self.rows(
+            "SELECT from_record_id,to_record_id,relation FROM record_links WHERE relation='derived_from'"))
+
 class KnownStaleStaysStale(GoalBase):
     def stale(self):
         self.prepare_goal()

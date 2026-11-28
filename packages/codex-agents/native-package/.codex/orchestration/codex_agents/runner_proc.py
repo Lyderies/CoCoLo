@@ -367,8 +367,13 @@ def run(argv, cwd=None, env=None, timeout=10.0, limit=1 << 20, stderr=False):
 # Decision 669 (S32-GIT-HARDENED): the runner's git calls (its change view, git-dir and branch reads) run the trusted
 # git with git_plumbing's GIT_OPTIONS and GIT_ENVIRONMENT, so the repository's own helpers never run: no fsmonitor,
 # pager, hooks or credential helper (GIT_OPTIONS), no system or global configuration (GIT_ENVIRONMENT), and for the
-# porcelain reads no external diff, textconv, diff or merge driver, clean filter or signature check: attributes come
-# from an empty tree (GIT_ATTR_SOURCE, so no in-tree .gitattributes names a driver), none from system or global files.
+# porcelain reads no external diff, textconv, signature check or submodule recursion; attributes come from an empty
+# tree (GIT_ATTR_SOURCE) and none from system or global files.
+# Decision 672: $GIT_DIR/info/attributes is read whatever the attribute source, so it can still name a driver. Every
+# filter, diff and merge driver the repository's configuration defines is therefore read first (plumbing `config`,
+# names only) and switched off on the command line, which overrides every configuration file: no clean, smudge or
+# process filter, no textconv or diff command, no merge driver. A driver name that cannot be overridden exactly
+# ("=", line breaks) fails the call closed.
 _EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 RUNNER_GIT_OPTIONS = (
     "-c", "core.attributesFile=/dev/null",
@@ -377,16 +382,43 @@ RUNNER_GIT_OPTIONS = (
     "-c", "submodule.recurse=false",
     "-c", "status.submoduleSummary=false",
 )
-_RUNNER_GIT_ARGUMENTS = {"diff": ("--no-ext-diff", "--no-textconv")}
+_RUNNER_GIT_ARGUMENTS = {"diff": ("--no-ext-diff", "--no-textconv"), "status": ("--ignore-submodules=all",)}
+_DRIVER_OFF = {
+    "filter": ("clean=", "smudge=", "process=", "required=false"),
+    "diff": ("textconv=", "command=", "cachetextconv=false"),
+    "merge": ("driver=",),
+}
+_DRIVER_NAMES_MAX = 64 * 1024
+
+
+def _drivers_off(executable, cwd):
+    """`-c` settings that switch off every filter, diff and merge driver the repository's configuration names."""
+    from .git_plumbing import run_git
+    try:
+        result = run_git(executable, Path(cwd), "config", "-z", "--name-only", "--get-regexp",
+                         r"^(filter|diff|merge)\..+\.[^.]+$", timeout=10, max_output_bytes=_DRIVER_NAMES_MAX)
+    except Exception:
+        raise OSError("git configuration unreadable") from None
+    if result.returncode not in (0, 1):  # 1: no such setting
+        raise OSError("git configuration unreadable")
+    settings = {}
+    for key in sorted({key for key in result.stdout.decode("utf-8", "replace").split("\0") if key}):
+        section, _, rest = key.partition(".")
+        name = rest.rpartition(".")[0]
+        if section not in _DRIVER_OFF or not name or any(c in name for c in "=\n\r\0"):
+            raise OSError("git driver name cannot be overridden")
+        for value in _DRIVER_OFF[section]:
+            settings["%s.%s.%s" % (section, name, value)] = None
+    return tuple(item for setting in settings for item in ("-c", setting))
 
 
 def git(cwd, subcommand, *args, timeout=10.0, limit=1 << 20, stderr=False):
-    """`run` for one git read in `cwd`; raises OSError when no trusted git exists."""
+    """`run` for one git read in `cwd`; raises OSError when no trusted git exists or its drivers cannot be switched off."""
     from .git_plumbing import GIT_ENVIRONMENT, GIT_OPTIONS, git_executable
     executable = git_executable((Path(cwd),))
     if executable is None:
         raise OSError("no trusted git")
     environment = {**GIT_ENVIRONMENT, "GIT_ATTR_NOSYSTEM": "1", "GIT_ATTR_SOURCE": _EMPTY_TREE}
-    return run([executable, *GIT_OPTIONS, *RUNNER_GIT_OPTIONS, "-C", str(cwd), subcommand,
-                *_RUNNER_GIT_ARGUMENTS.get(subcommand, ()), *args],
+    return run([executable, *GIT_OPTIONS, *RUNNER_GIT_OPTIONS, *_drivers_off(executable, cwd), "-C", str(cwd),
+                subcommand, *_RUNNER_GIT_ARGUMENTS.get(subcommand, ()), *args],
                cwd=cwd, env=environment, timeout=timeout, limit=limit, stderr=stderr)

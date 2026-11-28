@@ -7401,6 +7401,9 @@
  },
  "S32-GIT-HARDENED": {
   "checks": [
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_credential_helper_and_pager_settings_never_run",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_long_running_filter_process_never_runs",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_drivers_named_in_the_git_dirs_info_attributes_never_run",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_every_runner_git_call_uses_the_plumbing_executable_options_and_environment",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_branch_and_git_dir_reads_run_none_of_the_repositorys_helpers",
    "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_the_runners_change_view_runs_none_of_the_repositorys_helpers"
@@ -8195,6 +8198,7 @@
  "S36F-LINEAGE": {
   "checks": [
    "codex:tests.test_s36f_goal_ledger.EvidenceLineage.test_a_source_arriving_after_its_evidence_copy_is_linked",
+   "codex:tests.test_s36f_goal_ledger.EvidenceLineage.test_a_source_arriving_after_the_ledger_reopens_is_linked_and_needs_no_sql_json",
    "codex:tests.test_s36f_goal_ledger.EvidenceLineage.test_the_evidence_copy_keeps_its_source"
   ],
   "source": "tests/requirements/s36f.json#S36F-LINEAGE",

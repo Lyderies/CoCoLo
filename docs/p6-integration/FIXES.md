@@ -96,3 +96,33 @@ Nothing else ran during it. 722 units (codex 8234, root 1380, claude 134 tests),
 
 Load-flake list now: test_hold_lifecycle (run 1), test_s37_r8b_close_after_update (run 2), and the budget overruns of
 test_orch_16_goal, test_s36b_goal_records, test_collector_exit. Timings: /private/tmp/p6int/timings2.json (temporary).
+
+## Round 2 (decision 672; Codex review reviews/040-p6-integration/RESULT-review.md NOT-READY)
+
+- HIGH, runner_proc.git (S32-GIT-HARDENED): `$GIT_DIR/info/attributes` is read whatever GIT_ATTR_SOURCE says, so it
+  could still name a repository-configured filter or diff driver. Chosen fix: keep the porcelain change view (not
+  plumbing-only) and switch every driver off. Before each runner git call, git_plumbing `run_git(... "config", "-z",
+  "--name-only", "--get-regexp", "^(filter|diff|merge)\..+\.[^.]+$")` reads the configured driver names (names only),
+  and the call overrides each on the command line: filter.<n>.clean=, .smudge=, .process=, .required=false;
+  diff.<n>.textconv=, .command=, .cachetextconv=false; merge.<n>.driver=. A name that cannot be overridden exactly
+  ("=", line breaks) fails the call closed. Status also takes --ignore-submodules=all (a submodule's own config is
+  never read). Unchanged: --no-pager, core.fsmonitor=false, core.hooksPath=/dev/null, credential.helper=, no system
+  or global config, --no-ext-diff --no-textconv. Red first on 9715a55d (tests.test_s32_runner_git):
+  `test_drivers_named_in_the_git_dirs_info_attributes_never_run` (info/attributes clean filter ran: ['info-clean'])
+  and `test_a_long_running_filter_process_never_runs` (the process filter ran, status failed); both green after.
+  `test_a_credential_helper_and_pager_settings_never_run` (credential.helper, core.askPass, pager.<cmd>) was green
+  before and after (already covered by GIT_OPTIONS/--no-pager); kept as a regression guard. 6/6 green.
+- MED, learning_store (S36F-LINEAGE): with same-project goal evidence the claim owner's appends still ran
+  json_extract. Fix: no JSON on append at all. The evidence copies waiting for their source are read once when the
+  ledger opens (`_read_goal_lineage_pending`), kept on write (`_link_goal_records_locked` adds one; the retention
+  sweep drops its own), and `_backfill_goal_lineage_locked` looks the appended record id up in memory, linking only
+  an evidence row that still exists (checked by key). No schema change. Red first on 9715a55d:
+  tests.test_account_claim_jobs `test_a_project_with_goal_evidence_still_parses_no_sql_json_on_the_deferred_claim_owner`
+  ("deferred owner used SQL JSON parsing") and tests.test_s36f_goal_ledger
+  `test_a_source_arriving_after_the_ledger_reopens_is_linked_and_needs_no_sql_json`; both green after.
+- No existing assertion changed (all new tests are additive).
+- Runs: test_s32_runner_git, test_git_plumbing, the S32 runner and core_api modules, hardened_git, learning store,
+  claim, goal ledger/records/engine/runner modules (36 units, 688 tests, 54 s): test_git_plumbing failed only on the
+  pending decision-669 allow-list edit ({worktree, status, log, diff}); test_orch_16_goal GL13 failed once under that
+  load (goal loop FileNotFoundError, a store race between the test thread's iterate and the runner thread), green
+  alone twice and in a 15-module loaded rerun: load-flake list. Requirements twice identical; ruff clean.
