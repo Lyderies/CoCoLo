@@ -17,10 +17,11 @@ import json
 
 from . import patch_out as po, test_receipt as tr
 from .hardened_git import Refusal
-from .history_contracts import HistoryError
+from .history_contracts import HistoryError, MAX_ATTEMPT, _ID, matches, valid_integer
 from .learning_contracts import canonical_json
 from .provider_registry import ConfigurationError
-from .result_contracts import MAX_RESULT_BODY_BYTES
+from .result_contracts import MAX_RESULT_BODY_BYTES, read_registered_record
+from .workspace import ManifestEntry
 
 FORMAT = 1
 KIND = 'cocolo.review_custody'
@@ -81,7 +82,8 @@ def _provider(model, registry, catalogue, *, available=True):
     return provider, adapter.version
 
 
-def review_request(envelope, receipt, *, receipt_store, base, builder_model, reviewer_model,
+def review_request(envelope, receipt, *, receipt_store, base, builder_model, builder_record, reviewer_model,
+                   command, image, base_test_count, run_id, attempt,
                    registry, catalogue, available_models, verifier_inputs=()):
     """Return the exact request binding, a refusal, or held work. No model-prefix inference.
 
@@ -89,6 +91,8 @@ def review_request(envelope, receipt, *, receipt_store, base, builder_model, rev
     happen outside this module). Disabled and unknown models are not available.
     Same-provider selection is refused even when no independent model exists.
     """
+    if not matches(run_id, _ID) or not valid_integer(attempt, minimum=1, maximum=MAX_ATTEMPT):
+        return _refuse()
     checked = _verified_base(envelope, base, verifier_inputs)
     if isinstance(checked, Refusal):
         return checked
@@ -96,18 +100,24 @@ def review_request(envelope, receipt, *, receipt_store, base, builder_model, rev
     if not isinstance(receipt, tr.Receipt):
         return _refuse()
     try:
-        sealed = receipt_store.verify(receipt, verified, receipt.body.get('command'), receipt.body.get('image'),
-                                      base_test_count=receipt.body.get('base_test_count'))
+        sealed = receipt_store.verify(receipt, verified, command, image, base_test_count=base_test_count)
     except (ValueError, TypeError, KeyError, AttributeError, OSError):
         return _refuse()
     if not sealed.ok:
         return sealed
     try:
-        builder_provider, builder_version = _provider(builder_model, registry, catalogue, available=False)
+        captured = read_registered_record(builder_record, registry=registry, catalogue=catalogue)
+        if captured['requested_model'] != builder_model:
+            return _refuse()
+        builder_provider, builder_version = captured['provider'], captured['adapter_version']
+        if builder_provider not in registry.adapters:
+            return Held('The captured builder provider is unknown; the work is held.')
         # Ownership is known even when the requested provider is currently disabled.
         reviewer_provider = (catalogue.provider_for_model(reviewer_model) if reviewer_model is not None else None)
         if reviewer_provider == builder_provider:
             return Refusal('not_independent', 'The reviewer is not independent: it uses the builder provider.')
+        if catalogue.provider_for_model(builder_model) != builder_provider:
+            return Held('The builder catalogue ownership differs from its captured run; the work is held.')
         available = set()
         for model in available_models:
             try:
@@ -122,8 +132,8 @@ def review_request(envelope, receipt, *, receipt_store, base, builder_model, rev
             return Held('The selected independent reviewer is unavailable; the work is held.')
         reviewer_provider, reviewer_version = _provider(reviewer_model, registry, catalogue)
     except (ConfigurationError, TypeError):
-        return Refusal('review_provider_invalid', 'The captured model has no valid installed provider identity.')
-    return {'format': FORMAT, 'base_commit': verified.base_commit,
+        return Held('The captured model has no valid provider identity; the work is held.')
+    return {'format': FORMAT, 'run_id': run_id, 'attempt': attempt, 'base_commit': verified.base_commit,
             'base_manifest_digest': verified.base_manifest_digest, 'manifest_digest': verified.manifest_digest,
             'patch_digest': verified.patch_digest, 'envelope_digest': verified.envelope_digest,
             'receipt_digest': hashlib.sha256(sealed.to_bytes()).hexdigest(),
@@ -131,6 +141,9 @@ def review_request(envelope, receipt, *, receipt_store, base, builder_model, rev
             'builder_model': builder_model, 'reviewer_model': reviewer_model,
             'builder_provider': builder_provider, 'reviewer_provider': reviewer_provider,
             'builder_adapter_version': builder_version, 'reviewer_adapter_version': reviewer_version,
+            'builder_registry_revision': captured['registry_revision'],
+            'builder_catalogue_revision': captured['catalogue_revision'],
+            'builder_record_digest': _digest(captured),
             'registry_revision': registry.revision, 'catalogue_revision': catalogue.revision}
 
 
@@ -184,9 +197,16 @@ def make_undo(envelope, base, verifier_inputs=()):
     return {**material, 'digest': _digest(material)}
 
 
-def apply_undo(undo, candidate, *, base_commit, patch_digest):
-    """Return restored in-memory files only when every byte/mode and binding agrees."""
+def apply_undo(undo, candidate, *, base_commit, patch_digest, envelope=None, base=None, verifier_inputs=()):
+    """Check against the verified envelope/base inverse before restoring in-memory files.
+
+    Unkeyed digest fields in an undo record are never authority. Missing trusted
+    envelope/base inputs refuse, including for old callers supplying only hashes.
+    """
     try:
+        expected = make_undo(envelope, base, verifier_inputs)
+        if isinstance(expected, Refusal) or canonical_json(undo) != canonical_json(expected):
+            return _refuse()
         if (type(undo) is not dict or set(undo) != {'format', 'base_commit', 'patch_digest', 'source_manifest_digest',
                                                  'target_manifest_digest', 'changes', 'digest'}
                 or undo['format'] != FORMAT or undo['base_commit'] != base_commit
@@ -219,7 +239,8 @@ def apply_undo(undo, candidate, *, base_commit, patch_digest):
 
 
 def publish_review(history, target, assignment, result, observation, *, review, envelope, receipt,
-                   receipt_store, base, builder_model, reviewer_model, registry, catalogue,
+                   receipt_store, base, builder_model, builder_record, reviewer_model, registry, catalogue,
+                   command, image, base_test_count, run_id, attempt,
                    available_models, verifier_inputs=()):
     """Validate everything before RS-D's existing publication (no implicit reservation).
 
@@ -227,8 +248,12 @@ def publish_review(history, target, assignment, result, observation, *, review, 
     commit together or none is readable; RS-D's prepared identity makes retries
     immutable and its existing replay recovers a completed final body.
     """
+    if run_id != target.run_id or type(attempt) is not int or attempt != target.attempt:
+        return _refuse()
     request = review_request(envelope, receipt, receipt_store=receipt_store, base=base,
-                             builder_model=builder_model, reviewer_model=reviewer_model, registry=registry,
+                             builder_model=builder_model, builder_record=builder_record,
+                             command=command, image=image, base_test_count=base_test_count,
+                             run_id=run_id, attempt=attempt, reviewer_model=reviewer_model, registry=registry,
                              catalogue=catalogue, available_models=available_models, verifier_inputs=verifier_inputs)
     if type(request) is not dict:
         return request
@@ -261,6 +286,24 @@ def read_review(history, target):
                                                       'original_summary'}
                 or bundle['format'] != FORMAT or bundle['kind'] != KIND):
             raise ValueError('not a review bundle')
+        patch = bundle['patch']
+        envelope = po.PatchEnvelope(patch['base_commit'], patch['base_manifest_digest'],
+            tuple(ManifestEntry(**row) for row in patch['manifest']), patch['manifest_digest'],
+            base64.b64decode(patch['patch'], validate=True), patch['patch_digest'], tr._json(patch))
+        verified = tr.verify_envelope(envelope)
+        if not verified.ok:
+            raise ValueError('stored envelope does not verify')
+        request = bundle['review']['binding']
+        receipt = bundle['receipt']
+        expected = {name: getattr(verified, name) for name in (
+            'base_commit', 'base_manifest_digest', 'manifest_digest', 'patch_digest', 'envelope_digest')}
+        expected.update(receipt_digest=hashlib.sha256(tr._json(receipt)).hexdigest(),
+                        test_result_digest=receipt['result_digest'], run_id=target.run_id, attempt=target.attempt)
+        if (type(request) is not dict or not validate_review(bundle['review'], request).ok
+                or any(canonical_json(request.get(k)) != canonical_json(v) for k, v in expected.items())
+                or any(receipt.get(k) != expected[k] for k in (
+                    'base_commit', 'base_manifest_digest', 'manifest_digest', 'patch_digest', 'envelope_digest'))):
+            raise ValueError('stored binding does not verify')
         return bundle
-    except (ValueError, TypeError, KeyError, RecursionError):
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, binascii.Error):
         raise HistoryError('history_invalid_input') from None

@@ -20,7 +20,7 @@ from tests.learning_support import assignment, result
 from tests.test_project_history import binding, PROJECT_A
 from tests import test_result_publication as publication
 from tests.test_result_publication import observation
-from tests.test_s17c_provider_adapters import configuration
+from tests.test_s17c_provider_adapters import configuration, raw_result
 
 from codex_agents import patch_out as po, test_receipt as tr, workspace as ws
 from codex_agents.history_contracts import HistoryError
@@ -99,6 +99,10 @@ class ReviewBindingTests(unittest.TestCase):
         self.reviewer = catalogue['models'][0]['id']
         self.registry_data, self.catalogue_data, self.adapters = registry, catalogue, adapters
         self.load_configuration()
+        self.target = binding()
+        self.builder_record = {'schema_version': 1, 'provider': 'codex', 'requested_model': self.builder,
+                               'adapter_version': '1.0.0', 'registry_revision': self.registry.revision,
+                               'catalogue_revision': self.catalogue.revision, **raw_result()['stub_result']}
 
     def load_configuration(self):
         rpath, cpath = self.root / 'registry.json', self.root / 'catalogue.json'
@@ -109,7 +113,9 @@ class ReviewBindingTests(unittest.TestCase):
 
     def inputs(self, **changes):
         values = dict(envelope=self.envelope, receipt=self.receipt, receipt_store=self.receipts,
-                      base=self.base, builder_model=self.builder, reviewer_model=self.reviewer,
+                      base=self.base, builder_model=self.builder, builder_record=self.builder_record,
+                      command=COMMAND, image=IMAGE, base_test_count=None,
+                      run_id=self.target.run_id, attempt=self.target.attempt, reviewer_model=self.reviewer,
                       registry=self.registry, catalogue=self.catalogue, available_models=(self.reviewer,))
         values.update(changes)
         return values
@@ -122,8 +128,134 @@ class ReviewBindingTests(unittest.TestCase):
         return review
 
     def publish(self, *, review=None, number=1, captured=None, **changes):
+        self.target = binding(number)
         return api().publish_review(self.fixture.store, binding(number), assignment(), result(), observation() if captured is None else captured,
                                     review=self.review() if review is None else review, **self.inputs(**changes))
+
+    @requirements('S25-R2-1', why_not_scenario=WHY)
+    def test_other_sealed_execution_expectations_refuse(self):
+        for changes in ({'command': ['true']}, {'image': 'python@sha256:' + 'b' * 64},
+                        {'base_test_count': 99}):
+            with self.subTest(changes=changes):
+                execution = {'command': COMMAND, 'image': IMAGE, 'base_test_count': None, **changes}
+                other = tr.ensure_receipt(self.envelope, base=self.base, runner=FakeRunner(),
+                                          store=self.receipts, **execution)
+                self.assertTrue(other.ok)
+                answer = api().review_request(**self.inputs(receipt=other))
+                self.assertNotIsInstance(answer, dict)
+                self.assertFalse(answer.ok)
+        # The baseline is the caller's retained fact, including when a sealed
+        # replacement omits it to hide a weakening signal.
+        baseline = tr.ensure_receipt(self.envelope, base=self.base, runner=FakeRunner(),
+                                    store=self.receipts, command=COMMAND, image=IMAGE, base_test_count=3)
+        self.assertIsInstance(api().review_request(**self.inputs(receipt=baseline, base_test_count=3)), dict)
+        self.assertFalse(api().review_request(**self.inputs(base_test_count=3)).ok)
+        self.fixture.reserve()
+        self.assertFalse(self.publish(receipt=other).ok)
+        self.assertEqual((), self.fixture.store.pending_terminals())
+        self.assertEqual([], list(self.fixture.directory.glob('.result-*')))
+
+    @requirements('S25-R2-2', why_not_scenario=WHY)
+    def test_self_rehashed_forged_undo_refuses_without_mutation(self):
+        undo = api().make_undo(self.envelope, self.base)
+        forged = deepcopy(undo)
+        row = next(row for row in forged['changes'] if row['after'] is not None)
+        row['after'] = {'mode': '100755', 'data': base64.b64encode(b'EVIL').decode('ascii')}
+        evil = {**self.base.files, row['path']: ('100755', b'EVIL')}
+        forged['target_manifest_digest'] = tr.BaseSnapshot.from_files(self.base.commit, evil).manifest_digest
+        forged['digest'] = hashlib.sha256(canonical_json({k: v for k, v in forged.items()
+                                                         if k != 'digest'})).hexdigest()
+        before = deepcopy(self.candidate)
+        answer = api().apply_undo(forged, self.candidate, base_commit=self.base.commit, envelope=self.envelope, base=self.base,
+                                  patch_digest=self.envelope.patch_digest)
+        self.assertNotIsInstance(answer, dict)
+        self.assertFalse(answer.ok)
+        self.assertEqual(before, self.candidate)
+        self.assertEqual((), self.fixture.store.pending_terminals())
+        self.assertEqual([], list(self.fixture.directory.glob('.result-*')))
+        # Old callers holding just unkeyed hash strings cannot authorize undo.
+        self.assertFalse(api().apply_undo(undo, self.candidate, base_commit=self.base.commit,
+                                          patch_digest=self.envelope.patch_digest).ok)
+
+    @requirements('S25-R2-3', why_not_scenario=WHY)
+    def test_catalogue_reassignment_cannot_create_independence(self):
+        moved = self.catalogue_data['models'][1]
+        moved.update(provider='claude', client_aliases={'claude-cli': self.builder})
+        self.catalogue_data['revision'] = 'catalogue-2'
+        codex = deepcopy(moved)
+        codex.update(id='new-codex-reviewer', provider='codex',
+                     client_aliases={'codex-cli': 'new-codex-reviewer'})
+        self.catalogue_data['models'].append(codex)
+        self.load_configuration()
+        answer = api().review_request(**self.inputs(reviewer_model=codex['id'], available_models=(codex['id'],)))
+        self.assertNotIsInstance(answer, dict)
+        self.assertFalse(answer.ok)
+
+    @requirements('S25-R2-3', why_not_scenario=WHY)
+    def test_captured_builder_pins_survive_revision_changes(self):
+        self.registry_data['revision'] = 'registry-2'
+        self.catalogue_data['revision'] = 'catalogue-2'
+        self.adapters['installed.codex'].version = '2.0.0'
+        self.registry_data['providers'][1]['adapter_version'] = '2.0.0'
+        self.load_configuration()
+        request = api().review_request(**self.inputs())
+        self.assertEqual('1.0.0', request['builder_adapter_version'])
+        self.assertEqual('registry-1', request['builder_registry_revision'])
+        self.assertEqual('catalogue-1', request['builder_catalogue_revision'])
+        self.assertEqual('registry-2', request['registry_revision'])
+        self.assertEqual('catalogue-2', request['catalogue_revision'])
+        captured = {**self.builder_record, 'provider': 'unknown-at-launch'}
+        answer = api().review_request(**self.inputs(builder_record=captured))
+        self.assertFalse(answer.ok)
+        self.assertEqual('held', answer.state)
+        self.assertIn('captured builder provider is unknown', answer.message)
+        self.assertTrue(all(not adapter.calls for adapter in self.adapters.values()))
+
+    @requirements('S25-R2-4', why_not_scenario=WHY)
+    def test_request_binds_run_and_attempt(self):
+        request = api().review_request(**self.inputs())
+        self.assertEqual(binding().run_id, request.get('run_id'))
+        self.assertEqual(binding().attempt, request.get('attempt'))
+        self.fixture.reserve()
+        for changed in ({'run_id': 'run-other'}, {'attempt': 2}, {'attempt': True}):
+            with self.subTest(changed=changed):
+                self.assertFalse(self.publish(**changed).ok)
+        self.assertEqual((), self.fixture.store.pending_terminals())
+        self.assertEqual([], list(self.fixture.directory.glob('.result-*')))
+
+    @requirements('S25-R2-4', why_not_scenario=WHY)
+    def test_read_reverifies_patch_and_receipt_digests(self):
+        self.fixture.reserve()
+        self.publish()
+        body = json.loads(self.fixture.store.read_result(binding()))
+        bundle = json.loads(body['summary'])
+        for field, key in (('patch', 'patch_digest'), ('receipt', 'result_digest'),
+                           ('receipt', 'seal'), ('review', 'binding')):
+            with self.subTest(field=field, key=key):
+                changed = deepcopy(bundle)
+                changed[field][key] = 'f' * 64
+                raw = canonical_json({**body, 'summary': canonical_json(changed).decode()})
+                with mock.patch.object(self.fixture.store, 'read_result', return_value=raw):
+                    with self.assertRaises(HistoryError):
+                        api().read_review(self.fixture.store, binding())
+        raw = canonical_json(body)
+        for target in (binding(2), replace(binding(), attempt=2)):
+            with self.subTest(target=target), mock.patch.object(self.fixture.store, 'read_result', return_value=raw):
+                with self.assertRaises(HistoryError):
+                    api().read_review(self.fixture.store, target)
+
+    @requirements('S25-R2-4', why_not_scenario=WHY)
+    def test_read_recovers_non_ascii_sealed_bytes_without_receipt_key(self):
+        self.receipt = self.receipts.sign({**self.receipt.body, 'output_tail': 'résultat ✓'})
+        self.fixture.reserve()
+        self.publish()
+        # Read verifies retained byte digests under RS-D custody, independently
+        # of S24 folder pruning or today's provider installation.
+        shutil.rmtree(self.receipts.root)
+        bundle = api().read_review(self.fixture.store, binding())
+        raw = tr._json(bundle['receipt'])
+        self.assertEqual(self.receipt.to_bytes(), raw)
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), bundle['review']['binding']['receipt_digest'])
 
     @requirements('S25-1', why_not_scenario=WHY)
     def test_each_binding_mismatch_refuses(self):
@@ -233,7 +365,7 @@ class ReviewBindingTests(unittest.TestCase):
         undo = api().make_undo(self.envelope, self.base)
         self.assertEqual(self.base.commit, undo['base_commit'])
         self.assertEqual(self.envelope.patch_digest, undo['patch_digest'])
-        restored = api().apply_undo(undo, self.candidate, base_commit=self.base.commit,
+        restored = api().apply_undo(undo, self.candidate, base_commit=self.base.commit, envelope=self.envelope, base=self.base,
                                     patch_digest=self.envelope.patch_digest)
         self.assertEqual(self.base.files, restored)
         self.assertEqual({'src/change.py', 'src/add.py', 'src/delete.py', 'src/mode.py'},
@@ -247,11 +379,12 @@ class ReviewBindingTests(unittest.TestCase):
             (self.candidate, 'b' * 40, self.envelope.patch_digest),
             (self.candidate, self.base.commit, 'b' * 64),
         ):
-            answer = api().apply_undo(undo, candidate, base_commit=base, patch_digest=patch)
+            answer = api().apply_undo(undo, candidate, base_commit=base, patch_digest=patch,
+                                      envelope=self.envelope, base=self.base)
             self.assertFalse(answer.ok)
         altered = deepcopy(undo)
         altered['changes'][0]['before'] = None
-        self.assertFalse(api().apply_undo(altered, self.candidate, base_commit=self.base.commit,
+        self.assertFalse(api().apply_undo(altered, self.candidate, base_commit=self.base.commit, envelope=self.envelope, base=self.base,
                                           patch_digest=self.envelope.patch_digest).ok)
 
     @requirements('S25-3', why_not_scenario=WHY)
@@ -268,7 +401,8 @@ class ReviewBindingTests(unittest.TestCase):
         self.assertEqual(json.loads(self.receipt.to_bytes()), bundle['receipt'])
         self.assertEqual(self.review(), bundle['review'])
         self.assertEqual(self.base.files, api().apply_undo(bundle['undo'], self.candidate,
-                         base_commit=self.base.commit, patch_digest=self.envelope.patch_digest))
+                         base_commit=self.base.commit, patch_digest=self.envelope.patch_digest,
+                         envelope=self.envelope, base=self.base))
         self.assertEqual(first, self.publish())
         self.assertEqual(raw, self.fixture.store.read_result(binding()))
         self.assertEqual(deadline, self.fixture.store.result_reservation(binding()).retained_until_ms)
@@ -287,6 +421,7 @@ class ReviewBindingTests(unittest.TestCase):
             with self.subTest(method=method):
                 fixture.bound(number)
                 target = replay.claim_binding(number)
+                self.target = target
 
                 def publish():
                     return api().publish_review(fixture.store, target, assignment(), result(),

@@ -25,6 +25,26 @@
    "id": "S25-5",
    "source": "tests/requirements/s25.json#S25-5",
    "statement": "S25 only records and checks; ships inertly, never lands or enables write children."
+  },
+  {
+   "id": "S25-R2-1",
+   "source": "tests/requirements/s25.json#S25-R2-1",
+   "statement": "Verify sealed receipts against caller-retained expected command, image and baseline test count; reject substitution."
+  },
+  {
+   "id": "S25-R2-2",
+   "source": "tests/requirements/s25.json#S25-R2-2",
+   "statement": "Undo requires the inverse recomputed from a verified S23 envelope and checked base snapshot; forged self-rehashed records refuse without mutation."
+  },
+  {
+   "id": "S25-R2-3",
+   "source": "tests/requirements/s25.json#S25-R2-3",
+   "statement": "Builder provider, adapter and revision identity comes from its captured S17c run record; catalogue reassignment cannot create independence and unknown capture holds."
+  },
+  {
+   "id": "S25-R2-4",
+   "source": "tests/requirements/s25.json#S25-R2-4",
+   "statement": "Bind reviews to run and attempt and reverify stored patch, envelope, sealed receipt and test-result digests on read."
   }
  ]
 }

@@ -1,3 +1,101 @@
+# S25 BUILD round 2 — security corrections complete, uncommitted
+
+Base/head remains 8d7c6b8bcc8516c528bd5d6eb94648563e64ebf6.
+User's round-2 instruction overrides the generic commit rule: no commit or .git
+mutation. Builder rules and RESULT-security.md read fully. Named modules only;
+COCOLO_SKIP_REAL_PODMAN=1; no provider CLI, podman, network, socket rerun or
+activation. All test processes finished. No other worktree touched.
+
+## Requirements and red -> green
+
+Accepted sub-IDs recorded first in ../s25.md, registered in
+`tests/requirements/s25.json` and generated `scripts/test-requirements.json`.
+Existing module registration in layers/stages/timings is unchanged and verified.
+
+`r2-red.txt`: five new tests on the original runtime at 8d7c6b8b produced ten
+assertion failures, before runtime edits (three MED probes plus LOW boundaries).
+`r2-green.txt`: all 23 review tests passed in 0.583 s after corrections.
+
+- MED-1 -> S25-R2-1 -> `test_other_sealed_execution_expectations_refuse`.
+  Red: genuinely sealed same-envelope receipts with another command, image or
+  baseline were accepted. Green: explicit caller-owned command/image/baseline
+  inputs reject all three; omitting a retained baseline also refuses. Refused
+  publication creates neither terminal nor private body.
+- MED-2 -> S25-R2-2 -> `test_self_rehashed_forged_undo_refuses_without_mutation`.
+  Red: forged executable EVIL bytes with recomputed hashes were returned.
+  Green: compare the entire undo to `make_undo` recomputed from the verified S23
+  envelope and checked BaseSnapshot before applying any in-memory delta. Missing
+  trusted inputs refuse. Candidate/base and persistent result state stay intact.
+- MED-3 -> S25-R2-3 -> `test_catalogue_reassignment_cannot_create_independence`.
+  Red: moving the builder model's catalogue ownership accepted a same-provider
+  reviewer. Green: builder provider/adapter/revision pins come from the captured
+  registered run record; same captured provider refuses, ownership mismatch holds.
+  `test_captured_builder_pins_survive_revision_changes` also checks retained pins,
+  unknown captured provider -> held, and zero adapter calls.
+- LOW-1/3 -> S25-R2-4 -> `test_request_binds_run_and_attempt` and
+  `test_read_reverifies_patch_and_receipt_digests`: red -> green. Publication
+  checks the target; read checks the retained request against the actual target,
+  reconstructs and verifies the S23 envelope/patch, recomputes exact receipt bytes
+  with S24's UTF-8 canonical encoding, and compares all artifact/result digests.
+  Non-ASCII sealed bytes still read after S24 key-folder pruning. RS-D remains
+  the keyed read authority; no current provider/receipt-store dependency is added.
+
+No existing assertion expectation changed or was removed. Two assertions gained
+trusted API arguments; exact old -> new adaptations and reasons: assertions.md.
+S28 reviewer-authorship proof and summary-field routing notes: ../s25.md.
+
+## Verification
+
+`r2-metadata.txt` / `r2-verification-summary.json`: 12 named modules,
+297 codex + 4 root tests pass; 25.861 s execution, 51.569 s aggregate workers;
+metadata_errors [], failed_units [], budget_failures [], over_budget [].
+Unmeasured unrelated budget debt/unchecked requirements in the partial selection
+are not claimed as tested. The per-worker final output is retained in the summary.
+The catalogue regenerated twice byte-identically; SHA-256 is in the summary.
+`ruff check .` and `git diff --check` pass.
+
+Named module worker seconds (includes harness overhead):
+- tests.test_review_binding 0.946; tests.test_test_receipt 19.429;
+- tests.test_s17c_provider_adapters 0.819; tests.test_result_publication 1.030;
+- tests.test_publication_replay 1.472; tests.test_record_context 8.524;
+- tests.test_deadlines_retention 8.439; tests.test_project_results 2.032;
+- tests.test_history_service_upgrade 0.862; tests.test_legacy_history_compatibility 0.627;
+- tests.test_lifetime_cap_guard 0.841; root:test_generate_test_metadata 6.548.
+
+Runtime changes are confined to review_binding.py; no other runtime module,
+ledger schema, stored reason enum, account op, key or storage location changes.
+The format-1 summary payload now includes run/attempt and captured builder pins
+in its request. Pre-correction unbound S25 payloads fail secure read_review;
+RS-D read_result still retains and reads their original authenticated bytes.
+Existing S25 custody copy/restore/upgrade/retention tests and the named RS-D
+record/migration regressions pass. No full suite or --affected run was attempted.
+
+## Primary socket reruns and integration
+
+No socket reruns attempted in round 2. Carry forward round 1's required reruns,
+in the primary's socket-enabled environment with a short clean TMPDIR, from
+packages/codex-agents (prescribed durable PY):
+
+```
+TMPDIR=/tmp/claude-501/s25 PYTHONPATH=../../scripts COCOLO_SKIP_REAL_PODMAN=1 \
+  ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest \
+  tests.test_result_lifetime tests.test_result_read_api tests.test_history_api \
+  tests.test_project_service tests.test_project_host_result tests.test_upgrade_handover
+```
+
+Create the short TMPDIR first. The previous round's result_lifetime socket
+setup failure remains recorded below, not reported as passed. Primary should
+run full affected checks only after taking the finished diff into its own
+isolated checkout. Primary owns release digest/VERSION refresh and eventual
+merge; after merge regenerate catalogue twice and rerun root metadata tests.
+S28 must supply authenticated reviewer authorship before consuming any verdict
+for landing, and route summary-stored S25 bodies through read_review. The module
+stays dormant and enables no write children.
+
+---
+
+The following is the preserved round-1 historical handoff:
+
 # S25 BUILD round 1 — ready for independent review, uncommitted
 
 Branch feat/s25-review-binding from 0.8.77 / 9451a734, initially clean.

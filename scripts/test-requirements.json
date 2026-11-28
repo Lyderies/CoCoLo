@@ -6693,6 +6693,37 @@
   "source": "tests/requirements/s25.json#S25-5",
   "statement": "S25 only records and checks; ships inertly, never lands or enables write children."
  },
+ "S25-R2-1": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_other_sealed_execution_expectations_refuse"
+  ],
+  "source": "tests/requirements/s25.json#S25-R2-1",
+  "statement": "Verify sealed receipts against caller-retained expected command, image and baseline test count; reject substitution."
+ },
+ "S25-R2-2": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_self_rehashed_forged_undo_refuses_without_mutation"
+  ],
+  "source": "tests/requirements/s25.json#S25-R2-2",
+  "statement": "Undo requires the inverse recomputed from a verified S23 envelope and checked base snapshot; forged self-rehashed records refuse without mutation."
+ },
+ "S25-R2-3": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_captured_builder_pins_survive_revision_changes",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_catalogue_reassignment_cannot_create_independence"
+  ],
+  "source": "tests/requirements/s25.json#S25-R2-3",
+  "statement": "Builder provider, adapter and revision identity comes from its captured S17c run record; catalogue reassignment cannot create independence and unknown capture holds."
+ },
+ "S25-R2-4": {
+  "checks": [
+   "codex:tests.test_review_binding.ReviewBindingTests.test_read_recovers_non_ascii_sealed_bytes_without_receipt_key",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_read_reverifies_patch_and_receipt_digests",
+   "codex:tests.test_review_binding.ReviewBindingTests.test_request_binds_run_and_attempt"
+  ],
+  "source": "tests/requirements/s25.json#S25-R2-4",
+  "statement": "Bind reviews to run and attempt and reverify stored patch, envelope, sealed receipt and test-result digests on read."
+ },
  "S29a-1": {
   "checks": [
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",
