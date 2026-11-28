@@ -3601,6 +3601,72 @@
    "kind": "bytes",
    "ends": "Each completed answer is clipped to the core reply byte limit with a plain truncation marker; no queue accumulates.",
    "test": "test_long_utf8_reply_has_plain_truncation_marker"
+  },
+  "orch_goal.py::_read": {
+   "checks": 1,
+   "kind": "bytes",
+   "test": "test_byte_cap_pauses_the_previous_state_and_oversized_reads_refuse",
+   "ends": "Explicit reads reject oversized records; input buffers end on return."
+  },
+  "orch_goal.py::_save": {
+   "checks": 1,
+   "kind": "bytes",
+   "test": "test_byte_cap_pauses_the_previous_state_and_oversized_reads_refuse",
+   "ends": "A complete transaction is bounded to 8 MiB; a larger mutation pauses the previous state without losing evidence."
+  },
+  "orch_goal.py::_bounds": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_open_question_cap_refuses_without_dropping_existing_questions",
+   "ends": "Ten open questions; answered questions live in the capped decisions, and an eleventh open question rolls back."
+  },
+  "orch_goal.py::_roll_log": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_log_rolls_and_failure_classes_are_bounded",
+   "ends": "Oldest quarter coalesces into per-step count summaries, at most 2000 rows."
+  },
+  "orch_goal.py::_compact_units": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_units_are_compacted_and_have_a_lifetime_bound",
+   "ends": "200 full units; finished rows compact, older summaries coalesce beyond 2000 rows. Evidence sources are pinned."
+  },
+  "orch_goal.py::_retain": {
+   "checks": 1,
+   "kind": "time",
+   "test": "test_ended_retention_and_ids_survive_expiry_and_restart",
+   "ends": "Last five ended goals full; summaries expire at 90 days, with a hard ceiling of 128 retained rows. Tracked generated exports follow their goals."
+  },
+  "orch_goal.py::add_block": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_GL19_step_check_block_and_text_caps",
+   "ends": "Five blocks per step; blocks end when cleared or the goal is summarised."
+  },
+  "orch_goal.py::add_evidence": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_evidence_cap_pauses_without_dropping_any_evidence",
+   "ends": "400 evidence per goal; overflow pauses and never evicts live evidence; ended evidence follows goal retention."
+  },
+  "orch_goal.py::answer": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_decision_cap_keeps_the_question_and_all_prior_answers",
+   "ends": "200 decisions per goal; overflow pauses with the question still open, retaining all answers."
+  },
+  "orch_goal.py::record_failure": {
+   "checks": 1,
+   "kind": "time",
+   "test": "test_failure_counts_do_not_saturate_and_expire_at_the_14_day_boundary",
+   "ends": "50 failure classes; exact timestamp/count bins expire outside 14 days. Whole-record byte ceiling bounds distinct bins."
+  },
+  "orch_goal.py::import_markdown": {
+   "checks": 1,
+   "kind": "bytes",
+   "test": "test_oversized_input_and_global_check_cap_leave_no_partial_goal",
+   "ends": "128 KiB per import; buffers end after parsing or refusal without creating partial goals."
   }
  }
 }
