@@ -4,7 +4,7 @@ Worktree ~/Code/temp/cocolo-p6int, branch int/p6-runahead, started at feat/s36e-
 NOT a release and NOT merged into version/0.4.0 (the phase gate stays closed). No push, no install, no VERSION bump,
 no digest refresh. feat/s35-health-spiral is NOT merged (waiting on the owner).
 
-Status 2026-11-29: MERGES DONE except S33e (held, behaviour conflict). FULL RUN NOT STARTED: on hold until the
+Status 2026-11-29: ALL 12 MERGES DONE (S33e last, by decision 664). FULL RUN NOT STARTED: on hold until the
 primary says nothing else is running (owner rule: a full run never overlaps another test unit; S38 was running).
 
 ## Merge commits (git merge --no-ff, in brief order)
@@ -17,12 +17,12 @@ primary says nothing else is running (owner rule: a full run never overlaps anot
 | 4 | feat/s33g-check-client (7be3f724) | 28641ae7 | registries only |
 | 5 | feat/s33h-settings-read (5782bd80) | b5984e2c | none |
 | 6 | feat/s33d-catalogue (7a714c96) | 6e801b14 | registries only |
-| - | feat/s33e-wizard (d8d6f403) | NOT MERGED (aborted) | true behaviour conflict with S33d: docs/p6-integration/CONFLICTS.md C1 |
 | 7 | feat/s37bcd-drain (de936ea4) | d9d0cb46 | registries + test-requirements.json |
 | 8 | feat/s37e-qa-reasons (6255b796) | fb35c99f | test-requirements.json |
 | 9 | feat/s37g-r8b (ce91c9d0) | da72f816 | code: client_runtime.py (below); lifetime_caps.json; registries |
 | 10 | feat/s37h-pool (eb832cd3) | 217483fd | registries + test-requirements.json |
 | 11 | feat/s25-review-binding (ed6303b1, local branch, from ~/Code/temp/cocolo-s25) | c6eac94e | lifetime_caps.json; registries |
+| 12 | feat/s33e-wizard (d8d6f403) | 43526e3c | first attempt aborted (CONFLICTS.md C1); merged by decision 664: code below; registries |
 
 "registries" = scripts/test-layers.json, test-stages.json, test-timings.json. All JSON conflicts were resolved by a
 three-way key merge (base/ours/theirs: every addition from both sides kept, a removal by one side kept when the other
@@ -49,11 +49,17 @@ merge it was regenerated (`scripts/generate_test_metadata.py --catalogue`) twice
 2. S37g into S37e (client_runtime.py): S37g's new `read_earlier_runtimes` kept beside HEAD's
    `enroll_clients(..., owner="client", proof_cleanup=None)` signature; the `orchestration_client` reply carries
    both S37e's close-time `qa` field and S37g's `opened_before_update` flag.
-   For the primary (not changed, no guess): `_orchestration_qa` reads with the current `scope`, so for a close of an
-   orchestration opened before an update (S37g path, `actor` = earlier runtime digest) the advisory qa field may be
-   absent; S37e's tests do not cover that combination.
+   Follow-up recorded as CONFLICTS.md F1 (decision 664: later step, not fixed here): the close-time qa read uses
+   the current `scope`, so for an orchestration opened before an update the advisory qa field may be absent.
+3. S33e into S33d (decision 664, CONFLICTS.md C1-C3): terminal_release.py takes S33e's supervised launch (child,
+   never os.execve, copy removed afterwards) with S33d's `CATALOGUE_PATH` kept as a lazy module attribute
+   (`__getattr__`, no import-time I/O; a module-level value wins in read_catalogue()); cocolo-terminal.py keeps
+   S33d's top-level terminal_plain import and S33e's return of execute()'s exit code.
 
-Assertions changed or removed by this merge: NONE.
+Assertions changed by this merge: ONE, by decision 664: tests/test_s33d_terminal_release.py
+`test_exec_uses_private_verified_copy_despite_source_rename` now patches `subprocess.run` (the child start, with
+os.execve forbidden) instead of `os.execve`, keeps every old check and adds not-a-symlink + catalogue-digest checks
+(old -> new: docs/requirements/s33d/assertions.md). Red before (OSError Exec format error), green after.
 
 ## Checks on the merged head c6eac94e (before the full run)
 
@@ -65,6 +71,24 @@ Assertions changed or removed by this merge: NONE.
   test_project_qa_commit, test_review_qa, test_s37_r8b_close_after_update, test_s37g_native_close_after_update,
   test_service_host, test_s33c_core_reads -> failed_units [], budget_failures [], requirement_failures [],
   metadata_errors [].
+
+## Checks after the S33e merge (head 43526e3c)
+
+- test-requirements.json regenerated twice byte-identical; ruff clean.
+- Module run, 23 units, 45.1 s: root:test_generate_test_metadata, root:test_s33d_terminal_release,
+  root:test_s33e_wizard, root:test_setup_wizard_source, root:test_setup_wizard_terminal, root:test_setup_wizard_direct
+  and _b.._m -> metadata_errors [], budget_failures [], requirement_failures []; failed_units:
+  root:test_setup_wizard_direct_f#1 (test_an_unsupported_codex_home_is_explained_with_its_fix),
+  root:test_setup_wizard_direct_j (test_verify_retry_back_and_the_summary_return_to_the_menu),
+  root:test_setup_wizard_direct_m (test_verify_reports_the_codex_commands_rule_without_writing_it).
+  S33d and S33e modules: all green (33 tests).
+- Classification of the three: PRE-EXISTING S36f BRANCH FAILURE, not an integration conflict and not S33e. They
+  pass at f5b61c5c (S36e) and at 9451a734, fail from the S36f merge ae0b2155 on, and fail the same way on the S36f
+  tip ab5dbd3c alone (temporary detached worktree at ab5dbd3c, the same three modules). Cause (reproduced with
+  install.py install + verify from ab5dbd3c): `install.py verify` reports package_errors ["learning producer matrix
+  does not match enforced authority"] (validation.py:440, `PRODUCER_AUTHORITY` vs the shipped producer matrix), so
+  the wizard's Verify step shows "Verification is not ready yet" instead of the expected screens. S36f's goal record
+  producer was added to the enforced authority without the matching matrix file. Not fixed here (S36f follow-up).
 
 ## Full run (PENDING, waiting for the primary's go)
 
