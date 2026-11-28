@@ -1088,7 +1088,9 @@
    "codex:tests.test_core_api_goal.GL15Reads.test_GL15_log_pages_are_bounded",
    "codex:tests.test_core_api_goal.GL15Reads.test_GL15_unit_routes_are_neutral_under_extra",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_damaged_proposals_refuse_and_log_damage_is_incomplete",
-   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_directory_symlink_is_never_read_or_written"
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_directory_symlink_is_never_read_or_written",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_goal_and_step_reads_neutralise_routing_fields",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_steps_and_log_require_goal_id"
   ],
   "source": "tests/requirements/s36a.json#GL-15",
   "statement": "Core read methods. Test: goal.get/steps/step/log/list equal the record files field for field; log pages are bounded."
@@ -1103,7 +1105,8 @@
    "codex:tests.test_core_api_goal.GL16Scopes.test_GL16_read_scope_reads_only",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_confirm_is_bound_to_goal_method_and_body_and_consumed_once",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_import_performs_no_record_io_or_socket_creation",
-   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposal_reserved_fields_and_nested_routes_are_refused_before_intent"
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposal_reserved_fields_and_nested_routes_are_refused_before_intent",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_commands_validate_shapes_sizes_and_ids_before_confirm_or_intent"
   ],
   "source": "tests/requirements/s36a.json#GL-16",
   "statement": "Scopes. Test: the scope matrix for every goal method (read, agent, orchestrator, confirm, owner)."
@@ -1118,7 +1121,14 @@
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_intake_backup_restore_upgrade_preserves_bytes_and_ids",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposal_reserved_fields_and_nested_routes_are_refused_before_intent",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposals_continue_after_runner_applies_more_than_three_caps",
-   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_two_services_share_the_open_cap_and_ids"
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_two_services_share_the_open_cap_and_ids",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_deep_requests_are_plain_invalid_params",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_non_scalar_kinds_are_plain_invalid_params",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_proposal_rate_window_survives_runner_drain_and_reconnect",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_proposal_reviewer_probe_and_per_kind_allow_lists",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_proposal_text_is_bounded_quoted_untrusted_data",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_retention_open_failure_preserves_unavailable",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_sanitized_proposal_body_keeps_its_byte_limit"
   ],
   "source": "tests/requirements/s36a.json#GL-17",
   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
@@ -1139,7 +1149,8 @@
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_damaged_proposals_refuse_and_log_damage_is_incomplete",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_goal_intake_backup_restore_upgrade_preserves_bytes_and_ids",
    "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_proposals_continue_after_runner_applies_more_than_three_caps",
-   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_two_services_share_the_open_cap_and_ids"
+   "codex:tests.test_core_api_goal.GoalIntakeBoundaries.test_two_services_share_the_open_cap_and_ids",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_list_summaries_are_one_line_bounded_and_counted"
   ],
   "source": "tests/requirements/s36a.json#GL-19",
   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
@@ -1230,7 +1241,8 @@
  },
  "GL-8": {
   "checks": [
-   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_an_unknown_kind_or_a_named_model_is_invalid"
+   "codex:tests.test_core_api_goal.GL17Proposals.test_GL17_an_unknown_kind_or_a_named_model_is_invalid",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_routing_keys_are_case_insensitive_at_every_depth"
   ],
   "source": "tests/requirements/s36a.json#GL-8",
   "statement": "Routing only from setup. Every unit's route comes from routing.json by task kind; a proposed model is refused. Test: change the profile; new units follow it; running units keep theirs."
@@ -7318,6 +7330,73 @@
   ],
   "source": "tests/requirements/s36a.json#S36A-REGISTRY",
   "statement": "Every pending S36a test has one expectedFailure marker, GL IDs, an owning implementation step, and unchanged source assertions except the two documented schema pins."
+ },
+ "S36C-R3-1": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_non_scalar_kinds_are_plain_invalid_params",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_proposal_reviewer_probe_and_per_kind_allow_lists",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_proposal_text_is_bounded_quoted_untrusted_data",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_sanitized_proposal_body_keeps_its_byte_limit"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-1",
+  "statement": "Proposal kinds accept only design-derived per-kind fields; reserved and money keys are refused, bounded text is quoted under body with untrusted true."
+ },
+ "S36C-R3-2": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_routing_keys_are_case_insensitive_at_every_depth"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-2",
+  "statement": "Routing keys in goal intake are refused case-insensitively at every depth."
+ },
+ "S36C-R3-3": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_deep_requests_are_plain_invalid_params"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-3",
+  "statement": "Goal intake uses iterative bounded-depth validation; deeply nested input returns invalid_params."
+ },
+ "S36C-R3-4": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_proposal_rate_window_survives_runner_drain_and_reconnect"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-4",
+  "statement": "Goal proposals have a per-caller time window independent of runner drain; refusal adds no command intent."
+ },
+ "S36C-R3-5": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_retention_open_failure_preserves_unavailable"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-5",
+  "statement": "Proposal retention preserves its ApiError when temporary-file creation fails."
+ },
+ "S36C-R3-6": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_goal_and_step_reads_neutralise_routing_fields"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-6",
+  "statement": "Goal and step reads expose provider/model/effort only under extra.route."
+ },
+ "S36C-R3-7": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_commands_validate_shapes_sizes_and_ids_before_confirm_or_intent",
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_non_scalar_kinds_are_plain_invalid_params"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-7",
+  "statement": "Goal create/import/update validate field allow-lists, types, sizes, and referenced ids before confirmation or command storage."
+ },
+ "S36C-R3-8": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_steps_and_log_require_goal_id"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-8",
+  "statement": "Goal steps and log require goal_id."
+ },
+ "S36C-R3-9": {
+  "checks": [
+   "codex:tests.test_core_api_goal.GoalReviewRound3.test_list_summaries_are_one_line_bounded_and_counted"
+  ],
+  "source": "tests/requirements/s36c-r3.json#S36C-R3-9",
+  "statement": "Goal list summaries are single-line, clipped and bounded with incomplete when cut."
  },
  "S44A-1": {
   "checks": [

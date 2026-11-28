@@ -1,3 +1,7 @@
+## Round 3 intake correction
+
+Proposal requests now use per-kind field allow-lists and store caller payload only in `body` with `untrusted:true`. The core assigns every envelope field. Original and money-cleaned request sizes are bounded before any intent (512 bytes reserved for the envelope). See R3-requirements.md for exact fields, types and caps. Existing rows are retained byte-for-byte until ordinary terminal retirement; no migration or command-enum change is introduced. The runner must handle the labelled body contract and validate proposal semantics before applying anything. The existing archive/upgrade round-trip test still covers all intake bytes and ID continuity.
+
 # Goal intake record rules
 
 S36c implements the G0/design shapes, without changing a database schema or the

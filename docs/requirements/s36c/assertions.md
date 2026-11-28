@@ -1,3 +1,7 @@
+## Round 3 — no existing assertions changed
+
+All 34 original goal tests have identical assertion ASTs to head 56055490; see R3-assertion-verification.txt. No existing assertion was edited or removed. The retention test fixture now advances its fake clock 61 seconds before each 100-proposal batch and its final proposal, allowing it to continue testing terminal retirement past 400 accepted rows while the separate rate-window test pins burst refusal. No scope/matrix assertions changed in this round.
+
 # Assertions
 
 ## Round 2 — CHANGED assertions, decision 568

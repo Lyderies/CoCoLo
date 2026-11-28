@@ -1,3 +1,27 @@
+# S36c round 3 — complete locally, uncommitted at 56055490
+
+The owner narrow round-3 brief supersedes the historical status below. S36C-R3-1 through S36C-R3-9 are implemented with red-before-code evidence in R3-red.txt, R3-types-red.txt and R3-bytes-red.txt. Twelve new tests are green; every assertion in the 34 existing goal tests is unchanged (R3-assertion-verification.txt). The sole old fixture adjustment advances the retention test's fake clock between rate windows. No commits, live-install writes, sockets, provider CLIs, real Podman or full-suite run were made; no checks remain running.
+
+| Sub-ID | Red → green evidence in GoalReviewRound3 |
+| --- | --- |
+| S36C-R3-1 | test_proposal_reviewer_probe_and_per_kind_allow_lists; test_proposal_text_is_bounded_quoted_untrusted_data; test_non_scalar_kinds_are_plain_invalid_params; test_sanitized_proposal_body_keeps_its_byte_limit |
+| S36C-R3-2 | test_routing_keys_are_case_insensitive_at_every_depth |
+| S36C-R3-3 | test_deep_requests_are_plain_invalid_params (600 levels) |
+| S36C-R3-4 | test_proposal_rate_window_survives_runner_drain_and_reconnect |
+| S36C-R3-5 | test_retention_open_failure_preserves_unavailable |
+| S36C-R3-6 | test_goal_and_step_reads_neutralise_routing_fields |
+| S36C-R3-7 | test_commands_validate_shapes_sizes_and_ids_before_confirm_or_intent; test_non_scalar_kinds_are_plain_invalid_params |
+| S36C-R3-8 | test_steps_and_log_require_goal_id |
+| S36C-R3-9 | test_list_summaries_are_one_line_bounded_and_counted |
+
+Validation: R3-green.txt records five named modules, 66 tests (62 codex + 4 root), 9.8 worker seconds, metadata_errors/requirement_failures/failed_units/budget_failures all empty. Modules: test_core_api_goal (46), test_s36a_pending, test_lifetime_cap_guard, test_s32_runner_records, root:test_generate_test_metadata. R3-core-inprocess.txt records 270 original-plus-new core API tests green in 14.730 seconds via the existing S32 fixture adapter, with 45 socket cases explicitly deferred. Root Ruff and git diff --check pass. The requirement catalogue was regenerated twice byte-identically: acf3c7f6692746a8d2e44b515e4c859f9557f0ec0fa00f4a2bffbcb406092a22. Existing modules remain registered in test-layers/stages/timings; nine new sub-IDs are sourced from tests/requirements/s36c-r3.json and registered in scripts/test-requirements.json.
+
+Runner handoff: consume proposal body as untrusted quoted data; see R3-requirements.md for per-kind fields and precise validation/rate caps. Per-caller rate state is service-local, like context.push. New envelope shape is covered by the existing intake backup/restore/upgrade round trip and S32 records modules; record-family search found no other goal archive consumers. No new schema, record operation or reason code. Canonical goal files remain runner-owned.
+
+Primary: socket module names and the rerun command are in PRIMARY.md. No additional owner decision is needed for these corrections.
+
+---
+
 # S36c G4 — implemented; local checks green, primary gate pending
 
 Round 2 at 96d4e56a (decision 568), uncommitted: updated only the round4 scope
