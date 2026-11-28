@@ -4886,6 +4886,20 @@ class LearningLedger:
                 return False
             return True
 
+    def close_admission_if_drained(self, on_closed, *, children_only: bool = False) -> bool:
+        """S37-R4c: the drained check, closing claim admission and `on_closed` (the stop's
+        publication) under one hold of the admission lock, so no claim commits between them.
+
+        A collector's server reaches the ledger through its owner's client, which runs this on
+        the owner's thread; the lock is never taken from the server's own thread."""
+
+        with self._held():
+            if not self.drained(children_only=children_only):
+                return False
+            self._claim_admission_stopped = True
+            on_closed()
+            return True
+
     def earlier_version_runs(self) -> dict:
         """Held historical slots; evidence-only holds have no automatic finish time."""
         from .legacy_slots import deadline_sql
@@ -14080,6 +14094,9 @@ class CollectorServer:
             if self.ledger._collector_active:
                 raise CollectorError("another collector owns this state root")
             self.ledger._collector_active = True
+            # S37-R4c: a drained stop closed admission for that collector's life only; this start
+            # (no earlier serving thread is alive) opens it again on the ledger itself.
+            (self.ledger if self._ledger_owner is None else self._ledger_owner.ledger)._claim_admission_stopped = False
         self._thread = threading.Thread(target=self.serve, name="codex-agents-collector")
         self._thread.start()
         deadline = time.monotonic() + 5
@@ -14715,14 +14732,11 @@ class CollectorServer:
             if request.get("op") == "shutdown_if_drained" and set(request) == {"protocol", "op"}:
                 # For a migration tool: never taken away from under an active run. Runs an
                 # earlier version left never ran under a collector, so they do not count.
-                # S37-R4c: claim preflight and commit use this same lock. Close
-                # admission before publishing stop, including to in-flight claims.
-                with self.ledger._held():
-                    if not self.ledger.drained(children_only=True):
-                        return {"ok": False, "code": "collector_busy"}
-                    self.ledger._claim_admission_stopped = True
-                    self._stop.set()
-                    return {"ok": True}
+                # S37-R4c: claim preflight and commit use the ledger's admission lock; the ledger
+                # closes admission and publishes the stop under that same hold (on its owner's thread).
+                if not self.ledger.close_admission_if_drained(self._stop.set, children_only=True):
+                    return {"ok": False, "code": "collector_busy"}
+                return {"ok": True}
             if request.get("op") == "shutdown" and set(request) == {"protocol", "op"}:
                 self._stop.set()
                 return {"ok": True}
