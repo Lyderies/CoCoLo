@@ -2,6 +2,7 @@
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
+from .gate_transport import GateAdapter
 
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ CLAUDE_AGENT_ALLOWED_KEYS = {"name", "description", "tools", "model", "maxTurns"
 CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
 
 
-class ClaudeAdapter(ReadOnlyAdapter):
+class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
     provider_id = 'claude'
     expected_role_map = MappingProxyType({'inventory': 'claude_agents_researcher', 'research': 'claude_agents_researcher', 'planning': 'claude_agents_planner', 'coding': 'claude_agents_implementation_worker', 'security': 'claude_agents_security_reviewer', 'verification': 'claude_agents_verification_worker'})
     version = '1.0.0'
@@ -34,6 +35,16 @@ class ClaudeAdapter(ReadOnlyAdapter):
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
             raise ValueError('a nonempty contained prompt is required')
         return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json', '--tools', 'Read,Glob,Grep', '--', prompt)
+
+    def gated_command(self, prompt, *, settings):
+        """S18 construction only; production write capability remains disabled."""
+        from ..hook_config import path_problem
+        if not isinstance(prompt, str) or not prompt or '\0' in prompt or path_problem(settings):
+            raise ValueError('invalid gated Claude launch')
+        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+                '--tools', 'Read,Glob,Grep,Write,Edit,MultiEdit,NotebookEdit',
+                '--permission-mode', 'dontAsk', '--setting-sources', '', '--no-session-persistence',
+                '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--', prompt)
 
     def run_read_only(self, **arguments):
         from .. import bridge

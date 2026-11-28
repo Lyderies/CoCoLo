@@ -1,0 +1,23 @@
+.....................................................................................................FF..............................................
+======================================================================
+FAIL: test_real_adapters_preserve_read_only_runner_arguments_and_results (tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results) (provider='claude')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s17c_installed_catalogue.py", line 31, in test_real_adapters_preserve_read_only_runner_arguments_and_results
+    self.assertFalse(callable(getattr(adapter, 'gate', None)))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_real_adapters_preserve_read_only_runner_arguments_and_results (tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results) (provider='codex')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s17c_installed_catalogue.py", line 31, in test_real_adapters_preserve_read_only_runner_arguments_and_results
+    self.assertFalse(callable(getattr(adapter, 'gate', None)))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 148 tests in 2.801s
+
+FAILED (failures=2)

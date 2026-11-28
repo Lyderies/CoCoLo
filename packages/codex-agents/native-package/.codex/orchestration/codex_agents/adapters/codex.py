@@ -2,6 +2,7 @@
 
 from types import MappingProxyType
 from .read_only import ReadOnlyAdapter
+from .gate_transport import GateAdapter
 
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ import hashlib
 import tomllib
 
 
-class CodexAdapter(ReadOnlyAdapter):
+class CodexAdapter(GateAdapter, ReadOnlyAdapter):
     provider_id = 'codex'
     expected_role_map = MappingProxyType({'inventory': 'codex_agents_researcher', 'research': 'codex_agents_researcher', 'planning': 'codex_agents_planner', 'coding': 'codex_agents_implementation_worker', 'security': 'codex_agents_security_reviewer', 'verification': 'codex_agents_verification_worker'})
     version = '1.0.0'
@@ -30,6 +31,11 @@ class CodexAdapter(ReadOnlyAdapter):
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
             raise ValueError('a nonempty contained prompt is required')
         return ('/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '--', prompt)
+
+    def open_gate_session(self, gate, **arguments):
+        """S18 owned stdio path; admission of write children stays disabled."""
+        from .codex_gate import open_session
+        return open_session(gate, **arguments)
 
     def run_read_only(self, **arguments):
         from .. import bridge

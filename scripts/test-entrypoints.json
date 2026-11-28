@@ -39,6 +39,11 @@
       "codex:tests.test_collector_exit.CollectorExitProcessTests.test_C10_a_shutdown_request_is_recorded"
     ]
   },
+  "packages/codex-agents/native-package/.codex/orchestration/gate_hook.py": {
+    "checks": [
+      "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_hook_entrypoint_isolated_help_and_malformed_input_block"
+    ]
+  },
   "packages/codex-agents/native-package/.codex/orchestration/learning_hook.py": {
     "checks": [
       "root:test_entrypoint_inventory.EntryPointTests.test_argparse_entrypoints_start_in_real_stdlib_only_processes"
