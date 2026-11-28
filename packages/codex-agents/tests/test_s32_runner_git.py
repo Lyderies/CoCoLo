@@ -37,6 +37,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
             subprocess.run([self.git, '-C', str(self.project), *args], check=True, capture_output=True,
                            env={'PATH': os.defpath, 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_CONFIG_NOSYSTEM': '1'})
 
+        self.plain, self.base = plain, base
         plain('init', '-q', '-b', 'main')
         plain('config', 'user.email', 'fixture@example.invalid')
         plain('config', 'user.name', 'fixture')
@@ -116,6 +117,55 @@ class RunnerGitHardeningTests(unittest.TestCase):
         self.assertEqual({'rev-parse', 'worktree', 'status', 'log', 'diff'},
                          {argv[argv.index('-C') + 2] for argv, _ in calls})
 
+
+    def hostile(self, name):
+        script = self.base / ('hostile-' + name)
+        script.write_text('#!/bin/sh\ntouch %s\ncat\n' % (self.markers / name))
+        script.chmod(0o755)
+        return str(script)
+
+    def read_everything(self):
+        records = CoreRecords(Path(self.tmp.name) / 'core', clock=lambda: 1)
+        self.assertTrue(records.sync_changes(self.project))
+        Records(Path(self.tmp.name) / 'records').snapshot_git(self.project)
+        runner = object.__new__(Runner)
+        runner.project, runner.policy = self.project, {}
+        self.assertTrue(runner._git_dir()[0])
+        diffs = [json.loads(line) for line in (records.dir / 'diffs.jsonl').read_text().splitlines()]
+        self.assertEqual(['a.txt'], [row['path'] for row in diffs])
+        self.assertIn('+two', diffs[0]['diff'])
+
+    @requirements('S32-GIT-HARDENED')
+    def test_drivers_named_in_the_git_dirs_info_attributes_never_run(self):
+        # Decision 672: $GIT_DIR/info/attributes is read whatever the attribute source; its drivers must not run.
+        (self.project / '.git' / 'info').mkdir(exist_ok=True)
+        (self.project / '.git' / 'info' / 'attributes').write_text(
+            '*.txt filter=infoclean diff=infodiff\n*.md filter=infoprocess\n')
+        self.plain('config', 'filter.infoclean.clean', self.hostile('info-clean'))
+        self.plain('config', 'filter.infoclean.smudge', self.hostile('info-smudge'))
+        self.plain('config', 'filter.infoclean.required', 'true')
+        self.plain('config', 'diff.infodiff.textconv', self.hostile('info-textconv'))
+        self.plain('config', 'diff.infodiff.command', self.hostile('info-command'))
+        self.read_everything()
+        self.assertEqual([], self.ran())
+
+    @requirements('S32-GIT-HARDENED')
+    def test_a_long_running_filter_process_never_runs(self):
+        (self.project / '.git' / 'info').mkdir(exist_ok=True)
+        (self.project / '.git' / 'info' / 'attributes').write_text('*.txt filter=longrunning\n')
+        self.plain('config', 'filter.longrunning.process', self.hostile('process'))
+        self.plain('config', 'filter.longrunning.required', 'true')
+        self.read_everything()
+        self.assertEqual([], self.ran())
+
+    @requirements('S32-GIT-HARDENED')
+    def test_a_credential_helper_and_pager_settings_never_run(self):
+        self.plain('config', 'credential.helper', self.hostile('credential'))
+        self.plain('config', 'core.askPass', self.hostile('askpass'))
+        for command in ('status', 'log', 'diff', 'worktree'):
+            self.plain('config', 'pager.' + command, self.hostile('pager-' + command))
+        self.read_everything()
+        self.assertEqual([], self.ran())
 
 if __name__ == '__main__':
     unittest.main()

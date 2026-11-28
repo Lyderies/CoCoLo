@@ -396,6 +396,26 @@ class AccountClaimJobTests(unittest.TestCase):
         self.assertEqual([True], parsed)
         self.assertFalse(any(sql_json), "deferred owner used SQL JSON parsing")
 
+    def test_a_project_with_goal_evidence_still_parses_no_sql_json_on_the_deferred_claim_owner(self):
+        # Decision 672 (P6 review round 2, MED): with a same-project goal_evidence copy (its source not stored yet),
+        # the deferred claim owner's appends still parse no JSON in SQL; the evidence is still linked later.
+        from tests.learning_support import event_record
+        evidence = {"schema_version": 1, "record_type": "goal_evidence", "record_id": "gev-G-1-E-1", "goal_id": "G-1",
+                    "check_id": "C-1", "step_id": "S-1", "evidence_kind": "merge", "source_record_id": "evt_later",
+                    "ref": "abc", "trust": "untrusted", "observed_at_ms": 1}
+        self.assertEqual("stored", self.ledger.ingest_goal_record(self.project, evidence)["state"])
+        sql_json = []
+        self.ledger._connection.set_trace_callback(lambda sql: sql_json.append("json_extract" in sql.lower()))
+        try:
+            self.assertEqual("claimed", decode_account_response(self.pump(self.begin()), self.request())["state"])
+        finally:
+            self.ledger._connection.set_trace_callback(None)
+        self.assertTrue(sql_json)
+        self.assertFalse(any(sql_json), "deferred owner used SQL JSON parsing")
+        self.ledger.append(self.project, event_record("evt_later"), producer="host")
+        self.assertEqual([("evt_later", "gev-G-1-E-1")], [tuple(row) for row in self.ledger._connection.execute(
+            "SELECT from_record_id,to_record_id FROM record_links WHERE relation='derived_from'")])
+
     def test_deleted_candidate_after_preparation_is_decided_again_on_a_new_capture(self):
         gate, started, patcher = self.gate_first_project()
         with patcher:
