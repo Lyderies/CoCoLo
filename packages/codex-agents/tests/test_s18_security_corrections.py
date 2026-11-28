@@ -366,6 +366,78 @@ class FollowUpTests(unittest.TestCase):
         return cwd, home, settings
 
     @requirements('S18-R3-N2')
+    def test_gate_settings_read_is_one_bounded_regular_file_read_for_hash_validate_and_spawn(self):
+        import os
+        from codex_agents import bridge, gate_server
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            cwd, home, settings = self.launch_environment(root)
+            environ = {'HOME': str(home), 'PATH': '/usr/bin'}
+            cap = gate_server.MAX_FRAME_BYTES
+            valid = gate_settings_bytes()
+            adapter = ClaudeAdapter()
+
+            def refused(call):
+                with mock.patch.object(Path, 'read_bytes', side_effect=AssertionError('unbounded read')):
+                    with self.assertRaises(ValueError):
+                        call()
+
+            with mock.patch.object(ClaudeAdapter, 'gate_setting_sources', 'fixture-no-sources'), \
+                    mock.patch.object(bridge, 'managed_configuration_present', return_value=False):
+                launch = adapter.gated_launch('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+                # A real read stays bounded: a larger file is refused after at most cap + 1 bytes.
+                settings.write_bytes(b' ' * (cap * 4))
+                def command():
+                    return adapter.gated_command('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+
+                def make_launch():
+                    return adapter.gated_launch('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+                total = []
+                real_read = os.read
+                def counting(fd, size):
+                    data = real_read(fd, size)
+                    total.append(len(data))
+                    return data
+                for call in (command, make_launch, lambda: launch.spawn(mock.Mock())):
+                    total.clear()
+                    with mock.patch.object(Path, 'read_bytes', side_effect=AssertionError('unbounded read')), \
+                            mock.patch('os.read', counting), self.assertRaises(ValueError):
+                        call()
+                    self.assertLessEqual(sum(total), cap + 1)
+                # The exact limit is read whole; the settings file then fails validation, not the read.
+                settings.write_bytes(valid)
+                self.assertIn('--settings', adapter.gated_command('edit', settings=str(settings), cwd=str(cwd), environ=environ))
+                # Exact limit read whole, one byte past refused (the next read after the refusal works again).
+                from codex_agents.hook_config import read_gate_settings
+                with mock.patch.object(gate_server, 'MAX_FRAME_BYTES', len(valid)):
+                    self.assertEqual(read_gate_settings(str(settings)), valid)
+                with mock.patch.object(gate_server, 'MAX_FRAME_BYTES', len(valid) - 1):
+                    with self.assertRaises(ValueError):
+                        read_gate_settings(str(settings))
+                self.assertEqual(read_gate_settings(str(settings)), valid)
+                # A FIFO, a symlink and a directory are never opened for reading as a regular file.
+                fifo = root / 'gate.fifo'
+                os.mkfifo(fifo)
+                link = root / 'gate.link'
+                link.symlink_to(settings)
+                for odd in (fifo, link, root):
+                    def command(odd=odd):
+                        return adapter.gated_command('edit', settings=str(odd), cwd=str(cwd), environ=environ)
+
+                    def make_launch(odd=odd):
+                        return adapter.gated_launch('edit', settings=str(odd), cwd=str(cwd), environ=environ)
+                    for call in (command, make_launch):
+                        with self.subTest(path=odd.name):
+                            refused(call)
+                # Spawn re-reads through the same bounded read: a settings path swapped for a FIFO refuses.
+                launch = adapter.gated_launch('edit', settings=str(settings), cwd=str(cwd), environ=environ)
+                settings.unlink()
+                os.mkfifo(settings)
+                never = mock.Mock()
+                refused(lambda: launch.spawn(never))
+                never.assert_not_called()
+
+    @requirements('S18-R3-N2')
     def test_gate_settings_file_validated_whole(self):
         from codex_agents import bridge
         good = json.loads(gate_settings_bytes())

@@ -219,6 +219,40 @@ def render_gate_hooks(interpreter, script, socket_path, run_id, attempt_id, toke
         {'type': 'command', 'command': command, 'timeout': 601}]}]}}, sort_keys=True) + '\n').encode()
 
 
+def read_gate_settings(path):
+    """S18-R3-N2: the one bounded read of the gate settings file, shared by hash, validation and spawn.
+
+    Opens without following a final symlink or blocking on a FIFO, requires a regular file no larger than
+    the N2 cap and reads at most cap + 1 bytes, so an oversized or special file is refused before any
+    more of it is read.
+    """
+    import os
+    import stat
+    from .gate_server import MAX_FRAME_BYTES
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
+    except (OSError, TypeError, ValueError) as exc:
+        raise HookConfigError('gate settings must be a readable regular file') from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_FRAME_BYTES:
+            raise HookConfigError('gate settings must be a bounded regular file')
+        chunks, total = [], 0
+        while total <= MAX_FRAME_BYTES:
+            chunk = os.read(fd, MAX_FRAME_BYTES + 1 - total)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > MAX_FRAME_BYTES:
+            raise HookConfigError('gate settings must be a bounded regular file')
+        return b''.join(chunks)
+    except OSError as exc:
+        raise HookConfigError('gate settings must be a readable regular file') from exc
+    finally:
+        os.close(fd)
+
+
 def check_gate_settings(raw):
     """S18-R3-N2: the gate settings file is exactly what `render_gate_hooks` renders, nothing else."""
     import shlex

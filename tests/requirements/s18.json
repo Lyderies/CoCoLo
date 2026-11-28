@@ -144,8 +144,10 @@
     "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
     "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval",
     "codex:tests.test_gate_server.GateServerTests.test_capacity_private_journal_and_lifetime",
+    "codex:tests.test_gate_server.GateServerTests.test_gate_lifetime_byte_cap_exact_limit_accepted_one_past_refused_next_gate_recovers",
     "codex:tests.test_gate_server.GateServerTests.test_journal_fsync_failure_and_silent_recorder_never_publish",
     "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority",
+    "codex:tests.test_gate_server.GateServerTests.test_socket_service_received_bytes_and_connection_caps_at_the_boundary",
     "codex:tests.test_gate_socket.GateSocketTests.test_disconnected_and_silent_hook_close_gate"
    ]
   },
@@ -240,7 +242,8 @@
    "source": "tests/requirements/s18.json#S18-R3-N2",
    "checks": [
     "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits",
-    "codex:tests.test_s18_security_corrections.FollowUpTests.test_gate_settings_file_validated_whole"
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_gate_settings_file_validated_whole",
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_gate_settings_read_is_one_bounded_regular_file_read_for_hash_validate_and_spawn"
    ]
   },
   {

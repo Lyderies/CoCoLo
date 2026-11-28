@@ -122,6 +122,87 @@ class GateServerTests(unittest.TestCase):
             gate, _ = server()
             self.assertEqual(gate.authorize('e', request)['outcome'], 'refuse')
 
+    @requirements('S18-12')
+    def test_gate_lifetime_byte_cap_exact_limit_accepted_one_past_refused_next_gate_recovers(self):
+        from unittest import mock
+        module = importlib.import_module('codex_agents.gate_server')
+        probe, probe_journal = server()
+        self.assertEqual(probe.authorize('e1', edit())['outcome'], 'allow')
+        size = len(module.canonical(probe_journal.rows[0]))
+        with mock.patch.object(module, 'MAX_LIFETIME_BYTES', size):
+            gate, journal = server()
+            self.assertEqual(gate.authorize('e1', edit())['outcome'], 'allow')
+            self.assertEqual(gate._bytes, size)
+            self.assertEqual(gate.authorize('e2', edit())['outcome'], 'refuse')
+            self.assertEqual(len(journal.rows), 1)
+            self.assertEqual(gate._bytes, size)
+        with mock.patch.object(module, 'MAX_LIFETIME_BYTES', size - 1):
+            gate, journal = server()
+            self.assertEqual(gate.authorize('e1', edit())['outcome'], 'refuse')
+            self.assertEqual(journal.rows, [])
+        gate, journal = server()
+        self.assertEqual(gate.authorize('e1', edit())['outcome'], 'allow')
+        self.assertEqual(len(journal.rows), 1)
+
+    @requirements('S18-12')
+    def test_socket_service_received_bytes_and_connection_caps_at_the_boundary(self):
+        import json
+        from unittest import mock
+        from tests.support import SHORT_TMP
+        module = importlib.import_module('codex_agents.gate_server')
+        from tests.test_claude_gate_transport import payload
+
+        def frame(root, effect_id):
+            # Padding keeps each frame larger than the journal row so only the service cap is crossed.
+            hook = dict(payload(edit()), tool_use_id=effect_id)
+            hook['tool_input'] = dict(hook['tool_input'], content='x' * 2000)
+            return module.canonical({'run_id': 'run-1', 'attempt_id': 'attempt-1',
+                                     'token': (root / 'token').read_text(), 'hook': hook})
+
+        def decision(service, raw):
+            return json.loads(service.handle_request(raw))['hookSpecificOutput']['permissionDecision']
+
+        def fresh(directory):
+            root = Path(directory).resolve()
+            gate, journal = server()
+            return root, gate, journal, module.GateSocketServer(gate, root / 'gate.sock', root / 'token')
+
+        for cap_name, limit in (('MAX_LIFETIME_BYTES', None), ('MAX_EFFECTS', 2)):
+            with tempfile.TemporaryDirectory(dir=SHORT_TMP, prefix='s18-') as directory:
+                root, gate, journal, service = fresh(directory)
+                try:
+                    frames = [frame(root, name) for name in ('e1', 'e2', 'e3')]
+                    cap = limit if limit is not None else len(frames[0]) + len(frames[1])
+                    with mock.patch.object(module, cap_name, cap):
+                        self.assertEqual(decision(service, frames[0]), 'allow')
+                        self.assertEqual(decision(service, frames[1]), 'allow')
+                        self.assertFalse(gate.closed)
+                        self.assertEqual(decision(service, frames[2]), 'deny')
+                        self.assertTrue(gate.closed)
+                    self.assertEqual(len(journal.rows), 2)
+                finally:
+                    service.close()
+            if limit is None:
+                # One byte past the limit: the second frame itself is refused.
+                with tempfile.TemporaryDirectory(dir=SHORT_TMP, prefix='s18-') as directory:
+                    root, gate, journal, service = fresh(directory)
+                    try:
+                        first, second = frame(root, 'e1'), frame(root, 'e2')
+                        with mock.patch.object(module, cap_name, len(first) + len(second) - 1):
+                            self.assertEqual(decision(service, first), 'allow')
+                            self.assertEqual(decision(service, second), 'deny')
+                        self.assertTrue(gate.closed)
+                        self.assertEqual(len(journal.rows), 1)
+                    finally:
+                        service.close()
+            with tempfile.TemporaryDirectory(dir=SHORT_TMP, prefix='s18-') as directory:
+                root, gate, journal, service = fresh(directory)
+                try:
+                    self.assertEqual(decision(service, frame(root, 'e1')), 'allow')
+                    self.assertEqual(len(journal.rows), 1)
+                finally:
+                    service.close()
+
     @requirements('S18-1', 'S18-12')
     def test_journal_fsync_failure_and_silent_recorder_never_publish(self):
         from unittest import mock

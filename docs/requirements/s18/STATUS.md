@@ -253,3 +253,9 @@ Requirements S18-R3-N1..N5 (docs/requirements/s18.md, tests/requirements/s18.jso
 - Lifetime caps: two new entries in `tests/lifetime_caps.json` (entry cap, settings size), test
   `test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits`.
 - Changed existing assertions and fixtures are listed in `assertions.md` (Round 3).
+
+## Merge-review fixes (decision 537, 0.8.77)
+Boundary witnesses for the gate byte, received-byte and connection caps (`test_gate_server`), one bounded settings read
+`hook_config.read_gate_settings` shared by hash/validate/spawn (`test_s18_security_corrections`), dormant persisted files
+documented in s18.md and s24.md (lifecycle coverage assigned to S28), runtime digest 0.8.77 refreshed. No existing
+assertion changed; `lifetime_caps.json`: two entries repointed to the new witnesses, one entry added.
