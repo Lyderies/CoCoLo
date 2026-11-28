@@ -1,0 +1,210 @@
+FFFFFFFF.FFF..FF.....F.FF.
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_plugin_not_allowed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_plugin_not_allowed') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_plugin_not_allowed'
+'process_tracking_unavailable'
+
+- (0, 'init_plugin_not_allowed')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_plugin_not_disabled')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_plugin_not_disabled') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_plugin_not_disabled'
+'process_tracking_unavailable'
+
+- (0, 'init_plugin_not_disabled')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_api_key_source')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_api_key_source') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_api_key_source'
+'process_tracking_unavailable'
+
+- (0, 'init_api_key_source')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_model_mismatch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_model_mismatch') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_model_mismatch'
+'process_tracking_unavailable'
+
+- (0, 'init_model_mismatch')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_mcp_server_loaded')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_mcp_server_loaded') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_mcp_server_loaded'
+'process_tracking_unavailable'
+
+- (0, 'init_mcp_server_loaded')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_tool_not_allowed')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_tool_not_allowed') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_tool_not_allowed'
+'process_tracking_unavailable'
+
+- (0, 'init_tool_not_allowed')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_permission_mode_mismatch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_permission_mode_mismatch') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_permission_mode_mismatch'
+'process_tracking_unavailable'
+
+- (0, 'init_permission_mode_mismatch')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_CI_3_each_init_violation_is_the_probe_reason (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_3_each_init_violation_is_the_probe_reason) (reason='init_additional_directories_present')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 104, in test_CI_3_each_init_violation_is_the_probe_reason
+    self.assertEqual((0, reason), (len(infos), failure))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (0, 'init_additional_directories_present') != (0, 'process_tracking_unavailable')
+
+First differing element 1:
+'init_additional_directories_present'
+'process_tracking_unavailable'
+
+- (0, 'init_additional_directories_present')
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_nonzero_exit_cannot_refresh_clean_billing_even_after_a_success_frame (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_nonzero_exit_cannot_refresh_clean_billing_even_after_a_success_frame)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 47, in test_nonzero_exit_cannot_refresh_clean_billing_even_after_a_success_frame
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_second_init_or_top_level_tool_event_cannot_refresh_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_second_init_or_top_level_tool_event_cannot_refresh_billing) (frame='system')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 79, in test_second_init_or_top_level_tool_event_cannot_refresh_billing
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_second_init_or_top_level_tool_event_cannot_refresh_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_second_init_or_top_level_tool_event_cannot_refresh_billing) (frame='tool_use')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 79, in test_second_init_or_top_level_tool_event_cannot_refresh_billing
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_CI_3_the_packet_keeps_the_init_reason_instead_of_probe_incomplete (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_CI_3_the_packet_keeps_the_init_reason_instead_of_probe_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 174, in test_CI_3_the_packet_keeps_the_init_reason_instead_of_probe_incomplete
+    self.assertEqual('init_plugin_not_allowed', packet.reason_code)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'init_plugin_not_allowed' != 'probe_incomplete'
+- init_plugin_not_allowed
++ probe_incomplete
+
+
+======================================================================
+FAIL: test_CI_4_the_version_is_kept_when_the_init_check_stops_the_probe (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_CI_4_the_version_is_kept_when_the_init_check_stops_the_probe)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 191, in test_CI_4_the_version_is_kept_when_the_init_check_stops_the_probe
+    self.assertEqual('2.1.323', json.loads(self.returned(handle).body)['client_version'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '2.1.323' != None
+
+======================================================================
+FAIL: test_mutated_public_preparation_after_handoff_cannot_change_original_arguments (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_mutated_public_preparation_after_handoff_cannot_change_original_arguments)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 336, in test_mutated_public_preparation_after_handoff_cannot_change_original_arguments
+    self.assertIsNone(packet.reason_code)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'probe_incomplete' is not None
+
+======================================================================
+FAIL: test_returned_failed_process_keeps_restrictive_events_and_drops_clean_refresh (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_returned_failed_process_keeps_restrictive_events_and_drops_clean_refresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 241, in test_returned_failed_process_keeps_restrictive_events_and_drops_clean_refresh
+    self.assertTrue(any(r['record_type'] == 'provider_headroom' and r['status'] == 'allowed_warning'
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        for r in records))
+                        ^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_stream_read_failure_keeps_observed_restriction_after_actual_cleanup (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_stream_read_failure_keeps_observed_restriction_after_actual_cleanup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 278, in test_stream_read_failure_keeps_observed_restriction_after_actual_cleanup
+    self.assertTrue(injected)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 18 tests in 3.948s
+
+FAILED (failures=16)

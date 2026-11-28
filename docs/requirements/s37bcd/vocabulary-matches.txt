@@ -1,0 +1,88 @@
+packages/codex-agents/tests/test_account_api.py:883:  stop.set()
+packages/codex-agents/tests/test_account_ingress.py:44:        self.stop.set()
+packages/codex-agents/tests/test_account_lane_restart.py:629:        # Review H1 (R1): one refusal must not stop settlement for good.
+packages/codex-agents/tests/test_account_settlement_wire.py:58:    def test_B4_1_settle_lost_runs_reply_shape_is_unchanged(self):
+packages/codex-agents/tests/test_account_settlement_driver.py:57:        self._host_stop.set()
+packages/codex-agents/tests/test_account_settlement_driver.py:66:        self._host_stop.set()
+packages/codex-agents/tests/test_b4t_record_after_handover.py:43:        self._host_stop.set()
+packages/codex-agents/tests/test_b4t_takeover_owner.py:448:        from codex_agents.reply_shapes import REPLY_FIELDS
+packages/codex-agents/tests/test_batch2_b4s_integration.py:4:fields in reply_shapes.REPLY_FIELDS, and it mutates the account (it answers a settled lost run's closure for the
+packages/codex-agents/tests/test_batch2_b4s_integration.py:22:from codex_agents.reply_shapes import REPLY_FIELDS, reply_fields_match
+packages/codex-agents/tests/test_codex_worker.py:314:        from codex_agents.contracts import RESULT_DIAGNOSTIC_REASON_CODES
+packages/codex-agents/tests/test_codex_worker.py:317:        for code in sorted(RESULT_DIAGNOSTIC_REASON_CODES):
+packages/codex-agents/tests/test_collector_exit.py:582:                self._stop.set()  # A shutdown request.
+packages/codex-agents/tests/test_collector_exit.py:586:                self._stop.set()  # As the real stop() does.
+packages/codex-agents/tests/test_health_resources.py:160:        from codex_agents.history_contracts import HISTORY_REASON_CODES
+packages/codex-agents/tests/test_health_resources.py:161:        self.assertIn('resource_low', HISTORY_REASON_CODES)
+packages/codex-agents/tests/test_crashed_account.py:63:        from codex_agents import reply_shapes
+packages/codex-agents/tests/test_crashed_account.py:64:        self.assertTrue(reply_shapes.reply_fields_match(self.request.operation, first))
+packages/codex-agents/tests/test_health_monitor.py:187:        first = Fn('stops_the_pass', lambda context: stop.set() or [])
+packages/codex-agents/tests/test_health_monitor.py:318:    test.addCleanup(server._sweeps_stop.set)
+packages/codex-agents/tests/test_health_monitor.py:401:        server.health_monitor.register(Fn('stops_it', lambda context: server._sweeps_stop.set() or []))
+packages/codex-agents/tests/test_e2a_wake_wire.py:38:from codex_agents.reply_shapes import REPLY_FIELDS, reply_fields_match
+packages/codex-agents/tests/test_e2a_wake_wire.py:102:    def test_E2a_6_reply_shape_row_and_closed_reply(self):
+packages/codex-agents/tests/test_holds_report.py:434:        # LR-1 (reply_shape_live) needs a real HistoryService reply to history.run_usage that carries the optional
+packages/codex-agents/tests/test_history_service_upgrade.py:381:        from codex_agents.learning_migration import START_REASONS
+packages/codex-agents/tests/test_history_service_upgrade.py:385:        self.assertLessEqual(given, START_REASONS)
+packages/codex-agents/tests/test_ledger_owner_wiring.py:701:        from codex_agents.contracts import RESULT_VALIDATION_REASON_CODES, ResultContractError
+packages/codex-agents/tests/test_ledger_owner_wiring.py:704:        reason = sorted(RESULT_VALIDATION_REASON_CODES)[0]
+packages/codex-agents/tests/test_legacy_capacity_upgrade.py:132:        server._stop.set.assert_called_once()
+packages/codex-agents/tests/test_learning_contracts.py:173:        from codex_agents.contracts import RESULT_VALIDATION_REASON_CODES
+packages/codex-agents/tests/test_learning_contracts.py:177:        for code in sorted(RESULT_VALIDATION_REASON_CODES | {"inconsistent_axes"}):
+packages/codex-agents/tests/test_learning_engine.py:1753:            RESULT_DIAGNOSTIC_REASON_CODES, RESULT_VALIDATION_REASON_CODES, ResultContractError,
+packages/codex-agents/tests/test_learning_engine.py:1770:        for diagnostic_only in sorted(RESULT_DIAGNOSTIC_REASON_CODES - RESULT_VALIDATION_REASON_CODES):
+packages/codex-agents/tests/test_learning_engine.py:1773:        for code in sorted(RESULT_VALIDATION_REASON_CODES):
+packages/codex-agents/tests/test_merge_library_adversarial.py:202:            stop.set()
+packages/codex-agents/tests/test_ledger_lock_limits.py:240:        self.addCleanup(server._sweeps_stop.set)
+packages/codex-agents/tests/test_ledger_lock_limits.py:266:        self.addCleanup(stop.set)
+packages/codex-agents/tests/test_ledger_lock_limits.py:298:                server._sweeps_stop.set()
+packages/codex-agents/tests/test_ledger_lock_limits.py:309:        server._sweeps_stop.set()
+packages/codex-agents/tests/test_ledger_lock_limits.py:434:        server._sweeps_stop.set()
+packages/codex-agents/tests/test_ledger_lock_limits.py:490:            stop.set()
+packages/codex-agents/tests/test_prepared_dispatch.py:84:        from codex_agents.contracts import RESULT_DIAGNOSTIC_REASON_CODES
+packages/codex-agents/tests/test_prepared_dispatch.py:104:        for code in sorted(RESULT_DIAGNOSTIC_REASON_CODES):
+packages/codex-agents/tests/test_project_driver.py:1173:        self._host_stop.set()
+packages/codex-agents/tests/test_project_driver.py:1206:        self._host_stop.set()
+packages/codex-agents/tests/test_project_driver.py:1241:        self._host_stop.set()
+packages/codex-agents/tests/test_project_driver.py:2211:        self._host_stop.set()
+packages/codex-agents/tests/test_lost_run_settlement.py:298:        self._host_stop.set()
+packages/codex-agents/tests/test_lost_run_settlement.py:307:        self._host_stop.set()
+packages/codex-agents/tests/test_refusal_steps.py:4:Every code in the union of OPEN_REASON_CODES, DISPATCH_REASONS, START_REASONS, SERVICE_REFUSALS and
+packages/codex-agents/tests/test_refusal_steps.py:5:HISTORY_REASON_CODES resolves to a non-default next step that starts with an uppercase ASCII letter, contains no
+packages/codex-agents/tests/test_refusal_steps.py:20:from codex_agents.account_open_contracts import OPEN_REASON_CODES
+packages/codex-agents/tests/test_refusal_steps.py:21:from codex_agents.client_runtime import START_REASONS
+packages/codex-agents/tests/test_refusal_steps.py:22:from codex_agents.dispatch_api import DISPATCH_REASONS
+packages/codex-agents/tests/test_refusal_steps.py:23:from codex_agents.history_contracts import HISTORY_REASON_CODES
+packages/codex-agents/tests/test_refusal_steps.py:24:from codex_agents.service_transport import SERVICE_REFUSALS
+packages/codex-agents/tests/test_refusal_steps.py:26:CODES = sorted(set(OPEN_REASON_CODES) | set(DISPATCH_REASONS) | set(START_REASONS) | set(SERVICE_REFUSALS)
+packages/codex-agents/tests/test_refusal_steps.py:27:               | set(HISTORY_REASON_CODES))
+packages/codex-agents/tests/test_refusal_steps.py:115:        from codex_agents.contracts import RESULT_VALIDATION_REASON_CODES
+packages/codex-agents/tests/test_refusal_steps.py:116:        for code in RESULT_VALIDATION_REASON_CODES:
+packages/codex-agents/tests/test_project_start_more.py:23:from codex_agents.project_host_client import SERVICE_START_REASONS
+packages/codex-agents/tests/test_project_start_more.py:135:        self.assertIn(reason, SERVICE_START_REASONS)
+packages/codex-agents/tests/test_open_request_lifetime.py:222:            self.assertIn(code, account_api.ACCOUNT_REASON_CODES)  # allowed on the wire
+packages/codex-agents/tests/test_publication_replay_driver.py:56:        self.stop.set()
+packages/codex-agents/tests/test_publication_replay_driver.py:66:        stop.set()
+packages/codex-agents/tests/test_publication_replay_driver.py:301:        self._host_stop.set()
+packages/codex-agents/tests/test_publication_replay_driver.py:307:        self._host_stop.set()
+packages/codex-agents/tests/test_project_service_startup.py:180:        self.addCleanup(stop.set)
+packages/codex-agents/tests/test_project_service_startup.py:264:        self.addCleanup(stop.set)  # Never left serving if the service does not stop by itself.
+packages/codex-agents/tests/test_project_service_startup.py:273:            stop.set()
+packages/codex-agents/tests/test_project_service_startup.py:323:        self.addCleanup(stop.set)  # Never left serving if the service does not stop by itself.
+packages/codex-agents/tests/test_project_service_startup.py:333:            stop.set()
+packages/codex-agents/tests/test_reply_shape_live.py:3:The hand-written table in reply_shapes.py once missed account.provider_state_snapshot and only a socket
+packages/codex-agents/tests/test_reply_shape_live.py:27:from codex_agents.reply_shapes import REPLY_FIELDS, reply_fields_match
+packages/codex-agents/tests/test_rate_limit_contracts.py:73:    def test_reply_shape_is_closed(self):
+packages/codex-agents/tests/test_reply_shape_compatibility.py:25:        shapes = importlib.import_module('codex_agents.reply_shapes')
+packages/codex-agents/tests/test_reply_shape_compatibility.py:37:        shapes = importlib.import_module('codex_agents.reply_shapes')
+packages/codex-agents/tests/test_result_diagnostics.py:13:    RESULT_VALIDATION_REASON_CODES,
+packages/codex-agents/tests/test_result_diagnostics.py:126:        self.assertEqual(RESULT_VALIDATION_REASON_CODES - {"structured_output_missing"}, set(cases))
+packages/codex-agents/tests/test_result_diagnostics.py:253:        for reason in (*RESULT_VALIDATION_REASON_CODES, "contract_validation_failed", None):
+packages/codex-agents/tests/test_result_diagnostics.py:420:        self.assertNotIn("inconsistent_axes", RESULT_VALIDATION_REASON_CODES)
+packages/codex-agents/tests/test_rsf_s4_slots.py:172:        from codex_agents.collector_contracts import COLLECTOR_MUTATING_OPERATIONS
+packages/codex-agents/tests/test_rsf_s4_slots.py:174:        self.assertIn('confirm_legacy_slot', COLLECTOR_MUTATING_OPERATIONS)
+packages/codex-agents/tests/test_service_protocol.py:17:    REASON_CODES,
+packages/codex-agents/tests/test_service_protocol.py:251:        self.assertEqual(set(REASON_CODES), {str(ServiceProtocolError(code)) for code in REASON_CODES})
+packages/codex-agents/tests/test_trial_run_driver_bugs.py:117:        self.assertLessEqual(project_driver.REASON_CODES, client_runtime.START_REASONS)
+packages/codex-agents/tests/test_upgrade_handover.py:28:from codex_agents.collector_contracts import COLLECTOR_MUTATING_OPERATIONS
+packages/codex-agents/tests/test_upgrade_handover.py:338:            self.assertIn(operation, COLLECTOR_MUTATING_OPERATIONS)
