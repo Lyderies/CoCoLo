@@ -27,7 +27,8 @@ class GatedLaunch:
         """Re-run every check against the same values, then start with exactly the checked cwd and environment."""
         if streams.keys() - {'stdin', 'stdout', 'stderr'}:
             raise ValueError('unreviewed gated launch option')
-        current = hashlib.sha256(Path(self.settings).read_bytes()).hexdigest()
+        from ..hook_config import read_gate_settings
+        current = hashlib.sha256(read_gate_settings(self.settings)).hexdigest()
         if current != self._digest or str(Path(self.cwd).resolve(strict=True)) != self.cwd:
             raise ValueError('gated Claude launch changed since it was checked')
         if self._adapter.gated_command(self._prompt, settings=self.settings, cwd=self.cwd, environ=dict(self.env)) != self.argv:
@@ -86,16 +87,17 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         candidates.extend(parent / '.claude' for parent in (workspace, *workspace.parents))
         if any(os.path.lexists(path) for path in candidates) or bridge.managed_configuration_present():
             raise ValueError('reachable Claude user/project/managed settings')
-        from ..hook_config import check_gate_settings
-        check_gate_settings(Path(settings).read_bytes())
+        from ..hook_config import check_gate_settings, read_gate_settings
+        check_gate_settings(read_gate_settings(settings))
         return value
 
     def gated_launch(self, prompt, *, settings, cwd=None, environ=None):
         """S18-R3-N4: the checked cwd/environment/settings, frozen; `spawn` re-checks and uses exactly these."""
-        digest = hashlib.sha256(Path(settings).read_bytes()).hexdigest()
+        from ..hook_config import read_gate_settings
+        digest = hashlib.sha256(read_gate_settings(settings)).hexdigest()
         argv = self.gated_command(prompt, settings=settings, cwd=cwd, environ=environ)
         launch = GatedLaunch(self, prompt, settings, argv, cwd, environ, digest)
-        if hashlib.sha256(Path(settings).read_bytes()).hexdigest() != digest:
+        if hashlib.sha256(read_gate_settings(settings)).hexdigest() != digest:
             raise ValueError('gated Claude launch changed since it was checked')
         return launch
 

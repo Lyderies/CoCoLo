@@ -4,7 +4,7 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
-- Package 0.8.77: the offline test container and its test receipt (S24), and the gate server with per-adapter pre-effect gates for the Codex and Claude adapters (S18; follow-ups N1-N5, decisions 533, 534); both are dormant, so containers and write children stay off; no stored record shape changed; builds 0.8.76 and older refuse a store this build wrote.
+- Package 0.8.77: the offline test container and its test receipt (S24), and the gate server with per-adapter pre-effect gates for the Codex and Claude adapters (S18; follow-ups N1-N5, decisions 533, 534); both are dormant, so containers and write children stay off; ledger and history record shapes are unchanged; the new code defines dormant files that nothing enabled writes yet (format-1 sealed receipt JSON files, `receipt.key` and `receipt.lock` in a receipt folder, and per-attempt gate decision JSONL files), and backup, restore, upgrade and retention coverage for them is required before S28 enables either path (docs/requirements/s24.md and s18.md); builds 0.8.76 and older refuse a store this build wrote.
 
 - Package 0.8.76: provider adapters and the model catalogue (S17c, ledger schema 19), VM and machine checks wired into container launch (S19, S19b), workspace preparation (S21), patch out and secret scan (S23), the private container image, seccomp profile and CoCoLo logins (S20), write-id reservation (S22), the Linux rootless-limits CI job (S29a), the quoted project path in setup update commands (SUW-3d), and the host answering a recorded outcome after an owner update hand-over (RS-B-B4t-2.1); builds 0.8.75 and older refuse a store this build wrote.
 

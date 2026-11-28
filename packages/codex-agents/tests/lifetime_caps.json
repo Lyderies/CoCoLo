@@ -1218,6 +1218,12 @@
    "kind": "bytes",
    "test": "test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits"
   },
+  "hook_config.py::read_gate_settings": {
+   "checks": 3,
+   "ends": "The one read of the gate settings file (hash, validation and spawn re-check share it) takes at most the frame cap plus one byte from a regular, non-link file; exactly the cap is read whole, one byte more refuses, and a FIFO, link or directory refuses. The read holds nothing and its descriptor closes on return.",
+   "kind": "bytes",
+   "test": "test_gate_settings_read_is_one_bounded_regular_file_read_for_hash_validate_and_spawn"
+  },
   "hook_config.py::parse_local_manifest": {
    "checks": 1,
    "ends": "Real managed/project files and legacy signer files contain exact reduced-size bytes then one byte beyond; each reader refuses oversized bytes and later valid reads still work. Actual local install-manifest JSON crosses its own byte ceiling. Opened descriptors close on all paths.",
@@ -3458,7 +3464,7 @@
    "checks": 1,
    "kind": "bytes",
    "ends": "S18 (merge 0.8.77): recorded bytes are counted per gate (MAX_LIFETIME_BYTES); past the limit the gate refuses new effects. The counter ends with the gate when its attempt closes or its lifetime_seconds (at most MAX_LIFETIME_SECONDS) passes.",
-   "test": "test_capacity_private_journal_and_lifetime"
+   "test": "test_gate_lifetime_byte_cap_exact_limit_accepted_one_past_refused_next_gate_recovers"
   },
   "gate_server.py::authorize": {
    "checks": 2,
@@ -3476,7 +3482,7 @@
    "checks": 2,
    "kind": "count",
    "ends": "S18 (merge 0.8.77): received bytes (MAX_LIFETIME_BYTES) and connections (MAX_EFFECTS) are counted per gate server; past either the server refuses. Counters end with the server when its attempt closes or its lifetime passes.",
-   "test": "test_capacity_private_journal_and_lifetime"
+   "test": "test_socket_service_received_bytes_and_connection_caps_at_the_boundary"
   },
   "gate_server.py::serve_once": {
    "checks": 1,
