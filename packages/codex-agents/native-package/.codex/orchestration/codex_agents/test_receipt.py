@@ -16,13 +16,25 @@ The flow, in order, and nothing earlier depends on anything later:
 Choices 14 and 18 are still open or only partly settled, so the fail-closed readings live behind the
 single `POLICY` (recorded in every receipt, interim): committed tools only, retest on a changed base.
 Nothing here enables containers: `container_launch` keeps its switch off and S28 supplies the caller
-that proves the writers stopped and chooses the order of the checks. Standard library only.
+that proves the writers stopped, chooses the order of the checks and gives the runner its durable
+journal. Standard library only.
+
+Round 2 (Codex review): the candidate is the COMPLETE base with the patch applied (S24-2a), folded
+name collisions refuse and the staged tree is re-read (S24-2b; empty folders are not represented), the
+image run is the image bound (S24-1a), both output streams are captured completely or there is no
+receipt (S24-4a/4b), weakening reaches collection and execution files (S24-5a), the base test count is
+part of the identity (S24-6a) and the store serialises its pruning (S24-7a).
 """
 from __future__ import annotations
 
+import ast
 import base64
 import binascii
+import configparser
+import contextlib
 import dataclasses
+import fcntl
+import fnmatch
 import hashlib
 import hmac
 import json
@@ -32,19 +44,22 @@ import re
 import secrets
 import shutil
 import stat
+import sys
 import tempfile
 import time
+import tomllib
 import zlib
 from pathlib import Path
 
-from . import container_runtime as cr, hardened_git as hg, patch_out as po, workspace as ws
+from . import container_runtime as cr, gate_policy, hardened_git as hg, patch_out as po, workspace as ws
 
 FORMAT = 1
 # Lifetime caps. A store keeps at most MAX_RECEIPTS receipts: writing one past the cap removes the oldest,
 # so a run past the cap still gets its receipt. What a receipt keeps of the output is bounded.
 MAX_RECEIPTS = 256
 MAX_RECEIPT_BYTES = 65_536
-MAX_OUTPUT_BYTES = 1_048_576
+MAX_OUTPUT_BYTES = 1_048_576  # the stdout window `output_bytes` reports; the digests cover every byte
+MAX_CAPTURE_BYTES = 16_777_216  # per stream: more than this is not captured completely, so no receipt
 MAX_TAIL_BYTES = 4096
 MAX_COMMAND_ARGS = 64
 MAX_FLAGS = 50
@@ -95,6 +110,7 @@ class VerifiedEnvelope:
     patch: bytes
     patch_digest: str
     envelope_digest: str
+    verifier_inputs_digest: str = ''
 
     @property
     def ok(self):
@@ -157,7 +173,8 @@ def verify_envelope(envelope):
                 or envelope.manifest != manifest or envelope.manifest_digest != document['manifest_digest']):
             return _unverified()
         return VerifiedEnvelope(commit, document['base_manifest_digest'], manifest, document['manifest_digest'],
-                                patch, document['patch_digest'], hashlib.sha256(raw).hexdigest())
+                                patch, document['patch_digest'], hashlib.sha256(raw).hexdigest(),
+                                document['verifier_inputs_digest'])
     except (ValueError, TypeError, KeyError, AttributeError, binascii.Error, RecursionError, UnicodeError, po._Stop):
         return _unverified()
 
@@ -314,67 +331,114 @@ def _mismatch():
     return _refused('candidate_mismatch', 'The committed base and the patch do not rebuild the sealed candidate.')
 
 
-def _rebuild(verified, base):
-    """(files, changes): files is path -> (mode, bytes) for exactly the sealed manifest, or a Refusal."""
+def _verifier_prefixes(verified, verifier_inputs):
+    """S24-2a: the host's verifier-input paths, normalised as S23 does, or a Refusal when they are not the set
+    the envelope was cut with (its `verifier_inputs_digest`)."""
+    refusal = _refused('verifier_inputs_mismatch', "The host's verifier inputs are not the ones this envelope was "
+                       'extracted with, so the candidate cannot be rebuilt.')
+    if type(verifier_inputs) is not tuple or len(verifier_inputs) > po.MAX_FILES:
+        return refusal
+    try:
+        excluded = tuple(sorted({tuple(po._key(part) for part in po._parts(path)) for path in verifier_inputs}))
+    except (po._Stop, TypeError, AttributeError):
+        return refusal
+    if hashlib.sha256(_json(['/'.join(prefix) for prefix in excluded])).hexdigest() != verified.verifier_inputs_digest:
+        return refusal
+    return excluded
+
+
+def representable(paths):
+    """S24-2b: True when no two paths (or a file and a folder) fold to the same name under case and Unicode
+    compatibility folding, so every filesystem holds the candidate exactly."""
+    seen = {}
+    for path in paths:
+        parts = path.split('/')
+        for depth in range(1, len(parts) + 1):
+            key = tuple(po._key(part) for part in parts[:depth])
+            entry = ('/'.join(parts[:depth]), depth == len(parts))
+            if seen.setdefault(key, entry) != entry:
+                return False
+    return True
+
+
+def _rebuild(verified, base, excluded=()):
+    """(files, changes, patch_base) or a Refusal. S24-2a: the patch is applied to the COMPLETE trusted base (less
+    only the verifier-input paths the envelope was cut without), then the result and the sealed manifest are
+    compared both ways, so a base file can only leave the candidate through a deletion in the patch."""
     try:
         changes = decode_patch(verified.patch)
         algorithm = _algorithm(verified.base_commit)
-        manifest = {entry.path: entry for entry in verified.manifest}
-        files = {}
+        patch_base = {path: value for path, value in base.files.items()
+                      if not po._excluded(po._parts(path), excluded)}
+        files = dict(patch_base)
         for path, change in changes.items():
-            old = base.files.get(path)
+            if po._excluded(po._parts(path), excluded):
+                return _mismatch()
+            old = files.get(path)
             if change.kind == 'add':
                 if old is not None or change.data is None or change.new_mode is None:
                     return _mismatch()
-            else:
-                if (old is None or po._blob_oid(old[1], algorithm) != change.old_oid
-                        or (change.old_mode or old[0]) != old[0]):
-                    return _mismatch()
-            if change.kind == 'delete':
-                if path in manifest or change.new_oid != '0' * len(change.new_oid):
-                    return _mismatch()
-                continue
-            if path not in manifest:
+            elif (old is None or po._blob_oid(old[1], algorithm) != change.old_oid
+                    or (change.old_mode or old[0]) != old[0]):
                 return _mismatch()
+            if change.kind == 'delete':
+                if change.new_oid != '0' * len(change.new_oid):
+                    return _mismatch()
+                del files[path]
+                continue
             data = old[1] if change.data is None else change.data
             if po._blob_oid(data, algorithm) != change.new_oid:
                 return _mismatch()
             files[path] = (change.new_mode or old[0], data)
+        manifest = {entry.path: entry for entry in verified.manifest}
+        if set(files) != set(manifest):
+            return _mismatch()
         for path, entry in manifest.items():
-            if path not in files:
-                if path in changes:
-                    return _mismatch()
-                old = base.files.get(path)
-                if old is None:
-                    return _mismatch()
-                files[path] = old
             mode, data = files[path]
             if (mode, len(data), hashlib.sha256(data).hexdigest()) != (entry.mode, entry.size, entry.sha256):
                 return _mismatch()
-        if set(files) != set(manifest):
-            return _mismatch()
-        return {path: files[path] for path in sorted(files, key=lambda s: s.encode())}, changes
+        if not representable(files):
+            return _refused('candidate_unrepresentable', 'Two candidate paths fold to the same name (case or '
+                            'Unicode), so no filesystem can hold the candidate exactly; nothing was run.')
+        return {path: files[path] for path in sorted(files, key=lambda s: s.encode())}, changes, patch_base
     except (ValueError, TypeError, KeyError, IndexError, AttributeError, UnicodeError, zlib.error, po._Stop):
         return _mismatch()
 
 
-def rebuild_candidate(verified, base):
+def rebuild_candidate(verified, base, verifier_inputs=()):
     """The exact tested tree: path -> (mode, bytes), or a Refusal. Never read from the child's workspace."""
-    found = _rebuild(verified, base)
+    excluded = _verifier_prefixes(verified, verifier_inputs)
+    if isinstance(excluded, hg.Refusal):
+        return excluded
+    found = _rebuild(verified, base, excluded)
     return found if isinstance(found, hg.Refusal) else found[0]
 
 
 # -- 4. weakened tests ---------------------------------------------------------------------------------------
 
-_TEST_DIRECTORIES = frozenset(('test', 'tests', '__tests__', 'spec', 'specs'))
+_TEST_DIRECTORIES = frozenset(('test', 'tests', '__tests__', 'spec', 'specs', 'testing'))
 _TEST_NAME = re.compile(r'(?:test_.*\.py|.*_test\.(?:py|go)|conftest\.py|.*\.(?:test|spec)\.[cm]?[jt]sx?|'
                         r'.*Tests?\.(?:java|kt|cs))')
-_SKIPS = re.compile(rb'@unittest\.skip|\bskipTest\(|@pytest\.mark\.(?:skip|xfail)|\bpytest\.(?:skip|xfail)\(|'
-                    rb'\bxfail\b|\bx(?:it|describe)\(|\b(?:it|test|describe)\.skip\(|\bt\.Skip(?:Now)?\(|@Ignore|'
-                    rb'@Disabled')
+_SKIPS = re.compile(rb'@unittest\.skip|\bskipTest\(|\bSkipTest\b|@pytest\.mark\.(?:skip|xfail)|'
+                    rb'\bpytest\.(?:skip|xfail)\(|\bxfail\b|\bx(?:it|describe)\(|\b(?:it|test|describe)\.skip\(|'
+                    rb'\bt\.Skip(?:Now)?\(|@Ignore|@Disabled')
 _ASSERTIONS = re.compile(rb'\bassert\w*|\bexpect\(|\bt\.(?:Error|Fatal|Fail)\w*')
 _DEFINITIONS = re.compile(rb'^[ \t]*(?:async[ \t]+)?def[ \t]+test\w*|^[ \t]*func[ \t]+Test\w+|'
                           rb'\b(?:it|test)[ \t]*\([ \t]*[\'"`]|@Test\b', re.MULTILINE)
+# S24-5a: files that decide what is collected or how the tests run, wherever they sit: every file the gate's
+# runs-code-later rule names (conftest.py, pytest.ini, tox.ini, noxfile.py, sitecustomize/usercustomize, .pth,
+# jest/vitest/mocha/karma configuration, Makefiles, ...; S23 imports one only when the owner allow-lists it),
+# plus these test-runner settings the gate has no reason to name.
+_CONTROL_NAMES = frozenset(('nose2.cfg', 'unittest.cfg', 'pytest.toml', '.pytest.toml'))
+_SECTIONED = frozenset(('setup.cfg', 'pyproject.toml', 'package.json'))
+_TEST_WORDS = ('test', 'pytest', 'tox', 'nox', 'hatch', 'nose', 'ward', 'coverage')
+_PACKAGE_KEYS = ('scripts', 'jest', 'mocha', 'ava', 'vitest', 'c8', 'nyc', 'tap')
+# Code in a test or helper that reaches past its own tests: collection hooks, runner patching, early exits.
+_HOOKS = re.compile(rb'\bload_tests\b|\bpytest_plugins\b|\bcollect_ignore\w*|^[ \t]*def[ \t]+pytest_\w+|'
+                    rb'\bsys\.modules\b|\bsys\.exit\(|\bos\._exit\(|\batexit\b|\b__builtins__\b|\bbuiltins\.|'
+                    rb'\bsetattr\([ \t]*(?:unittest|pytest|sys|builtins|os)\b|'
+                    rb'\b(?:TestCase|TestResult|TextTestRunner|TextTestResult|TestLoader|TestProgram|TestSuite)'
+                    rb'\.\w+[ \t]*=(?!=)', re.MULTILINE)
 
 
 def is_test_path(path):
@@ -383,40 +447,217 @@ def is_test_path(path):
 
 
 def _count(pattern, data):
-    return len(pattern.findall(data))
+    return len(pattern.findall(data or b''))
 
 
-def weakness_flags(changes, base, *, tests_run, base_test_count):
-    """[{code, path}] with fixed codes; nothing in a flag echoes file content."""
-    found = []
-    for path in sorted(changes, key=lambda s: s.encode()):
-        change = changes[path]
-        if not is_test_path(path) or change.kind == 'add':
+@dataclasses.dataclass(frozen=True)
+class _Scope:
+    """What the trusted test command points at: files it names, folders it runs, unittest discovery patterns."""
+    named: frozenset
+    folders: tuple
+    patterns: tuple  # (start folder, '' for the root, fnmatch pattern)
+
+
+def _command_path(argument):
+    value = argument.split('=', 1)[1] if argument.startswith('--') and '=' in argument else argument
+    for prefix in ('/workspace/', './'):
+        while value.startswith(prefix):
+            value = value[len(prefix):]
+    return '' if value in ('.', '/workspace') else value.rstrip('/')
+
+
+def _command_scope(command, paths):
+    named, folders, patterns = set(), set(), []
+    for argument in command:
+        value = _command_path(argument)
+        if value in paths:
+            named.add(value)
+        elif value and any(path.startswith(value + '/') for path in paths):
+            folders.add(value)
+    arguments = list(command)
+    if 'discover' in arguments and 'unittest' in arguments[:arguments.index('discover')]:
+        rest, options, positional = arguments[arguments.index('discover') + 1:], {}, []
+        index = 0
+        while index < len(rest):
+            argument = rest[index]
+            long = {'-s': '--start-directory', '-p': '--pattern', '-t': '--top-level-directory'}.get(argument)
+            if long and index + 1 < len(rest):
+                options[long] = rest[index + 1]
+                index += 2
+                continue
+            if argument.startswith('--') and '=' in argument:
+                options[argument.split('=', 1)[0]] = argument.split('=', 1)[1]
+            elif not argument.startswith('-'):
+                positional.append(argument)
+            index += 1
+        start = options.get('--start-directory', positional[0] if positional else '.')
+        pattern = options.get('--pattern', positional[1] if len(positional) > 1 else 'test*.py')
+        patterns.append((_command_path(start), pattern))
+    return _Scope(frozenset(named), tuple(sorted(folder for folder in folders if folder)), tuple(patterns))
+
+
+def _under(path, folder):
+    return folder == '' or path.startswith(folder + '/')
+
+
+def _is_test_file(path, scope):
+    """A file the runner collects as tests (by its name or the command's discovery pattern)."""
+    name = path.rsplit('/', 1)[-1]
+    return (_TEST_NAME.fullmatch(name) is not None
+            or any(_under(path, start) and fnmatch.fnmatchcase(name, pattern) for start, pattern in scope.patterns))
+
+
+def _is_test(path, scope):
+    """A path whose change can weaken the tests: a test folder or file, or what the command runs."""
+    return (is_test_path(path) or _is_test_file(path, scope)
+            or any(_under(path, folder) for folder in scope.folders)
+            or any(start and _under(path, start) for start, _ in scope.patterns))
+
+
+def _test_sections(path, data):
+    """The parts of a shared config file that steer tests, as comparable bytes; None when it cannot be read."""
+    if data is None:
+        return _json({})
+    name = path.rsplit('/', 1)[-1]
+    try:
+        text = data.decode('utf-8')
+        if name == 'setup.cfg':
+            parser = configparser.ConfigParser(interpolation=None, strict=True)
+            parser.read_string(text)
+            found = {section: dict(parser[section]) for section in parser.sections()
+                     if any(word in section.lower() for word in _TEST_WORDS)}
+            options = {key: value for key, value in (dict(parser['options']) if parser.has_section('options')
+                                                     else {}).items() if 'test' in key.lower()}
+            if options:
+                found['options'] = options
+        elif name == 'pyproject.toml':
+            document = tomllib.loads(text)
+            tool = document.get('tool', {})
+            found = {key: value for key, value in tool.items() if any(word in key.lower() for word in _TEST_WORDS)}
+            points = document.get('project', {}).get('entry-points', {})
+            plugins = {key: value for key, value in points.items() if 'pytest' in key.lower()}
+            if plugins:
+                found['entry-points'] = plugins
+        else:  # package.json
+            document = json.loads(text) if text.strip() else {}
+            if not isinstance(document, dict):
+                return None
+            found = {key: document[key] for key in _PACKAGE_KEYS if key in document}
+        return json.dumps(found, sort_keys=True, default=repr).encode('utf-8')
+    except (UnicodeError, ValueError, TypeError, AttributeError, KeyError, RecursionError, configparser.Error):
+        return None
+
+
+def _helpers(sources, paths):
+    """Paths of the Python modules the given test files import (absolute imports matched on any folder suffix,
+    relative imports from the file's own package). Parsed with `ast`, never imported or run."""
+    index = {}
+    for path in paths:
+        if path.endswith('.py'):
+            parts = path[:-3].split('/')
+            if parts[-1] == '__init__':
+                parts = parts[:-1]
+            for start in range(len(parts)):
+                index.setdefault('.'.join(parts[start:]), set()).add(path)
+    found = set()
+    for path, data in sources:
+        try:
+            tree = ast.parse(data)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
             continue
-        old = base.files[path][1]
-        if change.kind == 'delete':
-            found.append({'code': 'test_file_deleted', 'path': path})
-            continue
-        new = old if change.data is None else change.data
-        found.append({'code': 'test_file_changed', 'path': path})
-        if _count(_SKIPS, new) > _count(_SKIPS, old):
-            found.append({'code': 'test_skipped', 'path': path})
-        if _count(_ASSERTIONS, new) < _count(_ASSERTIONS, old):
-            found.append({'code': 'assertions_removed', 'path': path})
-        if _count(_DEFINITIONS, new) < _count(_DEFINITIONS, old):
-            found.append({'code': 'test_count_lower', 'path': path})
-    if tests_run == 0:
-        found.append({'code': 'no_tests_run', 'path': ''})
-    if base_test_count is not None:
-        if tests_run is None:
-            found.append({'code': 'test_count_unknown', 'path': ''})
-        elif tests_run < base_test_count:
-            found.append({'code': 'total_test_count_lower', 'path': ''})
+        package = path.split('/')[:-1]
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    if node.level - 1 > len(package):
+                        continue
+                    stem = package[:len(package) - (node.level - 1)] + ([node.module] if node.module else [])
+                    prefix = '.'.join(stem)
+                else:
+                    prefix = node.module or ''
+                names = [prefix] + [prefix + '.' + alias.name if prefix else alias.name for alias in node.names]
+            for name in names:
+                pieces = [piece for piece in name.split('.') if piece]
+                for depth in range(1, len(pieces) + 1):
+                    found |= index.get('.'.join(pieces[:depth]), set())
     return found
 
 
-def count_tests(output):
-    """The number of tests a unittest or pytest run reports in the end of its output, else None."""
+def _controls(path, kind, old, new, scope, relevant):
+    """True when this change can change what is collected or how the tests run (S24-5a)."""
+    name = path.rsplit('/', 1)[-1]
+    if po._key(name) in _CONTROL_NAMES or gate_policy._conditional(po._parts(path)):
+        return True
+    if name == '__init__.py' and relevant:
+        return True
+    if path in scope.named and not _is_test_file(path, scope):
+        return True  # the runner itself, or a file the command hands it
+    if name in _SECTIONED:
+        sections = _test_sections(path, new)
+        return sections is None or sections != _test_sections(path, old)
+    if relevant and new is not None and _count(_HOOKS, new) > _count(_HOOKS, old):
+        return True
+    stem = name[:-3] if name.endswith('.py') else None
+    return kind == 'add' and stem is not None and (stem in sys.stdlib_module_names)  # shadows the standard library
+
+
+def weakness_flags(changes, base, *, tests_run, base_test_count, candidate=None, command=()):
+    """[{code, path}] with fixed codes; nothing in a flag echoes file content.
+
+    `base` is the patch base (path -> (mode, bytes), or a BaseSnapshot); `candidate` the rebuilt tree; `command`
+    the trusted test command, whose named files, folders and discovery pattern are test paths too."""
+    base_files = base.files if isinstance(base, BaseSnapshot) else dict(base)
+    candidate = {} if candidate is None else candidate
+    paths = set(base_files) | set(candidate)
+    scope = _command_scope(command, paths)
+    sources = [(path, value[1]) for tree in (base_files, candidate) for path, value in tree.items()
+               if path.endswith('.py') and _is_test(path, scope)]
+    helpers = _helpers(sources, paths)
+    found = []
+
+    def flag(code, path):
+        if {'code': code, 'path': path} not in found:
+            found.append({'code': code, 'path': path})
+
+    for path in sorted(changes, key=lambda s: s.encode()):
+        change = changes[path]
+        old = base_files[path][1] if path in base_files else None
+        new = candidate[path][1] if path in candidate else None
+        relevant = _is_test(path, scope)
+        control = _controls(path, change.kind, old, new, scope, relevant or path in helpers)
+        if control:
+            flag('test_control_changed', path)
+        if change.kind == 'delete':
+            if relevant or path in helpers:
+                flag('test_file_deleted', path)
+            continue
+        if change.kind == 'add':
+            plain = _is_test_file(path, scope) and _count(_DEFINITIONS, new) > 0
+            if relevant and not plain and not control:
+                flag('test_support_added', path)  # an unknown file under a test path is flagged, not ignored
+            continue
+        if relevant:
+            flag('test_file_changed', path)
+        if relevant or path in helpers:
+            if _count(_SKIPS, new) > _count(_SKIPS, old):
+                flag('test_skipped', path)
+            if _count(_ASSERTIONS, new) < _count(_ASSERTIONS, old):
+                flag('assertions_removed', path)
+            if _count(_DEFINITIONS, new) < _count(_DEFINITIONS, old):
+                flag('test_count_lower', path)
+    if tests_run == 0:
+        found.append({'code': 'no_tests_run', 'path': ''})
+    if tests_run is None:
+        found.append({'code': 'test_count_unknown', 'path': ''})
+    elif base_test_count is not None and tests_run < base_test_count:
+        found.append({'code': 'total_test_count_lower', 'path': ''})
+    return found
+
+
+def _count_in(output):
     tail = output[-COUNT_WINDOW:].decode('utf-8', 'replace')
     ran = re.findall(r'^Ran (\d+) tests? in ', tail, re.MULTILINE)
     if ran:
@@ -428,14 +669,23 @@ def count_tests(output):
     return None
 
 
+def count_tests(output, stderr=b''):
+    """The number of tests a unittest (summary on stderr) or pytest (stdout) run reports at the end of its
+    output, else None. Two streams that report different counts are unknown (S24-4b)."""
+    counts = {count for count in (_count_in(output), _count_in(stderr)) if count is not None}
+    return counts.pop() if len(counts) == 1 else None
+
+
 # -- 5. the runner -------------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(frozen=True)
 class RunRequest:
-    """What a runner is asked to run: the rebuilt candidate files and the command. No network, no mounts."""
+    """What a runner is asked to run: the rebuilt candidate files, the command and the one image (S24-1a).
+    No network, no mounts."""
     command: tuple
     files: dict
     key: str
+    image: str
     seconds: int = TEST_SECONDS
     dependencies: tuple = ()
 
@@ -443,8 +693,10 @@ class RunRequest:
 @dataclasses.dataclass(frozen=True)
 class RunOutcome:
     exit_code: int
-    output: bytes
-    inspect: dict  # the container's own description, read after it started
+    output: bytes   # the container's complete stdout
+    inspect: dict   # the container's own description, read after it started
+    stderr: bytes   # the container's complete stderr (S24-4b)
+    image: str      # the image the container reports it runs (S24-1a)
 
     @property
     def ok(self):
@@ -471,35 +723,87 @@ def offline_readback_problems(info):
     return problems
 
 
+def staged_tree_problems(stage, files):
+    """S24-2b: differences between the staged folder and the candidate, read back from disk (no observed name or
+    content is echoed). Only regular files and folders may be there, exactly the candidate's files with their
+    modes, sizes and digests, and no empty folder (empty folders are not represented)."""
+    problems, seen = [], {}
+    try:
+        for directory, folders, names in os.walk(stage):
+            relative = os.path.relpath(directory, stage)
+            prefix = '' if relative == '.' else relative.replace(os.sep, '/') + '/'
+            if relative != '.' and not folders and not names:
+                problems.append('the staged tree has an empty folder')
+            for folder in folders:
+                if not stat.S_ISDIR(os.lstat(os.path.join(directory, folder)).st_mode):
+                    problems.append('the staged tree has a link')
+            for name in names:
+                full = os.path.join(directory, name)
+                info = os.lstat(full)
+                permissions = stat.S_IMODE(info.st_mode)
+                if not stat.S_ISREG(info.st_mode) or permissions not in (0o644, 0o755):
+                    problems.append('the staged tree has an entry that is not a plain file')
+                    continue
+                descriptor = os.open(full, os.O_RDONLY | os.O_NOFOLLOW)
+                with os.fdopen(descriptor, 'rb') as stream:
+                    data = stream.read(po.MAX_FILE_BYTES + 1)
+                seen[prefix + name] = ('100755' if permissions == 0o755 else '100644', len(data),
+                                       hashlib.sha256(data).hexdigest())
+    except OSError:
+        return ['the staged tree could not be read back']
+    wanted = {path: (mode, len(data), hashlib.sha256(data).hexdigest()) for path, (mode, data) in files.items()}
+    if seen != wanted:
+        problems.append('the staged tree differs from the candidate')
+    return problems
+
+
 class ContainerTestRunner:
     """Run the command in a fresh container built by the S20 start builder: pinned reviewed image, bundled seccomp,
     init, environment read-back, `--network=none`, the candidate mounted read-only at /workspace.
 
-    `runtime` is a `ContainerRuntime`; `config` a `container_launch.ContainerLaunchConfig`. Nothing registers this
-    with the container switch: S28 supplies the call site, the journal record and the sign-in-free image."""
+    `runtime` offers the supported lifecycle interface of `ContainerRuntime` (S24-1b): `launch`,
+    `inspect_container`, `wait_container`, `container_logs`, `identity`, `stop` and `workspace_base`. `config` is a
+    `container_launch.ContainerLaunchConfig`. `journal` is the caller's DURABLE record of the container identity,
+    called before the container is created (S28 supplies it); there is no default: without one nothing runs.
+    Nothing registers this with the container switch."""
 
-    def __init__(self, runtime, config, *, seconds=TEST_SECONDS):
-        self.runtime, self.config, self.seconds = runtime, config, seconds
+    def __init__(self, runtime, config, *, journal=None, seconds=TEST_SECONDS):
+        if journal is not None and not callable(journal):
+            raise TypeError('journal must be a callable that durably records the container identity')
+        self.runtime, self.config, self.journal, self.seconds = runtime, config, journal, seconds
 
     def run(self, request):
+        if self.journal is None:
+            return cr.Refusal('journal_missing', 'No durable journal was given, so no test container is started.')
         if request.dependencies:
             return cr.Refusal('dependencies_not_allowed', 'The test container takes no dependency mounts or network.')
+        if request.image != self.config.image:
+            return cr.Refusal('image_mismatch', 'The requested test image is not the configured one; nothing ran.')
+        if not representable(request.files):
+            return cr.Refusal('candidate_unrepresentable', 'Two candidate paths fold to the same name; nothing ran.')
         base = self.runtime.workspace_base
         if not isinstance(base, str):
             return cr.Refusal('invalid_spec', 'No workspace base is configured for the test container.')
         stage = tempfile.mkdtemp(prefix='cocolo-test-', dir=base)
         try:
-            self._write(stage, request.files)
+            try:
+                self._write(stage, request.files)
+                problems = staged_tree_problems(stage, request.files)
+            except OSError:
+                problems = ['the candidate could not be staged']
+            if problems:
+                return cr.Refusal('stage_mismatch', 'The staged candidate did not read back exactly (' + '; '.join(
+                    problems) + '), so no container was started.')
             spec = cr.ContainerSpec(
-                run_id='test:' + request.key, image=self.config.image,
+                run_id='test:' + request.key, image=request.image,
                 command=(*_WORKSPACE_COMMAND, *request.command), workspace=os.path.realpath(stage),
                 seccomp_profile=self.config.seccomp_profile, workspace_writable=False, network=None,
                 limits=self.config.limits, seccomp_sha256=self.config.seccomp_sha256,
                 timeout_seconds=max(1, math.ceil(request.seconds)))
-            launched = self.runtime.launch(spec, lambda identity: None)
+            launched = self.runtime.launch(spec, self.journal)
             if isinstance(launched, cr.Refusal):
                 return launched
-            return self._finish(spec, launched, request.seconds)
+            return self._finish(spec, launched, request)
         finally:
             shutil.rmtree(stage, ignore_errors=True)
 
@@ -515,17 +819,30 @@ class ContainerTestRunner:
         for directory, names, _ in os.walk(stage):
             os.chmod(directory, 0o755)
 
-    def _finish(self, spec, launched, seconds):
-        name, outcome = launched.identity.name, None
+    def _observe(self, name, request):
+        """The run's outcome, or a Refusal: the container must report the requested image, an exit status and
+        both complete output streams; anything less is not a result."""
+        info = self.runtime.inspect_container(name)
+        if not isinstance(info, dict):
+            return cr.Refusal('test_run_failed', 'podman could not read the test container back.')
+        image = info.get('ImageName')
+        if image != request.image:
+            return cr.Refusal('image_mismatch', 'The test container does not report the requested image.')
+        code = self.runtime.wait_container(name, timeout=request.seconds + 30)
+        if type(code) is not int:
+            return cr.Refusal('test_run_failed', 'podman could not report the test exit status.')
+        streams = self.runtime.container_logs(name, timeout=60, limit=MAX_CAPTURE_BYTES)
+        if (not isinstance(streams, tuple) or len(streams) != 2
+                or any(type(stream) is not bytes for stream in streams)):
+            return cr.Refusal('test_output_unavailable', 'The test output could not be captured completely, '
+                              'so the run gives no result.')
+        return RunOutcome(code, streams[0], info, streams[1], image)
+
+    def _finish(self, spec, launched, request):
+        name = launched.identity.name
         try:
-            info = self.runtime._inspect(name)
-            waited = self.runtime._podman(['wait', name], timeout=seconds + 30)
-            logs = self.runtime._podman(['logs', name], timeout=60)
-            if waited.returncode != 0 or not re.fullmatch(r'-?[0-9]{1,5}\s*', waited.stdout or ''):
-                outcome = cr.Refusal('test_run_failed', 'podman could not report the test exit status.')
-            else:
-                outcome = RunOutcome(int(waited.stdout), logs.stdout.encode('utf-8', 'replace'), info or {})
-        except Exception:  # Any podman fault: the run is not a result.
+            outcome = self._observe(name, request)
+        except Exception:  # Any runtime fault: the run is not a result.
             outcome = cr.Refusal('test_run_failed', 'podman could not run or read the test container.')
         stopped = self.runtime.stop(name, grace_seconds=0, cgroup_path=launched.cgroup_path or None,
                                     labels=self.runtime.identity(spec.run_id).labels)
@@ -536,24 +853,37 @@ class ContainerTestRunner:
 
 # -- 6. the receipt and its store ---------------------------------------------------------------------------
 
-def result_digest(exit_code, output_sha256, output_bytes, tests_run):
+_EMPTY_SHA256 = hashlib.sha256(b'').hexdigest()
+
+
+def result_digest(exit_code, output_sha256, output_bytes, tests_run, *, output_size=None,
+                  stderr_sha256=_EMPTY_SHA256, stderr_size=0):
+    """S24-4a: the digest of the complete result: exit code, the full SHA-256 and size of stdout and of stderr,
+    the stdout window size and the test count. The defaults describe an stdout no longer than its window and an
+    empty stderr (the four-argument form of round 1)."""
     return hashlib.sha256(_json({'exit_code': exit_code, 'output_sha256': output_sha256,
-                                 'output_bytes': output_bytes, 'tests_run': tests_run})).hexdigest()
+                                 'output_bytes': output_bytes,
+                                 'output_size': output_bytes if output_size is None else output_size,
+                                 'stderr_sha256': stderr_sha256, 'stderr_size': stderr_size,
+                                 'tests_run': tests_run})).hexdigest()
 
 
-def binding_key(verified, command, image):
-    """The identity of one test run: every input the receipt binds (the key names the stored file)."""
+def binding_key(verified, command, image, base_test_count=None):
+    """The identity of one test run: every input the receipt binds (the key names the stored file). S24-6a: the
+    base test count the weakening flags are judged against is one of them."""
     return hashlib.sha256(_json({'format': FORMAT, 'base_commit': verified.base_commit,
                                  'base_manifest_digest': verified.base_manifest_digest,
                                  'manifest_digest': verified.manifest_digest, 'patch_digest': verified.patch_digest,
                                  'envelope_digest': verified.envelope_digest, 'command': list(command),
-                                 'image': image, 'policy': dataclasses.asdict(POLICY)})).hexdigest()
+                                 'image': image, 'policy': dataclasses.asdict(POLICY),
+                                 'base_test_count': base_test_count})).hexdigest()
 
 
 _BODY_KEYS = frozenset(('format', 'kind', 'key', 'base_commit', 'base_manifest_digest', 'manifest_digest',
                         'patch_digest', 'envelope_digest', 'command', 'image', 'network', 'init', 'read_only_root',
-                        'policy', 'exit_code', 'output_sha256', 'output_bytes', 'output_truncated', 'output_tail',
-                        'tests_run', 'base_test_count', 'flags', 'weakened', 'result_digest', 'finished_at'))
+                        'policy', 'exit_code', 'output_sha256', 'output_bytes', 'output_size', 'output_truncated',
+                        'output_tail', 'stderr_sha256', 'stderr_size', 'tests_run', 'base_test_count', 'flags',
+                        'weakened', 'result_digest', 'finished_at'))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -568,7 +898,9 @@ class Receipt:
 
     @property
     def passed(self):
-        return self.body['exit_code'] == 0
+        """S24-4b: exit 0 AND at least one counted test; an unknown count is never a pass."""
+        tests_run = self.body['tests_run']
+        return self.body['exit_code'] == 0 and type(tests_run) is int and tests_run > 0
 
     @property
     def weakened(self):
@@ -586,7 +918,9 @@ class ReceiptStore:
     """Sealed receipts in an owner-only folder (0700, owned, no symlinks) beside the HMAC key that seals them.
 
     Constructing one does nothing; each operation checks the folder again. Writes are atomic (temporary file,
-    fsync, rename, fsync of the folder). At most MAX_RECEIPTS well-named files are kept: the oldest goes first."""
+    fsync, rename, fsync of the folder). At most MAX_RECEIPTS well-named files are kept: the oldest goes first.
+    S24-7a: pruning and writing hold an exclusive lock on the private `receipt.lock`, so concurrent saves (threads
+    or processes) never keep more than the cap."""
 
     def __init__(self, root):
         self.root = Path(root)
@@ -658,8 +992,8 @@ class ReceiptStore:
         except (ValueError, TypeError, RecursionError, UnicodeError):
             return _tampered()
 
-    def verify(self, receipt, verified, command, image):
-        """The receipt must be sealed here and bind exactly this envelope, command, image and policy."""
+    def verify(self, receipt, verified, command, image, *, base_test_count=None):
+        """The receipt must be sealed here and bind exactly this envelope, command, image, baseline and policy."""
         sealed = self.parse(receipt.to_bytes()) if isinstance(receipt, Receipt) else _tampered()
         if not sealed.ok:
             return sealed
@@ -667,8 +1001,8 @@ class ReceiptStore:
         wanted = {'base_commit': verified.base_commit, 'base_manifest_digest': verified.base_manifest_digest,
                   'manifest_digest': verified.manifest_digest, 'patch_digest': verified.patch_digest,
                   'envelope_digest': verified.envelope_digest, 'command': list(command), 'image': image,
-                  'policy': dataclasses.asdict(POLICY), 'network': 'none',
-                  'key': binding_key(verified, command, image)}
+                  'policy': dataclasses.asdict(POLICY), 'network': 'none', 'base_test_count': base_test_count,
+                  'key': binding_key(verified, command, image, base_test_count)}
         if any(body.get(name) != value for name, value in wanted.items()):
             return _refused('receipt_mismatch', 'The receipt is for another candidate, base, command or image.')
         return dataclasses.replace(sealed, reused=receipt.reused)
@@ -685,17 +1019,37 @@ class ReceiptStore:
     def count(self):
         return len(self._entries()) if self._directory(False) else 0
 
+    @contextlib.contextmanager
+    def _locked(self):
+        """S24-7a: the store's exclusive lock (a private regular file, never a link), held while pruning and writing."""
+        path = self.root / 'receipt.lock'
+        try:
+            descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0), 0o600)
+        except OSError as error:
+            raise ValueError('the receipt store lock is a link or cannot be opened safely') from error
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600:
+                raise ValueError('the receipt store lock must be a private regular file')
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)  # closing releases the lock
+
     def save(self, receipt):
         body = receipt.body
         raw = receipt.to_bytes()
         if type(body.get('key')) is not str or not _HEX64.fullmatch(body['key']) or len(raw) > MAX_RECEIPT_BYTES:
             raise ValueError('the receipt is not storable')
         self._directory(True)
-        name = body['key'] + '.json'
+        with self._locked():
+            self._save_locked(body['key'] + '.json', raw)
+
+    def _save_locked(self, name, raw):
         others = [item for item in self._entries() if item[1] != name]
         newest = others[-1][0] if others else 0
         for _, old in others[:max(0, len(others) - (MAX_RECEIPTS - 1))]:
-            os.unlink(self.root / old)
+            (self.root / old).unlink(missing_ok=True)
         temporary = self.root / ('.tmp-' + secrets.token_hex(8))
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
@@ -731,7 +1085,8 @@ class ReceiptStore:
             return _refused('receipt_unsafe', 'The stored receipt is a link or cannot be opened safely.')
         with os.fdopen(descriptor, 'rb') as stream:
             info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_size > MAX_RECEIPT_BYTES:
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES):
                 return _refused('receipt_unsafe', 'The stored receipt is not a private regular file.')
             raw = stream.read(MAX_RECEIPT_BYTES + 1)
         found = self.parse(raw)
@@ -763,13 +1118,23 @@ def _command(command):
     return tuple(command)
 
 
-def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_count=None, now=time.time,
-                   seconds=TEST_SECONDS):
+def _tail(stdout, stderr):
+    """The bounded display excerpt: the end of stdout, then the end of stderr (where unittest reports)."""
+    text = stdout[-MAX_TAIL_BYTES:].decode('utf-8', 'replace')
+    if stderr:
+        text += ('' if not text or text.endswith('\n') else '\n') + '[stderr]\n'
+        text += stderr[-MAX_TAIL_BYTES:].decode('utf-8', 'replace')
+    return text.encode('utf-8')[-MAX_TAIL_BYTES:].decode('utf-8', 'ignore')
+
+
+def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_count=None, verifier_inputs=(),
+                   now=time.time, seconds=TEST_SECONDS):
     """Verify, rebuild, run (or reuse), seal and store. A Receipt, or a Refusal that has run nothing it names.
 
     `base` is the owner's trusted committed tree for the envelope's base, read by the caller just now: if it is
     not the envelope's base the change is refused (choice 18, interim). `base_test_count` is the number of tests
-    the base itself ran, when known, for the lower-count flag."""
+    the base itself ran, when known, for the lower-count flag; it is part of the receipt's identity.
+    `verifier_inputs` are the host-owned paths the envelope was extracted without (S23), as the same tuple."""
     verified = verify_envelope(envelope)
     if not verified.ok:
         return verified
@@ -780,52 +1145,66 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
         return _refused('command_invalid', 'The test command must be 1 to 64 plain, non-empty arguments.')
     if type(image) is not str or _IMAGE.fullmatch(image) is None:
         return _refused('image_invalid', 'The test image must be a digest-pinned image reference.')
+    if base_test_count is not None and (type(base_test_count) is not int or base_test_count < 0):
+        return _refused('base_test_count_invalid', 'The base test count must be a whole number or unknown.')
     if (not isinstance(base, BaseSnapshot) or base.commit != verified.base_commit
             or base.manifest_digest != verified.base_manifest_digest):
         return _base_changed()
-    rebuilt = _rebuild(verified, base)
+    excluded = _verifier_prefixes(verified, verifier_inputs)
+    if isinstance(excluded, hg.Refusal):
+        return excluded
+    rebuilt = _rebuild(verified, base, excluded)
     if isinstance(rebuilt, hg.Refusal):
         return rebuilt
-    files, changes = rebuilt
-    key = binding_key(verified, command, image)
+    files, changes, patch_base = rebuilt
+    key = binding_key(verified, command, image, base_test_count)
     try:
         kept = store.load(key)
     except (ValueError, OSError):
         return _refused('store_unsafe', 'The receipt store is not safe to use, so nothing was run.')
     if kept is not None and kept.ok:
-        sealed = store.verify(kept, verified, command, image)
+        sealed = store.verify(kept, verified, command, image, base_test_count=base_test_count)
         if sealed.ok and sealed.passed:
             return dataclasses.replace(sealed, reused=True)
     try:
-        outcome = runner.run(RunRequest(command, files, key, seconds))
+        outcome = runner.run(RunRequest(command, files, key, image, seconds))
     except Exception:
         return _refused('test_run_failed', 'The test run failed before it gave a result.')
     if not getattr(outcome, 'ok', False):
         return _refused('test_run_refused', str(getattr(outcome, 'message', 'The test run was refused.'))[:400])
-    if type(outcome.exit_code) is not int or type(outcome.output) is not bytes:
+    if type(getattr(outcome, 'exit_code', None)) is not int:
         return _refused('test_run_failed', 'The test run gave no usable result.')
+    stdout, stderr = getattr(outcome, 'output', None), getattr(outcome, 'stderr', None)
+    if (type(stdout) is not bytes or type(stderr) is not bytes
+            or len(stdout) > MAX_CAPTURE_BYTES or len(stderr) > MAX_CAPTURE_BYTES):
+        return _refused('test_output_unavailable', 'The test output was not captured completely, so no receipt '
+                        'was issued.')
     problems = offline_readback_problems(outcome.inspect)
     if problems:
         return _refused('test_not_offline', 'The test container was not offline and sandboxed as required: '
                         + '; '.join(problems) + '. No receipt was issued.')
-    kept_output = outcome.output[:MAX_OUTPUT_BYTES]
-    tests_run = count_tests(outcome.output)
-    flags = weakness_flags(changes, base, tests_run=tests_run, base_test_count=base_test_count)
+    if getattr(outcome, 'image', None) != image:
+        return _refused('image_mismatch', 'The test container did not run the requested image; no receipt was '
+                        'issued.')
+    tests_run = count_tests(stdout, stderr)
+    flags = weakness_flags(changes, patch_base, tests_run=tests_run, base_test_count=base_test_count,
+                           candidate=files, command=command)
     if len(flags) > MAX_FLAGS:  # Bounded record; the receipt is still marked weakened.
         flags = flags[:MAX_FLAGS - 1] + [{'code': 'more_flags', 'path': ''}]
-    output_sha256 = hashlib.sha256(kept_output).hexdigest()
-    tail = kept_output[-MAX_TAIL_BYTES:].decode('utf-8', 'replace')
-    while len(tail.encode('utf-8')) > MAX_TAIL_BYTES:
-        tail = tail[1:]
+    output_sha256, stderr_sha256 = hashlib.sha256(stdout).hexdigest(), hashlib.sha256(stderr).hexdigest()
+    window = min(len(stdout), MAX_OUTPUT_BYTES)
     body = {'format': FORMAT, 'kind': 'cocolo.test_receipt', 'key': key, 'base_commit': verified.base_commit,
             'base_manifest_digest': verified.base_manifest_digest, 'manifest_digest': verified.manifest_digest,
             'patch_digest': verified.patch_digest, 'envelope_digest': verified.envelope_digest,
-            'command': list(command), 'image': image, 'network': 'none', 'init': True, 'read_only_root': True,
-            'policy': dataclasses.asdict(POLICY), 'exit_code': outcome.exit_code, 'output_sha256': output_sha256,
-            'output_bytes': len(kept_output), 'output_truncated': len(outcome.output) > MAX_OUTPUT_BYTES,
-            'output_tail': tail, 'tests_run': tests_run, 'base_test_count': base_test_count, 'flags': flags,
-            'weakened': bool(flags),
-            'result_digest': result_digest(outcome.exit_code, output_sha256, len(kept_output), tests_run),
+            'command': list(command), 'image': outcome.image, 'network': 'none', 'init': True,
+            'read_only_root': True, 'policy': dataclasses.asdict(POLICY), 'exit_code': outcome.exit_code,
+            'output_sha256': output_sha256, 'output_bytes': window, 'output_size': len(stdout),
+            'output_truncated': len(stdout) > MAX_OUTPUT_BYTES, 'output_tail': _tail(stdout, stderr),
+            'stderr_sha256': stderr_sha256, 'stderr_size': len(stderr), 'tests_run': tests_run,
+            'base_test_count': base_test_count, 'flags': flags, 'weakened': bool(flags),
+            'result_digest': result_digest(outcome.exit_code, output_sha256, window, tests_run,
+                                           output_size=len(stdout), stderr_sha256=stderr_sha256,
+                                           stderr_size=len(stderr)),
             'finished_at': int(now())}
     try:
         receipt = store.sign(body)

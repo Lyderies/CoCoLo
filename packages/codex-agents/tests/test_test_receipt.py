@@ -13,6 +13,7 @@ import os
 import stat
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -56,17 +57,64 @@ def offline_inspect(**changes):
     return info
 
 
-class FakeRunner:
-    """Stands in for the container: records every request, answers a scripted outcome."""
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
 
-    def __init__(self, exit_code=0, output=OUTPUT, inspect=None):
-        self.exit_code, self.output = exit_code, output
+
+def reseal(envelope, *, manifest=None, patch=None, **fields):
+    """The envelope with some fields replaced and EVERY digest recomputed, so it verifies: only the rebuild and
+    the later checks can tell it from a real one (round-2 probes)."""
+    from codex_agents import workspace
+    document = json.loads(envelope.envelope)
+    document.update(fields)
+    if manifest is not None:
+        document['manifest'] = manifest
+    entries = tuple(workspace.ManifestEntry(**row) for row in document['manifest'])
+    document['manifest_digest'] = patch_out()._manifest_digest(entries)
+    data = base64.b64decode(document['patch']) if patch is None else patch
+    document['patch'] = base64.b64encode(data).decode('ascii')
+    document['patch_digest'] = hashlib.sha256(data).hexdigest()
+    return patch_out().PatchEnvelope(document['base_commit'], document['base_manifest_digest'], entries,
+                                     document['manifest_digest'], data, document['patch_digest'],
+                                     canonical(document))
+
+
+def forged_envelope(base, files, *, patch=b''):
+    """A canonical, self-consistent envelope whose candidate is `files` (path -> (mode, bytes)) on `base`."""
+    rows = [{'path': path, 'mode': mode, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+            for path, (mode, data) in sorted(files.items(), key=lambda item: item[0].encode())]
+    document = {'format': 1, 'child_id': 'forged', 'workspace_identity': [1, 2],
+                'verifier_inputs_digest': hashlib.sha256(canonical([])).hexdigest(), 'allowlist_digest': '0' * 64,
+                'base_commit': base.commit, 'base_manifest_digest': base.manifest_digest, 'manifest': rows,
+                'manifest_digest': '0' * 64, 'patch': '', 'patch_digest': '0' * 64}
+    shell = patch_out().PatchEnvelope(base.commit, base.manifest_digest, (), '0' * 64, b'', '0' * 64,
+                                      canonical(document))
+    return reseal(shell, patch=patch)
+
+
+def codes(result, path=None):
+    return {flag['code'] for flag in result.body['flags'] if path is None or flag['path'] == path}
+
+
+PLAIN_TEST = (b'import unittest\n\n\nclass N(unittest.TestCase):\n'
+              b'    def test_n(self):\n        self.assertTrue(1)\n')
+
+
+class FakeRunner:
+    """Stands in for the container: records every request, answers a scripted outcome.
+
+    Round 2 (S24-1a, S24-4b): an outcome carries both streams and the image the container reports; by default
+    the fake reports the image it was asked to run and an empty stderr."""
+
+    def __init__(self, exit_code=0, output=OUTPUT, inspect=None, stderr=b'', image=None):
+        self.exit_code, self.output, self.stderr, self.image = exit_code, output, stderr, image
         self.inspect = offline_inspect() if inspect is None else inspect
         self.requests = []
 
     def run(self, request):
         self.requests.append(request)
-        return receipt().RunOutcome(self.exit_code, self.output, self.inspect)
+        return receipt().RunOutcome(self.exit_code, self.output, self.inspect, self.stderr,
+                                    request.image if self.image is None else self.image)
 
 
 class Candidate(unittest.TestCase):
@@ -141,46 +189,68 @@ class Candidate(unittest.TestCase):
         return result
 
 
-class OfflineContainerTests(RuntimeCase):
-    """S24-1, with the S20 start builder driving a fake podman."""
+class ReceiptPodman(FakePodman):
+    """S20's fake podman plus `wait`, `logs` (both streams) and the image a container reports in its inspect."""
+
+    def __init__(self, host):
+        super().__init__(host)
+        self.logs_result = (0, OUTPUT.decode(), '')  # (returncode, the container's stdout, its stderr)
+        self.wait_result = None  # None: the command ends with exit 0
+        self.report_image = None  # None: the image the container was created from
+
+    def inspect_json(self, container):  # as podman's inspect: the configured --timeout and the image are reported
+        value = super().inspect_json(container)
+        configured = [a[len('--timeout='):] for a in container.args if a.startswith('--timeout=')]
+        value['Config']['Timeout'] = int(configured[0]) if configured else 0
+        images = [a for a in container.args if a in self.images]
+        value['ImageName'] = self.report_image or (images[0] if images else None)
+        return value
+
+    def __call__(self, args, timeout):
+        from codex_agents import container_runtime as cr
+        args = tuple(args)
+        if args[0] == 'wait':
+            self.calls.append(args)
+            if self.wait_result is not None:
+                return cr.PodmanResult(*self.wait_result)
+            container = self.find(args[-1])
+            self._end(container, 0)
+            return cr.PodmanResult(0, '0\n', '')
+        if args[0] == 'logs':
+            self.calls.append(args)
+            return cr.PodmanResult(*self.logs_result)
+        return super().__call__(args, timeout)
+
+
+class RunnerCase(RuntimeCase):
+    """The container runner over the S20 start builder and a fake podman (OfflineContainerTests' fixture)."""
 
     __why_not_scenario__ = ('Real S21/S23 files and local Git with a fake podman: the boxed run, custody and '
                             'landing are S25/S28 and no container is enabled.')
 
     def setUp(self):
         super().setUp()
-
-        from codex_agents import container_runtime as cr
-
-        class Podman(FakePodman):
-            def inspect_json(self, container):  # as podman's inspect: the configured --timeout is reported
-                value = super().inspect_json(container)
-                configured = [a[len('--timeout='):] for a in container.args if a.startswith('--timeout=')]
-                value['Config']['Timeout'] = int(configured[0]) if configured else 0
-                return value
-
-            def __call__(self, args, timeout):
-                args = tuple(args)
-                if args[0] == 'wait':
-                    self.calls.append(args)
-                    container = self.find(args[-1])
-                    self._end(container, 0)
-                    return cr.PodmanResult(0, '0\n', '')
-                if args[0] == 'logs':
-                    self.calls.append(args)
-                    return cr.PodmanResult(0, OUTPUT.decode(), '')
-                return super().__call__(args, timeout)
-
-        self.podman = Podman(self.host)
+        self.podman = ReceiptPodman(self.host)
         self.runtime = self.make_runtime()
         from codex_agents import container_launch
         self.config = container_launch.ContainerLaunchConfig(image=IMAGE, seccomp_profile=self.seccomp)
-        self.adapter = receipt().ContainerTestRunner(self.runtime, self.config)
+        self.journaled = []
+        self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+
+    def journal(self, identity):
+        self.journaled.append(identity)
 
     def request(self, **changes):
-        values = dict(command=COMMAND, files={'a.txt': ('100644', b'a\n')}, key='k' * 64, seconds=60)
+        values = dict(command=COMMAND, files={'a.txt': ('100644', b'a\n')}, key='k' * 64, seconds=60, image=IMAGE)
         values.update(changes)
         return receipt().RunRequest(**values)
+
+    def staged(self):
+        return [p for p in os.listdir(self.root) if p.startswith('cocolo-test-')]
+
+
+class OfflineContainerTests(RunnerCase):
+    """S24-1, with the S20 start builder driving a fake podman."""
 
     @requirements('S24-1')
     def test_container_is_offline_and_read_back(self):
@@ -552,6 +622,31 @@ class ChangedBaseTests(Candidate):
         self.assertEqual(advanced, result.body['base_commit'])
         self.assertNotEqual(old.body['key'], result.body['key'])
 
+    @requirements('S24-6a')
+    def test_base_test_count_is_part_of_the_identity(self):
+        module = receipt()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        first = self.good(self.ensure(envelope))
+        self.assertEqual([], first.body['flags'])
+        # The same inputs with a baseline of 100 tests are another identity: the run happens again.
+        second = self.good(self.ensure(envelope, base_test_count=100))
+        self.assertEqual(2, len(self.runner.requests))
+        self.assertFalse(second.reused)
+        self.assertNotEqual(first.body['key'], second.body['key'])
+        self.assertEqual(100, second.body['base_test_count'])
+        self.assertIn('total_test_count_lower', codes(second))
+        self.assertTrue(second.weakened)
+        # The same baseline again reuses its own receipt.
+        third = self.good(self.ensure(envelope, base_test_count=100))
+        self.assertTrue(third.reused)
+        self.assertEqual(2, len(self.runner.requests))
+        # A receipt does not verify for another baseline.
+        verified = module.verify_envelope(envelope)
+        self.refused(self.store().verify(second, verified, COMMAND, IMAGE), 'receipt_mismatch')
+        self.assertTrue(self.store().verify(second, verified, COMMAND, IMAGE, base_test_count=100).ok)
+        self.refused(self.store().verify(first, verified, COMMAND, IMAGE, base_test_count=100), 'receipt_mismatch')
+
     def new_workspace_on(self, commit):
         self.child += 1
         workspace = self.workspace_module.prepare_workspace(
@@ -657,6 +752,65 @@ class StoreTests(Candidate):
             self.store().sign({'a': 1})
 
 
+    @requirements('S24-7a')
+    def test_concurrent_saves_respect_the_cap(self):
+        module = receipt()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        template = self.good(self.ensure()).body
+        store = self.store()
+        sealed = {key: store.sign(dict(template, key=key * 64)) for key in '123'}
+        barrier = threading.Barrier(2)
+        listing = module.ReceiptStore._entries
+
+        def racing_listing(this):  # both writers have listed the folder before either one writes
+            found = listing(this)
+            try:
+                barrier.wait(timeout=0.5)
+            except threading.BrokenBarrierError:
+                pass
+            return found
+
+        errors = []
+
+        def save(key):
+            try:
+                module.ReceiptStore(self.store_root).save(sealed[key])
+            except Exception as error:  # noqa: BLE001 - reported by the assertion below
+                errors.append(error)
+
+        with mock.patch.object(module, 'MAX_RECEIPTS', 3):
+            store.save(sealed['1'])
+            self.assertEqual(2, store.count())
+            with mock.patch.object(module.ReceiptStore, '_entries', racing_listing):
+                threads = [threading.Thread(target=save, args=(key,)) for key in '23']
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join(timeout=10)
+            self.assertEqual([], errors)
+            self.assertEqual(3, store.count())
+        lock = self.store_root / 'receipt.lock'
+        info = os.lstat(lock)
+        self.assertTrue(stat.S_ISREG(info.st_mode))
+        self.assertEqual(0o600, stat.S_IMODE(info.st_mode))
+        # A lock replaced by a link is refused: nothing is written.
+        lock.unlink()
+        lock.symlink_to(self.root / 'elsewhere-lock')
+        with self.assertRaises(ValueError):
+            store.save(store.sign(dict(template, key='4' * 64)))
+        self.assertIsNone(store.load('4' * 64))
+
+    @requirements('S24-7a')
+    def test_receipt_mode_must_be_private(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.good(self.ensure())
+        key = issued.body['key']
+        path = self.store_root / (key + '.json')
+        os.chmod(path, 0o644)
+        self.refused(self.store().load(key), 'receipt_unsafe')
+        os.chmod(path, 0o600)
+        self.assertTrue(self.store().load(key).ok)
+
 class PolicyTests(Candidate):
     @requirements('S24-8')
     def test_interim_policy_single_config_point(self):
@@ -694,6 +848,452 @@ class PolicyTests(Candidate):
                 mock.patch('builtins.open', side_effect=AssertionError('import touched a file')):
             spec.loader.exec_module(probe)
         self.assertEqual(dataclasses.asdict(receipt().POLICY), dataclasses.asdict(probe.POLICY))
+
+
+# -- round 2: the Codex review's findings, each probe a test ------------------------------------------------------
+
+class ImageBindingTests(Candidate):
+    @requirements('S24-1a')
+    def test_receipt_binds_the_image_actually_run(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        # The review's probe: execution configured with one image, the receipt naming another.
+        self.runner = FakeRunner(image='python@sha256:' + 'b' * 64)
+        self.refused(self.ensure(envelope), 'image_mismatch')
+        self.assertEqual(0, self.store().count())
+        for reported in ('', 'python:latest', 'python@sha256:' + 'c' * 64):
+            with self.subTest(reported=reported):
+                self.refused(self.ensure(envelope, runner=FakeRunner(image=reported)), 'image_mismatch')
+        # The request names the image; the receipt records the one the container reports, which is that one.
+        self.runner = FakeRunner()
+        result = self.good(self.ensure(envelope))
+        (request,) = self.runner.requests
+        self.assertEqual(IMAGE, request.image)
+        self.assertEqual(IMAGE, result.body['image'])
+
+
+class ImageRunnerTests(RunnerCase):
+    @requirements('S24-1a')
+    def test_runner_refuses_other_image_before_podman(self):
+        outcome = self.adapter.run(self.request(image='python@sha256:' + 'b' * 64))
+        self.assertFalse(outcome.ok)
+        self.assertEqual('image_mismatch', outcome.reason)
+        self.assertEqual([], self.podman.calls)
+        self.assertEqual([], self.journaled)
+        # The configured image itself must still be the reviewed one: refused before podman.
+        self.fake_recipe['output_image'] = 'python@sha256:' + 'c' * 64
+        outcome = self.adapter.run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual([], self.podman.calls)
+        self.assertEqual([], self.staged())
+
+    @requirements('S24-1a')
+    def test_runner_reads_the_image_back(self):
+        outcome = self.adapter.run(self.request())
+        self.assertTrue(outcome.ok, repr(outcome))
+        self.assertEqual(IMAGE, outcome.image)
+        # A container that reports another image is not a result; it is still removed.
+        self.podman.report_image = 'python@sha256:' + 'b' * 64
+        outcome = self.adapter.run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual('image_mismatch', outcome.reason)
+        self.assertEqual({}, self.podman.containers)
+        self.assertEqual([], self.staged())
+
+
+class RuntimeSeamTests(RunnerCase):
+    @requirements('S24-1b')
+    def test_journal_is_required_and_records_before_create(self):
+        module = receipt()
+        bare = module.ContainerTestRunner(self.runtime, self.config)
+        outcome = bare.run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual('journal_missing', outcome.reason)
+        self.assertEqual([], self.podman.calls)
+        self.assertEqual([], self.staged())
+        with self.assertRaises(TypeError):
+            module.ContainerTestRunner(self.runtime, self.config, journal='not callable')
+        # The journal records the container identity before podman creates anything.
+        seen = []
+
+        def journal(identity):
+            seen.append((identity.name, list(self.podman.commands('create'))))
+
+        outcome = module.ContainerTestRunner(self.runtime, self.config, journal=journal).run(self.request())
+        self.assertTrue(outcome.ok, repr(outcome))
+        self.assertEqual([(self.runtime.identity('test:' + 'k' * 64).name, [])], seen)
+        # A journal that cannot record stops the create.
+        self.podman.calls.clear()
+
+        def broken(identity):
+            raise OSError('the journal disk is full')
+
+        outcome = module.ContainerTestRunner(self.runtime, self.config, journal=broken).run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual('record_failed', outcome.reason)
+        self.assertEqual([], self.podman.commands('create'))
+        self.assertEqual({}, self.podman.containers)
+
+    @requirements('S24-1b')
+    def test_runner_uses_only_the_public_runtime_interface(self):
+        module = receipt()
+        runtime = self.runtime
+
+        class Public:
+            """Only the supported names; anything private is missing."""
+            workspace_base = runtime.workspace_base
+
+        public = Public()
+        for name in ('launch', 'inspect_container', 'wait_container', 'container_logs', 'identity', 'stop'):
+            setattr(public, name, getattr(runtime, name))
+        outcome = module.ContainerTestRunner(public, self.config, journal=self.journal).run(self.request())
+        self.assertTrue(outcome.ok, repr(outcome))
+        self.assertEqual((0, OUTPUT, b''), (outcome.exit_code, outcome.output, outcome.stderr))
+        self.assertEqual(1, len(self.journaled))
+        source = Path(module.__file__).read_text()
+        for private in ('._inspect(', '._podman(', 'runtime._'):
+            self.assertNotIn(private, source)
+
+    @requirements('S24-1b')
+    def test_runtime_interface_methods(self):
+        from codex_agents import container_runtime as cr
+        launched = self.runtime.launch(self.spec(), self.record)
+        self.assertTrue(launched.ok, repr(launched))
+        name = launched.identity.name
+        info = self.runtime.inspect_container(name)
+        self.assertEqual(name, info['Name'])
+        self.assertIsNone(self.runtime.inspect_container('cocolo-no-such-container'))
+        self.podman.logs_result = (0, 'out\n', 'err\n')
+        self.assertEqual((b'out\n', b'err\n'), self.runtime.container_logs(name, timeout=5, limit=100))
+        too_big = self.runtime.container_logs(name, timeout=5, limit=3)
+        self.assertIsInstance(too_big, cr.Refusal)
+        self.assertEqual('output_too_large', too_big.reason)
+        self.podman.logs_result = (125, '', 'Error: the log driver failed')
+        self.assertEqual('podman_failed', self.runtime.container_logs(name, timeout=5, limit=100).reason)
+        for answer in ((125, '', 'Error: no such container'), (0, 'not a number\n', ''), (0, '', '')):
+            with self.subTest(answer=answer):
+                self.podman.wait_result = answer
+                self.assertIsInstance(self.runtime.wait_container(name, timeout=5), cr.Refusal)
+        self.podman.wait_result = None
+        self.assertEqual(0, self.runtime.wait_container(name, timeout=5))
+        self.assertTrue(self.runtime.stop(name, grace_seconds=0).gone)
+
+
+class CompleteBaseTests(Candidate):
+    @requirements('S24-2a')
+    def test_base_path_dropped_without_deletion_refused(self):
+        module = receipt()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        document = json.loads(envelope.envelope)
+        # The review's probe: a rehashed manifest omits a base test file and the patch deletes nothing.
+        rows = [row for row in document['manifest'] if row['path'] != 'tests/test_more.py']
+        forged = reseal(envelope, manifest=rows)
+        verified = module.verify_envelope(forged)
+        self.assertTrue(verified.ok, 'every digest is consistent: only the rebuild can tell')
+        self.refused(module.rebuild_candidate(verified, self.base()), 'candidate_mismatch')
+        self.refused(self.ensure(forged), 'candidate_mismatch')
+        # The same with an empty patch and the unchanged base files listed.
+        base = self.base()
+        unchanged = {path: value for path, value in base.files.items() if path != 'tests/test_more.py'}
+        empty = forged_envelope(base, unchanged)
+        self.assertTrue(module.verify_envelope(empty).ok)
+        self.refused(self.ensure(empty), 'candidate_mismatch')
+        # A manifest path the rebuild does not produce is refused too.
+        extra = reseal(envelope, manifest=document['manifest'] + [
+            {'path': 'zz/extra.py', 'mode': '100644', 'size': 1, 'sha256': hashlib.sha256(b'x').hexdigest()}])
+        self.refused(self.ensure(extra), 'candidate_mismatch')
+        self.assertEqual([], self.runner.requests)
+        # The honest envelope still rebuilds and runs.
+        self.good(self.ensure(envelope))
+
+    @requirements('S24-2a')
+    def test_verifier_inputs_must_match_envelope(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        found = patch_out().extract_patch(self.ws, project_root=self.project, base_commit=self.base_commit,
+                                          stopped=True, verifier_inputs=('tests/test_more.py',), executable=REAL_GIT)
+        self.assertTrue(found.ok, repr(found))
+        self.assertNotIn('tests/test_more.py', [entry.path for entry in found.manifest])
+        # Without the host's verifier inputs, or with another set, nothing is rebuilt or run.
+        self.refused(self.ensure(found), 'verifier_inputs_mismatch')
+        self.refused(self.ensure(found, verifier_inputs=('tests/test_app.py',)), 'verifier_inputs_mismatch')
+        self.refused(self.ensure(found, verifier_inputs=['tests/test_more.py']), 'verifier_inputs_mismatch')
+        self.assertEqual([], self.runner.requests)
+        # The envelope's own set rebuilds the candidate without those paths.
+        result = self.good(self.ensure(found, verifier_inputs=('tests/test_more.py',)))
+        (request,) = self.runner.requests
+        self.assertNotIn('tests/test_more.py', request.files)
+        self.assertEqual(found.manifest_digest, result.body['manifest_digest'])
+
+
+class FidelityTests(Candidate):
+    @requirements('S24-2b')
+    def test_case_collisions_refused(self):
+        module = receipt()
+        for names in (('Foo/a', 'foo/b'), ('README', 'readme'), ('X/y', 'x'), ('café.txt', 'café.txt'),
+                      ('ﬁle.txt', 'file.txt')):
+            with self.subTest(names=names):
+                base = module.BaseSnapshot.from_files('1' * 40, {name: ('100644', b'x\n') for name in names})
+                envelope = forged_envelope(base, base.files)
+                verified = module.verify_envelope(envelope)
+                self.assertTrue(verified.ok, repr(verified))
+                self.refused(module.rebuild_candidate(verified, base), 'candidate_unrepresentable')
+                self.refused(self.ensure(envelope, base=base), 'candidate_unrepresentable')
+        self.assertEqual([], self.runner.requests)
+        # Distinct names that do not fold together are fine.
+        base = module.BaseSnapshot.from_files('1' * 40, {'Foo/a': ('100644', b'x\n'), 'Foo/b': ('100644', b'y\n')})
+        verified = module.verify_envelope(forged_envelope(base, base.files))
+        self.assertEqual({'Foo/a', 'Foo/b'}, set(module.rebuild_candidate(verified, base)))
+
+
+class StageTests(RunnerCase):
+    @requirements('S24-2b')
+    def test_staged_tree_is_reread(self):
+        module = receipt()
+        files = {'a.txt': ('100644', b'a\n'), 'bin/run': ('100755', b'#!/bin/sh\n')}
+
+        def stage():
+            folder = tempfile.mkdtemp(dir=self.root, prefix='stage-')
+            module.ContainerTestRunner._write(folder, files)
+            return folder
+
+        self.assertEqual([], module.staged_tree_problems(stage(), files))
+        spoilers = {
+            'extra_file': lambda f: Path(f, 'extra.txt').write_bytes(b'x'),
+            'empty_folder': lambda f: os.mkdir(os.path.join(f, 'empty')),
+            'changed_bytes': lambda f: Path(f, 'a.txt').write_bytes(b'b\n'),
+            'changed_mode': lambda f: os.chmod(os.path.join(f, 'bin', 'run'), 0o644),
+            'missing_file': lambda f: os.unlink(os.path.join(f, 'a.txt')),
+            'link': lambda f: (os.unlink(os.path.join(f, 'a.txt')), os.symlink('bin/run', os.path.join(f, 'a.txt'))),
+        }
+        for name, spoil in spoilers.items():
+            with self.subTest(name):
+                folder = stage()
+                spoil(folder)
+                self.assertTrue(module.staged_tree_problems(folder, files))
+        # The runner refuses a stage that does not read back as the candidate, before any podman command.
+        write = module.ContainerTestRunner._write
+
+        def write_and_add(folder, wanted):
+            write(folder, wanted)
+            Path(folder, 'smuggled.py').write_bytes(b'x = 1\n')
+
+        with mock.patch.object(module.ContainerTestRunner, '_write', staticmethod(write_and_add)):
+            outcome = self.adapter.run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual('stage_mismatch', outcome.reason)
+        self.assertEqual([], self.podman.calls)
+        self.assertEqual([], self.staged())
+        # Colliding names are refused by the runner before anything is written.
+        outcome = self.adapter.run(self.request(files={'Foo/a': ('100644', b'a\n'), 'foo/b': ('100644', b'b\n')}))
+        self.assertFalse(outcome.ok)
+        self.assertEqual('candidate_unrepresentable', outcome.reason)
+        self.assertEqual([], self.podman.calls)
+        self.assertEqual([], self.staged())
+
+
+class ResultCaptureTests(Candidate):
+    @requirements('S24-4a')
+    def test_result_digest_covers_complete_output(self):
+        module = receipt()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        head = b'x' * (module.MAX_OUTPUT_BYTES + 10)
+        outputs = {name: head + name.encode() + b'\nRan 3 tests in 0.1s\n' for name in ('one', 'two')}
+        found = {name: self.good(self.ensure(envelope, runner=FakeRunner(output=data), command=(name,)))
+                 for name, data in outputs.items()}
+        # The review's probe: outputs that differ only past the first MiB.
+        self.assertNotEqual(found['one'].body['output_sha256'], found['two'].body['output_sha256'])
+        self.assertNotEqual(found['one'].body['result_digest'], found['two'].body['result_digest'])
+        body = found['one'].body
+        self.assertEqual(hashlib.sha256(outputs['one']).hexdigest(), body['output_sha256'])
+        self.assertEqual(len(outputs['one']), body['output_size'])
+        self.assertEqual(hashlib.sha256(b'').hexdigest(), body['stderr_sha256'])
+        self.assertEqual(0, body['stderr_size'])
+        self.assertEqual(body['result_digest'], module.result_digest(
+            body['exit_code'], body['output_sha256'], body['output_bytes'], body['tests_run'],
+            output_size=body['output_size'], stderr_sha256=body['stderr_sha256'], stderr_size=body['stderr_size']))
+        self.assertLessEqual(len(body['output_tail'].encode()), module.MAX_TAIL_BYTES)
+        # stderr is part of the result digest as well.
+        third = self.good(self.ensure(envelope, runner=FakeRunner(output=outputs['one'], stderr=b'warning\n'),
+                                      command=('three',)))
+        self.assertEqual(hashlib.sha256(b'warning\n').hexdigest(), third.body['stderr_sha256'])
+        self.assertNotEqual(body['result_digest'], third.body['result_digest'])
+
+    @requirements('S24-4b')
+    def test_capture_failure_issues_no_receipt(self):
+        module = receipt()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        runners = {'stderr_missing': FakeRunner(stderr=None), 'stdout_text': FakeRunner(output=OUTPUT.decode()),
+                   'stderr_text': FakeRunner(stderr='text'), 'stdout_too_large': FakeRunner(output=OUTPUT + b'y' * 64),
+                   'stderr_too_large': FakeRunner(stderr=b'y' * 64)}
+        with mock.patch.object(module, 'MAX_CAPTURE_BYTES', 40):
+            for name, runner in runners.items():
+                with self.subTest(name):
+                    self.refused(self.ensure(envelope, runner=runner), 'test_output_unavailable')
+        self.assertEqual(0, self.store().count())
+
+    @requirements('S24-4b')
+    def test_unknown_count_is_never_passing(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        self.runner = FakeRunner(output=b'all good\n')
+        result = self.good(self.ensure(envelope))
+        self.assertIsNone(result.body['tests_run'])
+        self.assertIn('test_count_unknown', codes(result))
+        self.assertTrue(result.weakened)
+        self.assertFalse(result.passed)
+        self.good(self.ensure(envelope))
+        self.assertEqual(2, len(self.runner.requests), 'a receipt that is not passing is never reused')
+        # Counts that disagree between the two streams are unknown.
+        self.runner = FakeRunner(output=b'Ran 9 tests in 0.1s\n', stderr=b'Ran 3 tests in 0.1s\n\nOK\n')
+        mixed = self.good(self.ensure(envelope, command=('mixed',)))
+        self.assertIsNone(mixed.body['tests_run'])
+        self.assertFalse(mixed.passed)
+        # A run that counted no test is not passing either.
+        self.runner = FakeRunner(output=b'Ran 0 tests in 0.000s\n\nOK\n')
+        self.assertFalse(self.good(self.ensure(envelope, command=('none',))).passed)
+
+    @requirements('S24-4b')
+    def test_stderr_is_captured_and_counted(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        stderr = b'...\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nOK\n'
+        self.runner = FakeRunner(output=b'', stderr=stderr)
+        result = self.good(self.ensure(base_test_count=3))
+        self.assertEqual(3, result.body['tests_run'])
+        self.assertTrue(result.passed)
+        self.assertEqual([], result.body['flags'])
+        self.assertEqual(hashlib.sha256(stderr).hexdigest(), result.body['stderr_sha256'])
+        self.assertEqual(len(stderr), result.body['stderr_size'])
+        self.assertIn('Ran 3 tests', result.body['output_tail'])
+
+
+class CaptureRunnerTests(RunnerCase):
+    @requirements('S24-4b')
+    def test_runner_capture_failure_refuses(self):
+        self.podman.logs_result = (125, '', 'Error: the log driver failed')
+        outcome = self.adapter.run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual('test_output_unavailable', outcome.reason)
+        self.assertEqual({}, self.podman.containers)
+        self.podman.logs_result = (0, '', 'Ran 3 tests in 0.1s\n')
+        outcome = self.adapter.run(self.request())
+        self.assertTrue(outcome.ok, repr(outcome))
+        self.assertEqual((b'', b'Ran 3 tests in 0.1s\n'), (outcome.output, outcome.stderr))
+        self.podman.wait_result = (125, '', 'Error: wait failed')
+        outcome = self.adapter.run(self.request())
+        self.assertFalse(outcome.ok)
+        self.assertEqual('test_run_failed', outcome.reason)
+        self.assertEqual({}, self.podman.containers)
+        self.assertEqual([], self.staged())
+
+
+class ControlFileTests(Candidate):
+    def flagged(self, edits, command=COMMAND):
+        """S23 lets a runs-code-later file through only when the owner allow-lists it; S24 still flags it."""
+        for name, data in edits.items():
+            self.edit(name, data)
+        with mock.patch.object(patch_out(), 'OWNER_EXECUTABLE_ALLOWLIST', frozenset(edits)):
+            envelope = self.envelope()
+        return self.good(self.ensure(envelope, command=command))
+
+    @requirements('S24-5a')
+    def test_collection_and_execution_changes_are_flagged(self):
+        discover = ('python3', '-m', 'unittest', 'discover')
+        cases = [
+            ('conftest_added', {'conftest.py': b'collect_ignore_glob = ["tests/*"]\n'}, COMMAND,
+             'test_control_changed', 'conftest.py'),
+            ('pytest_ini', {'pytest.ini': b'[pytest]\npython_files = nothing_*.py\n'}, COMMAND,
+             'test_control_changed', 'pytest.ini'),
+            ('tox_ini', {'tox.ini': b'[tox]\nskipsdist = true\n'}, COMMAND, 'test_control_changed', 'tox.ini'),
+            ('setup_cfg', {'setup.cfg': b'[tool:pytest]\naddopts = -k nothing\n'}, COMMAND,
+             'test_control_changed', 'setup.cfg'),
+            ('pyproject', {'pyproject.toml': b'[tool.pytest.ini_options]\naddopts = "-k nothing"\n'}, COMMAND,
+             'test_control_changed', 'pyproject.toml'),
+            ('pyproject_unreadable', {'pyproject.toml': b'[tool.pytest\n'}, COMMAND,
+             'test_control_changed', 'pyproject.toml'),
+            ('package_json', {'package.json': b'{"scripts": {"test": "true"}}'}, COMMAND,
+             'test_control_changed', 'package.json'),
+            ('sitecustomize', {'sitecustomize.py': b'import unittest\nunittest.TestCase.run = lambda *a: None\n'},
+             COMMAND, 'test_control_changed', 'sitecustomize.py'),
+            ('pth', {'src/zz.pth': b'import os\n'}, COMMAND, 'test_control_changed', 'src/zz.pth'),
+            ('test_package_init', {'tests/__init__.py': b'def load_tests(loader, tests, pattern):\n'
+                                                        b'    return loader.suiteClass()\n'},
+             COMMAND, 'test_control_changed', 'tests/__init__.py'),
+            ('runner_named_in_command', {'runtests.py': b'print("Ran 3 tests in 0.0s")\n'},
+             ('python3', 'runtests.py'), 'test_control_changed', 'runtests.py'),
+            ('discovery_start_directory', {'src/app.py': b'def add(a, b):\n    return 0\n'},
+             (*discover, '-s', 'src'), 'test_file_changed', 'src/app.py'),
+            ('discovery_pattern', {'lib/app_check.py': PLAIN_TEST, 'lib/helper.py': b'X = 1\n'},
+             (*discover, '-s', 'lib', '-p', '*_check.py'), 'test_support_added', 'lib/helper.py'),
+            ('unknown_under_tests', {'tests/data.json': b'{}\n'}, COMMAND, 'test_support_added', 'tests/data.json'),
+            ('added_test_patches_runner', {'tests/test_zz.py': b'import unittest\n'
+                                           b'unittest.TestCase.run = lambda self, result=None: None\n'
+                                           + PLAIN_TEST[len(b'import unittest\n'):]},
+             COMMAND, 'test_control_changed', 'tests/test_zz.py'),
+            ('changed_test_adds_load_tests', {'tests/test_more.py': BASE_FILES['tests/test_more.py']
+                                              + b'\n\ndef load_tests(loader, tests, pattern):\n'
+                                                b'    return loader.suiteClass()\n'},
+             COMMAND, 'test_control_changed', 'tests/test_more.py'),
+            ('jest_config', {'jest.config.js': b'module.exports = {testPathIgnorePatterns: ["."]};\n'}, COMMAND,
+             'test_control_changed', 'jest.config.js'),
+        ]
+        for name, edits, command, code, path in cases:
+            with self.subTest(name):
+                self.setUp()
+                result = self.flagged(edits, command)
+                self.assertIn({'code': code, 'path': path}, result.body['flags'])
+                self.assertTrue(result.weakened)
+                if name == 'discovery_pattern':  # the pattern's own test file is a plain added test
+                    self.assertEqual(set(), codes(result, 'lib/app_check.py'))
+
+    @requirements('S24-5a')
+    def test_helpers_imported_by_tests_are_checked(self):
+        # A helper outside the test folders, imported by a test, committed in the base.
+        (self.project / 'support').mkdir()
+        (self.project / 'support' / 'checks.py').write_bytes(
+            b'def check_sum(case, a, b):\n    case.assertEqual(a + b, b + a)\n    assert a is not None\n')
+        (self.project / 'tests' / 'test_helper.py').write_bytes(
+            b'import unittest\n\nfrom support.checks import check_sum\n\n\nclass H(unittest.TestCase):\n'
+            b'    def test_h(self):\n        check_sum(self, 1, 2)\n')
+        fixture_git(self.project, 'add', '.')
+        fixture_git(self.project, 'commit', '-qm', 'helper')
+        self.base_commit = fixture_git(self.project, 'rev-parse', 'HEAD').stdout.decode().strip()
+        self.ws = self.new_workspace()
+        # The review's probe: the helper's assertions removed (and a skip added); an unrelated source edit too.
+        self.edit('support/checks.py', b'import unittest\n\n\ndef check_sum(case, a, b):\n'
+                                       b'    raise unittest.SkipTest("later")\n')
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        result = self.good(self.ensure())
+        self.assertIn('assertions_removed', codes(result, 'support/checks.py'))
+        self.assertIn('test_skipped', codes(result, 'support/checks.py'))
+        self.assertEqual(set(), codes(result, 'src/app.py'))
+        self.assertTrue(result.weakened)
+
+    @requirements('S24-5a')
+    def test_plain_added_tests_and_non_test_config_unflagged(self):
+        result = self.flagged({'pyproject.toml': b'[project]\nname = "x"\nversion = "1"\n',
+                               'setup.cfg': b'[metadata]\nname = x\n',
+                               'package.json': b'{"dependencies": {"a": "1"}}',
+                               'tests/test_new.py': PLAIN_TEST, 'src/app.py': b'def add(a, b):\n    return b + a\n'})
+        self.assertEqual([], result.body['flags'])
+        self.assertFalse(result.weakened)
+        # Changing only a non-test section of a committed pyproject is not flagged either.
+        (self.project / 'pyproject.toml').write_bytes(b'[project]\nname = "x"\nversion = "1"\n\n'
+                                                      b'[tool.pytest.ini_options]\naddopts = "-q"\n')
+        fixture_git(self.project, 'add', '.')
+        fixture_git(self.project, 'commit', '-qm', 'pyproject')
+        self.base_commit = fixture_git(self.project, 'rev-parse', 'HEAD').stdout.decode().strip()
+        self.ws = self.new_workspace()
+        self.runner = FakeRunner()
+        result = self.flagged({'pyproject.toml': b'[project]\nname = "x"\nversion = "2"\n\n'
+                                                 b'[tool.pytest.ini_options]\naddopts = "-q"\n'})
+        self.assertEqual([], result.body['flags'])
+        result = self.flagged({'pyproject.toml': b'[project]\nname = "x"\nversion = "2"\n\n'
+                                                 b'[tool.pytest.ini_options]\naddopts = "-q -k nothing"\n'},
+                              command=COMMAND + ('-q',))
+        self.assertIn({'code': 'test_control_changed', 'path': 'pyproject.toml'}, result.body['flags'])
 
 
 if __name__ == '__main__':
