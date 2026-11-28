@@ -3429,5 +3429,6 @@
  "codex:tests.test_orch_16_goal": 0.16,
  "codex:tests.test_core_api_goal": 0.22,
  "codex:tests.test_goal_ledger": 0.62,
- "codex:tests.test_s36a_pending": 0.44
+ "codex:tests.test_s36a_pending": 0.44,
+ "root:test_s33d_terminal_release": 0.2
 }
