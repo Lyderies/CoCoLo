@@ -29,6 +29,12 @@ GIT_ENV = {
     "GIT_AUTHOR_EMAIL": "tests@example.invalid",
     "GIT_COMMITTER_NAME": "Tests",
     "GIT_COMMITTER_EMAIL": "tests@example.invalid",
+    # No automatic maintenance (FLAKES.md F2): `git commit` would otherwise start a detached
+    # `git maintenance run --auto` that can outlive the call and pack and prune loose objects while
+    # installed_base copies the folder. The installer's own Git runs with the same two settings.
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "gc.auto", "GIT_CONFIG_VALUE_0": "0",
+    "GIT_CONFIG_KEY_1": "maintenance.auto", "GIT_CONFIG_VALUE_1": "false",
 }
 # Project-owned configuration the Codex installer writes and deliberately keeps on removal.
 PROJECT_CONFIG = {

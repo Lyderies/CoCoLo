@@ -202,6 +202,7 @@ sys.path.insert(0, sys.argv[1])
 from codex_agents import core_api
 records = sys.argv[2]
 service = core_api.CoreService(records, os.path.join(records, "y.sock"), expected_uid=os.getuid(), audit_max_bytes=1)
+print("READY", flush=True)
 service._audit_write({"ts": 1, "caller": "b", "method": "other", "outcome": "one"}, change=False)
 print("R1", flush=True)
 sys.stdin.readline()
@@ -229,6 +230,9 @@ class RotationLock(Helpers, CoreCase):
                     [sys.executable, "-c", ROTATE_CHILD, _code_path(self.mod), str(self.records)],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
                 self.addCleanup(lambda: state["proc"].kill())
+                # The other service is started and about to rotate before the 2 s window opens (a slow start under
+                # load must not use up the window: wait for its READY line, not a fixed time).
+                self.assertEqual("READY", line(60.0), "the other service did not start")
                 # The other service tries to rotate twice while this row is between open and write. With a shared
                 # lock it waits (no line within the wait); without one it finishes both rotations.
                 if line(2.0) == "R1":
@@ -239,7 +243,11 @@ class RotationLock(Helpers, CoreCase):
 
         with mock.patch.object(self.mod.fcntl, "flock", hooked):
             self.service._audit_write(marker, change=False)
-        kept = read_jsonl(self.records / "audit.jsonl.1") + read_jsonl(audit)
+        # Both retained files are read as one step under the records lock every rotating service takes: the other
+        # service, waiting on that lock, may rotate legitimately the moment this row is written, and that rotation
+        # must not land between the two reads (under load it did: FileNotFoundError, or the row seen in neither).
+        with self.mod._records_lock(self.records, audit=True):
+            kept = read_jsonl(self.records / "audit.jsonl.1") + read_jsonl(audit)
         self.assertIn("marker", {r["method"] for r in kept}, "the acknowledged row is in neither retained file")
         if not state["sent"]:
             state["proc"].stdin.write("go\n")
