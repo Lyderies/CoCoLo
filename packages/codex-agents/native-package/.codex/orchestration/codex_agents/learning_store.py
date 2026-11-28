@@ -86,7 +86,8 @@ from .run_holds_schema import (  # O0b RS-A
     DECISION_RELEASED, RUN_HOLDS_OBJECTS, assert_run_holds_schema, check_run_holds_consistency, install_run_holds_schema,
 )
 from .admission_evidence_schema import (
-    ADMISSION_EVIDENCE_SCHEMA, assert_admission_evidence_schema, check_admission_evidence_coverage, install_admission_evidence_schema,
+    ADMISSION_EVIDENCE_SCHEMA, LEGACY_PASS_COLUMN, assert_admission_evidence_schema, check_admission_evidence_coverage,
+    install_admission_evidence_schema,
 )
 from .billing_probe_schema import (BILLING_PROBE_COLUMNS, BILLING_PROBE_ORIGIN_COLUMNS,
                                    BILLING_PROBE_OBJECTS, assert_billing_probe_schema,
@@ -273,6 +274,16 @@ class _LazyTableColumns(collections.abc.Mapping):
 
 
 OTHER_TABLE_COLUMNS = _LazyTableColumns()
+
+
+def other_table_columns(schema_version: int) -> dict[str, tuple[str, ...]]:
+    """The extra tables' exact columns at one ledger schema (S17c PP-8.15, decision 520): below 19,
+    admission_evidence holds the released Claude-only `claude_pass` column that step 18 -> 19 replaces."""
+    columns = dict(OTHER_TABLE_COLUMNS)
+    if schema_version < 19:
+        columns["admission_evidence"] = columns["admission_evidence"][:-1] + (LEGACY_PASS_COLUMN,)
+    return columns
+
 _WAKE_SCHEMA = (
     "CREATE TABLE IF NOT EXISTS project_wake("
     "project_id TEXT PRIMARY KEY REFERENCES projects(project_id) ON DELETE CASCADE,"
@@ -1597,8 +1608,9 @@ def _free_backup_bytes(path: Path) -> int:
 def _schema_behind(database: Path, *, edited: bool = False) -> int | None:
     """The schema requiring a project-record upgrade, else None (additive, current, newer, new or absent).
 
-    With `edited`, the schema whose step edits the store itself (the whole-ledger copy precedes it): every
-    step but the purely additive 16->17 and 17->18 CREATEs, so 18 -> 19 (S17c PP-8.9) too.
+    With `edited`, the schema whose upgrade chain edits the store itself (the whole-ledger copy precedes it):
+    every chain that passes the 18 -> 19 step (S17c PP-8.9), so one starting at 16 or 17 too although their
+    own 16->17 and 17->18 steps are purely additive (PP-8.16, decision 520: copy before any schema edit).
 
     A ledger that is there but cannot be read is an error, never taken for a current one.
     """
@@ -1620,8 +1632,10 @@ def _schema_behind(database: Path, *, edited: bool = False) -> int | None:
     # Step 18->19 (S17c PP-8.7) likewise changes no project record (three CHECKs
     # loosened in place, a derived index rebuilt); it still needs the owner's
     # explicit schema-upgrade authorization at open, as step 17->18 does.
-    skipped = (16, 17) if edited else (16, 17, 18)
-    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in skipped else None
+    if edited:
+        # Every chain from 5 to 18 passes the store-editing 18 -> 19 step (PP-8.16): copy whatever the start.
+        return version if 5 <= version < LEDGER_SCHEMA_VERSION and version <= 18 else None
+    return version if 5 <= version < LEDGER_SCHEMA_VERSION and version not in (16, 17, 18) else None
 
 
 def ledger_schema_behind(state: "LearningState", *, edited: bool = False) -> int | None:
@@ -1629,7 +1643,7 @@ def ledger_schema_behind(state: "LearningState", *, edited: bool = False) -> int
 
     With `edited`: when the coming upgrade edits the store (so it is copied whole first), a superset of the
     above: step 18 -> 19 rewrites schema text and rebuilds an index, changes no project record, so it needs the
-    copy but not per-project backups (S17c PP-8.9)."""
+    copy but not per-project backups (S17c PP-8.9); a chain from 16 or 17 passes it too (PP-8.16)."""
 
     return _schema_behind(state.database, edited=edited)
 

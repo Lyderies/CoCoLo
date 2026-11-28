@@ -78,11 +78,16 @@ def check_inventory(connection: sqlite3.Connection) -> None:
     backed = set(store._BACKUP_TABLE_COLUMNS)  # any version's backed-up table is known
     if found - backed - {"projects"} - set(store.LOCAL_TABLE_COLUMNS) - set(store.OTHER_TABLE_COLUMNS):
         raise _error("project backup cannot represent the ledger's tables exactly")
-    for table, expected in {**store.LOCAL_TABLE_COLUMNS, **store.OTHER_TABLE_COLUMNS}.items():
+    # S17c PP-8.15 (decision 520): the extra tables' columns are those a release wrote at the ledger's own schema
+    # version; below 19 the current layout is read too, exactly as the runtime's admission evidence layout check
+    # (admission_evidence_schema._layout) reads it there. At 19 only the current layout is.
+    version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+    for table, expected in {**store.LOCAL_TABLE_COLUMNS, **store.other_table_columns(version)}.items():
         if table not in found:
             continue
         columns = named(table)
-        if tuple(name for name, _ in columns) != expected or any(hidden for _, hidden in columns):
+        accepted = {expected, store.OTHER_TABLE_COLUMNS.get(table)} if version < 19 else {expected}
+        if tuple(name for name, _ in columns) not in accepted or any(hidden for _, hidden in columns):
             raise _error(f"project backup cannot represent {table} exactly")
     projects = named("projects")
     names = {name for name, _ in projects}
