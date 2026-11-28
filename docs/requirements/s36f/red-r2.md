@@ -19,3 +19,13 @@ packages/codex-agents, with the round-2 tests added and the runtime at f557928e.
 (*) With the `trust` field the round-1 validators reject every new fixture row first (`'stored' != 'rejected'`), so these
 were also run once with the `trust` field stripped from the fixtures (scratch copy, deleted) to show the red for the
 finding itself; the reasons above are from that run.
+
+# Round 3: red on 23001319 (Codex confirm NEW HIGH, wire authorization)
+
+Probe (scratch, real ledger and CollectorServer._dispatch, no socket) with two registered projects A and B and only the
+public runtime digest:
+- bare `ingest_goal` request naming B's root with a forged `goal_decision` (`answered_by: "owner"`) ->
+  `{'ok': True, 'state': 'stored'}` (stored in B as producer lifecycle);
+- the same with `answered_by: "agent"` -> `{'ok': True, 'state': 'stored'}`.
+The round-3 tests (`GoalDeliveryAuthentication` x3, S36F-WIRE-AUTH) error on 23001319 with
+`AttributeError: 'CollectorServer' object has no attribute '_start_goal_delivery'` (no authenticated delivery exists).

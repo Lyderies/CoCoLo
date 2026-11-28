@@ -8,6 +8,14 @@ runtime digest pins are NOT refreshed (primary's combined batch).
 - Round 1 (Claude Sonnet, f557928e): types, validators, ingestion, outbox drain, stale check. Codex review NOT-READY
   (reviews/040-s36f-build/RESULT-codex-review.md): 4 HIGH, 3 MED, untrusted labelling unproven.
 - Round 2 (Claude Opus, decision 601): every finding fixed with a red test first (red on f557928e: [red-r2.md](red-r2.md)).
+- Codex confirm (reviews/040-s36f-build/RESULT-codex-confirm.md): every round-2 finding CLOSED, the four S36d
+  expectation changes FAIR; NEW HIGH: `ingest_goal` trusted the request's project_root (a forged owner decision into
+  another project with only the public digest).
+- Round 3 (Claude Opus): S36F-WIRE-AUTH. The project is derived from the runner's authenticated goal delivery key
+  (per-project key issued by the collector, proof in the owner-only goal proof folder; the 0.2.x capability-enrollment
+  trust level); other roots, other credentials, key readers without a proof, unsigned requests and replays are refused;
+  only owner answers land as goal_decision. Red on 23001319: red-r2.md (round 3 section). Tests:
+  GoalDeliveryAuthentication x3; round-2 wire fixtures now sign (one expectation, see assertions.md round 3).
 
 ## Round 2: finding -> requirement -> test (all in tests/test_s36f_goal_ledger.py)
 
@@ -21,6 +29,7 @@ runtime digest pins are NOT refreshed (primary's combined batch).
 | MED goal:429 no running milestone at owner create | S36F-MILESTONE | OwnerStartMilestone x2 (decision 601) |
 | MED contracts:2204 no automatic 90-day sweep | S36F-RETENTION | GoalRetentionSweep x3 (incl. through `_sweep_cycle`, past-batch) |
 | untrusted labelling unproven | S36F-UNTRUSTED | UntrustedGoalText |
+| confirm NEW HIGH: wire authorization | S36F-WIRE-AUTH | GoalDeliveryAuthentication x3 (forgery into another project, child/reader capability, same project runner) |
 
 GL-20 and GL-21 tests (test_goal_ledger.py, test_orch_16_goal.py GL20Outbox/GL21StaleCollector) pass with NO change:
 GL20's first test passes under the restored design order because the owner-created goal's running milestone (601) is
@@ -37,11 +46,12 @@ Decision 601 also broke test_s36d_goal_engine.py:410, :413 and :453; the primary
 - Ledger: `learning_store.py` `ingest_goal_record` (bounds, label, dedupe), `_link_goal_records_locked`,
   `_backfill_goal_lineage_locked`, `sweep_goal_retention` (+ `_sweep_cycle`), `CollectorServer._dispatch` op `ingest_goal`.
 - Wire: `collector_contracts.py` (op in COLLECTOR_MUTATING_OPERATIONS), `collector_client.py` (`CollectorClient.ingest_goal`,
-  `GoalLedgerWriter`); interface for S36e in [WIRE.md](WIRE.md).
+  `GoalLedgerWriter(client, project_root, host_client)`), `service_enrollment.py` (goal delivery key, verifier, preamble),
+  `learning_store.py` (`_start_goal_delivery`, `_goal_runner_project`, key at register); interface for S36e in [WIRE.md](WIRE.md).
 - Runner: `orch_goal.py` (`_copy_*`, milestone at create, evidence source, trust), `orch_goal_engine.py` (`_deliver`,
   `_stale_collector`, design order restored, `picked` fallback).
 - Record shapes and retention: [records-upgrade.md](records-upgrade.md). Assertion changes: [assertions.md](assertions.md).
-- Registry: IDs in tests/requirements/s36f.json (8 new), catalogue regenerated twice byte-identical; lifetime caps
+- Registry: IDs in tests/requirements/s36f.json (8 new in round 2, S36F-WIRE-AUTH in round 3), catalogue regenerated twice byte-identical; lifetime caps
   entries `ingest_goal_record` (validation), `sweep_goal_retention` (count), `_stale_collector` ends updated.
 
 ## Validation (round 2)
@@ -59,3 +69,9 @@ backup installed project, backup reply private, account observation backup, proj
 service upgrade, legacy history compatibility, project learning corpus/live, admission metadata, collector read scope,
 rsf_s1 ingress (+socket), ledger lock limits, ledger owner wiring, lockhold, health contention, s14b upgrade indexes,
 s15 owner caps, s32 runner records, upgrade handover. Ruff clean.
+
+Round 3 run: the round-2 set plus the collector/enrollment/wire modules (account_host, e2a_wake_wire,
+e2a_launch_record, collector_first_response, collector_stale, collector_exit, collector_paths, project_start,
+project_start_more, project_service_startup, service_host, updfix, usage_report, rsf_s4_slots, learning_hook,
+signature_inputs): 71 units, 1224 tests, exit 0, 301 s wall, failed_units [], metadata_errors [], budget_failures [],
+over_budget [], requirement_failures []; catalogue regenerated twice byte-identical; ruff clean.

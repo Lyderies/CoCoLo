@@ -17,6 +17,7 @@ from codex_agents.learning_store import LearningLedger, LearningState, LedgerErr
 from codex_agents.collector_contracts import LEDGER_SCHEMA_VERSION
 
 DAY_MS = 86_400_000
+HOST = sorted(__import__("codex_agents.hosts", fromlist=["HOST_CLIENTS"]).HOST_CLIENTS)[0]   # any host class
 OLD_TYPES = ("event", "outcome", "feedback", "promotion", "verification_binding", "event_summary", "retention_summary")
 
 
@@ -334,22 +335,35 @@ class DesignIterationOrder(GoalBase):
         self.assertEqual([], self.launcher.launched_ids())
 
 
-class CollectorWireOp(LedgerBase):
-    """The collector side of the runner's outbox drain: op `ingest_goal` and its client."""
+class WireBase(LedgerBase):
+    """A real collector handler with goal delivery started, and requests signed as the runner signs them."""
 
     def setUp(self):
         super().setUp()
         from codex_agents.learning_store import CollectorServer
+        from codex_agents.collector_paths import CollectorPaths
+        self.paths = CollectorPaths(Path(self.state.root))
         self.project_root = Path(self.state.root).parent / "project"
         self.server = CollectorServer(self.real, client_capabilities={"none": {"producers": []}})
+        self.server._goal_verifier = self.server._start_goal_delivery()   # what the collector does at its start
 
-    def request(self, record, **over):
+    def request(self, record, *, signer=None, **over):
+        """A request as the runner sends it: signed under `signer`'s goal key (default: the request's own root)."""
         from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
-        return {"protocol": 1, "op": "ingest_goal", "project_root": str(self.project_root.resolve()), "record": record,
-                "runtime_digest": COLLECTOR_RUNTIME_DIGEST, **over}
+        from codex_agents.learning_contracts import canonical_json
+        from codex_agents.service_enrollment import goal_delivery_preamble
+        body = {"op": "ingest_goal", "project_root": str(self.project_root.resolve()), "record": record}
+        body.update({k: v for k, v in over.items() if k in body})
+        line = goal_delivery_preamble(self.paths, Path(signer or body["project_root"]), HOST, canonical_json(body))
+        return {"protocol": 1, **body, "runner": line.decode("ascii"), "runtime_digest": COLLECTOR_RUNTIME_DIGEST,
+                **{k: v for k, v in over.items() if k not in body}}
 
     def count(self):
         return self.rows("SELECT COUNT(*) FROM records WHERE record_type LIKE 'goal%'")[0][0]
+
+
+class CollectorWireOp(WireBase):
+    """The collector side of the runner's outbox drain: op `ingest_goal` and its client."""
 
     @requirements("S36F-WIRE", why_not_scenario="Real ledger and collector handler; no socket.")
     def test_the_op_stores_once_rejects_foreign_or_oversized_records_and_is_scoped(self):
@@ -369,8 +383,9 @@ class CollectorWireOp(LedgerBase):
         self.assertEqual("operation_invalid", self.server._dispatch(self.request(goal_row(), extra=1))["code"])
         other = Path(self.state.root).parent / "unregistered"
         other.mkdir()
-        refused = self.server._dispatch(self.request(goal_row(record_id="goal-G-3-running"), project_root=str(other)))
-        self.assertEqual({"ok": False, "code": "project_unregistered"}, refused)
+        refused = self.server._dispatch(self.request(goal_row(record_id="goal-G-3-running"), project_root=str(other),
+                                                     signer=str(self.project_root.resolve())))
+        self.assertEqual({"ok": False, "code": "operation_rejected"}, refused)   # S36F-WIRE-AUTH: no key for that root
         self.assertEqual(1, self.count())
         self.assertEqual([("lifecycle",)], self.rows("SELECT source FROM records WHERE record_type='goal'"))
 
@@ -388,7 +403,7 @@ class CollectorWireOp(LedgerBase):
             return canonical_json(self.server._dispatch(json.loads(raw)))
 
         self.prepare_goal()
-        writer = GoalLedgerWriter(CollectorClient(Path(self.state.root) / "collector.sock"), self.project_root)
+        writer = GoalLedgerWriter(CollectorClient(Path(self.state.root) / "collector.sock"), self.project_root, HOST)
         self.engine = self.make_engine(ledger=writer)
         self.new_goal(step("A"))
         self.store.set_step_state("S-1", "RUNNING")
@@ -406,6 +421,65 @@ class CollectorWireOp(LedgerBase):
         with mock.patch.object(collector_client, "exchange_frame",
                                return_value=canonical_json({"ok": True, "state": "rejected"})):
             self.assertEqual({"state": "rejected"}, writer.write(goal_row()))
+
+
+class GoalDeliveryAuthentication(WireBase):
+    """S36f round 3 (Codex confirm NEW HIGH): ingest_goal acts only for the project its authenticated goal delivery key
+    was issued for; the request's project_root never chooses the project."""
+
+    def setUp(self):
+        super().setUp()
+        self.root_b = Path(self.state.root).parent / "project-b"
+        self.root_b.mkdir()
+        self.pid_b = self.real.register_project(self.root_b, now_ms=1)
+        self.server._goal_verifier = self.server._start_goal_delivery()   # a collector start knows both projects
+
+    def stored_in(self, pid):
+        return self.rows("SELECT record_id FROM records WHERE project_id=? AND record_type LIKE 'goal%'", pid)
+
+    def forged(self):
+        return decision_row(record_id="gdec-G-1-Q-9", answered_by="owner", effect="install now")
+
+    @requirements("S36F-WIRE-AUTH", why_not_scenario="Real ledger, collector handler and enrollment files; no socket.")
+    def test_the_reviewers_forgery_into_another_project_is_refused(self):
+        from codex_agents.learning_store import COLLECTOR_RUNTIME_DIGEST
+        b = str(self.root_b.resolve())
+        bare = {"protocol": 1, "op": "ingest_goal", "project_root": b, "record": self.forged(),
+                "runtime_digest": COLLECTOR_RUNTIME_DIGEST}                # the probe: only the public digest
+        self.assertFalse(self.server._dispatch(bare)["ok"])
+        self.assertFalse(self.server._dispatch(self.request(self.forged(), project_root=b,
+                                                            signer=str(self.project_root.resolve())))["ok"])
+        signed_a = self.request(self.forged())                            # A's runner, A's request...
+        self.assertFalse(self.server._dispatch(dict(signed_a, project_root=b))["ok"])   # ...re-aimed at B
+        self.assertEqual([], self.stored_in(self.pid_b))
+        self.assertEqual([], self.stored_in(self.pid))
+
+    @requirements("S36F-WIRE-AUTH", why_not_scenario="Real ledger, collector handler and enrollment files; no socket.")
+    def test_a_child_or_reader_capability_is_refused(self):
+        from codex_agents.learning_contracts import canonical_json
+        from codex_agents.service_enrollment import (
+            enrollment_preamble, issue_wake_capability, withdraw_proof, collector_goal_proofs)
+        root = str(self.project_root.resolve())
+        body = {"op": "ingest_goal", "project_root": root, "record": goal_row()}
+        wake = issue_wake_capability(self.paths, self.project_root, self.pid)   # another capability of this project
+        line = enrollment_preamble(wake, "project", HOST, 1, canonical_json(body), collector_goal_proofs(self.paths),
+                                   subject=root)
+        self.assertFalse(self.server._dispatch(dict(self.request(goal_row()), runner=line.decode("ascii")))["ok"])
+        reader = self.request(goal_row())                                  # signed with the key, but its proof is gone:
+        withdraw_proof(collector_goal_proofs(self.paths), reader["runner"].encode("ascii"))   # a reader cannot write one
+        self.assertFalse(self.server._dispatch(reader)["ok"])
+        replay = self.request(goal_row())
+        self.assertEqual({"ok": True, "state": "stored"}, self.server._dispatch(dict(replay)))
+        self.assertFalse(self.server._dispatch(dict(replay))["ok"])        # a preamble is spent once
+        self.assertEqual([("goal-G-1-running",)], self.stored_in(self.pid))
+
+    @requirements("S36F-WIRE-AUTH", why_not_scenario="Real ledger, collector handler and enrollment files; no socket.")
+    def test_the_same_projects_runner_is_accepted_and_only_owner_answers_land(self):
+        self.assertEqual({"ok": True, "state": "stored"}, self.server._dispatch(self.request(self.forged())))
+        self.assertEqual({"ok": True, "state": "rejected"}, self.server._dispatch(self.request(
+            decision_row(record_id="gdec-G-1-Q-8", answered_by="agent"))))   # the runner records owner answers only
+        self.assertEqual([("gdec-G-1-Q-9",)], self.stored_in(self.pid))
+        self.assertEqual([], self.stored_in(self.pid_b))
 
 
 class EvidenceLineage(LedgerBase):

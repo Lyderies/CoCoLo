@@ -92,3 +92,14 @@ round-1 literal records still validate unchanged.
 - test_s36d_goal_engine.py ~:413: OLD `assertEqual(1, len(self.ledger.records))` NEW `assertEqual(2, ...)`.
 - test_s36d_goal_engine.py ~:453: OLD `assertEqual(['goal_evidence'], self.ledger.types())` NEW `assertEqual(['goal', 'goal_evidence'], ...)`.
 - Reason: the added 'goal' record is the running milestone an owner-created goal writes when it starts (decision 601, DESIGN GL-2/GL-20); nothing else changed.
+
+# Round 3 (Codex confirm NEW HIGH, wire authorization; S36F-WIRE-AUTH)
+
+Round-2 S36f wire tests (`CollectorWireOp`, this branch): their requests are now built as the runner sends them, signed
+with the project's goal delivery key (fixture `WireBase.request`; the writer takes the runner's `host_client`). Every
+stored/duplicate/rejected/summary/operation_invalid/upgrade expectation is unchanged. One expectation changes:
+- `test_the_op_stores_once_rejects_foreign_or_oversized_records_and_is_scoped`: a request naming an unregistered root
+  (signed with this project's key): old `{"ok": False, "code": "project_unregistered"}` -> new
+  `{"ok": False, "code": "operation_rejected"}`. Reason: authentication now runs first and that root has no goal key, so
+  the refusal is the same one every failed credential gets (S36F-WIRE-AUTH: "every failure is the same refusal"),
+  before any registry lookup. Nothing is stored either way.
