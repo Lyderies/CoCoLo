@@ -1288,6 +1288,12 @@ def _host_driven(route):
         route.get('provider') == 'claude' and route.get('dispatch') == 'bridge'))
 
 
+def _waits_for_usage(route, reason_code):
+    """S38-10 (decision 691): a usage refusal of a route the project host runs is handed to it to wait."""
+    return (reason_code in {'provider_exhausted', 'no_provider_allowance', 'no_eligible_provider'}
+            and _host_driven(route))
+
+
 def _refuse_bridged_run(args: argparse.Namespace, run_handle: str, refusal: str) -> None:
     """A run the project host drives is not changed through the legacy ledger."""
     owner = bridged_run_owner(args.state_root, args.project_root, run_handle, host_client=_host_client())
@@ -3307,7 +3313,8 @@ def main() -> int:
             try:
                 current_route = _installed_route(args, task)
             except RouteUnsatisfied as error:
-                if error.route.get('cause') != 'provider_exhausted' or not _host_driven(supplied_route):
+                if error.route.get('cause') != 'provider_exhausted' or not _waits_for_usage(supplied_route,
+                                                                                          'provider_exhausted'):
                     raise
                 from codex_agents.client_runtime import wait_usage_client
                 from codex_agents.admission_metadata import usage_reset_at
@@ -3432,7 +3439,7 @@ def main() -> int:
             recovered = open_routed_task(task, policy, project_id=None, snapshot=snapshot,
                 resolve_route=resolve, open_route=open_route, primary_provider=_host_primary_provider())
             if not recovered["ready"]:
-                if recovered['reason_code'] in {'provider_exhausted', 'no_provider_allowance', 'no_eligible_provider'}:
+                if _waits_for_usage(supplied_route, recovered['reason_code']):
                     from codex_agents.client_runtime import wait_usage_client
                     from codex_agents.admission_metadata import usage_reset_at
                     _start_project_host(args)

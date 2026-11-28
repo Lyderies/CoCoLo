@@ -1673,6 +1673,12 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
     bounds, never content. An accepted cancellation is a request, not confirmed
     cleanup; a lost reply never proves that no stop was requested.
     """
+    # S38-11 (decision 691): a run whose usage recovery this host holds (a cut-off run, a waiting request) is
+    # answered by that recovery first, so a cancel always reaches the pending resend.
+    recovery = _usage_recovery(state_root, project_root, run_handle, host_client,
+                               operation=operation, orchestration_handle=orchestration_handle)
+    if recovery is not None:
+        return recovery
     try:
         state = CollectorPaths(state_root)
         scope, endpoint, result_endpoint = read_runtime_hint(state, project_root)
@@ -1693,6 +1699,45 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
     return {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
 
 
+def _usage_recovery(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
+    """S38: the project host's usage recovery of this handle (cancelled first for a cancel), or None."""
+    try:
+        state = CollectorPaths(state_root)
+        scope, control, _ = read_runtime_hint(state, project_root)
+        contexts = enroll_clients(state, project_root, scope, (control, Path(control).parent / 'run.sock'),
+                                  host_client=host_client)
+        reply = _run_driver(contexts, control, 'run.describe', run_handle, 1, '0' * 64, {}, timeout=5)
+        if 'reset_at_ms' not in reply or (orchestration_handle is not None
+                                          and reply['orchestration_handle'] != orchestration_handle):
+            return None
+        if operation == 'project.cancel':
+            reply = _run_driver(contexts, control, 'run.usage_cancel', run_handle, 1, '0' * 64, {}, timeout=5)
+    except Exception:
+        return None
+    return usage_message({'ready': True, **{k: v for k, v in reply.items() if k != 'protocol'}})
+
+
+def usage_message(reply, *, now_ms=None):
+    """S38-12 (decision 691): the reply with its waiting line in local time and how long remains.
+
+    The host's stored line stays free of locale; this is rendered for the person reading it here.
+    """
+    reset = reply.get('reset_at_ms')
+    if reply.get('state') not in {'waiting_for_usage', 'usage_exhausted'} or type(reset) is not int:
+        return reply
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    if reset <= now_ms:
+        line = 'Waiting for usage; the reset time has passed and CoCoLo is checking usage again.'
+    else:
+        when, today = time.localtime(reset / 1000), time.localtime(now_ms / 1000)
+        day = 'today' if when[:3] == today[:3] else time.strftime('on %a %d %b', when)
+        minutes = max(1, round((reset - now_ms) / 60_000))
+        left = (f'about {minutes} minute' + ('s' if minutes != 1 else '') if minutes < 90
+                else f'about {round(minutes / 60)} hours')
+        line = f"Waiting for usage; it resets at {time.strftime('%H:%M', when)} {day} (local time), in {left}."
+    return {**reply, 'message': line}
+
+
 def _lost_run(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
     """The fixed report for a run of an earlier, stopped service of this project, or None."""
     try:
@@ -1706,7 +1751,7 @@ def _lost_run(state_root, project_root, run_handle, host_client, *, operation=No
                 return None
             if operation == 'project.cancel':
                 reply = _run_driver(contexts, control, 'run.usage_cancel', run_handle, 1, '0' * 64, {}, timeout=5)
-            return {'ready': True, **{k: v for k, v in reply.items() if k != 'protocol'}}
+            return usage_message({'ready': True, **{k: v for k, v in reply.items() if k != 'protocol'}})
     except Exception:
         return None
     if reply['state'] == 'failed' and reply['reason_code'] == 'run_settling':
@@ -1735,7 +1780,7 @@ def wait_usage_client(state_root, project_root, orchestration_handle, task, rout
     reply = _run_driver(contexts, control, 'run.wait', handle, assignment['attempt'], digest,
         {'purpose': 'usage_wait', 'orchestration_handle': orchestration_handle, 'assignment': assignment,
          'task': task, 'route': route, 'parent_grant': parent_grant, 'reset_at_ms': reset_at_ms}, timeout=10)
-    return {'ready': False, **{k: v for k, v in reply.items() if k != 'protocol'}}
+    return usage_message({'ready': False, **{k: v for k, v in reply.items() if k != 'protocol'}})
 
 
 def bridged_run_owner(state_root, project_root, run_handle, *, host_client):

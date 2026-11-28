@@ -20,3 +20,8 @@ The new production fencing test `tests.test_s38_usage_recovery.UsageProductBound
   transcript changed. Red before (both subtests), green after.
 - Not fixed, recorded as docs/p6-integration/CONFLICTS.md C4: `tests/test_bridge.py`
   `test_schema_valid_child_axes_always_leave_a_committable_result` vs `UsageAuthorityTests` (S38-2/S38-4).
+
+## Decision 691 fix step
+
+- No existing assertion changed or removed. New tests only (tests.test_s38_usage_recovery, S38-6..12). test_bridge#5 (C4)
+  untouched (owner question 670).

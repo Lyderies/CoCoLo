@@ -75,6 +75,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import stat
 import secrets
 from threading import Lock, get_ident, local
@@ -142,6 +143,12 @@ WITHDRAW_RETRY_SECONDS = 1.0  # also the first backoff of a withdrawal that fail
 WITHDRAW_BACKOFF_MAX_SECONDS = 300.0
 FAILED_VIEW_SECONDS = 30.0  # a failed run is kept this long for a dispatch that has not yet asked
 _RETRYING = object()
+# S38-7 (decision 691): two resends of one request are at least this far apart, and a cut-off provider with no
+# measured reset is held this long, so a past, near or stale reset can never use up both chances in minutes.
+USAGE_RETRY_MIN_MS = 10 * 60_000
+# S38-9 (decision 691): the usage resends that may run at once, one per recovery, so a long resent run never
+# holds up another recovery's resend. Reset reads have their own helper thread.
+USAGE_SEND_WORKERS = MAX_RUNS
 
 
 class UsageRecovery:
@@ -214,6 +221,29 @@ class UsageRecovery:
         # duplicate send. It stays resending until the host reconciles it.
         self.state = 'resending'
         return True
+
+    def not_sent(self):
+        """S38-6: a resend that failed before any account open was attempted; nothing was sent.
+
+        It counts as one of the two chances, so a lasting failure still ends; otherwise it waits again
+        for a measured reset.
+        """
+        if self.state != 'resending':
+            return
+        if self.resets >= 2:
+            self.state, self.message = 'failed', 'The request could not be resent after two tries; this run has stopped.'
+            return
+        self.state, self.reset_at_ms = ('usage_exhausted' if self.mid_run else 'waiting_for_usage'), None
+        self.message = 'The resend could not start; CoCoLo will check usage again and try once more.'
+
+    def interrupted(self):
+        """S38-6: a resend whose open may have been made, but whose end is not known here (a failure after
+        the open was attempted, or a restart of the service). It is never sent again; it stops plainly."""
+        if self.state != 'resending':
+            return
+        self.state = 'failed'
+        self.message = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
+                        'this run has stopped and was not sent again.')
 
     def resent(self, reply, *, now_ms):
         if self.state == 'cancelled':
@@ -500,8 +530,11 @@ class RunDriver:
     _stuck_monitor = frozenset()
 
     _usage = types.MappingProxyType({})
-    # S38: the helper thread of usage resends; None until __init__ starts it (fixtures built without __init__).
+    # S38: the helper threads of usage resends, and the one of reset reads (S38-9); None until __init__ starts
+    # them (fixtures built without __init__; without a reader, reads use the resend pool).
     _usage_executor = None
+    _usage_reader = None
+    _wall_clock = staticmethod(_wall_ms)
 
     def __init__(self, state, project_root, bundle_root, scope, runtime, *, clock=time.monotonic, history_endpoint=None):
         self._state, self._root, self._bundle = state, Path(project_root), Path(bundle_root)
@@ -510,7 +543,7 @@ class RunDriver:
         self._scope, self._runtime, self._clock = scope, runtime, clock
         self._runs, self._closed, self._intake = {}, False, []
         self._usage, self._wall_clock = {}, _wall_ms
-        self._usage_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='project-usage-recovery')
+        self._start_usage_executors()
         # Preparations of runs that failed or were abandoned before launch, until their slot is free;
         # and, for one whose cleanup did not finish, (attempts, when it is tried again).
         self._giving_back, self._cleanup_retry = [], {}
@@ -1375,8 +1408,60 @@ class RunDriver:
         return any(entry.get('active') == key and entry['recovery'].state == 'cancelled'
                    for entry in self._usage.values())
 
+    def _start_usage_executors(self):
+        self._usage_executor = ThreadPoolExecutor(max_workers=USAGE_SEND_WORKERS,
+                                                  thread_name_prefix='project-usage-recovery')
+        self._usage_reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix='project-usage-reset')
+
+    def _stop_usage_executors(self, wait=False):
+        for pool in (self._usage_executor, self._usage_reader):
+            if pool is not None:
+                pool.shutdown(wait=wait, cancel_futures=not wait)
+
+    def _sweep_usage_temporaries(self):
+        """Decision 691 L5: temporary journal files a crash left behind (this host is the sole writer)."""
+        with contextlib.suppress(OSError):
+            for leftover in self._usage_path.parent.glob('.usage-*.tmp'):
+                if re.fullmatch(r'\.usage-[0-9a-f]{32}\.tmp', leftover.name):
+                    with contextlib.suppress(OSError):
+                        info = leftover.lstat()
+                        if stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid():
+                            leftover.unlink()
+
+    @staticmethod
+    def _restore_usage_fields(entry):
+        """The journal's optional per-request fields (decision 691), each checked; None when absent."""
+        restored = {}
+        active = entry.get('active')
+        if active is not None:
+            if (type(active) is not list or len(active) != 2 or type(active[0]) is not str
+                    or type(active[1]) is not int):
+                raise ValueError()
+            restored['active'] = (active[0], active[1])
+        for name in ('attempted_at',):
+            if name in entry:
+                if type(entry[name]) is not int or entry[name] < 0:
+                    raise ValueError()
+                restored[name] = entry[name]
+        if 'reset_source' in entry:
+            if entry['reset_source'] not in {'caller', 'account'}:
+                raise ValueError()
+            restored['reset_source'] = entry['reset_source']
+        if 'cutoff' in entry:
+            cutoff = entry['cutoff']
+            if (type(cutoff) is not dict or cutoff.keys() != {'provider', 'at'} or type(cutoff['provider']) is not str
+                    or type(cutoff['at']) is not int or cutoff['at'] < 0):
+                raise ValueError()
+            restored['cutoff'] = dict(cutoff)
+        if 'reply' in entry:
+            if type(entry['reply']) is not dict:
+                raise ValueError()
+            restored['reply'] = entry['reply']
+        return restored
+
     def _load_usage(self):
         self._usage = {}
+        self._sweep_usage_temporaries()
         try:
             descriptor = os.open(self._usage_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
@@ -1396,9 +1481,14 @@ class RunDriver:
             restored = {}
             for handle, entry in value['requests'].items():
                 recovery = UsageRecovery.restore(entry['recovery'])
-                if recovery.request_id != handle or type(entry['originals']) is not dict:
+                if (recovery.request_id != handle or type(entry['originals']) is not dict
+                        or entry.keys() - {'recovery', 'originals', 'reply', 'active', 'attempted_at',
+                                           'reset_source', 'cutoff'}):
                     raise ValueError()
-                restored[handle] = {**entry, 'recovery': recovery, 'future': None}
+                restored[handle] = {'originals': entry['originals'], **self._restore_usage_fields(entry),
+                                    'recovery': recovery, 'future': None}
+                # S38-6: a resend in flight when the last service stopped is never sent again; it stops plainly.
+                recovery.interrupted()
             self._usage = restored
         except (ValueError, TypeError, KeyError):
             raise HistoryError('history_service_unavailable') from None
@@ -1414,7 +1504,9 @@ class RunDriver:
             return  # In-memory driver fixtures have no persistence owner.
         value = {'version': 1, 'project_id': self._scope.project_id, 'requests': {
             handle: {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals'],
-                     **({'reply': entry['reply']} if 'reply' in entry else {})}
+                     **{name: entry[name] for name in ('reply', 'attempted_at', 'reset_source', 'cutoff')
+                        if entry.get(name) is not None},
+                     **({'active': list(entry['active'])} if entry.get('active') is not None else {})}
             for handle, entry in self._usage.items()}}
         body = canonical_json(value)
         if len(body) > 5 * 1_048_576:
@@ -1456,7 +1548,9 @@ class RunDriver:
             recovery.refused(reset_at_ms=value['reset_at_ms'])
         except ValueError:
             raise HistoryError('history_invalid_input') from None
-        self._usage[request['run_handle']] = {'recovery': recovery, 'originals': deepcopy(value), 'future': None}
+        # S38-7: the caller's reset is shown, but only the account's own data can start a resend.
+        self._usage[request['run_handle']] = {'recovery': recovery, 'originals': deepcopy(value), 'future': None,
+                                              'reset_source': 'caller'}
         self._persist_usage()
 
     def _room_for_usage(self):
@@ -1481,11 +1575,12 @@ class RunDriver:
         entry = self._usage[handle]
         recovery = entry['recovery']
         reply = entry.get('reply', {}).get('open', {})
+        active = entry.get('active')
         return {'state': recovery.state, 'reason_code': ('waiting_for_usage' if recovery.state == 'waiting_for_usage'
                 else 'usage_exhausted' if recovery.state == 'usage_exhausted' else None),
                 'run_handle': handle, 'reset_at_ms': recovery.reset_at_ms, 'message': recovery.message,
                 'resets': recovery.resets, 'orchestration_handle': entry['originals']['orchestration_handle'],
-                'replacement_run_handle': reply.get('run_handle')}
+                'replacement_run_handle': reply.get('run_handle') or (active[0] if active else None)}
 
     def _queue_usage_cutoff(self, run):
         # Called only after release and preparation retirement. A resend is
@@ -1497,10 +1592,13 @@ class RunDriver:
         prospective = run.prospective
         recovery = UsageRecovery(run.key[0], prospective.task, owner=run.host_client)
         recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
+        provider = prospective.route.get('provider')
         self._usage[run.key[0]] = {'recovery': recovery, 'future': None, 'originals': {
             'orchestration_handle': prospective.orchestration_handle, 'task': deepcopy(prospective.task),
             'assignment': deepcopy(prospective.assignment), 'parent_grant': deepcopy(prospective.parent_grant),
-            'route': deepcopy(prospective.route)}}
+            'route': deepcopy(prospective.route)},
+            # S38-8: the provider that ran out is held until its measured reset (or the minimum wait).
+            **({'cutoff': {'provider': provider, 'at': self._wall_clock()}} if type(provider) is str else {})}
         self._persist_usage()
 
     def _usage_enrolled(self, function, *args, **options):
@@ -1513,33 +1611,88 @@ class RunDriver:
         with thread_enrollment('%s-usage-%d' % (self._owner_name, get_ident())):
             return function(*args, **options)
 
+    def _usage_routing(self, recovery):
+        """The installed policy and the task's vouched routing evidence, as a resend routes (None: refused)."""
+        from . import client_runtime, routing
+        policy = routing.load_effective_policy(self._root, RUNTIME_ROOT / '.codex/orchestration/config/routing-policy.json',
+                                               RUNTIME_ROOT / '.codex/orchestration/config/discovery-policy.json')
+        trusted = client_runtime.routing_evidence_client(self._state.root, self._root, recovery.task,
+                                                         host_client=recovery.owner)
+        if trusted is None and recovery.task.get('routing_evidence_refs'):
+            return policy, None
+        return policy, frozenset(trusted or ())
+
+    @staticmethod
+    def _held_snapshot(entry, current, now):
+        """S38-8: after a cutoff, the provider that ran out reads as exhausted until its measured reset passed
+        (or, with no reset measured after the cutoff, the minimum wait). Only stricter than the account's view:
+        the account still admits every open."""
+        cutoff = entry.get('cutoff')
+        if current is None or cutoff is None or type(getattr(current, 'providers', None)) is not dict:
+            return current
+        facts = current.providers.get(cutoff['provider'])
+        facts = facts if type(facts) is dict else {}
+        reset = facts.get('next_reset_ms')
+        measured = type(reset) is int and reset > cutoff['at']
+        if (reset <= now) if measured else (now >= cutoff['at'] + USAGE_RETRY_MIN_MS):
+            return current
+        held = {**facts, 'known': True, 'state': 'exhausted', 'next_reset_ms': reset if measured else None}
+        return replace(current, providers={**current.providers, cutoff['provider']: held})
+
     def _usage_reset(self, entry):
-        from .client_runtime import provider_state_snapshot_client
-        current = provider_state_snapshot_client(self._state.root, self._root, host_client=entry['recovery'].owner)
+        """Helper thread: when this request may be sent again, from the account's own data, or None (unknown).
+
+        S38-8: a fresh dry route over the current snapshot checks every provider the routing row allows, each
+        by its own usage: now when one is ready, else the earliest measured reset of those skipped for usage.
+        S38-7: a reset already past is unknown, never due.
+        """
+        from . import client_runtime, routing
+        from .admission_metadata import usage_reset_at
+        from .installed_catalogue import host_provider
+        recovery = entry['recovery']
+        current = client_runtime.provider_state_snapshot_client(self._state.root, self._root, host_client=recovery.owner)
         if current is None:
             return None
-        provider = entry['originals']['route'].get('provider')
-        facts = current.providers.get(provider, {})
-        return (self._wall_clock() if facts.get('known') and facts.get('state') in {'ample', 'constrained'}
-                else facts.get('next_reset_ms'))
+        policy, trusted = self._usage_routing(recovery)
+        if trusted is None:
+            return None
+        now = self._wall_clock()
+        route = routing.route_task(recovery.task, policy, project_id=current.project_id,
+            provider_snapshot=self._held_snapshot(entry, current, now), primary_provider=host_provider(recovery.owner),
+            trusted_routing_evidence_refs=trusted)
+        if route.get('status') != 'unsatisfied':
+            return now
+        reset = usage_reset_at(route)
+        return reset if type(reset) is int and reset > now else None
 
     def _step_usage(self):
         """S38: only the owner thread advances recovery or collects a send.
 
-        A send whose reply is lost remains resending; it is never guessed safe
-        to send twice. Each future executes normal routing/open/dispatch.
+        S38-6: a send that failed before any open was attempted waits again (one of its two chances); one that
+        failed after, or was in flight when the service stopped, stops plainly and is never sent twice. S38-7:
+        only the account's data starts a resend, and two resends are at least USAGE_RETRY_MIN_MS apart.
         """
+        reader = self._usage_reader or self._usage_executor
         for entry in self._usage.values():
             recovery, future = entry['recovery'], entry['future']
             if future is not None:
                 if not future.done():
+                    if entry.get('active') is not None and entry.get('active_persisted') != entry['active']:
+                        entry['active_persisted'] = entry['active']
+                        self._persist_usage()  # Decision 691 L6: the replacement run is known at once.
                     continue
                 try:
                     reply = future.result()
                 except Exception:
                     entry['future'] = None
-                    entry.pop('reading_reset', None)
-                    recovery.message = 'The resend could not be confirmed; check the run before trying again.'
+                    if entry.pop('reading_reset', False):
+                        continue  # A failed reset read sends nothing; it is read again later.
+                    if entry.pop('open_attempted', False):
+                        recovery.interrupted()
+                        self._stop_usage_replacement(entry)
+                    else:
+                        recovery.not_sent()
+                        entry.pop('reset_source', None)
                     self._persist_usage()
                     continue
                 if (type(reply) is dict and reply.get('open', {}).get('terminal_state') == 'usage_exhausted'
@@ -1549,26 +1702,51 @@ class RunDriver:
                     # A restart in this interval must never authorize a resend.
                     continue
                 entry['future'] = None
+                entry.pop('open_attempted', None)
                 if entry.pop('reading_reset', False):
                     if recovery.state not in {'cancelled', 'failed'}:
                         recovery.refused(reset_at_ms=reply)
+                        entry['reset_source'] = 'account'
                         self._persist_usage()
                     continue
                 recovery.resent(reply, now_ms=self._wall_clock())
                 entry['reply'] = reply
+                entry['reset_source'] = 'account'  # A refused resend's reset is the account route's own.
                 if (recovery.state != 'cancelled' and reply.get('ready') and
                         reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
                     recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
+                    provider = reply.get('route', {}).get('provider')
+                    if type(provider) is str:
+                        entry['cutoff'] = {'provider': provider, 'at': self._wall_clock()}
                 self._persist_usage()
-            elif (recovery.state in {'waiting_for_usage', 'usage_exhausted'} and recovery.reset_at_ms is None
-                  and self._wall_clock() >= entry.get('read_reset_at', 0)):
-                entry['reading_reset'] = True
-                entry['read_reset_at'] = self._wall_clock() + 60_000
-                entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._usage_reset, entry)
-            elif recovery.begin_resend(now_ms=self._wall_clock(), actor='cocolo',
-                    cleanup_confirmed=entry.get('active') not in self._runs if hasattr(self, '_runs') else True):
+                continue
+            if recovery.state not in {'waiting_for_usage', 'usage_exhausted'}:
+                continue
+            now = self._wall_clock()
+            unconfirmed = recovery.reset_at_ms is None or (
+                entry.get('reset_source') == 'caller' and now >= recovery.reset_at_ms)
+            if unconfirmed:
+                if now >= entry.get('read_reset_at', 0):
+                    entry['reading_reset'] = True
+                    entry['read_reset_at'] = now + 60_000
+                    entry['future'] = reader.submit(self._usage_enrolled, self._usage_reset, entry)
+            elif (now >= entry.get('attempted_at', -USAGE_RETRY_MIN_MS) + USAGE_RETRY_MIN_MS
+                  and recovery.begin_resend(now_ms=now, actor='cocolo',
+                      cleanup_confirmed=entry.get('active') not in self._runs if hasattr(self, '_runs') else True)):
+                entry['attempted_at'] = now
+                entry['open_attempted'] = False
                 self._persist_usage()  # Commit the resend reservation before any I/O.
                 entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
+
+    def _stop_usage_replacement(self, entry):
+        """S38-6: a replacement run whose resend failed after its open is asked to stop (it frees its capacity)."""
+        if not entry.get('active'):
+            return
+        from .client_runtime import run_control_client
+        handle, attempt = entry['active']
+        self._executor.submit(self._usage_enrolled, run_control_client, self._state.root, self._root, 'project.cancel',
+                              entry['originals']['orchestration_handle'], handle, attempt,
+                              host_client=entry['recovery'].owner)
 
     def _send_usage(self, entry):
         """Helper thread: route, open and dispatch fresh originals, never partial output."""
@@ -1581,14 +1759,13 @@ class RunDriver:
         from .contracts import validate_assignment
         original, recovery = entry['originals'], entry['recovery']
         host = recovery.owner
-        policy = routing.load_effective_policy(self._root, RUNTIME_ROOT / '.codex/orchestration/config/routing-policy.json',
-                                               RUNTIME_ROOT / '.codex/orchestration/config/discovery-policy.json')
-        trusted = client_runtime.routing_evidence_client(self._state.root, self._root, recovery.task, host_client=host)
-        if trusted is None and recovery.task.get('routing_evidence_refs'):
+        policy, trusted = self._usage_routing(recovery)
+        if trusted is None:
             return {'ready': False, 'reason_code': 'history_not_authorized'}
 
         def snapshot():
-            return client_runtime.provider_state_snapshot_client(self._state.root, self._root, host_client=host)
+            current = client_runtime.provider_state_snapshot_client(self._state.root, self._root, host_client=host)
+            return self._held_snapshot(entry, current, self._wall_clock())
 
         def resolve(current):
             # A failed account read never wakes a waiting request into model work.
@@ -1596,11 +1773,17 @@ class RunDriver:
                 raise HistoryError('history_service_unavailable')
             return routing.route_task(recovery.task, policy, project_id=current.project_id,
                 provider_snapshot=current, primary_provider=host_provider(host),
-                trusted_routing_evidence_refs=frozenset(trusted or ()))
+                trusted_routing_evidence_refs=trusted)
+
+        class NotHostDriven(Exception):
+            pass
 
         def open_route(route):
             if recovery.state == 'cancelled':
                 raise HistoryError('history_not_authorized')
+            if route.get('dispatch') != 'bridge':
+                # S38-10: this host runs only bridged children; nothing is opened for any other route.
+                raise NotHostDriven()
             assignment = {**original['assignment'], 'assignment_id':
                           original['assignment']['assignment_id'][:96] + '-usage-' + content_digest(
                               {'request': recovery.request_id, 'reset': recovery.resets})[:16]}
@@ -1612,6 +1795,7 @@ class RunDriver:
             route['learning_candidate_digests'] = []
             route['ready'] = True
             validate_assignment(assignment, task=recovery.task, route=route, parent_grant=original['parent_grant'])
+            entry['open_attempted'] = True  # S38-6: from here a failure may follow an open; it is never resent.
             opened = client_runtime.open_codex_client(self._state.root, self._root, original['orchestration_handle'],
                 recovery.task, route, assignment, original['parent_grant'], host_client=host)
             if opened['state'] == 'denied':
@@ -1633,8 +1817,11 @@ class RunDriver:
             return {**opened, 'route': route, 'assignment': assignment,
                     'terminal_state': dispatched['bridge_report'].get('terminal_state')}
 
-        return routing.resend_usage_task(recovery.task, policy, project_id=self._scope.project_id,
-            primary_provider=host_provider(host), snapshot=snapshot, resolve_route=resolve, open_route=open_route)
+        try:
+            return routing.resend_usage_task(recovery.task, policy, project_id=self._scope.project_id,
+                primary_provider=host_provider(host), snapshot=snapshot, resolve_route=resolve, open_route=open_route)
+        except NotHostDriven:
+            return {'ready': False, 'reason_code': 'dispatch_not_authorized'}
 
     def step(self):
         if self._closed:
@@ -3049,8 +3236,7 @@ class RunDriver:
         Without `settle` (O10 D13: its result writer faulted) it settles nothing and
         only frees its journal lock, so the next host settles its runs.
         """
-        if self._usage_executor is not None:
-            self._usage_executor.shutdown(wait=True)
+        self._stop_usage_executors(wait=True)
         self._sweeper.shutdown(wait=True)
         self._executor.shutdown(wait=True)
         if self._removal_pool is not None:
@@ -3160,8 +3346,7 @@ class RunDriver:
         if self._closed:
             return
         self._closed = True
-        if self._usage_executor is not None:
-            self._usage_executor.shutdown(wait=False, cancel_futures=True)
+        self._stop_usage_executors(wait=False)
         install_enrollment(None, owner=self._owner_name)
         for connection, *_ in self._intake + self._register_waiting:
             connection.close()

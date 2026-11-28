@@ -332,3 +332,57 @@ Runs (decision 686): test_health_ledger_fix, the five goal modules, s36a/d/e/f, 
 - Runs: test_health_ledger_fix, the five goal modules, s36a/d/e/f, goal_ledger, core_api_goal, lifetime_cap_guard,
   root metadata (15 units): all green; test_s36b_goal_log_bounds 15.1 s in that run. Requirements twice identical;
   ruff clean.
+
+## Decision 691: S38 Opus review fixes (reviews/040-s38-build/RESULT-opus-review.md, NOT-READY 1 HIGH / 7 MED / 6 LOW)
+
+Fresh Claude Opus fixer, int/p6-runahead from be691a83. Requirement first (S38-6..12 in tests/requirements/s38.json and
+docs/requirements/s38/requirements.md), then a failing test in tests.test_s38_usage_recovery shown red on be691a83's code,
+then the fix. No existing assertion changed. Authority: owner decision 344 (Q5).
+
+| Finding | Requirement | Fix | Test (red on be691a83 -> green) |
+|---|---|---|---|
+| H1 a resend stays `resending` forever (send fails, or host restarts) | S38-6 | `UsageRecovery.not_sent()`: a failure before any account open was attempted (`entry['open_attempted']`) waits again with an unknown reset; it counts as one of the two chances, so a lasting failure ends with "could not be resent after two tries". `UsageRecovery.interrupted()`: a failure after the open was attempted stops plainly, never resent, and `_stop_usage_replacement` asks the replacement run to stop (`project.cancel`). `_load_usage`: a `resending` entry from the last service stops plainly (never resent). `entry['active']` is journalled as soon as the open returns (L6) and shown as `replacement_run_handle`. Finished entries free their slot (`_room_for_usage` unchanged). | ResendNeverStuckTests (3): stayed `resending` -> waits/stops; open count 1; restart ends `failed` with no send |
+| M1 past / caller reset burns both chances | S38-7 | A caller-given reset (`reset_source: caller`) is shown but, when due, only starts an account reset read; `_usage_reset` treats a past reset as unknown; two resends of one request are at least `USAGE_RETRY_MIN_MS` (10 min) apart (`attempted_at`, journalled). | TrustedResetTests (3): send called at once / second send after 60 s / past reset 9999995 returned |
+| M2 wake-up looks only at the original provider; a cutoff wakes on the provider that just ran out | S38-8 | `_usage_reset` dry-routes `routing.route_task` over the current snapshot (every provider the routing row allows, per provider): now when routable, else `usage_reset_at` of the usage-skipped candidates. After a cutoff (`entry['cutoff']`, provider from the cut-off route, also a resent run's), `_held_snapshot` reads that provider as exhausted until its measured reset after the cutoff passed, or `USAGE_RETRY_MIN_MS` with none measured; the resend's own snapshot uses the same hold (stricter only; the account still admits). | WakeEveryProviderTests (2): woke at once on the cut-off provider / followed only the first provider |
+| M3 one worker thread blocks every recovery for a whole resent run | S38-9 | Resends run on a pool of `USAGE_SEND_WORKERS = MAX_RUNS` (one per recovery at most); reset reads on their own one-thread reader. | ResendPoolTests: no `_start_usage_executors` (single worker) |
+| M4 the CLI's second wait path skips the host-driven check | S38-10 | `cli._waits_for_usage(route, reason)` used by both wait paths (`_host_driven` + the three usage reasons); `_send_usage` ends with `dispatch_not_authorized` (plain "could not be resent" line) before any open when the fresh route is not bridged. | HostDrivenOnlyTests (2): no helper / open called for a native route |
+| M5 status/cancel of a cut-off run miss the recovery while control still answers | S38-11 | `client_runtime.run_control_client` asks the project host's usage recovery first (`_usage_recovery`: `run.describe`, then `run.usage_cancel` for a cancel); none -> the normal control path, unchanged. | CutoffControlTests: returned the control view, recovery not cancelled |
+| M6 reset shown as epoch milliseconds | S38-12 | `client_runtime.usage_message`: the CLI-side line "it resets at HH:MM today (local time), in about N hours/minutes" (or "the reset time has passed and CoCoLo is checking usage again"); `reset_at_ms` and the host's stored, locale-free line are unchanged. | ReadableResetTests: "Unix epoch" in the line |
+| M7 test_bridge#5 (C4) | - | NOT TOUCHED (owner question 670). Still red, only its two `usage_exhausted` subtests. | - |
+| L4 `rate_limit_exceeded` counted as a usage cutoff | S38-2 | adapters/codex.py `usage_cutoff_event`: only `usage_limit_reached`. | ShortRateLimitTests: True -> False |
+| L5 stale `.usage-*.tmp` never swept | S38-6 | `_sweep_usage_temporaries` on load (own regular files matching `.usage-<32 hex>.tmp`). | in the restart test |
+| L6 `active` not journalled, replacement shown late | S38-6 | as in H1. | in the H1 tests |
+| L1, L2, L3 | - | Deferred: owner choices below. | - |
+
+Red evidence: on be691a83's code (this commit's tests, code stashed) 14 of the 14 new tests failed (10 failures, 4
+errors: 2 for the missing helper/executor API, 2 for the new constant; with the constant injected those 2 fail on behaviour:
+`'failed' != 'resending'`, `(1, 'waiting_for_usage') != (2, 'failed')`). All 35 green after.
+
+Runs (native, named modules, COCOLO_SKIP_REAL_PODMAN=1, TMPDIR=/tmp/claude-501/s38fix): 25 codex modules (test_s38_usage_recovery,
+test_s38_usage_recovery_live, test_bridge, test_project_driver, test_lifetime_cap_guard, test_lost_run_settlement,
+test_dispatch_client_runtime, test_learning_cli_host, test_host_commands, test_route_exhausted_live/open,
+test_usage_recheck_live, test_providers, test_codex_worker, test_contracts, test_refusal_steps, test_supervision,
+test_service_transport, test_project_host_open, test_cli_status_client_boundary, test_app_cli_client_boundary,
+test_rsf_s7_project, test_project_service, test_project_execution_processes, test_hook_client_boundary) +
+root:test_generate_test_metadata: 95 s wall, metadata_errors [], budget_failures []; only codex:tests.test_bridge#5 fails
+(its 2 `usage_exhausted` subtests = C4). No new code or record type (the journal is host-private; its new optional fields
+are each validated on load), so no vocabulary module set changed. scripts/test-requirements.json regenerated twice,
+byte-identical; `ruff check .` clean.
+
+## Decision 691 — owner
+
+Product choices not settled by decision 344; nothing was built for them:
+- L3: running the identical command again after a recovery failed or was cancelled returns the old entry (deterministic
+  handle) until its slot is reused; then a new entry starts with fresh counters. Should the two-reset give-up carry over
+  per (orchestration, inputs), and should the reply say "this is a past recovery; run X to start again"?
+- L2: while the project's service is stopped, `learning-run-status` / `learning-cancel-run` do not start it, so a waiting
+  request sits until another command starts the service. Start the service from status/cancel when a usage journal
+  exists, or only print "CoCoLo's service is stopped; the waiting request resumes when it starts"?
+- L1: a corrupt or foreign `usage-recovery.json` stops the project's service from starting (fails closed). Move it aside
+  and start with no recoveries (pending waits lost, reported by the health monitor), or keep refusing to start?
+- M2 / M1 timing: with no measured reset after a cutoff, the provider that ran out is held for `USAGE_RETRY_MIN_MS`
+  (10 min), which is also the least gap between two resends. Is 10 minutes right, or should a cutoff with no measured
+  reset wait longer (e.g. the provider's usage window)? A failed resend that sent nothing counts as one of the two
+  chances (so it always ends); confirm.
+- M2 follow-on (not built, account change): a Codex cutoff records no usage fact in the account (a Claude rejection
+  does); recording one would let routing see the cutoff directly instead of the host's hold.
