@@ -1,0 +1,156 @@
+# P6 load-only test failures: root causes (owner rule: recurring issue -> stop, analyse, fix)
+
+Worktree ~/Code/temp/cocolo-p6flakes, branch fix/p6-load-flakes, from int/p6-runahead 8f97b7c3. A detached
+copy of 8f97b7c3 (~/Code/temp/cocolo-p6flakes-before) gave the "before" runs. PY=~/Code/temp/cocolo-tfvenv/bin/python,
+COCOLO_SKIP_REAL_PODMAN=1 for every run (test_hold_lifecycle uses a fake podman, so no real-podman run was needed).
+
+Load: `python3 docs/p6-integration/flake_load.py --cpu 24 --io 6 --seconds <=290` (busy-loop processes plus
+fsync/rename/unlink churn in a private temp folder; hard cap 300 s; it removes its folder). Each proof batch stayed
+under 5 minutes, and no more than two test processes ran at a time. The reproduction harnesses below lived in the
+session scratchpad. Each one is described here in enough detail to rebuild it: a subclass of the real test that
+forces the interleaving that load makes likely.
+
+Summary: three of the four had a test defect with a confirmed mechanism (F1, F2, F3), each reproduced on the
+before-copy with the exact error from the logs and green 10/10 after the fix. F4 is NOT reproduced yet, and its
+cause is still open (see below). No product code changed. No assertion changed meaning. The only edits are
+waits, isolation and one READY handshake (listed in "Test edits").
+
+## F1 codex:tests.test_core_api_round6 RotationLock.test_a_refusal_row_in_flight_is_not_lost_to_another_services_rotation
+
+- Reported: FileNotFoundError on records/audit.jsonl in a parallel run; passes alone.
+- Root cause (TEST, isolation): the other service (ROTATE_CHILD, audit_max_bytes=1) waits on the records lock
+  while the test's row is written. As soon as the test's `_audit_write` releases that lock, the other service
+  rotates. That is its legitimate first rotation: audit.jsonl -> audit.jsonl.1, then a new audit.jsonl holds
+  "one". The test then read `audit.jsonl.1` and `audit.jsonl` as two separate steps, without the lock. If the
+  rotation lands between the two reads, the test sees one of two things. Either the row is in neither file (the
+  .1 read came before the rename, the audit.jsonl read after it), or FileNotFoundError: read_jsonl does
+  `exists()` then `read_text()`, and the rename lands between them. Load makes the test's process lose the CPU
+  between the two reads. A second weakness made this worse: the 2 s probe window started when the other service
+  was Popen'ed, so under load the other service's start-up (importing core_api) could use up the window.
+- Reproduction: subclass the test so the parent sleeps 50 ms after reading audit.jsonl.1 (what being descheduled
+  does). Before: 5/5 red ("'marker' not found in {'other'}"). Under synthetic load the unmodified module was green
+  20/20: the window is narrow, and the full-run load is what hit it.
+- Fix: (a) both retained files are read as one step under `_records_lock(records, audit=True)`, the lock every
+  rotating service takes. (b) The other service prints READY after start-up, and the test waits up to 60 s for it
+  before the 2 s window opens. This is waiting on a condition, not a longer sleep.
+- Still detects the defect it exists for: with the rotation's records lock removed from core_api.py (temporary
+  mutation, reverted), the fixed test fails with "the acknowledged row is in neither retained file".
+- 10x evidence under load: module tests.test_core_api_round6 (25 tests) 10/10 green, and the descheduled-read
+  reproduction 10/10 green (139 s together). Also green in 3 mixed runs beside test_write_merge,
+  test_lost_run_settlement, test_run_provenance and test_s37_r8b (--jobs 10, 65-86 s each).
+
+## F2 root:test_install and root:test_install_c (shutil.Error copying target/.git/objects/XX)
+
+- Reported (module run 06:21 today, /private/tmp/ptzpledqfe/16, 17, 19.log, from the cocolo-s36f worktree): in
+  `installed_base`, `shutil.copytree(base, snapshot)` fails with ENOENT on `<base>/target/.git/objects/<xx>`. Four
+  first builds failed, in 3 processes, within about 30 s.
+- Evidence about the cause: the missing entries are git's loose-object fan-out folders. In copytree's (APFS hash)
+  order, only folders below 0x50 were missing (13 14 15 1b 1c 22 25 2b 2c 2e 40 41 46 47 48 49 4f). Folders above
+  that range, in the same part of the order (83 77 84 8c 7f 8e), were copied. So something was deleting fan-out
+  folders in ascending order while the copy ran. That is the loop of `git prune-packed` and gc (folders 00..ff,
+  each removed once emptied). The only git process the fixture leaves running is the detached
+  `git maintenance run --auto --quiet --detach` that every `git commit` starts. make_target and build_installed
+  both commit with the test's GIT_ENV, which does not turn maintenance off. The installer's own git runs with
+  `-c gc.auto=0 -c maintenance.auto=false`. That detached process outlives the commit and can overlap the copy.
+- Not established: why auto-maintenance decided a gc was due in that window. With default settings, a fresh
+  target (379 loose objects, 2 in objects/17) does not cross gc.auto in either git (Homebrew 2.53, Apple 2.54),
+  and the failure did not reproduce under load: install module set 3x at --jobs 16 under 30-CPU load (126 s and
+  88 s runs), plus test_install and test_install_c 4x at --jobs 6. It was the environment of that window (the
+  primary's S36f checks). The fix does not depend on the trigger: it removes the race.
+- Reproduction of the mechanism: build CodexRuleRemovalTests' fixture (setUp only) with `gc.auto=1` written into
+  the target's repository config right after `git init`, which makes auto-maintenance decide a gc is due. Before:
+  5/5 builds fail with the logged error (`shutil.Error ... target/.git/objects/68 ... No such file or directory`).
+  With gc.auto=1 forced through the environment instead: 3/5 fail.
+- Fix (TEST, isolation): tests/test_install.py GIT_ENV adds `GIT_CONFIG_COUNT=2`, `gc.auto=0` and
+  `maintenance.auto=false`, the same two settings as the installer's own git. Command scope beats repository,
+  global and system config, so no git command of the fixture starts maintenance, and no process can change the
+  folder while it is copied. test_install_c and test_install_claude_upgrade use the same `git` helper.
+- 10x evidence: the forced-gc reproduction after the fix: 10/10 builds green (before: 5/5 red). Module runs under
+  load: see "Proof runs" below.
+
+## F3 codex:tests.test_hold_lifecycle ContainerRunHoldTests.test_C3_a_container_that_does_not_stop_keeps_its_slot_until_a_retried_stop_proves_it_gone
+
+- Reported (full run 1, /private/tmp/ptw68jw8pz/96.log): `[failed] = status['container_holds']['stop_failed']`
+  raised ValueError: not enough values to unpack (expected 1, got 0). It passes alone. It does not use real
+  podman: ContainerRunHoldTests runs over TimeoutPodman, a fake.
+- Root cause (TEST, timing): the test waited until one status call showed `counts.stop_failed == 1`, then made a
+  SECOND status call and read the listed entry from it. The live service retries the stop on a back-off
+  (STOP_RETRY_SECONDS 1 s, doubling), and before each attempt the journal entry goes stop_failed -> stopping
+  (launch_journal.stopping). A second status call that lands inside a retry attempt sees `{'stopping': 1}` and an
+  empty stop_failed list. Under load both the status call and the attempt take longer, so this happens more often.
+- Reproduction: subclass the test so that each fake `podman stop` takes 0.5 s, and the first status read after one
+  that showed stop_failed returns only once the retried attempt has started. This is the interleaving that load
+  makes likely. Before: 2/2 red with the logged ValueError. The trace shows that status read `{'stopping': 1}`
+  with 0 entries listed.
+- Fix (TEST): one status snapshot is both waited on and checked. The wait condition keeps the learning-status
+  reply it matched on, and the reason/attention assertions read that same reply. Every assertion is unchanged.
+- 10x evidence: the forced-interleaving reproduction 10/10 green under load (123 s). Module runs: see "Proof runs".
+- Product observation for the primary (not changed here, needs a requirement decision): while a retry attempt
+  runs, status shows the container as "1 stopping", and the owner alert "could not be stopped" is missing until
+  the attempt fails again. With real podman an attempt can last the stop grace plus the kill timeout. If the
+  alert must persist across retries (LEGACY-HOLD-LIFECYCLE says "reports cancel_requested and an attention
+  message"), container_holds would have to keep listing an entry that is `stopping` after an earlier stop_failed.
+
+## F4 codex:tests.test_s37_r8b_close_after_update test_R8b_13_pending_then_verified_admission (Claude class)
+
+- Reported (full run 2, /private/tmp/pt100mcy1w/228.log; the 53rd test of a 111-test unit): admit_from_store ->
+  read_result -> _read_result_file -> _recover_result_link raised history_unsafe_path at
+  `self._result_file_info(left, links=(2,))`. So at admission both `.result-<id>.partial` and `.result-<id>.json`
+  existed, and the partial was not the json's two-link twin. That partial was most likely a separate file with
+  one link.
+- Analysis: normally (traced) only the `.result-*.json` finals exist at that point. In this test the only writer of
+  a `.result-*.partial` is `_write_result_file` (publish_result). It runs once, in prepare(), completes link +
+  unlink before it returns, and the fixture is single-threaded: OrchestrationService starts no thread. The real
+  writer threads of the earlier R8b-8a tests are checked stopped before those tests end. No fixed shared path was
+  found: the directories come from TemporaryDirectory, and the fixed socket paths in test_run_provenance are never
+  connected (the exchange is mocked).
+- Not reproduced: 0 failures in 20 runs of the two Work classes, 6 runner runs of the whole module (--jobs 4,
+  30-CPU load), 3 mixed runs beside heavy modules, and 5 whole-module runs (111 tests) with a diagnostic spy.
+  The spy is docs/p6-integration/diag_r8b_all.py: on a refusal it prints the folder the descriptor really names
+  (F_GETPATH) and every result or context entry with links, inode and mode.
+- Open hypothesis to test next: the directory descriptor names a different folder by then (a closed-and-reused
+  descriptor number). Run the module through the spy beside the next full run to capture it. No fix was made
+  without a cause.
+
+## Runner check (scripts/parallel_tests.py)
+
+- Every unit gets its own TMPDIR (`<base>/<counter>`), HYPOTHESIS_STORAGE_DIRECTORY and COCOLO_E2E_REGISTRY, and its
+  own session. No cross-worker file name comes from the runner.
+- Tests that leave TMPDIR on purpose: tests/support.py SHORT_TMP=/private/tmp (short socket paths), and
+  `outside_temporary_folders()` (DARWIN_USER_CACHE_DIR, used by test_install*, test_attest, test_setup_sh). All of
+  them use mkdtemp or TemporaryDirectory names. No fixed shared name was found that a test writes or binds.
+- No shared runner cause for F1-F3: each is a race inside one test process (F1, F3), or inside one test folder
+  with a process the fixture itself started (F2).
+- Seen once during the proof runs: 2 runner invocations ended with `metadata_errors ['runner interrupted:
+  SystemExit']` (the runner got SIGTERM about 26 s in). No test result was recorded and nothing failed. It did
+  not recur in 12 later runs, including 2 runs beside the install fixture, which was running at the time. The
+  sender was not identified, so those two runs are excluded from the counts.
+
+## Test edits (waits and isolation; no assertion's meaning changed)
+
+1. packages/codex-agents/tests/test_core_api_round6.py RotationLock: old `kept = read_jsonl(.1) + read_jsonl(audit)`
+   -> new: the same two reads inside `with self.mod._records_lock(self.records, audit=True):`. Also new:
+   ROTATE_CHILD prints READY after start-up, and the hook asserts `"READY" == line(60.0)` ("the other service did
+   not start") before the unchanged 2 s window. The assertion "the acknowledged row is in neither retained file"
+   is unchanged.
+2. packages/codex-agents/tests/test_hold_lifecycle.py C3: old `wait_for(container_holds()...stop_failed == 1)` then
+   `status = self.cli('learning-status')` -> new: the wait condition stores the learning-status reply it matched
+   on, and `status` is that reply. The checks are unchanged: one stop_failed entry, reason cancel_requested,
+   attention line, slot held, released after the retried stop.
+3. tests/test_install.py GIT_ENV: adds GIT_CONFIG_COUNT/KEY/VALUE for gc.auto=0 and maintenance.auto=false.
+
+## Proof runs (after the fix)
+
+All under the synthetic load above. Every runner run reported `metadata_errors: []` and `requirement_failures: []`.
+
+| Fix | 10 consecutive runs under load | Result |
+|---|---|---|
+| F1 | `$PY -B -m unittest tests.test_core_api_round6` (25 tests) + the descheduled-read reproduction, 10 rounds | 10/10 + 10/10 green (139 s) |
+| F2 | `parallel_tests.py --jobs 8 --module root:test_install --module root:test_install_c --module root:test_install_claude_upgrade` (31 tests, 5 units) | 10/10 `failed_units: []` (41-47 s each). Exit code 1 in all 10 only from load budget overruns: test_install 72-81 s and test_install_c 73-80 s against their budget (alone 17.7 s per run, 4 extra runs without load, exit 0) |
+| F2 | forced-gc fixture reproduction (repository gc.auto=1), 10 builds | 10/10 green (before: 5/5 red) |
+| F3 | `parallel_tests.py --jobs 2 --module codex:tests.test_hold_lifecycle` | 10/10 green, exit 0 (23-36 s each) |
+| F3 | forced-interleaving reproduction | 10/10 green (123 s) (before: 2/2 red) |
+| F4 | `diag_r8b_all` whole module (111 tests) | 5/5 green: not reproduced, no fix |
+
+`~/Code/temp/cocolo-lintvenv/bin/ruff check .`: all checks passed. No test module, requirement ID or registry row was
+added, so no registry change was needed.

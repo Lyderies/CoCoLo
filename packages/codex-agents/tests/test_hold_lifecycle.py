@@ -223,8 +223,15 @@ class ContainerRunHoldTests(HoldLifecycleTests):
         self.podman.stop_does_nothing = self.podman.rm_fails = True
         self.cli('learning-cancel-run', '--orchestration-handle', orchestration, '--run-handle', run_handle)
         process.communicate(timeout=60)
-        self.wait_for(lambda: self.container_holds()['counts']['stop_failed'] == 1, seconds=30)
-        status = self.cli('learning-status')
+        # One status snapshot is both waited on and checked: the service's retried stop writes `stopping` before
+        # each attempt, so a second, later status call can land inside an attempt (under load it did) and list none.
+        snapshot = {}
+
+        def stop_failed():
+            snapshot['status'] = self.cli('learning-status')
+            return snapshot['status']['container_holds']['counts']['stop_failed'] == 1
+        self.wait_for(stop_failed, seconds=30)
+        status = snapshot['status']
         [failed] = status['container_holds']['stop_failed']
         self.assertEqual('cancel_requested', failed['reason'])
         self.assertTrue(any(failed['container'] in line and 'could not be stopped' in line
