@@ -39,3 +39,23 @@ Merge base 0cfa25cd. No assertion was changed to make the merge pass.
 
 ## Results
 See RESULT.md in this folder.
+
+## S20 merge (feat/s20-image-logins f97d829b, built on int 442c1e1d)
+Merged with `git merge --no-ff`; git reported no textual conflicts. Checked by hand:
+- `egress_proxy.py`: S20 does not touch it; the 0.8.75 `python3 -I -c` launch and "loader only when `__file__` exists" are intact.
+  `run_network.py` keeps `self.proxy_source` and the `-I -c <source>` command, and S20's `cr.reviewed_start_arguments` /
+  `private_seccomp` / read-back is added around it.
+- `scripts/parallel_tests.py`: 0.8.75 allowlist entries kept; S20's `COCOLO_SKIP_REAL_PODMAN` added (one line).
+- `RUNTIME_FILES`: union (child-image-recipe.json, child-seccomp.json, login_store.py from S20; patch_out.py moved into its sorted place).
+- `lifetime_caps.json`: S20 does not change it. Test layers/stages/timings: S20 entries appended after the batch ones (528/528/3283).
+- Split test modules: none of S20's edited tests (container_runtime, run_network, container_launch_journal, container_recovery,
+  hold_lifecycle, container_stop) was split by 0.8.75; no moving needed.
+- `scripts/test-requirements.json`: regenerated twice, byte-identical; it added one S20-4a check (`test_agent_socket_prefixes_are_case_insensitive`,
+  S20's last commit had not regenerated it).
+- ONE semantic fix (not an assertion change): the 0.8.75 test `test_the_proxy_program_runs_exactly_as_the_container_launch_line_runs_it`
+  (test_run_network.py) found the program after the hard-coded image `"python:3.12-slim"`; S20 makes the network case use a pinned
+  digest image (`self.fake_recipe["output_image"]`), so the lookup is now `create.index(self.fake_recipe["output_image"])`. Every
+  assertion is unchanged and the test still runs the real recorded create/exec lines with `--help` and `--set-policy`.
+- Checks: ruff clean; root test_generate_test_metadata, test_test_framework_guards, test_s20_test_safety; codex test_s20_security/image/logins,
+  container_runtime, run_network, container_launch_journal, container_recovery, container_stop, hold_lifecycle, s17c_stored_records,
+  verified_bytecode, container_machine(+wiring), health_containers: all pass, `metadata_errors: []`.

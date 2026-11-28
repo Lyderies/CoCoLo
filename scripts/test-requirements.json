@@ -5797,6 +5797,7 @@
  },
  "S20-4a": {
   "checks": [
+   "codex:tests.test_s20_security.SecurityTests.test_agent_socket_prefixes_are_case_insensitive",
    "codex:tests.test_s20_security.SecurityTests.test_allow_roots_and_real_macos_linux_secret_locations",
    "codex:tests.test_s20_security.SecurityTests.test_custom_provider_homes_and_agent_socket_parent_are_excluded",
    "codex:tests.test_s20_security.SecurityTests.test_missing_allow_root_and_foreign_login_state_refuse"
