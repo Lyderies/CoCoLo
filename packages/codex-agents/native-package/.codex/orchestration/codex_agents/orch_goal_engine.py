@@ -10,6 +10,8 @@ from .orch_goal import GoalRefused, WINDOW_SECONDS
 from .routing import escalate_goal_route
 
 ACTIVE = ('running', 'opening')
+ANALYSIS_RETRY_SECONDS = 60
+ANALYSIS_RETRIES_MAX = 3
 
 
 class GoalEngine:
@@ -76,7 +78,7 @@ class GoalEngine:
                 if proposal.get('merge') and not self._cross_review(data, step['id'], proposal.get('commit')):
                     raise GoalRefused('no_cross_review')
                 extras = {k: copy.deepcopy(proposal[k]) for k in
-                          ('native', 'commit', 'merge', 'requirements', 'test_first_plan', 'branch') if k in proposal}
+                          ('native', 'commit', 'merge', 'requirements', 'test_first_plan', 'branch', 'heavy') if k in proposal}
                 row = self._unit(data, step['id'], kind, proposal.get('text', ''), **extras)
                 uid = row['id']
             return {'state': 'applied', 'id': uid}
@@ -185,6 +187,12 @@ class GoalEngine:
 
     def _recurring(self, data):
         now = self.clock()
+        for step in data['steps']:
+            due = step.get('analysis_retry_at')
+            if step['state'] != 'DONE' and due is not None and now >= due:
+                self._unit(data, step['id'], 'recurring_bug', 'Retry recurring analysis: ' + step['failure_class'])
+                step.pop('analysis_retry_at')
+                step['analysis_retries'] = step.get('analysis_retries', 0) + 1
         for code, failure in list(data['failures'].items()):
             count = sum(b['count'] for b in failure['seen'] if now - b['ts'] <= WINDOW_SECONDS)
             signature = [failure['last'], count]
@@ -208,18 +216,56 @@ class GoalEngine:
             unit = next((u for u in data['units'] if u.get('id') == result['unit_id']), None)
             if not unit or unit.get('state') not in ACTIVE:
                 continue
+            expected_commit = unit.get('commit')
             unit.update(state='done' if result['ok'] else 'failed', result=copy.deepcopy(result),
                         commit=result.get('commit'), author_provider=result.get('provider') or unit['route']['provider'],
                         failure_class=result.get('failure_class'))
+            self._judgement = True
             if result.get('failure_class'):
-                # Collected after this transaction by iterate; no nested store lock.
-                self._failures.append((result['failure_class'], unit['step']))
+                self.store._record_failure(data, result['failure_class'], unit['step'])
+            if unit['task_kind'] == 'recurring_bug' and not result['ok']:
+                step = self.store._step(data, unit['step'])
+                retries = step.get('analysis_retries', 0)
+                if retries < ANALYSIS_RETRIES_MAX:
+                    step['analysis_retry_at'] = self.clock() + ANALYSIS_RETRY_SECONDS * 2 ** retries
+                if not result.get('failure_class'):
+                    self.store._record_failure(data, step['failure_class'], unit['step'])
             if unit['task_kind'] in ('code', 'fix') and result['ok'] and result.get('commit'):
                 self._unit(data, unit['step'], 'review', 'Review exact commit ' + result['commit'],
                            commit=result['commit'], author_provider=unit['author_provider'])
             elif (unit['task_kind'] == 'review' and result['ok'] and result.get('commit')
-                  and (not unit.get('commit') or unit['commit'] == result['commit'])):
+                  and result.get('verdict') in ('ready', 'findings')
+                  and (not expected_commit or expected_commit == result['commit'])):
                 self._review_evidence(data, unit, result)
+            elif unit['task_kind'] == 'review':
+                self._alert(data, 'Review needs attention: ' + unit['id'] + ' did not return a usable verdict for its commit.', unit['step'])
+
+    def _alert(self, data, text, step=None):
+        self.store._log(data, text, step)
+        data['meta'].setdefault('pending_alerts', []).append(text)
+
+    def _deliver(self):
+        """Deliver committed work only; interruption leaves the outbox replayable.
+
+        G5 supplies the ledger envelope/idempotent consumer for record_id. An
+        acknowledgement lost after acceptance may replay the same record id.
+        """
+        snapshot = self.store._snapshot()
+        for record in snapshot['ledger-outbox']:
+            try:
+                receipt = self.ledger.write(copy.deepcopy(record))
+            except Exception:
+                # Adapter refusal/outage: keep the committed record for G5.
+                break
+            if receipt is False or (isinstance(receipt, dict) and
+                                    (receipt.get('ok') is False or receipt.get('state') == 'refused')):
+                break
+            with self.store.transaction() as data:
+                data['ledger-outbox'] = [r for r in data['ledger-outbox'] if r['record_id'] != record['record_id']]
+        for alert in snapshot['meta'].get('pending_alerts', []):
+            self.alerts.append(alert)
+            with self.store.transaction() as data:
+                data['meta']['pending_alerts'].remove(alert)
 
     def _review_evidence(self, data, unit, result):
         step = self.store._step(data, unit['step'])
@@ -271,17 +317,25 @@ class GoalEngine:
             passed = True
             for cid in step['checks']:
                 check = checks[cid]
-                if check['kind'] == 'check' and not self.checker.run(check.get('command', ''), timeout_s=300):
+                if check['kind'] != 'check':
+                    continue
+                evidence = next(e['id'] for e in reversed(data['evidence'])
+                                if e['id'] in check['evidence'] and e['check'] == cid and e['kind'] == 'test_green')
+                if check.get('rerun', {}).get('evidence') != evidence:
+                    check['rerun'] = {'evidence': evidence, 'ok': bool(self.checker.run(check.get('command', ''), timeout_s=300)),
+                                      'ts': self.clock()}
+                    self._judgement = True
+                if not check['rerun']['ok']:
                     passed = False
                     if not check.get('escalated'):
                         check['escalated'] = True
                         self._unit(data, step['id'], 'fix', 'Fix failed executable check: ' + check['text'],
                                    escalated_check=cid, escalation_reason='after a failed attempt')
                         self.store._log(data, 'check failed; escalated once: ' + cid, step['id'])
-                    self._judgement = True
             if passed:
                 step.update(state='DONE', pct=100)
-                self._completed.append({'record_type': 'goal_evidence', 'goal_id': data['goal']['id'], 'step_id': step['id']})
+                data['ledger-outbox'].append({'record_type': 'goal_evidence', 'goal_id': data['goal']['id'],
+                                              'step_id': step['id'], 'record_id': data['goal']['id'] + ':' + step['id'] + ':done'})
 
     def _route(self, unit, usage):
         kind = 'code' if unit['task_kind'] == 'fix' else unit['task_kind']
@@ -306,6 +360,8 @@ class GoalEngine:
 
     def _launch(self, data, result):
         usage = self.windows.read()
+        if any(value is not None and value < 80 for value in usage.values()):
+            data['goal']['reserve_alerted'] = False
         ordered = sorted(data['steps'], key=lambda s: (not s['recurring'], s['order']))
         def active():
             return [u for u in data['units'] if u.get('state') in ACTIVE]
@@ -316,8 +372,9 @@ class GoalEngine:
         for step in ordered:
             if step['state'] in ('DONE', 'BLOCKED'):
                 continue
-            waiting_analysis = step['recurring'] and not any(u['step'] == step['id'] and
-                                  (u.get('state') in ACTIVE or u.get('state') == 'done') for u in data['units'])
+            waiting_analysis = step['recurring'] and not any(
+                u.get('step') == step['id'] and u.get('task_kind') == 'recurring_bug'
+                and u.get('state') in (*ACTIVE, 'done', 'failed') for u in data['units'])
             for unit in data['units'][:]:
                 if unit.get('step') != step['id'] or unit.get('state') != 'queued':
                     continue
@@ -328,7 +385,7 @@ class GoalEngine:
                 route = self._route(unit, usage)
                 if route is None:
                     if not data['goal'].get('reserve_alerted'):
-                        self.alerts.append('Children waiting: provider reserve reached.')
+                        self._alert(data, 'Children waiting: provider reserve reached.')
                         data['goal']['reserve_alerted'] = True
                     continue
                 provider = route['provider']
@@ -346,6 +403,7 @@ class GoalEngine:
                     break
                 unit.update(state='opening' if unit['id'] in self.launcher.opening() else 'running',
                             orchestration_id=opened.get('orchestration_id'))
+                data['goal']['reserve_alerted'] = False
                 step['state'] = 'RUNNING'
                 if step['id'] not in result['picked']:
                     result['picked'].append(step['id'])
@@ -357,7 +415,6 @@ class GoalEngine:
 
     def iterate(self, trigger='event'):
         result = {'n': 0, 'picked': [], 'launched': [], 'slots_used': 0, 'messaged': False}
-        self._completed, self._failures = [], []
         snapshot = self.store.load()
         if not snapshot['goal'] or snapshot['goal']['state'] == 'draft':
             return result
@@ -375,10 +432,7 @@ class GoalEngine:
                 goal['iteration'] += 1
                 result['n'] = goal['iteration']
                 self.store._log(data, 'iteration %d' % result['n'])
-        for code, step in self._failures:
-            self.report_failure(code, step)
-        for record in self._completed:
-            self.ledger.write(record)
+        self._deliver()
         self._finish_stop()
         # G3 sends judgement digests on its event path; G2 returns readiness.
         result['messaged'] = self._judgement and data['goal']['state'] == 'running'

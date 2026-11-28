@@ -3615,10 +3615,10 @@
    "ends": "A complete transaction is bounded to 8 MiB; a larger mutation pauses the previous state without losing evidence."
   },
   "orch_goal.py::_bounds": {
-   "checks": 1,
+   "checks": 2,
    "kind": "count",
-   "test": "test_open_question_cap_refuses_without_dropping_existing_questions",
-   "ends": "Ten open questions; answered questions live in capped decisions. All over-cap writes roll back and pause the prior goal with a readable reason."
+   "test": "test_outbox_past_500_summarises_then_drains_without_evidence_growth",
+   "ends": "Ten open questions retire to capped decisions. The ledger outbox drains after acceptance; above 500 rows the oldest coalesce into counted summaries. Existing question-cap coverage remains in test_open_question_cap_refuses_without_dropping_existing_questions."
   },
   "orch_goal.py::_roll_log": {
    "checks": 1,
@@ -3655,12 +3655,6 @@
    "kind": "count",
    "test": "test_decision_cap_keeps_the_question_and_all_prior_answers",
    "ends": "200 decisions per goal; overflow pauses with the question still open, retaining all answers."
-  },
-  "orch_goal.py::record_failure": {
-   "checks": 1,
-   "kind": "time",
-   "test": "test_moving_clock_failure_history_has_a_window_and_a_bin_cap",
-   "ends": "50 classes, at most 100 fixed time bins per class; bins expire 14 days after their latest event, extending older counts by at most one bin. Step references cap at 40; record bytes at 8 MiB."
   },
   "orch_goal.py::import_markdown": {
    "checks": 1,
@@ -3711,6 +3705,18 @@
    "kind": "count",
    "ends": "Unreadable usage caps a provider at two active children; finished children free slots on the next event. Claude is serial and all children/native agents share the goal ceiling of six.",
    "test": "test_GL7_nine_runnable_units_six_start_then_one_more"
+  },
+  "orch_goal.py::_record_failure": {
+   "checks": 1,
+   "kind": "time",
+   "test": "test_moving_clock_failure_history_has_a_window_and_a_bin_cap",
+   "ends": "50 classes, at most 100 fixed time bins per class; bins expire 14 days after their latest event, extending older counts by at most one bin. Step references cap at 40; record bytes at 8 MiB."
+  },
+  "orch_goal_engine.py::_collect": {
+   "checks": 1,
+   "kind": "count",
+   "test": "test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence",
+   "ends": "Each recurring analysis retries at 60/120/240 seconds, at most three retries; failed or completed attempts release other steps. A resolved recurring step retires the retry timer."
   }
  }
 }

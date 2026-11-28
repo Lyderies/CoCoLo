@@ -1,0 +1,35 @@
+{
+ "base": "83a143c4",
+ "uncommitted": true,
+ "modules": {
+  "codex:tests.test_core_api_goal": 1.2299508330179378,
+  "codex:tests.test_lifetime_cap_guard": 1.2347107080277056,
+  "codex:tests.test_orch_16_goal": 31.386460334062576,
+  "codex:tests.test_routing": 2.717709750053473,
+  "codex:tests.test_routing_judgment": 4.998021750012413,
+  "codex:tests.test_routing_risk": 3.0003742499975488,
+  "codex:tests.test_s32_runner_records": 1.8807664579944685,
+  "codex:tests.test_s36a_pending": 2.098767957999371,
+  "codex:tests.test_s36b_goal_records": 27.976556582958438,
+  "codex:tests.test_s36d_goal_engine": 1.995715415920131,
+  "root:test_generate_test_metadata": 7.658587708021514
+ },
+ "module_count": 11,
+ "tests": 282,
+ "outcomes": {
+  "passed": 270,
+  "expected_failure": 12
+ },
+ "elapsed_seconds": 27.619,
+ "metadata_errors": [],
+ "budget_failures": [],
+ "over_budget": [],
+ "catalogue": {
+  "twice_byte_identical": true,
+  "sha256": "16d39563f976421bfd34710d7f2ce44b16df778d8273753bc3a1e7bce4b5171e"
+ },
+ "assertions": "All 68 existing methods in the three edited test modules retain their assertion AST fingerprints; only GL11 fixture gains a new evidence submission. LOW4 unchanged, decision pending.",
+ "stored_record_shape_changed": true,
+ "socket_gate": "Unchanged primary gate in STATUS.md; no sockets opened.",
+ "all_processes_finished": true
+}

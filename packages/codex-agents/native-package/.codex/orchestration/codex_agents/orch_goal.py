@@ -42,7 +42,8 @@ FAILURE_BIN_SECONDS = WINDOW_SECONDS / (FAILURE_BINS_MAX - 1)
 CAP_REFUSALS = frozenset(('too_many_steps', 'too_many_checks', 'too_many_blocks', 'evidence_cap',
                           'decision_cap', 'too_many_open_questions', 'unit_cap', 'ceiling_over_6', 'record_bytes_cap'))
 PUBLIC = ('goal', 'steps', 'units', 'evidence', 'failures', 'questions', 'decisions')
-JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended')
+JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended', 'ledger-outbox')
+LEDGER_OUTBOX_MAX = 500
 
 
 class GoalRefused(Exception):
@@ -53,7 +54,7 @@ class GoalRefused(Exception):
 
 def _empty():
     return {'goal': None, 'steps': [], 'units': [], 'evidence': [], 'failures': {},
-            'questions': [], 'decisions': [], 'log': [], 'ended': [],
+            'questions': [], 'decisions': [], 'log': [], 'ended': [], 'ledger-outbox': [],
             'meta': {'schema_version': SCHEMA_VERSION, 'ids': {}, 'ended_at': {}}}
 
 
@@ -110,6 +111,7 @@ class GoalStore:
             for key in JSONL:
                 data[key] = _read(self.root / (key + '.jsonl'), [])
         _version(data['meta'])
+        data.setdefault('ledger-outbox', [])
         return data
 
     def load(self):
@@ -225,6 +227,13 @@ class GoalStore:
         # Answered questions are kept in decisions, which retain their question.
         data['questions'] = [q for q in data['questions'] if q.get('state', 'open') == 'open']
         data['failures'] = dict(sorted(data['failures'].items(), key=lambda kv: kv[1]['last'])[-FAILURES_MAX:])
+        outbox = data['ledger-outbox']
+        if len(outbox) > LEDGER_OUTBOX_MAX:
+            n = len(outbox) - LEDGER_OUTBOX_MAX + 1
+            old = outbox[:n]
+            data['ledger-outbox'] = [{'record_type': 'goal_evidence', 'summary': True,
+                                      'record_id': old[-1]['record_id'],
+                                      'count': sum(r.get('count', 1) for r in old)}] + outbox[n:]
         self._roll_log(data)
         self._compact_units(data)
         self._retain(data)
@@ -494,25 +503,29 @@ class GoalStore:
 
     def record_failure(self, code, step=None):
         with self.transaction() as data:
-            now = self.clock()
-            code = str(code)[:80]
-            rec = data['failures'].setdefault(code, {'first': now, 'last': now, 'count': 0, 'steps': [], 'seen': []})
-            bins = {}
-            # At most 100 fixed time bins intersect a 14-day window. A bin's
-            # timestamp is its latest event: recent repeats must not disappear
-            # when the earliest event crosses the window (decision 576). Counts
-            # may retain older events by at most one bounded bin (~3h24m).
-            # Also coalesces legacy per-timestamp histories on their next write.
-            for entry in rec['seen'] + [{'ts': now, 'count': 1}]:
-                if now - entry['ts'] <= WINDOW_SECONDS:
-                    key = int(entry['ts'] // FAILURE_BIN_SECONDS)
-                    bucket = bins.setdefault(key, {'ts': entry['ts'], 'count': 0})
-                    bucket['ts'] = max(bucket['ts'], entry['ts'])
-                    bucket['count'] += entry['count']
-            rec['seen'] = [bins[key] for key in sorted(bins)][-FAILURE_BINS_MAX:]
-            rec.update(first=rec['seen'][0]['ts'], last=now, count=sum(e['count'] for e in rec['seen']))
-            if step and step not in rec['steps']:
-                rec['steps'] = (rec['steps'] + [str(step)[:80]])[-STEPS_MAX:]
+            self._record_failure(data, code, step)
+
+    def _record_failure(self, data, code, step=None):
+        """Record within an existing result transaction, without a second commit."""
+        now = self.clock()
+        code = str(code)[:80]
+        rec = data['failures'].setdefault(code, {'first': now, 'last': now, 'count': 0, 'steps': [], 'seen': []})
+        bins = {}
+        # At most 100 fixed time bins intersect a 14-day window. A bin's
+        # timestamp is its latest event: recent repeats must not disappear
+        # when the earliest event crosses the window (decision 576). Counts
+        # may retain older events by at most one bounded bin (~3h24m).
+        # Also coalesces legacy per-timestamp histories on their next write.
+        for entry in rec['seen'] + [{'ts': now, 'count': 1}]:
+            if now - entry['ts'] <= WINDOW_SECONDS:
+                key = int(entry['ts'] // FAILURE_BIN_SECONDS)
+                bucket = bins.setdefault(key, {'ts': entry['ts'], 'count': 0})
+                bucket['ts'] = max(bucket['ts'], entry['ts'])
+                bucket['count'] += entry['count']
+        rec['seen'] = [bins[key] for key in sorted(bins)][-FAILURE_BINS_MAX:]
+        rec.update(first=rec['seen'][0]['ts'], last=now, count=sum(e['count'] for e in rec['seen']))
+        if step and step not in rec['steps']:
+            rec['steps'] = (rec['steps'] + [str(step)[:80]])[-STEPS_MAX:]
 
     def finish(self, state='done'):
         if state not in ('done', 'stopped'):

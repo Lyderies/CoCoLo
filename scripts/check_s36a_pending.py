@@ -75,11 +75,17 @@ class RedResult(unittest.TestResult):
         row = self.pending[test.id()]
         # setUp/tearDown/cleanup failures cannot qualify as a red behavior proof.
         in_body = any(name == test._testMethodName for _, name, _ in frames)
-        leaf, function, line = frames[-1]
+        # Assertion helpers in unittest are shared by many unrelated failures.
+        # Pin the nearest worktree source frame, not unittest's generic leaf.
+        leaf, function, line = next((frame for frame in reversed(frames) if frame[0].is_relative_to(self.root)), frames[-1])
+        failure_site = f'{leaf.relative_to(self.root)}:{line}' if leaf.is_relative_to(self.root) else leaf.name
+        expected = row.get('red_observation', {})
+        site_matches = expected.get('failure_site') == failure_site
         row = {'test': test.id(), 'raw_outcome': outcome, 'exception': kind.__name__,
-                          'reason': row['red_reason'], 'verified': in_body and reason_matches(row, error),
+                          'message': str(error),
+                          'reason': row['red_reason'], 'verified': in_body and site_matches and reason_matches(row, error),
                           'api_code': getattr(error, 'code', None), 'missing_module': getattr(error, 'name', None) or getattr(error.__context__, 'name', None),
-                          'failure_site': f'{leaf.relative_to(self.root)}:{line}' if leaf.is_relative_to(self.root) else leaf.name,
+                          'failure_site': failure_site,
                           'failure_function': function}
         # A table can fail in multiple subtests; any wrong reason rejects its parent.
         previous = next((item for item in self.rows if item['test'] == test.id()), None)
@@ -129,6 +135,8 @@ def check_pending(root, registry):
                 {row['test'] for row in result.rows} == set(pending) and
                 all(row['verified'] for row in result.rows))
     return {'base': 'a6d5a41a', 'tests': result.testsRun, 'all_genuinely_red': verified,
+            'fixture_decisions_pending': [{'test': row['test'], 'reason': row['fixture_decision_pending']}
+                                          for row in pending.values() if row.get('fixture_decision_pending')],
             'seconds': round(time.monotonic() - start, 3),
             'module_seconds': {key: round(value, 3) for key, value in result.module_seconds.items()},
             'results': result.rows}

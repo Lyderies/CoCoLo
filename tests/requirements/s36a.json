@@ -176,7 +176,12 @@
    "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
    "red_reason": "unsupported_goal_record_type",
    "assertion_calls": 2,
-   "assertions_sha256": "fc081ad5ca72f3d7b6124a365f3f9dc02b8c108995ef3a2413f6bae7ddc200de"
+   "assertions_sha256": "fc081ad5ca72f3d7b6124a365f3f9dc02b8c108995ef3a2413f6bae7ddc200de",
+   "red_observation": {
+    "exception": "ContractError",
+    "message": "unsupported learning record type",
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_contracts.py:2536"
+   }
   },
   {
    "test": "tests.test_goal_ledger.GoalLedgerContracts.test_GL20_the_three_goal_record_types_exist_and_validate",
@@ -190,7 +195,12 @@
    "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
    "red_reason": "unsupported_goal_record_type",
    "assertion_calls": 2,
-   "assertions_sha256": "ac71755f3f825bcab78e01a8ccff79996225d86ba36bdd9308a79a6d9185a9f4"
+   "assertions_sha256": "ac71755f3f825bcab78e01a8ccff79996225d86ba36bdd9308a79a6d9185a9f4",
+   "red_observation": {
+    "exception": "AssertionError",
+    "message": "'goal' not found in {'admission_decision', 'probe_admission', 'candidate', 'qa_evidence', 'dispatch_intent', 'grader_calibration', 'event', 'promotion', 'host_result_admission', 'evaluation_assignment', 'provider_headroom', 'execution_provenance', 'claim_denial_settlement', 'event_summary', 'feedback', 'retention_summary', 'dispatch_result', 'route_availability', 'canary_report', 'run_slot_confirmation', 'host_open_provenance', 'provider_identity', 'evidence_review', 'learning_export', 'provider_billing', 'evaluation_trial', 'host_run_profile', 'provider_usage', 'evaluation_case', 'owner_grant', 'observation_unavailable', 'billing_attestation', 'comparison', 'outcome', 'verification_binding'}",
+    "failure_site": "packages/codex-agents/tests/test_goal_ledger.py:60"
+   }
   },
   {
    "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_a_repeated_record_is_stored_once",
@@ -204,7 +214,12 @@
    "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
    "red_reason": "unsupported_goal_record_type",
    "assertion_calls": 2,
-   "assertions_sha256": "05527b2ec8d758794bcf5210168e211a00343a7756797a5eac2ea85d10c7e432"
+   "assertions_sha256": "05527b2ec8d758794bcf5210168e211a00343a7756797a5eac2ea85d10c7e432",
+   "red_observation": {
+    "exception": "LedgerError",
+    "message": "record admission rejected",
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170"
+   }
   },
   {
    "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_milestones_take_the_90_day_learning_window",
@@ -218,7 +233,12 @@
    "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
    "red_reason": "unsupported_goal_record_type",
    "assertion_calls": 1,
-   "assertions_sha256": "ab82d20162cd54551509a9fdd2b455ee2218472e185bf487157e9c2f19d61dec"
+   "assertions_sha256": "ab82d20162cd54551509a9fdd2b455ee2218472e185bf487157e9c2f19d61dec",
+   "red_observation": {
+    "exception": "LedgerError",
+    "message": "record admission rejected",
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170"
+   }
   },
   {
    "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_goal_records_ingest_into_records_with_links_and_schema_stays_15",
@@ -232,7 +252,12 @@
    "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
    "red_reason": "unsupported_goal_record_type",
    "assertion_calls": 5,
-   "assertions_sha256": "c55fbe0326d07169fefc4bca6ef8f23f79484ca15ca6082b119fcbbe754d6c05"
+   "assertions_sha256": "c55fbe0326d07169fefc4bca6ef8f23f79484ca15ca6082b119fcbbe754d6c05",
+   "red_observation": {
+    "exception": "LedgerError",
+    "message": "record admission rejected",
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170"
+   }
   },
   {
    "test": "tests.test_goal_ledger.GoalLedgerStore.test_GL20_only_the_lifecycle_producer_may_write_goal_records",
@@ -246,7 +271,12 @@
    "source_path": "packages/codex-agents/tests/test_goal_ledger.py",
    "red_reason": "unsupported_goal_record_type",
    "assertion_calls": 1,
-   "assertions_sha256": "0e804d9851dfc0ea2c8ae1e63bd81ee7276dcb8b4f087a9583c7865cd5b9a039"
+   "assertions_sha256": "0e804d9851dfc0ea2c8ae1e63bd81ee7276dcb8b4f087a9583c7865cd5b9a039",
+   "red_observation": {
+    "exception": "LedgerError",
+    "message": "record admission rejected",
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py:5170"
+   }
   },
   {
    "test": "tests.test_orch_16_goal.GL13Handoff.test_GL13_at_205k_the_hand_off_waits_for_the_iteration_end",
@@ -266,7 +296,8 @@
    "assertions_sha256": "720aef1af6a8df5c0d27836c94f01f75b6ce94f0985ec54c3600af70ca9a32cd",
    "red_observation": {
     "exception": "AttributeError",
-    "message": "'Runner' object has no attribute 'attach_goal'"
+    "message": "'Runner' object has no attribute 'attach_goal'",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:504"
    }
   },
   {
@@ -287,7 +318,8 @@
    "assertions_sha256": "d41b6a46cbf56744c4d3612afac5f5f4314087231621e7946efb7cc26c7c26f6",
    "red_observation": {
     "exception": "AttributeError",
-    "message": "'Runner' object has no attribute 'attach_goal'"
+    "message": "'Runner' object has no attribute 'attach_goal'",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:504"
    }
   },
   {
@@ -308,7 +340,8 @@
    "assertions_sha256": "51af4ffff46ecfa2bbfd3f8a9f1cc7a6fcb48d8f6507dbcda55f80d85b14164a",
    "red_observation": {
     "exception": "AttributeError",
-    "message": "'GoalEngine' object has no attribute 'tick'"
+    "message": "'GoalEngine' object has no attribute 'tick'",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:561"
    }
   },
   {
@@ -329,7 +362,8 @@
    "assertions_sha256": "4aa5cb27da418080250bc2596f6926b277ee935e768700b33119c2f44ed18fd4",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "'paused' != 'running'\n- paused\n+ running\n"
+    "message": "'paused' != 'running'\n- paused\n+ running\n",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:590"
    }
   },
   {
@@ -350,7 +384,8 @@
    "assertions_sha256": "5759e8de0875ced959c5c78d99a8266c2a69d9f2eb6928acb2e562bbf0b9119b",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "'owner_question' != 'refused'\n- owner_question\n+ refused\n : check"
+    "message": "'owner_question' != 'refused'\n- owner_question\n+ refused\n : check",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:579"
    }
   },
   {
@@ -371,7 +406,8 @@
    "assertions_sha256": "4b25e46a05653cb0c06d31874eba1f18d998341023bd9fe1e83addbe1bc89824",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "False is not true"
+    "message": "'' is not true",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:672"
    }
   },
   {
@@ -392,8 +428,10 @@
    "assertions_sha256": "572b5cae8e8b0844668a266ce39e867b1ec316b79e6240903b199ead88102f7a",
    "red_observation": {
     "exception": "GoalRefused",
-    "message": "evidence cap"
-   }
+    "message": "evidence cap",
+    "failure_site": "packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal.py:463"
+   },
+   "fixture_decision_pending": "LOW4: evidence_cap is a known fixture defect, not proof of missing outbox capacity; proposed fixture in docs/requirements/s36d/assertions.md, no correction authorized."
   },
   {
    "test": "tests.test_orch_16_goal.GL21StaleCollector.test_GL21_an_older_collector_blocks_live_checks_and_asks_once",
@@ -413,7 +451,8 @@
    "assertions_sha256": "7fa4e5176dc818280399f7319968c08152469b271bcbf5248cc46d80204bf15d",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "'BLOCKED' != 'RUNNING'\n- BLOCKED\n+ RUNNING\n"
+    "message": "'BLOCKED' != 'RUNNING'\n- BLOCKED\n+ RUNNING\n",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:704"
    }
   },
   {
@@ -435,7 +474,8 @@
    "assertions_sha256": "cb022296f1ae0f84e46afeb970f49a84a832265dc758075ae6ec851c93f20a04",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "1 != 2"
+    "message": "1 != 2",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:726"
    }
   },
   {
@@ -456,7 +496,8 @@
    "assertions_sha256": "f8ceec82b553257ba58361f45632a1d0d5171162d3ac596dad07918c564816fc",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "'silent_refusal' != None"
+    "message": "'silent_refusal' != None",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:752"
    }
   },
   {
@@ -477,7 +518,8 @@
    "assertions_sha256": "998a2e06e9e51366211853b4e48c4dbebcfffb28f46abd1b6ae96e44a1481e53",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "Lists differ: ['U-1'] != ['U-1', 'U-1']\n\nSecond list contains 1 additional elements.\nFirst extra element 1:\n'U-1'\n\n- ['U-1']\n+ ['U-1', 'U-1']"
+    "message": "Lists differ: ['U-1'] != ['U-1', 'U-1']\n\nSecond list contains 1 additional elements.\nFirst extra element 1:\n'U-1'\n\n- ['U-1']\n+ ['U-1', 'U-1']",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:768"
    }
   },
   {
@@ -498,7 +540,8 @@
    "assertions_sha256": "abe7efffb45c296ac7d7183851c61b17ce3635393cb0631f0e55c74304c31479",
    "red_observation": {
     "exception": "AssertionError",
-    "message": "2 != 1"
+    "message": "2 != 1",
+    "failure_site": "packages/codex-agents/tests/test_orch_16_goal.py:781"
    }
   }
  ],
