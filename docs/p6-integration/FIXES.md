@@ -386,3 +386,16 @@ Product choices not settled by decision 344; nothing was built for them:
   chances (so it always ends); confirm.
 - M2 follow-on (not built, account change): a Codex cutoff records no usage fact in the account (a Claude rejection
   does); recording one would let routing see the cutoff directly instead of the host's hold.
+
+## Decision 696: S38 round 2 (Codex confirm NOT-READY, reviews/040-s38-build/RESULT-confirm.md)
+
+| Finding | Fix | Test (red on 02c50676 -> green) |
+|---|---|---|
+| MED the cutoff hold took each snapshot's latest reset, so after the awaited reset an ample snapshot naming the next window held the provider again | `_held_snapshot` fixes the hold's deadline once in `cutoff['until']` (journalled, validated on load): the first reset measured after the cutoff, or the minimum wait when it passes with none measured; once it passes the hold is over and no later snapshot extends it. | CutoffHoldDeadlineTests: held again with the next window -> released |
+| MED a failed recovery cancel fell back to the original run's control view | `_usage_recovery`: once the recovery is found, `run.usage_cancel` is tried up to 3 times (idempotent) and must answer `cancelled`; otherwise the reply is `ready: false`, `control_unavailable`, "cancellation not confirmed: the waiting request may still be resent; run the cancel again". Never falls back to the original. | UnconfirmedCancelTests: ready True from the original -> unconfirmed, control cancel not called |
+
+No existing assertion changed. Runs: 16 codex modules (S38 unit/live, test_bridge, test_project_driver, lifetime caps, lost-run settlement,
+dispatch/CLI-host/host-commands/status/app/hook client modules, service transport, host open, project service, rsf_s7_project) +
+root:test_generate_test_metadata, 90 s, metadata_errors []; only test_bridge#5 (its two usage_exhausted subtests, C4). Catalogue
+regenerated twice, byte-identical; ruff clean. Owner note: the host cannot learn of a cancel that never reached it, so a resend may
+still go if every retry fails; the reply says so plainly.

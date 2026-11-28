@@ -1710,10 +1710,22 @@ def _usage_recovery(state_root, project_root, run_handle, host_client, *, operat
         if 'reset_at_ms' not in reply or (orchestration_handle is not None
                                           and reply['orchestration_handle'] != orchestration_handle):
             return None
-        if operation == 'project.cancel':
-            reply = _run_driver(contexts, control, 'run.usage_cancel', run_handle, 1, '0' * 64, {}, timeout=5)
     except Exception:
         return None
+    if operation == 'project.cancel':
+        # Decision 696: once the recovery is found, its cancel is confirmed by the host or reported unconfirmed;
+        # it never falls back to the original run's view. A lost exchange is tried again (idempotent) first.
+        for _ in range(3):
+            try:
+                cancelled = _run_driver(contexts, control, 'run.usage_cancel', run_handle, 1, '0' * 64, {}, timeout=5)
+            except Exception:
+                continue
+            if cancelled.get('state') == 'cancelled':
+                reply = cancelled
+                break
+        else:
+            return {'ready': False, 'reason_code': 'control_unavailable',
+                    'error': 'cancellation not confirmed: the waiting request may still be resent; run the cancel again'}
     return usage_message({'ready': True, **{k: v for k, v in reply.items() if k != 'protocol'}})
 
 
