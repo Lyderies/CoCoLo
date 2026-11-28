@@ -1,0 +1,33 @@
+{
+ "authority": "docs/requirements/s33c/STATUS.md",
+ "requirements": [
+  {
+   "id": "TERM-8",
+   "statement": "Health reports plain reasons; pending preparation removal stays in the terminal warnings list while the service retries with bounded backoff (d309)."
+  },
+  {
+   "id": "TERM-9",
+   "statement": "The terminal reports core-owned capacity counts and limits, plain bottleneck reasons, and unknown for unavailable capacity."
+  },
+  {
+   "id": "TERM-9.R2.STARTUP",
+   "statement": "Core main with real project argv reads actual capacity and gives plain failure reasons."
+  },
+  {
+   "id": "TERM-9.R2.CACHE",
+   "statement": "Core shares one bounded eight-second cache across sessions including failures, reuses enrollment for its binding, and leaves no proof per poll."
+  },
+  {
+   "id": "TERM-9.R3.FLIGHT",
+   "statement": "Capacity expiry refresh is single-flight; concurrent callers wait within their deadline or receive the previous cached value, including failed refreshes."
+  },
+  {
+   "id": "TERM-9.R3.PROOFS",
+   "statement": "Each capacity call owns its proof cleanup list even with retained enrollment; finishing one call never withdraws another call's unsent proof."
+  },
+  {
+   "id": "TERM-6.R2.SNAPSHOT",
+   "statement": "Core report projections carry saved-snapshot scope and last report time without asserting current runner liveness."
+  }
+ ]
+}

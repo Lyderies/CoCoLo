@@ -288,6 +288,7 @@ class Runner:
             state = orch_records._read_json(path) or {}
             state['run_counts'] = orchestration.get('runs', 'unknown') if isinstance(orchestration, dict) else 'unknown'
             state['usage'] = usage if isinstance(usage, dict) else 'unknown'
+            state['report_saved_at'] = self.clock()
             orch_records.atomic_write(path, state, durable=True)
 
     def project_reports(self):

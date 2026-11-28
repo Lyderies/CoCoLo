@@ -1,0 +1,8 @@
+Head: f5320fcec016fd040c60edb58fa736ca2587690e; changes uncommitted.
+Requirement catalogue regenerated using scripts/generate_test_metadata.py --catalogue.
+Second generation to /private/tmp/s33c-r3-requirements.json byte-identical (cmp exit 0).
+TERM-9.R3.FLIGHT and TERM-9.R3.PROOFS have reciprocal requirement/test catalogue links.
+All 11 existing S33c test/helper methods match HEAD by ast.dump; 3 regression tests added.
+R3-CHECKS.log: metadata_errors=[]; requirement_failures=[]; failed_units=[]; budget_failures=[].
+R3-INPROCESS.log: 41 original assertions pass with socket.socket forbidden.
+R3-RUFF.log: repository lint passes. git diff --check passes.

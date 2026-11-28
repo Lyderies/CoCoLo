@@ -1,0 +1,2 @@
+Two sequential --catalogue generations compared byte-identical (cmp exit 0).
+Final SHA256: 2a7bc31f7ac9334f96681339c715a8db4b9b4fd8a768e8d4db9b2aaf3cdd7af3
