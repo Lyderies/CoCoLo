@@ -581,5 +581,6 @@
  "codex:tests.test_goal_ledger": "integration",
  "codex:tests.test_s36a_pending": "unit",
  "codex:tests.test_s36b_goal_records": "integration",
- "codex:tests.test_s33c_core_reads": "integration"
+ "codex:tests.test_s33c_core_reads": "integration",
+ "root:test_s33e_wizard": "unit"
 }
