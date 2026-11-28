@@ -8550,7 +8550,9 @@
  },
  "S38-1": {
   "checks": [
+   "codex:tests.test_s38_usage_recovery.HostThreadEnrollmentTests.test_a_host_resend_thread_neither_replaces_nor_uses_another_callers_client_enrollment",
    "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner",
+   "codex:tests.test_s38_usage_recovery.UsageBoundTests.test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones",
    "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver",
    "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_wait_register_describe_cancel_and_foreign_caller",
    "codex:tests.test_s38_usage_recovery.UsageQueueTests.test_host_sweep_resumes_due_requests_once_and_cancellation_stops_waiting",
@@ -8568,6 +8570,7 @@
    "codex:tests.test_s38_usage_recovery.AdapterUsageCutoffTests.test_usage_errors_require_structured_error_code",
    "codex:tests.test_s38_usage_recovery.CutoffQueueTests.test_released_cutoff_is_queued_without_partial_work",
    "codex:tests.test_s38_usage_recovery.UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff",
+   "codex:tests.test_s38_usage_recovery.UsageBoundTests.test_S38_usage_cutoffs_past_the_bound_take_a_finished_recoverys_place_and_never_exceed_it",
    "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_usage_terminal_fences_and_discards_even_a_partial_result",
    "codex:tests.test_s38_usage_recovery.UsageRecoveryTests.test_mid_run_discards_partial_and_resends_fresh_once_after_cleanup"
   ],
@@ -8588,6 +8591,7 @@
    "codex:tests.test_s38_usage_recovery.CancelBeforeLaunchTests.test_cancelled_recovery_cannot_prepare_its_newly_opened_run",
    "codex:tests.test_s38_usage_recovery.ServiceResendEnrollmentTests.test_service_resend_binds_dispatch_to_the_original_enrolled_owner",
    "codex:tests.test_s38_usage_recovery.UsageAuthorityTests.test_a_child_cannot_self_report_an_authoritative_usage_cutoff",
+   "codex:tests.test_s38_usage_recovery.UsageBoundTests.test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones",
    "codex:tests.test_s38_usage_recovery.UsagePersistenceTests.test_wait_cancel_and_reset_budget_survive_a_new_driver",
    "codex:tests.test_s38_usage_recovery.UsageProductBoundaryTests.test_wait_register_describe_cancel_and_foreign_caller",
    "codex:tests.test_s38_usage_recovery.UsageQueueTests.test_host_sweep_resumes_due_requests_once_and_cancellation_stops_waiting",

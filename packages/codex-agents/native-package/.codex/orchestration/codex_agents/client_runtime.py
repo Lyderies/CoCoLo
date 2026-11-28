@@ -14,6 +14,7 @@ import signal
 import secrets
 import stat
 import threading
+from threading import local as _thread_local
 import time
 
 from .collector_client import (COLLECTOR_RUNTIME_DIGEST, CollectorClient, collector_code_diagnosis,
@@ -52,6 +53,31 @@ from . import user_settings
 
 ACCOUNT_START_SECONDS = 10.0
 _CAPACITY_PROOF_CLEANUP = ContextVar('capacity_proof_cleanup', default=None)
+# S38 (P6 integration fix): a service host's helper thread that calls these client functions (the
+# project host's usage resend) enrolls under its own owner, answered only on that thread. It never
+# replaces another caller's process-wide "client" enrollment, nor uses it (service_transport.install_enrollment:
+# a service host that calls another service installs its own under a different owner).
+_THREAD_ENROLLMENT = _thread_local()
+
+
+class thread_enrollment:
+    """Within this block, enroll_clients on this thread installs under `owner`, used only on this thread."""
+
+    def __init__(self, owner):
+        if type(owner) is not str or not owner or owner == 'client':
+            raise ValueError('a thread enrollment needs its own owner')
+        self._owner = owner
+
+    def __enter__(self):
+        if getattr(_THREAD_ENROLLMENT, 'owner', None) is not None:
+            raise RuntimeError('thread enrollment already set')
+        _THREAD_ENROLLMENT.owner = self._owner
+        return self
+
+    def __exit__(self, *_):
+        _THREAD_ENROLLMENT.owner = None
+        install_enrollment(None, owner=self._owner)
+        return False
 ACCOUNT_GENERATION = 1  # account_host.GENERATION; that module is a persistence owner.
 BRIDGE_PROVIDERS = CatalogueSet("providers")  # Read-only children the project host runs.
 # Why the project host could not start a run: its run driver's codes (project_driver.REASON_CODES),
@@ -216,6 +242,9 @@ def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, ho
             host_client = detect_host_client(os.environ)
         except HostClientUnknown:
             host_client = None
+    thread_owner = getattr(_THREAD_ENROLLMENT, 'owner', None)
+    if thread_owner is not None:
+        owner = thread_owner
     preambles, contexts = {}, {}
     if host_client is not None:
         try:
@@ -235,6 +264,9 @@ def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, ho
             preambles[Path(account)] = ('account', host_client or OWNER_CLIENT, account_key, ACCOUNT_GENERATION, root)
 
     def preamble(socket_path, message):
+        # Only the thread that enrolled under a thread owner uses it; such a thread uses no other.
+        if getattr(_THREAD_ENROLLMENT, 'owner', None) != thread_owner:
+            return None
         entry = preambles.get(Path(socket_path))
         if entry is None:
             return None

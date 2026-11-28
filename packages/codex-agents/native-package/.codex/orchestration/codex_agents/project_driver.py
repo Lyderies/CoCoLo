@@ -77,7 +77,7 @@ import os
 from pathlib import Path
 import stat
 import secrets
-from threading import Lock, local
+from threading import Lock, get_ident, local
 import time
 import types
 
@@ -500,6 +500,8 @@ class RunDriver:
     _stuck_monitor = frozenset()
 
     _usage = types.MappingProxyType({})
+    # S38: the helper thread of usage resends; None until __init__ starts it (fixtures built without __init__).
+    _usage_executor = None
 
     def __init__(self, state, project_root, bundle_root, scope, runtime, *, clock=time.monotonic, history_endpoint=None):
         self._state, self._root, self._bundle = state, Path(project_root), Path(bundle_root)
@@ -703,7 +705,7 @@ class RunDriver:
                 if entry.get('active'):
                     from .client_runtime import run_control_client
                     handle, attempt = entry['active']
-                    self._executor.submit(run_control_client, self._state.root, self._root, 'project.cancel',
+                    self._executor.submit(self._usage_enrolled, run_control_client, self._state.root, self._root, 'project.cancel',
                         entry['originals']['orchestration_handle'], handle, attempt, host_client=enrolled.host_client)
             self._reply(connection, self._usage_view(request['run_handle']))
             return
@@ -1447,7 +1449,7 @@ class RunDriver:
             if known['recovery'].owner != host_client or known['originals'] != value:
                 raise HistoryError('history_not_authorized')
             return
-        if len(self._usage) >= MAX_RUNS:
+        if not self._room_for_usage():
             raise HistoryError('history_service_unavailable')
         recovery = UsageRecovery(request['run_handle'], value['task'], owner=host_client)
         try:
@@ -1456,6 +1458,24 @@ class RunDriver:
             raise HistoryError('history_invalid_input') from None
         self._usage[request['run_handle']] = {'recovery': recovery, 'originals': deepcopy(value), 'future': None}
         self._persist_usage()
+
+    def _room_for_usage(self):
+        """Whether one more recovery fits in MAX_RUNS (lifetime_caps.json: S38 recoveries end).
+
+        A finished recovery (resent and no longer running on this host, failed or cancelled, with no send in
+        flight) is forgotten first, first listed first, to make room; it only kept its last plain line for
+        status. Only live recoveries (waiting, cut off, resending, or a resent run still here, whose one-resend
+        budget must hold) fill the bound, and each of them ends by its resend, failure or the owner's cancel.
+        """
+        if len(self._usage) < MAX_RUNS:
+            return True
+        runs = getattr(self, '_runs', {})
+        for handle, entry in list(self._usage.items()):
+            if (entry['recovery'].state in {'running', 'failed', 'cancelled'} and entry.get('future') is None
+                    and entry.get('active') not in runs):
+                del self._usage[handle]
+                return True
+        return False
 
     def _usage_view(self, handle):
         entry = self._usage[handle]
@@ -1472,7 +1492,7 @@ class RunDriver:
         # collected by its existing future, preserving the one-resend budget.
         if run.key[0] in self._usage or any(entry.get('active') == run.key for entry in self._usage.values()):
             return
-        if len(self._usage) >= MAX_RUNS:
+        if not self._room_for_usage():
             return
         prospective = run.prospective
         recovery = UsageRecovery(run.key[0], prospective.task, owner=run.host_client)
@@ -1482,6 +1502,16 @@ class RunDriver:
             'assignment': deepcopy(prospective.assignment), 'parent_grant': deepcopy(prospective.parent_grant),
             'route': deepcopy(prospective.route)}}
         self._persist_usage()
+
+    def _usage_enrolled(self, function, *args, **options):
+        """Helper thread: the client calls of a usage resend enroll under this host's own thread-bound owner.
+
+        This host's process may hold another caller's process-wide "client" enrollment (the in-process CLI of
+        the service harness; another helper thread); replacing or using it refused this resend's result read.
+        """
+        from .client_runtime import thread_enrollment
+        with thread_enrollment('%s-usage-%d' % (self._owner_name, get_ident())):
+            return function(*args, **options)
 
     def _usage_reset(self, entry):
         from .client_runtime import provider_state_snapshot_client
@@ -1534,11 +1564,11 @@ class RunDriver:
                   and self._wall_clock() >= entry.get('read_reset_at', 0)):
                 entry['reading_reset'] = True
                 entry['read_reset_at'] = self._wall_clock() + 60_000
-                entry['future'] = self._usage_executor.submit(self._usage_reset, entry)
+                entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._usage_reset, entry)
             elif recovery.begin_resend(now_ms=self._wall_clock(), actor='cocolo',
                     cleanup_confirmed=entry.get('active') not in self._runs if hasattr(self, '_runs') else True):
                 self._persist_usage()  # Commit the resend reservation before any I/O.
-                entry['future'] = self._usage_executor.submit(self._send_usage, entry)
+                entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
 
     def _send_usage(self, entry):
         """Helper thread: route, open and dispatch fresh originals, never partial output."""
@@ -3019,7 +3049,8 @@ class RunDriver:
         Without `settle` (O10 D13: its result writer faulted) it settles nothing and
         only frees its journal lock, so the next host settles its runs.
         """
-        self._usage_executor.shutdown(wait=True)
+        if self._usage_executor is not None:
+            self._usage_executor.shutdown(wait=True)
         self._sweeper.shutdown(wait=True)
         self._executor.shutdown(wait=True)
         if self._removal_pool is not None:
@@ -3129,7 +3160,8 @@ class RunDriver:
         if self._closed:
             return
         self._closed = True
-        self._usage_executor.shutdown(wait=False, cancel_futures=True)
+        if self._usage_executor is not None:
+            self._usage_executor.shutdown(wait=False, cancel_futures=True)
         install_enrollment(None, owner=self._owner_name)
         for connection, *_ in self._intake + self._register_waiting:
             connection.close()
