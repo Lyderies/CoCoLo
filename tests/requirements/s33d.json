@@ -1,0 +1,40 @@
+{
+ "authority": "docs/requirements/s33d/STATUS.md",
+ "requirements": [
+  {
+   "id": "TERM-1",
+   "statement": "`cocolo` (or `cocolo terminal`), full screen, five screens; `--plain` or no TTY gives one line per change.",
+   "checks": []
+  },
+  {
+   "id": "TERM-39",
+   "statement": "Static macOS and Linux terminal binaries built from pinned modules, digest-recorded and checked by the installer.",
+   "checks": []
+  },
+  {
+   "id": "SW-12",
+   "statement": "Release CI builds static binaries; installer refuses unlisted or changed digests; users need no Go and --plain remains stdlib.",
+   "checks": []
+  },
+  {
+   "id": "TERM-39.MED-1",
+   "statement": "Only the reviewed package tree supplies the terminal catalogue, source repository, full commit, exact Go version and platform digests; a release-directory replacement catalogue confers no trust.",
+   "checks": []
+  },
+  {
+   "id": "TERM-39.MED-2",
+   "statement": "Check release directory owner and permissions; open source without following links, copy into a user-owned private 0700 directory, verify and execute that copy; fsync installation directory.",
+   "checks": []
+  },
+  {
+   "id": "SW-12.MED-3",
+   "statement": "Release actions use full commit SHAs, exact Go, cache false, go mod verify and GOFLAGS=-mod=readonly; restrict source to reviewed repository; compare two builds.",
+   "checks": []
+  },
+  {
+   "id": "TERM-1.MED-4",
+   "statement": "Plain and non-TTY entry stream one plain line per API change until stopped, using only the standard library.",
+   "checks": []
+  }
+ ]
+}

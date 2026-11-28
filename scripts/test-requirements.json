@@ -8491,6 +8491,23 @@
   "source": "tests/requirements/s32.json#SW-11",
   "statement": "The runner is installed and digest-covered with the package through the installed provider adapters."
  },
+ "SW-12": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_entry_refuses_unlisted_executable_before_running_it",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_refuses_unknown_and_changed_digest_without_writing",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_runs_without_go_or_binary_or_catalogue",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets"
+  ],
+  "source": "tests/requirements/s33d.json#SW-12",
+  "statement": "Release CI builds static binaries; installer refuses unlisted or changed digests; users need no Go and --plain remains stdlib."
+ },
+ "SW-12.MED-3": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_workflow_has_immutable_actions_and_reproducible_build"
+  ],
+  "source": "tests/requirements/s33d.json#SW-12.MED-3",
+  "statement": "Release actions use full commit SHAs, exact Go, cache false, go mod verify and GOFLAGS=-mod=readonly; restrict source to reviewed repository; compare two builds."
+ },
  "SW-4": {
   "checks": [
    "codex:tests.test_s32_runner_lifetime.RunnerLifetimeTests.test_lost_reply_reuses_exact_pending_request_after_restart",
@@ -8501,6 +8518,23 @@
   ],
   "source": "tests/requirements/s32.json#SW-4",
   "statement": "Automatic replay-safe session and capacity rollover with no owner steps; children continue."
+ },
+ "TERM-1": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_runs_without_go_or_binary_or_catalogue"
+  ],
+  "source": "tests/requirements/s33d.json#TERM-1",
+  "statement": "`cocolo` (or `cocolo terminal`), full screen, five screens; `--plain` or no TTY gives one line per change."
+ },
+ "TERM-1.MED-4": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_isolated_plain_entry_streams_until_interrupted_without_go",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_non_tty_selects_plain_without_release_or_go",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_reads_actual_core_notification_envelope",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_stream_keeps_running_and_emits_each_change_once"
+  ],
+  "source": "tests/requirements/s33d.json#TERM-1.MED-4",
+  "statement": "Plain and non-TTY entry stream one plain line per API change until stopped, using only the standard library."
  },
  "TERM-13": {
   "checks": [],
@@ -8524,6 +8558,35 @@
   ],
   "source": "tests/requirements/s32.json#TERM-38",
   "statement": "Rebuild a bounded resume packet from durable versioned records after a kill."
+ },
+ "TERM-39": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_entry_refuses_unlisted_executable_before_running_it",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_refuses_unknown_and_changed_digest_without_writing",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets"
+  ],
+  "source": "tests/requirements/s33d.json#TERM-39",
+  "statement": "Static macOS and Linux terminal binaries built from pinned modules, digest-recorded and checked by the installer."
+ },
+ "TERM-39.MED-1": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_catalogue_is_fixed_in_reviewed_tree_and_checks_source_identity",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_uses_reviewed_catalogue_after_release_catalogue_is_recomputed",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_directory_recomputed_catalogue_cannot_authorize_swap",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_reviewed_catalogue_rejects_changed_source_fields"
+  ],
+  "source": "tests/requirements/s33d.json#TERM-39.MED-1",
+  "statement": "Only the reviewed package tree supplies the terminal catalogue, source repository, full commit, exact Go version and platform digests; a release-directory replacement catalogue confers no trust."
+ },
+ "TERM-39.MED-2": {
+  "checks": [
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_exec_uses_private_verified_copy_despite_source_rename",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_install_fsyncs_destination_folder_after_replace",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_parent_directory_swap_cannot_redirect_open_descriptor",
+   "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_folder_owner_and_permissions_checked"
+  ],
+  "source": "tests/requirements/s33d.json#TERM-39.MED-2",
+  "statement": "Check release directory owner and permissions; open source without following links, copy into a user-owned private 0700 directory, verify and execute that copy; fsync installation directory."
  },
  "TERM-4": {
   "checks": [

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "source_repository": "UNCONFIGURED",
+  "source_commit": "ecfa2a5fc3a839fc3e1d93bb614c353895ae5fdd",
+  "go_version": "1.27.4",
+  "status": "pending owner repository pin and reviewed release build",
+  "binaries": {
+    "darwin-amd64": {
+      "file": "cocolo-terminal-darwin-amd64",
+      "sha256": null
+    },
+    "darwin-arm64": {
+      "file": "cocolo-terminal-darwin-arm64",
+      "sha256": null
+    },
+    "linux-amd64": {
+      "file": "cocolo-terminal-linux-amd64",
+      "sha256": null
+    },
+    "linux-arm64": {
+      "file": "cocolo-terminal-linux-arm64",
+      "sha256": null
+    }
+  }
+}
