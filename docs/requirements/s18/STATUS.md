@@ -1,8 +1,8 @@
 # S18 BUILD rounds 1–2 handoff
 
 Branch `feat/s18-gate-server`, base `33bf6f073857372ecc86059dfb893b65d7e17407`.
-Round 1 is committed as `a25d5ff1`. Round 2 corrections are intentionally
-**uncommitted**, as requested; no .git writes are authorized.
+Round 1 is committed as `a25d5ff1`; round 2 corrections are committed as `f3af37d7`
+(by the primary). Security confirm READY (decision 533); low follow-ups N1-N5 are listed below.
 VERSION remains 0.8.76; no release digest/catalogue was refreshed.
 Both installed adapters still advertise only `read-only`; write preparation still
 refuses. The new construction APIs do not enable admission of write children.
@@ -233,3 +233,12 @@ retain wire captures. Write children stay disabled until that review is accepted
 Final registered command: use the Primary reruns command above, adding
 `--module codex:tests.test_s18_security_corrections`. Separately run
 `--module codex:tests.test_s17c_stored_records` for the three collector failures.
+
+
+## Follow-ups before write children are enabled (decision 533, from the round-2 confirm)
+
+- N1: a missing permission_mode must refuse, not default to 'dontAsk'.
+- N2: the gate settings file must be checked whole (defaultMode, hooks present and exact), not only its allow list.
+- N3: the hook's --help should not exit 0 (or be unreachable by construction).
+- N4: bind the checked cwd and environment to the actual launch.
+- N5: check every Codex config layer, not only CODEX_HOME/config.toml.
