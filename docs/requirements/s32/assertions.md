@@ -3,6 +3,11 @@
 No pre-existing test assertion was changed or removed. Existing tests and fixture
 assertions remain intact. All S32 test assertions are additive.
 
+Round 3: no pre-existing test body or assertion changed from `5e3c4d24`.
+The new S32-R3-1 test names the answered-query shortcut that omitted the canonical
+record. The original core-API bodies run unchanged through a fixture-only
+in-process harness; its deferred wire cases are listed, never counted as passes.
+
 Early new-fixture corrections: use the core's actual `confirm` forwarding scope;
 query with `mode=forward`; fake transports return concrete `metered`/`unsent`
 values; read orchestration status through its sealed snapshot/report rather than

@@ -1,3 +1,22 @@
+# S32 round 3 — allowed reply record restored; primary socket reruns pending
+
+Base/head `5e3c4d24`; changes deliberately uncommitted. **S32-R3-1** restores the
+canonical `queries.jsonl` append bypassed by round 2's answered-query early return.
+Replays retain the first answer/token count and emit no duplicate event. Answer
+and audit appends remain under the records lock; audit files are not rewritten;
+runner byte bounds and refusal recovery remain green. Existing assertions changed:
+**none**. Requirement, cause, red/green mapping and durable evidence: [R3.md](R3.md).
+
+The exact original round4 scope matrix passes alone, and 224 socket-free original
+core-API tests pass in-process (14.329s), including 42 round4 cases. Registered
+S32/metadata/cap verification: 67 tests, eight modules, 9.3s elapsed, zero metadata,
+requirement, unit or budget failures. Catalogue regenerated twice identically;
+Ruff and diff whitespace checks pass. No test run remains in flight. No sockets,
+provider CLIs, Podman, network, install or live services were used. Primary owns
+the 45 deferred core wire cases and the S32 socket module rerun.
+
+---
+
 # S32 round 2 — security corrections implemented; primary reruns pending
 
 Head c64317c4; all changes deliberately uncommitted. No install, provider CLI,

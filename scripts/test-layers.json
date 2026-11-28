@@ -572,5 +572,6 @@
  "codex:tests.test_s32_runner_records": "component",
  "codex:tests.test_s32_runner_socket": "scenario",
  "codex:tests.test_s32_runner_usage": "scenario",
- "codex:tests.test_s32_round2": "scenario"
+ "codex:tests.test_s32_round2": "scenario",
+ "codex:tests.test_s32_round3": "scenario"
 }
