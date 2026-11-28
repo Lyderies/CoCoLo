@@ -1,0 +1,54 @@
+{
+ "base": "6520404b",
+ "uncommitted": true,
+ "module_count": 11,
+ "modules": {
+  "codex:tests.test_core_api_goal": 1.211390917073004,
+  "codex:tests.test_lifetime_cap_guard": 1.2153717500623316,
+  "codex:tests.test_orch_16_goal": 30.88280925003346,
+  "codex:tests.test_routing": 2.7453810409642756,
+  "codex:tests.test_routing_judgment": 5.388162582996301,
+  "codex:tests.test_routing_risk": 3.1954484169837087,
+  "codex:tests.test_s32_runner_records": 1.8343696249648929,
+  "codex:tests.test_s36a_pending": 2.110318750026636,
+  "codex:tests.test_s36b_goal_records": 26.977381042088382,
+  "codex:tests.test_s36d_goal_engine": 4.069460583967157,
+  "root:test_generate_test_metadata": 7.834640790941194
+ },
+ "tests": 286,
+ "outcomes": {
+  "passed": 274,
+  "expected_failure": 12
+ },
+ "elapsed_seconds": 26.915,
+ "metadata_errors": [],
+ "budget_failures": [],
+ "over_budget": [],
+ "catalogue": {
+  "twice_byte_identical": true,
+  "matches_worktree_catalogue": true,
+  "sha256": "45ded5aa776d0f1e38deac760598e11545a495ee18a19f578a42e47090114273"
+ },
+ "assertions": {
+  "base": "6520404b",
+  "existing_methods": 28,
+  "changed_assertions": [],
+  "fixture_change": "RoundTwo reserve recovery sets both providers to 79 and then both to 80; no assertion edits.",
+  "new_methods": [
+   "RoundThree.test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations",
+   "RoundThree.test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore",
+   "RoundThree.test_unknown_or_missing_provider_usage_does_not_end_a_wait",
+   "RoundThree.test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does"
+  ]
+ },
+ "pending_audit": {
+  "tests": 18,
+  "all_genuinely_red": true,
+  "failure_site_only_updated": true
+ },
+ "lint": "passed",
+ "diff_check": "passed",
+ "stored_record_shape_changed": true,
+ "downstream": "S36f owns outbox redelivery deduplication by record_id; delivery/ack gap and per-record transactions unchanged.",
+ "all_processes_finished": true
+}

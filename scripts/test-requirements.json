@@ -7665,6 +7665,22 @@
   "source": "tests/requirements/s36d-round2.json#S36D-MED3",
   "statement": "DONE ledger work and collected failures commit atomically with their originating state; ledger refusal or outage drains through the bounded ledger outbox."
  },
+ "S36D-R3-LOW1": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundThree.test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore"
+  ],
+  "source": "tests/requirements/s36d-round3.json#S36D-R3-LOW1",
+  "statement": "Pending alerts are count-capped at 500 with oldest entries folded into counted summaries, surviving restart and draining in order."
+ },
+ "S36D-R3-MED1": {
+  "checks": [
+   "codex:tests.test_s36d_goal_engine.RoundThree.test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations",
+   "codex:tests.test_s36d_goal_engine.RoundThree.test_unknown_or_missing_provider_usage_does_not_end_a_wait",
+   "codex:tests.test_s36d_goal_engine.RoundThree.test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does"
+  ],
+  "source": "tests/requirements/s36d-round3.json#S36D-R3-MED1",
+  "statement": "A reserve-blocked cross-provider review alerts and logs once until its launch succeeds or all providers recover below 80 percent."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

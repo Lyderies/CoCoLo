@@ -44,6 +44,7 @@ CAP_REFUSALS = frozenset(('too_many_steps', 'too_many_checks', 'too_many_blocks'
 PUBLIC = ('goal', 'steps', 'units', 'evidence', 'failures', 'questions', 'decisions')
 JSONL = ('units', 'evidence', 'questions', 'decisions', 'log', 'ended', 'ledger-outbox')
 LEDGER_OUTBOX_MAX = 500
+PENDING_ALERTS_MAX = 500
 
 
 class GoalRefused(Exception):
@@ -234,6 +235,12 @@ class GoalStore:
             data['ledger-outbox'] = [{'record_type': 'goal_evidence', 'summary': True,
                                       'record_id': old[-1]['record_id'],
                                       'count': sum(r.get('count', 1) for r in old)}] + outbox[n:]
+        alerts = data['meta'].get('pending_alerts', [])
+        if len(alerts) > PENDING_ALERTS_MAX:
+            n = len(alerts) - PENDING_ALERTS_MAX + 1
+            count = sum(row.get('count', 1) if isinstance(row, dict) else 1 for row in alerts[:n])
+            data['meta']['pending_alerts'] = [{'summary': True, 'count': count,
+                                              'text': 'Summary: %d earlier alerts.' % count}] + alerts[n:]
         self._roll_log(data)
         self._compact_units(data)
         self._retain(data)

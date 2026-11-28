@@ -74,3 +74,21 @@ Recursive backup/restore/upgrade probes now include an undelivered DONE outbox;
 S36b/S32 record suites remain the scoped record enumerator/upgrade regression
 lane. No SQLite schema, collector operation, public reply key or reason enum
 changes. No installed-service or socket tests are run by this builder.
+
+## Round 3 additions
+
+`meta.pending_alerts` is capped at 500 entries at every GoalStore commit. Plain
+strings remain valid. Above the cap, the oldest entries (including a prior
+summary's count) fold into one `{summary: true, count, text}` entry followed by
+the newest 499 alerts. Delivery exposes the summary's plain text and drains in
+FIFO order; restart, backup, restore and upgrade preserve the queue. The 8 MiB
+transaction bound also remains in force.
+
+Reserve recovery requires known usage below 80% for both Codex and Claude,
+even when slots are full. A queued unit optionally carries `reserve_waiting`
+after its route was reserve-blocked. Only a successful launch of such a unit
+resets the alert flag; unrelated launches and refused launches do not. Missing
+fields mean false. This supersedes Round 2's broader recovery/reset wording.
+
+S36f continues to own outbox redelivery deduplication by stable `record_id`.
+The ledger write/acknowledgement gap and per-record commits are unchanged.

@@ -3615,10 +3615,10 @@
    "ends": "A complete transaction is bounded to 8 MiB; a larger mutation pauses the previous state without losing evidence."
   },
   "orch_goal.py::_bounds": {
-   "checks": 2,
+   "checks": 3,
    "kind": "count",
    "test": "test_outbox_past_500_summarises_then_drains_without_evidence_growth",
-   "ends": "Ten open questions retire to capped decisions. The ledger outbox drains after acceptance; above 500 rows the oldest coalesce into counted summaries. Existing question-cap coverage remains in test_open_question_cap_refuses_without_dropping_existing_questions."
+   "ends": "Ten open questions retire to capped decisions. The ledger outbox drains after acceptance; above 500 rows the oldest coalesce into counted summaries. Existing question-cap coverage remains in test_open_question_cap_refuses_without_dropping_existing_questions. Pending alerts drain after delivery; above 500 entries oldest entries coalesce into counted summaries, proved by test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore."
   },
   "orch_goal.py::_roll_log": {
    "checks": 1,

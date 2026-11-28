@@ -263,7 +263,7 @@ class GoalEngine:
             with self.store.transaction() as data:
                 data['ledger-outbox'] = [r for r in data['ledger-outbox'] if r['record_id'] != record['record_id']]
         for alert in snapshot['meta'].get('pending_alerts', []):
-            self.alerts.append(alert)
+            self.alerts.append(alert['text'] if isinstance(alert, dict) else alert)
             with self.store.transaction() as data:
                 data['meta']['pending_alerts'].remove(alert)
 
@@ -360,7 +360,7 @@ class GoalEngine:
 
     def _launch(self, data, result):
         usage = self.windows.read()
-        if any(value is not None and value < 80 for value in usage.values()):
+        if usage and all(value is not None and value < 80 for value in usage.values()):  # every known provider under the reserve; no provider names in code
             data['goal']['reserve_alerted'] = False
         ordered = sorted(data['steps'], key=lambda s: (not s['recurring'], s['order']))
         def active():
@@ -384,6 +384,7 @@ class GoalEngine:
                     continue
                 route = self._route(unit, usage)
                 if route is None:
+                    unit['reserve_waiting'] = True
                     if not data['goal'].get('reserve_alerted'):
                         self._alert(data, 'Children waiting: provider reserve reached.')
                         data['goal']['reserve_alerted'] = True
@@ -403,7 +404,8 @@ class GoalEngine:
                     break
                 unit.update(state='opening' if unit['id'] in self.launcher.opening() else 'running',
                             orchestration_id=opened.get('orchestration_id'))
-                data['goal']['reserve_alerted'] = False
+                if unit.pop('reserve_waiting', False):
+                    data['goal']['reserve_alerted'] = False
                 step['state'] = 'RUNNING'
                 if step['id'] not in result['picked']:
                     result['picked'].append(step['id'])

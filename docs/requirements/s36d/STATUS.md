@@ -1,3 +1,55 @@
+# S36d micro round 3 — complete, uncommitted
+
+2026-11-29, base 6520404b. Confirmed the review's **Round 2 confirm** section in
+`orchestrator-child-liveness/reviews/040-s36d-build/RESULT-review.md`. This section
+supersedes the reserve-reset and pending-alert wording below. Primary checks
+the diff directly; no further review round or sub-agent review was requested.
+
+- **NEW MED:** reserve alerts reset only when both providers have known usage
+  below 80%, or the unit that was waiting successfully launches. A durable
+  optional `unit.reserve_waiting` flag prevents unrelated successful launches
+  from resetting that wait. Four iterations with Codex as author and Claude at
+  90% now give **one alert and one reserve log row**, including engine restarts.
+  [round3-red.log](round3-red.log) records the original four-alert failure;
+  additional probes cover unrelated launches, wait recovery, missing usage and
+  all-provider recovery while slots are full.
+- **LOW:** `meta.pending_alerts` has a 500-entry count cap. Oldest entries fold
+  into a counted summary; repeated compaction preserves the represented count.
+  The 1500-alert probe retains a summary of 1001 plus the newest 499, preserves
+  them through backup/restore/upgrade, and drains them once in order as strings.
+  Existing plain-string queues remain valid. The lifetime-cap registry and
+  [records-upgrade.md](records-upgrade.md) document the bound and stored shape.
+- **S36f:** outbox redelivery deduplication by stable `record_id` remains deferred
+  to S36f. Acceptance followed by a crash before acknowledgement can replay the
+  same ID. Ledger delivery's per-record transactions are unchanged.
+
+All existing assertions are unchanged: [round3-assertion-audit.json](round3-assertion-audit.json)
+compares all 28 pre-existing methods in the edited test module. The old recovery
+fixture now sets both providers to 79%, then both back to 80%, without changing
+its assertions. One pinned raw-red failure location moved from line 463 to 470
+because of the added cap code; its exception, message and assertion fingerprint
+are unchanged. LOW4's original fixture/assertions remain untouched; the review's
+public-DONE-path capacity demonstration is acknowledged, while the historical
+pending audit still carries its evidence-submission fixture annotation.
+
+The eleven Round-2 modules, including root metadata, passed: **286 tests,
+274 passed, 12 expected failures**, 26.915 seconds wall time. All workers returned
+zero; metadata_errors=[], budget_failures=[], over_budget=[]. The pending audit
+verified all 18 pinned raw failures. Ruff and git diff --check passed. Requirements
+were generated twice byte-identically and match the worktree catalogue; SHA-256
+`45ded5aa776d0f1e38deac760598e11545a495ee18a19f578a42e47090114273`.
+Evidence: [round3-validation.json](round3-validation.json),
+[round3-validation.log](round3-validation.log), [round3-pending.json](round3-pending.json),
+[round3-catalogue.json](round3-catalogue.json). The initial system-Python preflight
+lacked Hypothesis; the passing run used the existing `cocolo-tfvenv` environment.
+
+Changes remain uncommitted. Work stayed in this worktree; no network, installs,
+provider CLIs, real Podman, sockets, merges or commits. No checks remain running.
+Runtime VERSION/digest refresh and the historical primary socket gate remain
+with the primary.
+
+---
+
 # S36d round 2 — ready for primary review, uncommitted
 
 2026-11-29, review base 83a143c4. This section supersedes the historical round-1
