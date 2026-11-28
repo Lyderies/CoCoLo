@@ -658,6 +658,27 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 ORCHESTRATION = REPOSITORY / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
 
 
+def pinned_local_image(runner, image):
+    """S20: resolve the explicitly chosen, already-local CI probe image, never pull it.
+
+    Product child image trust comes from the reviewed S20 recipe; this helper is
+    only for S29a's disposable limit probe and does not authorize a product image.
+    """
+    pattern = r"[^@]+@sha256:[0-9a-f]{64}"
+    if re.fullmatch(pattern, image):
+        return image
+    result = runner(["image", "inspect", "--format=json", image], 30)
+    try:
+        rows = json.loads(result.stdout) if result.returncode == 0 else []
+        references = rows[0]['RepoDigests']
+        if not isinstance(references, list):
+            raise ValueError('missing local digest')
+        pinned = next(value for value in references if isinstance(value, str) and re.fullmatch(pattern, value))
+    except (ValueError, IndexError, KeyError, TypeError, StopIteration) as error:
+        raise RuntimeError('the local probe image has no readable exact repository digest; it was not pulled') from error
+    return pinned
+
+
 class RealEnv:
     def __init__(self, image: str):
         sys.path.insert(0, str(ORCHESTRATION))
@@ -669,6 +690,7 @@ class RealEnv:
             raise RuntimeError("podman is not installed at any of " + ", ".join(cr.PODMAN_PATHS))
         self.podman_path = path
         self.runner = cr.SubprocessPodman(path)
+        self.image = pinned_local_image(self.runner, image)
         self.host = cr.LocalHostFiles()
         profile = cr.read_default_seccomp_profile(self.host)
         if isinstance(profile, cr.Refusal):
@@ -678,6 +700,9 @@ class RealEnv:
         self.folder = Path(tempfile.mkdtemp(prefix="cocolo-s29a-", dir="/tmp")).resolve()
         self.seccomp = self.folder / "seccomp.json"
         self.seccomp.write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        import hashlib  # noqa: PLC0415
+
+        self.seccomp_sha256 = hashlib.sha256(self.seccomp.read_bytes()).hexdigest()
 
     # -- git
     def git_version(self) -> str | None:
@@ -733,7 +758,8 @@ class RealEnv:
         runtime = cr.ContainerRuntime("cocolo-s29a-" + secrets.token_hex(4), name_prefix="cocolo-s29a-",
                                       runner=self.runner, host_files=host_files or self.host)
         spec = cr.ContainerSpec(run_id=f"s29a-{cap}", image=self.image, command=command, workspace=str(workspace),
-                                seccomp_profile=str(self.seccomp), workspace_writable=True, limits=limits)
+                                seccomp_profile=str(self.seccomp), workspace_writable=True, limits=limits,
+                                **({"seccomp_sha256": self.seccomp_sha256} if hasattr(self, "seccomp_sha256") else {}))
         name = runtime.identity(spec.run_id).name
         try:
             launched = runtime.launch(spec, lambda identity: None)

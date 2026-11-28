@@ -100,10 +100,13 @@ from __future__ import annotations
 
 import contextlib
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import json
 import os
+import pwd
+from pathlib import Path
+import stat
 import re
 import select
 import shlex
@@ -140,6 +143,8 @@ MIN_TIMEOUT_PODMAN_VERSION = (4, 0)
 GUARD_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
 CPU_PERIOD_US = 100_000
 CLONE_NEWUSER = 0x10000000
+BUNDLED_SECCOMP_SHA256 = "2ad7b8ba6d45e8760d10a208a84ff5437d008d846a97ba0fa4c041b5cfab99a5"
+BUNDLED_SECCOMP_PATH = str(Path(__file__).with_name("child-seccomp.json"))
 DEFAULT_SECCOMP_PATH = "/usr/share/containers/seccomp.json"
 # Fixed paths, never a search path (the same rule as process_tree's ps).
 PODMAN_PATHS = ("/opt/podman/bin/podman", "/opt/homebrew/bin/podman", "/usr/local/bin/podman", "/usr/bin/podman")
@@ -162,6 +167,18 @@ _GATE_SCRIPT = (f'while [ ! -e {GATE_FILE} ]; do sleep 0.1; done; rm -f {GATE_FI
 _ATTACH_SCRIPT = ('p=$1; n=$2; shift 2; "$p" "$@" logs --follow "$n" || exit 125; '
                   'c=$("$p" "$@" wait "$n") || exit 125; '
                   'case $c in ""|*[!0-9]*) exit 125;; esac; [ "$c" -le 255 ] || exit 125; exit "$c"')
+TMPFS_PROBE = """import json, os
+mounts = {}
+with open('/proc/self/mountinfo') as stream:
+ for line in stream:
+  left, right = line.split(' - ', 1)
+  mounts[left.split()[4]] = right.split()[0]
+answer = {}
+for path in ('/tmp', '/var/cocolo-home'):
+ stat = os.statvfs(path)
+ answer[path] = [mounts.get(path), stat.f_frsize * stat.f_blocks]
+print(json.dumps(answer))
+"""
 _UNREACHABLE_MARKS = ("cannot connect to podman", "unable to connect to podman")
 _NO_SUCH_CONTAINER = ("no such container", "no container with name or id")
 _RUNNING_STATES = ("running", "paused", "stopping", "removing", "restarting", "unknown")
@@ -188,6 +205,105 @@ class ContainerLimits:
         return self.cpu_millicores * CPU_PERIOD_US // 1000
 
 
+def reviewed_recipe():
+    """Installed review authority, loaded only at a start; never caller configuration."""
+    return json.loads(Path(__file__).with_name('child-image-recipe.json').read_bytes())
+
+
+def reviewed_image_problems(image):
+    try:
+        recipe = reviewed_recipe()
+        reviewed = recipe['output_image']
+        if reviewed is None:
+            return ['image not reviewed yet']
+        if not isinstance(reviewed, str) or not re.fullmatch(r'[^@]+@sha256:[0-9a-f]{64}', reviewed):
+            return ['the reviewed image digest is invalid']
+        if image != reviewed:
+            return ['the image differs from the reviewed recipe output digest']
+        environment = recipe['environment']
+        if not isinstance(environment, dict) or any(
+                not isinstance(k, str) or not _ENV_NAME.fullmatch(k)
+                or not isinstance(v, str) or '\0' in v for k, v in environment.items()):
+            return ['the reviewed image environment is invalid']
+    except (OSError, ValueError, TypeError, KeyError):
+        return ['the reviewed image recipe is unavailable']
+    return []
+
+
+def profile_bytes(profile, digest=BUNDLED_SECCOMP_SHA256):
+    if digest != BUNDLED_SECCOMP_SHA256:
+        raise ValueError('seccomp_sha256 must equal the bundled profile digest')
+    if os.path.realpath(profile) != profile:
+        raise ValueError('the seccomp profile must not be a symlink')
+    fd = os.open(profile, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('the seccomp profile must be a regular file')
+        content = stream.read(1024 * 1024 + 1)
+    if hashlib.sha256(content).hexdigest() != BUNDLED_SECCOMP_SHA256:
+        raise ValueError('the seccomp profile digest differs from the bundled sha256')
+    return content
+
+
+@contextlib.contextmanager
+def private_seccomp(profile, state_root):
+    """Copy the bytes just hashed; the engine never reads the mutable source path."""
+    from .login_store import _private_directory, _plain_path
+    content = profile_bytes(profile)
+    root = _plain_path(state_root)
+    _private_directory(root, create=True)
+    directory = root / 'container-profiles'
+    _private_directory(directory, create=True)
+    with tempfile.TemporaryDirectory(prefix='start-', dir=directory) as temporary:
+        target = Path(temporary) / 'seccomp.json'
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Verify after copy, and retain the private directory until checks finish.
+        profile_bytes(str(target))
+        yield str(target)
+
+
+def reviewed_start_arguments(image, profile, digest=BUNDLED_SECCOMP_SHA256):
+    """One policy builder for every product container create, child and proxy."""
+    problems = reviewed_image_problems(image)
+    if problems:
+        raise ValueError('; '.join(problems))
+    profile_bytes(profile, digest)
+    return ['--pull=never', '--read-only', '--init', '--http-proxy=false',
+            '--cap-drop=ALL', '--security-opt=no-new-privileges',
+            f'--security-opt=seccomp={profile}']
+
+
+def effective_start_problems(info, environment):
+    """Do not echo observed values: an injected proxy URL may contain a secret."""
+    problems = []
+    host = info.get('HostConfig')
+    if not isinstance(host, dict) or host.get('Init') is not True:
+        problems.append('the effective container init is missing or disabled')
+    config = info.get('Config')
+    entries = config.get('Env') if isinstance(config, dict) else None
+    if not isinstance(entries, list):
+        return problems + ['the effective container environment is unreadable']
+    observed = {}
+    for entry in entries:
+        if not isinstance(entry, str) or '=' not in entry or '\0' in entry:
+            return problems + ['the effective container environment is malformed']
+        key, value = entry.split('=', 1)
+        if key in observed or not _ENV_NAME.fullmatch(key):
+            return problems + ['the effective container environment has duplicate or malformed names']
+        observed[key] = value
+    try:
+        expected = {**reviewed_recipe()['environment'], **environment}
+    except (OSError, ValueError, KeyError, TypeError):
+        return problems + ['the reviewed image environment is unavailable']
+    if observed != expected:
+        problems.append('the effective container environment differs from the reviewed environment')
+    return problems
+
+
 @dataclass(frozen=True)
 class ContainerSpec:
     run_id: str
@@ -201,6 +317,8 @@ class ContainerSpec:
     limits: ContainerLimits = field(default_factory=ContainerLimits)
     # C2: the run's deadline, set on the container (podman --timeout); None sets none.
     timeout_seconds: int | None = None
+    seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
+    login: object | None = None
 
 
 @dataclass(frozen=True)
@@ -1130,11 +1248,16 @@ class ContainerRuntime:
                  machine: str | None = None, machine_spec: MachineSpec | None = None,
                  unavailable: Refusal | None = None, monotonic: Callable[[], float] = time.monotonic,
                  sleep: Callable[[float], None] = time.sleep,
-                 command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25):
+                 command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25,
+                 workspace_base: str | None = None, state_root: str | None = None):
         if not _ID.fullmatch(project_id or ""):
             raise ValueError("project id must be 1-128 letters, digits or : . _ -")
         if not _PREFIX.fullmatch(name_prefix):
             raise ValueError("name prefix must be lowercase letters, digits and dashes, ending with a dash")
+        self.workspace_base = workspace_base if workspace_base is not None else (
+            None if machine_spec is None else machine_spec.workspace_base)
+        self.state_root = Path(state_root) if state_root is not None else Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() / '.local/state/codex-agents'
+        self._login_leases = {}
         self.project_id = project_id
         self.name_prefix = name_prefix
         self.runner = runner if runner is not None else SubprocessPodman()
@@ -1218,11 +1341,12 @@ class ContainerRuntime:
 
     # -- validation and arguments (CS-1)
     def _spec_problems(self, spec: ContainerSpec) -> list[str]:
-        problems = []
+        problems = reviewed_image_problems(spec.image)
         if not isinstance(spec.run_id, str) or not _ID.fullmatch(spec.run_id):
             problems.append("the run id must be 1-128 letters, digits or : . _ -")
-        if not isinstance(spec.image, str) or not _IMAGE.fullmatch(spec.image):
-            problems.append("the image must be a plain image reference")
+        if (not isinstance(spec.image, str) or not _IMAGE.fullmatch(spec.image)
+                or not re.fullmatch(r"[^@]+@sha256:[0-9a-f]{64}", spec.image)):
+            problems.append("the image must be pinned by an exact sha256 digest")
         if not spec.command or not all(isinstance(part, str) and "\0" not in part for part in spec.command):
             problems.append("the command must be a non-empty list of strings")
         workspace = spec.workspace
@@ -1235,11 +1359,27 @@ class ContainerRuntime:
         profile = spec.seccomp_profile
         if not isinstance(profile, str) or not os.path.isabs(profile) or "," in profile or not os.path.isfile(profile):
             problems.append("the seccomp profile must be an existing file named by an absolute path")
+        problems.extend(self._profile_problems(spec))
+        from .login_store import safe_workspace, validate_login
+        try:
+            safe_workspace(spec.workspace, workspace_base=self.workspace_base, state_root=self.state_root)
+            if spec.login is not None:
+                validate_login(spec.login, require_writer=True)
+                if (spec.login.state_root.resolve() != self.state_root.resolve()
+                        or not os.path.samefile(spec.login.state_root, self.state_root)):
+                    raise ValueError('the selected login is outside the configured CoCoLo state root')
+        except (ValueError, TypeError, OSError):
+            problems.append("the workspace or login path is unsafe or unreadable")
         if spec.network is not None and not _NETWORK.fullmatch(spec.network):
             problems.append("the network must be a plain network name")
         for name, value in dict(spec.environment).items():
             if not _ENV_NAME.fullmatch(str(name)) or not isinstance(value, str) or "\0" in value:
                 problems.append(f"environment entry {name!r} is not a plain NAME=value")
+        from .login_store import validate_extra_environment
+        try:
+            validate_extra_environment(spec.environment)
+        except ValueError as error:
+            problems.append(str(error))
         if "HOME" in dict(spec.environment):
             problems.append("environment entry HOME is set by the profile")
         timeout = spec.timeout_seconds
@@ -1251,19 +1391,27 @@ class ContainerRuntime:
             problems.extend(spec.limits.problems())
         return problems
 
+    def _profile_problems(self, spec):
+        try:
+            profile_bytes(spec.seccomp_profile, spec.seccomp_sha256)
+        except (OSError, TypeError, ValueError) as error:
+            return [str(error)]
+        return []
+
     def create_arguments(self, spec: ContainerSpec, identity: ContainerIdentity) -> list[str]:
         """The hardened profile (spike, PC-1..4). Every option uses the --name=value form."""
+        from .login_store import child_environment, login_mount
         limits = spec.limits
+        environment = child_environment(None if spec.login is None else spec.login.provider, spec.environment)
+        mount = None if spec.login is None else login_mount(spec.login)
         uid, gid = CONTAINER_USER
         args = [
             "create", f"--name={identity.name}",
             *(f"--label={key}={value}" for key, value in identity.labels.items()),
-            "--pull=never", "--read-only",
+            *reviewed_start_arguments(spec.image, spec.seccomp_profile, spec.seccomp_sha256),
             f"--tmpfs=/tmp:size={limits.tmpfs_bytes}",
             f"--tmpfs={CONTAINER_HOME}:size={limits.tmpfs_bytes},mode=0700,U",
             f"--env=HOME={CONTAINER_HOME}",
-            "--cap-drop=ALL", "--security-opt=no-new-privileges",
-            f"--security-opt=seccomp={spec.seccomp_profile}",
             f"--userns=keep-id:uid={uid},gid={gid}",
             f"--pids-limit={limits.pids}",
             f"--memory={limits.memory_bytes}", f"--memory-swap={limits.memory_bytes}",
@@ -1272,7 +1420,8 @@ class ContainerRuntime:
             f"--volume={spec.workspace}:{WORKSPACE_TARGET}:{'rw' if spec.workspace_writable else 'ro'}",
             "--stop-signal=SIGTERM",
             *([f"--timeout={spec.timeout_seconds}"] if spec.timeout_seconds is not None else []),
-            *(f"--env={name}={value}" for name, value in dict(spec.environment).items()),
+            *([f"--volume={mount[0]}:{mount[1]}:rw"] if mount else []),
+            *(f"--env={name}={value}" for name, value in environment.items()),
             "--entrypoint=" + json.dumps(["/bin/sh", "-c", _GATE_SCRIPT, "cocolo-gate"]),
             spec.image, *spec.command,
         ]
@@ -1280,16 +1429,27 @@ class ContainerRuntime:
 
     # -- launch (CS-1, CS-2)
     def launch(self, spec: ContainerSpec, record: Callable[[ContainerIdentity], None]) -> Launched | Refusal:
+        problems = reviewed_image_problems(spec.image)
+        if problems:
+            return Refusal('invalid_spec', '; '.join(problems))
+        if self.unavailable is not None:
+            return self.unavailable
         problems = self._spec_problems(spec)
         if problems:
             return Refusal("invalid_spec", "the container request is invalid: " + "; ".join(problems))
-        identity = self.identity(spec.run_id)
-        if self.unavailable is not None:
-            return self.unavailable
         if self.machine_spec is not None:
             refusal = self._machine_refusal()
             if refusal is not None:
                 return refusal
+        with contextlib.ExitStack() as stack:
+            try:
+                profile = stack.enter_context(private_seccomp(spec.seccomp_profile, self.state_root))
+            except (OSError, ValueError, TypeError) as error:
+                return Refusal('invalid_spec', 'the container profile could not be prepared: ' + _first_line(str(error)))
+            return self._launch_reviewed(spec, record, profile)
+
+    def _launch_reviewed(self, spec, record, profile):
+        identity = self.identity(spec.run_id)
         try:
             if spec.network is not None:
                 refusal = self._network_refusal(spec.network, identity)
@@ -1301,9 +1461,15 @@ class ContainerRuntime:
                 return Refusal("record_failed", "the container's identity could not be recorded, so it was not "
                                f"created: {type(error).__name__}: {_first_line(str(error))}")
             backstop, note = self._timeout_backstop(spec)
-            arguments = self.create_arguments(spec, identity)
+            arguments = self.create_arguments(replace(spec, seccomp_profile=profile), identity)
             if not backstop:  # a podman that does not take `--timeout`: the run goes without it (and says so)
                 arguments = [argument for argument in arguments if not argument.startswith("--timeout=")]
+            if spec.login is not None:
+                try:
+                    spec.login.writer.claim(identity.name)
+                except ValueError as error:
+                    return Refusal("invalid_spec", str(error))
+                self._login_leases[identity.name] = spec.login.writer
             created = self._podman(arguments)
             if created.returncode != 0:
                 text = created.stderr.lower()
@@ -1319,6 +1485,9 @@ class ContainerRuntime:
             started = self._podman(["start", identity.name])
             if started.returncode != 0:
                 return Refusal("start_failed", "podman could not start the container: " + _first_line(started.stderr),
+                               self.stop(identity.name, grace_seconds=0))
+            if self._profile_problems(replace(spec, seccomp_profile=profile)):
+                return Refusal('start_check_failed', 'the private seccomp profile changed',
                                self.stop(identity.name, grace_seconds=0))
             return self._check_and_open(spec, identity, backstop, note)
         except _Refused as refused:
@@ -1400,7 +1569,11 @@ class ContainerRuntime:
     def _start_checks(self, spec: ContainerSpec, identity: ContainerIdentity,
                       info: Mapping, backstop: bool = True) -> tuple[list[tuple[str, str]], list[str]]:
         checks: list[tuple[str, str]] = []
-        problems: list[str] = []
+        from .login_store import child_environment
+        environment = {'HOME': CONTAINER_HOME,
+                       **child_environment(None if spec.login is None else spec.login.provider, spec.environment)}
+        problems: list[str] = (self._profile_problems(spec) + reviewed_image_problems(spec.image)
+                               + effective_start_problems(info, environment))
 
         def expect(label: str, found: str | None, wanted: str) -> None:
             checks.append((label, "" if found is None else found))
@@ -1420,8 +1593,12 @@ class ContainerRuntime:
         if host.get("ReadonlyRootfs") is not True:
             problems.append("the root filesystem is not read-only")
         mounts = [(m.get("Source"), m.get("Destination"), m.get("RW")) for m in info.get("Mounts") or []]
-        if mounts != [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable))]:
-            problems.append(f"the mounts are {mounts}, expected only the workspace")
+        from .login_store import login_mount
+        wanted_mounts = [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable))]
+        if spec.login is not None:
+            wanted_mounts.append(login_mount(spec.login))
+        if mounts != wanted_mounts:
+            problems.append("the mounts differ from the workspace and selected CoCoLo login")
         networks = sorted((info.get("NetworkSettings") or {}).get("Networks") or {})
         if spec.network is None:
             if host.get("NetworkMode") != "none" or networks not in ([], ["none"]):
@@ -1466,6 +1643,17 @@ class ContainerRuntime:
             expect(key, status.get(key), _ZERO_CAPS)
         expect("NoNewPrivs", status.get("NoNewPrivs"), "1")
         expect("Seccomp", status.get("Seccomp"), "2")
+        # Decision 464: observe BOTH actual mounts before releasing any client command.
+        result = self._podman(["exec", identity.name, "python3", "-I", "-S", "-c", TMPFS_PROBE])
+        try:
+            observed = json.loads(result.stdout) if result.returncode == 0 else None
+            for target in ("/tmp", CONTAINER_HOME):
+                value = observed.get(target) if isinstance(observed, dict) else None
+                found = (f"{value[0]} {value[1]}" if isinstance(value, list) and len(value) == 2
+                         and isinstance(value[0], str) and type(value[1]) is int else None)
+                expect("tmpfs " + target, found, f"tmpfs {limits.tmpfs_bytes}")
+        except (ValueError, TypeError):
+            problems.append("the tmpfs mount type and capacity could not be read")
         # Nested user namespaces must be denied by the kernel, inside the container.
         result = self._podman(["exec", identity.name, "unshare", "-Ur", "true"])
         if result.returncode == 0:
@@ -1536,7 +1724,12 @@ class ContainerRuntime:
                 + 4 * self.command_timeout
         budget = _Budget(deadline, self.monotonic)
         try:
-            return self._stop(ref, grace_seconds, gone_timeout, cgroup_path, labels, budget)
+            result = self._stop(ref, grace_seconds, gone_timeout, cgroup_path, labels, budget)
+            if result.gone:
+                lease = self._login_leases.pop(ref, None)
+                if lease is not None:
+                    lease.finish(gone=True)
+            return result
         except _Refused as refused:
             return StopResult("refused", refused.refusal.message + "; the container is not known to be gone",
                               refusal=refused.refusal)

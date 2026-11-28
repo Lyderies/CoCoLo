@@ -54,7 +54,7 @@ import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT, SHORT_TMP
 from tests.test_container_launch_journal import (BRIDGE, CONTAINER_PROJECT, HANDLE, OTHER_BRIDGE, PROJECT,
                                                  TimeoutPodman, claiming_run, deadline_ms, driver, private_folder,
-                                                 write_intent)
+                                                 reviewed_fixture, write_intent)
 from tests.test_container_runtime import FakeClock, FakeHostFiles, REAL_IMAGE, REAL_PODMAN, REAL_SKIP_REASON
 
 from codex_agents import bridge, container_launch, launch_journal, process_tree
@@ -97,15 +97,16 @@ def stop_launcher(test, *, grace_seconds=1):
     test.workspace = os.path.join(root, 'workspace')
     os.mkdir(test.workspace)
     test.seccomp = os.path.join(root, 'seccomp.json')
-    Path(test.seccomp).write_text('{}')
+    Path(test.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
     test.host = FakeHostFiles()
     test.podman = RunningPodman(test.host, root)
     test.clock = FakeClock()
     runtime = cr.ContainerRuntime(CONTAINER_PROJECT, runner=test.podman, host_files=test.host,
-                                  monotonic=test.clock.monotonic, sleep=test.clock.sleep)
+                                  monotonic=test.clock.monotonic, sleep=test.clock.sleep,
+                                  **reviewed_fixture(test, root))
     test.journal = LaunchJournal(Path(root) / 'launches')
     test.addCleanup(test.journal.release)
-    config = container_launch.ContainerLaunchConfig(image='python:3.12-slim', seccomp_profile=test.seccomp,
+    config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=test.seccomp,
                                                     grace_seconds=grace_seconds)
 
     def attach(started):
@@ -1236,13 +1237,12 @@ class RealContainerStopTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        host = cr.default_host_files(cr.SubprocessPodman(REAL_PODMAN))
-        profile = cr.read_default_seccomp_profile(host)
-        if isinstance(profile, cr.Refusal):
-            raise unittest.SkipTest("the podman host's default seccomp profile is unreadable: " + profile.message)
+        from linux_limits_check import pinned_local_image
+        global REAL_IMAGE
+        REAL_IMAGE = pinned_local_image(cr.SubprocessPodman(REAL_PODMAN), REAL_IMAGE)
         cls.folder = os.path.realpath(tempfile.mkdtemp(prefix='cocolo-test-', dir=SHORT_TMP))
         cls.seccomp = os.path.join(cls.folder, 'seccomp.json')
-        Path(cls.seccomp).write_text(json.dumps(cr.derive_seccomp_profile(profile)))
+        Path(cls.seccomp).write_bytes((Path(cr.__file__).parent / 'child-seccomp.json').read_bytes())
 
     @classmethod
     def tearDownClass(cls):

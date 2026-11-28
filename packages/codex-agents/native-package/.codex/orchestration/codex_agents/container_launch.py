@@ -58,7 +58,7 @@ import threading
 import time
 
 from . import user_settings
-from .container_runtime import (DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
+from .container_runtime import (BUNDLED_SECCOMP_SHA256, DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
                                 PROJECT_LABEL, RUN_LABEL, ContainerLimits, ContainerRuntime, ContainerSpec, MachineSpec,
                                 Refusal, SubprocessPodman, bind_to_machine, machine_disk_usage)
 from .launch_journal import CONTAINER_STOP_REASONS, JournalError, new_token
@@ -73,6 +73,7 @@ class ContainerLaunchConfig:
     workspace_writable: bool = False
     grace_seconds: int = DEFAULT_GRACE_SECONDS
     name_prefix: str = DEFAULT_NAME_PREFIX
+    seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
 
 
 # C3: a stop whose answer was not "gone" is tried again after this long, doubling up to the cap.
@@ -151,7 +152,8 @@ def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_op
     else:
         def resolve():
             return machine
-    options = {'name_prefix': config.name_prefix, **(runtime_options or {})}
+    options = {'name_prefix': config.name_prefix, 'state_root': journal_state_root(journal),
+               **(runtime_options or {})}
     return ContainerLauncher(runtime_for(project_id, resolve(), **options), journal, config, resolve=resolve,
                              runtime_options=options)
 
@@ -272,7 +274,19 @@ class ContainerLauncher:
                             workspace=workspace, **bound)
         return token
 
-    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns):
+    def start_provider(self, bridge_run_id, adapter, login_store, login_name, *, request=None,
+                       login=False, workspace, run_tag, deadline_ns):
+        """S20: adapter-owned in-image command and CoCoLo login, on S19b's resolved machine.
+
+        S26 supplies the admitted provider request and per-run network when enabling SETTINGS.
+        The returned writer lease remains held until this launcher's stop proves gone.
+        """
+        def run(plan):
+            return self.start(bridge_run_id, plan.command, workspace=workspace, run_tag=run_tag,
+                              deadline_ns=deadline_ns, login=plan.login)
+        return login_store.start(adapter, login_name, request=request, login=login, run=run)
+
+    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None):
         """Launch the admitted run's container; `started` is on disk when this returns.
 
         The child's command runs inside, in the workspace (mounted at /workspace), with only the run's
@@ -296,6 +310,7 @@ class ContainerLauncher:
         spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
                              workspace=os.path.realpath(str(workspace)), seccomp_profile=self.config.seccomp_profile,
                              workspace_writable=self.config.workspace_writable,
+                             seccomp_sha256=self.config.seccomp_sha256, login=login,
                              environment={RUN_TAG_VARIABLE: run_tag}, limits=self.config.limits,
                              timeout_seconds=min(MAX_TIMEOUT_SECONDS, max(1, math.ceil(remaining))))
 

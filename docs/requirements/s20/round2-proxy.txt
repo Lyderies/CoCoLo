@@ -1,0 +1,14 @@
+................F.........
+======================================================================
+FAIL: test_commands_only_runs_keep_no_network (tests.test_run_network.LaunchTests.test_commands_only_runs_keep_no_network)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s20/packages/codex-agents/tests/test_run_network.py", line 819, in test_commands_only_runs_keep_no_network
+    self.assertFalse([arg for arg in args if "PROXY" in arg.upper()])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['--http-proxy=false'] is not false
+
+----------------------------------------------------------------------
+Ran 26 tests in 0.048s
+
+FAILED (failures=1)

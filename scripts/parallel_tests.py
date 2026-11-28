@@ -75,6 +75,7 @@ WORKER_ENVIRONMENT = frozenset({
     'PYTHONIOENCODING', 'PYTHONUTF8', 'PYTHONHASHSEED', 'PYTHONDONTWRITEBYTECODE',
     # A login session sets this; the product refuses to work without it on Linux (private folder).
     'XDG_RUNTIME_DIR',
+    'COCOLO_SKIP_REAL_PODMAN',  # fake-only hard limit must survive discovery and worker cleanup
     'COCOLO_WORKER_TIMEOUT', 'HYPOTHESIS_STORAGE_DIRECTORY', 'COCOLO_E2E_REGISTRY',
     # Keep coverage.py's subprocess patch active through nested test runners.
     'COVERAGE_PROCESS_CONFIG',

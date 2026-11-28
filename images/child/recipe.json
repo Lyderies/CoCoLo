@@ -1,0 +1,38 @@
+{
+  "status": "owner-build-required",
+  "origin": "reviewed-local-recipe",
+  "output_image": null,
+  "base_image": null,
+  "git_minimum": "2.50.1",
+  "inputs": {
+    "base": "exact sha256 required from owner review",
+    "git": "local reviewed artifact >=2.50.1 and sha256",
+    "claude": "reviewed local client artifact and sha256",
+    "codex": "reviewed local client artifact and sha256"
+  },
+  "required_tools": [
+    "git",
+    "python3",
+    "/bin/sh",
+    "unshare",
+    "sleep",
+    "touch",
+    "rm",
+    "container-engine init binary"
+  ],
+  "filesystem": {
+    "root": "read-only",
+    "home": "/var/cocolo-home tmpfs mode 0700",
+    "tmp": "/tmp capped tmpfs",
+    "workspace": "/workspace bind",
+    "logins": "selected CoCoLo login only"
+  },
+  "build_steps": [
+    "Verify every supplied artifact sha256 offline; reject missing digests.",
+    "Install verified artifacts from local build context only; never fetch dependencies during build.",
+    "Verify git --version >= 2.50.1 and both provider client versions against installed adapter policy.",
+    "Verify Python tmpfs probe, shell gate, unshare denial and engine --init compatibility.",
+    "Record output image content digest and review provenance; configure only exact repository@sha256 reference after owner sign-in tests."
+  ],
+  "environment": {}
+}

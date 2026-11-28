@@ -252,6 +252,7 @@ class MachineCheckTests(RuntimeCase):
 
     def machine_runtime(self, **changes):
         return cr.ContainerRuntime(self.project, runner=self.podman, host_files=self.host,
+                                   workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
                                    monotonic=self.clock.monotonic, sleep=self.clock.sleep,
                                    machine_spec=changes.get('machine_spec', self.machine))
 
@@ -374,7 +375,8 @@ class MachineBindingTests(RuntimeCase):
         self.podman.add_machine()
 
     def bound(self, **options):
-        values = dict(runner=self.podman, monotonic=self.clock.monotonic, sleep=self.clock.sleep, machine_spec=spec())
+        values = dict(runner=self.podman, monotonic=self.clock.monotonic, sleep=self.clock.sleep, machine_spec=spec(),
+                      workspace_base=self.root, state_root=os.path.join(self.root, 'state'))
         values.update(options)
         return cr.ContainerRuntime(self.project, **values)
 
@@ -568,6 +570,7 @@ class MountCompareTests(RuntimeCase):
 
     def runtime_for(self, machine_spec):
         return cr.ContainerRuntime(self.project, runner=self.podman, host_files=self.host,
+                                   workspace_base=self.root, state_root=os.path.join(self.root, 'state'),
                                    monotonic=self.clock.monotonic, sleep=self.clock.sleep, machine_spec=machine_spec)
 
     def assert_mounts_refused(self, label):
@@ -783,7 +786,7 @@ class WatchdogBindingTests(unittest.TestCase):
         runner = cr.SubprocessPodman(self.podman_path, global_args=('--log-level=error',))
         runtime = cr.ContainerRuntime('cocolo-test-project', runner=runner, machine_spec=spec())
         launcher = container_launch.ContainerLauncher(runtime, object(), container_launch.ContainerLaunchConfig(
-            image='python:3.12-slim', seccomp_profile='/x/seccomp.json'))
+            image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile='/x/seccomp.json'))
         argument = json.loads(launcher.watchdog_config(self.started)['argument'])
         watcher = process_tree.container_watcher(json.dumps(argument))
         return argument, watcher, sys.modules[type(watcher.runtime).__module__]
@@ -856,12 +859,12 @@ class WatchdogBindingTests(unittest.TestCase):
         listing = [call for call in self.fake.raw_calls if 'ps' in call]
         self.assertEqual([('--connection', 'cocolo', 'ps', '--all', f'--filter=label={cr.KIND_LABEL}=run',
                            '--format=json')], listing)
-        networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python:3.12-slim', runner=self.fake,
+        networks = run_network.RunNetworks('cocolo-test-project', self.tmp, 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', runner=self.fake,
                                            machine='cocolo')
         networks.runner(['network', 'ls'], 5)
         self.assertEqual(('--connection', 'cocolo', 'network', 'ls'), self.fake.raw_calls[-1])
         with self.assertRaises(ValueError):
-            run_network.RunNetworks('cocolo-test-project', self.tmp, 'python:3.12-slim', runner=self.fake,
+            run_network.RunNetworks('cocolo-test-project', self.tmp, 'python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', runner=self.fake,
                                     machine='podman-machine-default')
 
 if __name__ == '__main__':
