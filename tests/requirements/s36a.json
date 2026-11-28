@@ -1,6 +1,6 @@
 {
  "authority": "docs/requirements/s36a/STATUS.md",
- "convention": "Per-method unittest.expectedFailure. GL IDs have no executable coverage links while pending (TF-5); owner removes marker and pending row, then adds normal requirement metadata. Record-only G1 proofs use scoped GL-19.G1/GL-26.G1 IDs; full GL-19/26 remain unchecked until their pending engine tests graduate.",
+ "convention": "Per-method unittest.expectedFailure. GL IDs have no executable coverage links while pending (TF-5); owner removes marker and pending row, then adds normal requirement metadata. Record-only G1 proofs use scoped GL-19.G1/GL-26.G1 IDs; full GL-19/26 remain unchecked until their pending engine tests graduate. Core API G4 proofs likewise use GL-xx.G4 whenever the whole GL ID has pending tests; whole IDs are used only after all parts graduate.",
  "requirements": [
   {
    "id": "GL-1",
@@ -121,6 +121,34 @@
   {
    "id": "GL-26.G1",
    "statement": "G1 draft import and generated export proofs; engine GL-26 adapters remain pending S36d."
+  },
+  {
+   "id": "GL-2.G4",
+   "statement": "G4 core API proofs for GL-2; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-7.G4",
+   "statement": "G4 core API proofs for GL-7; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-8.G4",
+   "statement": "G4 core API proofs for GL-8; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-17.G4",
+   "statement": "G4 core API proofs for GL-17; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-19.G4",
+   "statement": "G4 core API proofs for GL-19; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-26.G4",
+   "statement": "G4 core API proofs for GL-26; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-27.G4",
+   "statement": "G4 core API proofs for GL-27; the whole requirement remains unchecked while its S36a engine tests are pending."
   }
  ],
  "pending_tests": [
