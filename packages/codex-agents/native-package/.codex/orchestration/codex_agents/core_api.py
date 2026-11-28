@@ -1061,6 +1061,7 @@ class CoreService:
         self.project_root = Path(project_root) if project_root is not None else None
         self.state_root = Path(state_root) if state_root is not None else None
         self._capacity_cache = None  # One entry, shared by all read sessions, including unavailable reads.
+        self._capacity_lock = threading.Lock()  # Single-flight refresh, separate from the records lock.
         self._capacity_session = {"owner": "core-capacity-%s" % id(self)}
         self.socket_path = str(socket_path)
         self.clock = clock
@@ -1832,7 +1833,7 @@ class CoreService:
                 if type(params["include_capacity"]) is not bool:
                     raise ApiError("invalid_params", "include_capacity must be true or false")
                 if params["include_capacity"]:
-                    result.update(self._capacity())
+                    result.update(self._capacity(deadline))
             return result
 
         @reading("events.subscribe")
@@ -2529,7 +2530,7 @@ class CoreService:
             result["time_basis"] = source
         return result
 
-    def _capacity(self):
+    def _capacity(self, deadline):
         unknown = {"capacity": "unknown", "bottlenecks": "unknown", "warnings": [],
                    "capacity_reason": "This core has no project selected for capacity reads."}
         if self.project_root is None:
@@ -2539,13 +2540,23 @@ class CoreService:
         binding = (self.state_root, self.project_root)
         cached = self._capacity_cache
         if cached is None or cached[0] != binding or self._mono() >= cached[1]:
-            raw = capacity_report_client(self.state_root, self.project_root, host_client=OWNER_CLIENT,
-                                         session=self._capacity_session)
-            self._capacity_cache = (binding, self._mono() + 8.0, raw)
-        else:
-            raw = cached[2]
+            # Leave a little of this caller's budget for formatting the previous value on timeout.
+            wait = max(0.0, deadline - time.monotonic() - 0.01)
+            if self._capacity_lock.acquire(timeout=wait):
+                try:
+                    cached = self._capacity_cache
+                    if cached is None or cached[0] != binding or self._mono() >= cached[1]:
+                        raw = capacity_report_client(self.state_root, self.project_root, host_client=OWNER_CLIENT,
+                                                     session=self._capacity_session)
+                        cached = (binding, self._mono() + 8.0, raw, self._capacity_session.get("reason"))
+                        self._capacity_cache = cached
+                finally:
+                    self._capacity_lock.release()
+            else:
+                cached = self._capacity_cache
+        raw = cached[2] if cached is not None and cached[0] == binding else None
         if not isinstance(raw, dict):
-            unknown["capacity_reason"] = self._capacity_session.get("reason") or (
+            unknown["capacity_reason"] = (cached[3] if cached is not None and cached[0] == binding else None) or (
                 "The project service did not provide readable capacity.")
             return unknown
         bottlenecks, warnings = [], []

@@ -62,3 +62,33 @@ Terminal also owns TERM-7.R2.MODELS/UNKNOWN, TERM-6.R2.CLI/KEYS and TERM-9.R2.LI
   The terminal fixture was re-captured against this exact core, including actual in-process orchestration-report CLI.
 
 Primary native socket checks remain the commands/modules listed above; sandbox-safe core assertions already pass.
+
+## Round 3 accepted requirements (MED-3; before new tests/code)
+TERM-9.R3.FLIGHT: capacity refresh is single-flight at expiry, including unavailable results; concurrent
+callers wait within their own deadline or receive the previous cached value. Waiting never starts another refresh.
+TERM-9.R3.PROOFS: every capacity call owns its proof cleanup list, including when enrollment is reused;
+one caller finishing must never withdraw another caller's unsent proof.
+
+## Round 3 ready — uncommitted; primary checks the diff
+
+- Confirmed Round 2 MED-3 at f5320fce. R3-RED.log records eight service calls for eight concurrent
+  callers at expiry (both success and unavailable refreshes), and first-call cleanup withdrawing the
+  second caller's unsent proof. The deadline regression initially records the missing deadline argument.
+- Refresh now uses a dedicated lock, rechecks the shared cache after acquiring it, and publishes
+  capacity and its plain failure reason together. Lock waits use the caller's monotonic deadline,
+  reserving 10 ms to format the previous cached value if the refresh is still running; a waiter never
+  starts a second refresh while the first is in flight. The eight-second failure cache remains intact.
+- Each capacity invocation creates its own cleanup list in a ContextVar. A retained enrollment resolves
+  that list when it creates a proof, and each withdrawal closes over only that list. The context is
+  restored in finally. Enrollment reuse and single-use proofs are preserved, without shared cleanup state.
+- R3-GREEN.log: all 12 S33c tests pass, including eight callers -> one refresh for success and failure,
+  short-deadline fallback to the previous value, and overlapping proofs on first enrollment and reuse.
+- R3-INPROCESS.log: 41 existing core read/terminal/method-table/scope assertions pass unchanged (0.104 s),
+  with socket.socket forbidden by the established in-process adapter.
+- R3-CHECKS.log: package S33c module (12) + root metadata module (5), 17 tests;
+  metadata_errors=[], requirement_failures=[], failed_units=[], no budget failures.
+- R3-RUFF.log: repository lint passes. R3-requirements-proof.txt records deterministic catalogue
+  regeneration and preservation of every existing S33c test/helper method body.
+- Primary inspected the diff; no additional review round or native socket checks. No existing assertion
+  changed, no provider/service launched, and no .git write or commit. Terminal fixture recapture, if
+  desired for its source hash, remains with the primary's terminal workspace.
