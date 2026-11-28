@@ -582,5 +582,6 @@
  "codex:tests.test_s36a_pending": "unit",
  "codex:tests.test_s36b_goal_records": "component",
  "codex:tests.test_s36d_goal_engine": "component",
- "codex:tests.test_s36e_goal_runner": "component"
+ "codex:tests.test_s36e_goal_runner": "component",
+ "codex:tests.test_s36f_goal_ledger": "component"
 }

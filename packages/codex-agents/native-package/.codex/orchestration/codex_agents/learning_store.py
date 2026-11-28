@@ -128,7 +128,7 @@ from .learning_contracts import (
     DISPATCH_RESULT_SCHEMA_VERSION,
     MAX_RECORD_BYTES,
     RECORD_TYPES,
-    canonical_json, route_identity,
+    canonical_json, route_identity, GOAL_TEXT_TRUST,
     content_digest,
     external_id,
     keyed_digest,
@@ -181,6 +181,9 @@ from .account_claim_contracts import (
 # The owner's allowed-signers file is read whole up to this size; anything longer refuses.
 OWNER_KEY_REPLACE_HINT = "run ./setup.sh and choose Configure, then Replace a lost owner key"
 DEFAULT_RETENTION_MS = LEARNING_RETENTION_MS
+# S36f (GL-20): one goal ledger copy is at most this many canonical bytes (the closed validators allow ~1 KiB).
+GOAL_RECORD_MAX_BYTES = 4096
+GOAL_LINEAGE_SKIP_TYPES = frozenset({"event_summary", "retention_summary", "goal", "goal_evidence", "goal_decision"})
 # A project whose learning history moved to its own project store. The ledger
 # keeps that project's account rows and account-owned evidence; it accepts no
 # further learning records for it.
@@ -5206,6 +5209,106 @@ class LearningLedger:
             )
         self.state.harden_database_files()
         return result
+
+    GOAL_RECORD_TYPES = frozenset({"goal", "goal_evidence", "goal_decision"})
+
+    def sweep_goal_retention(self, *, now_ms: int | None = None, batch: int = LEARNING_SWEEP_BATCH) -> int:
+        """S36F-RETENTION: the collector's automatic 90-day removal of goal ledger copies; returns how many records went.
+
+        A goal's copies (goal, goal_evidence, goal_decision with one goal_id) go together once the NEWEST of them is
+        past its expiry (each is stored with the 90-day learning window): a goal that keeps writing keeps its earlier
+        evidence, and an ended goal's copies go 90 days after its last record (design section 2: "with the goal
+        summary after the end (90 days)"). Up to `batch` records per call, oldest goals first, with every record link
+        that names one of them. A record a stored file, an owner attestation or a consumed grant names is kept, as
+        the other sweeps keep it. Only active projects; skipped while a reader or a transaction is active."""
+        with self._held():
+            if self._readers() or self._connection.in_transaction:
+                return 0
+            now = self._clock_ms() if now_ms is None else now_ms
+            goal_id = "CASE WHEN json_valid(CAST(r.content AS TEXT)) THEN json_extract(CAST(r.content AS TEXT),'$.goal_id') END"
+            groups = self._connection.execute(
+                f"SELECT r.project_id,{goal_id} AS gid FROM records r "
+                "JOIN projects p ON p.project_id=r.project_id AND p.status='active' "
+                "WHERE r.record_type IN ('goal','goal_evidence','goal_decision') "
+                "GROUP BY r.project_id,gid HAVING MAX(COALESCE(r.expires_at_ms,?))<=? "
+                "ORDER BY MAX(r.expires_at_ms),r.project_id LIMIT ?",
+                (now + 1, now, batch),
+            ).fetchall()
+            doomed: list[tuple[str, str]] = []
+            for project_id, gid in groups:
+                if len(doomed) >= batch:
+                    break
+                doomed.extend((str(row[0]), str(row[1])) for row in self._connection.execute(
+                    f"SELECT r.project_id,r.record_id FROM records r "
+                    f"WHERE r.project_id=? AND r.record_type IN ('goal','goal_evidence','goal_decision') AND {goal_id} IS ? "
+                    "AND NOT EXISTS (SELECT 1 FROM stored_files f WHERE f.project_id=r.project_id "
+                    "AND f.source_record_id=r.record_id) "
+                    "AND NOT EXISTS (SELECT 1 FROM owner_attestations a WHERE a.project_id=r.project_id "
+                    "AND a.subject_record_id=r.record_id) "
+                    "AND NOT EXISTS (SELECT 1 FROM consumed_grants g WHERE g.project_id=r.project_id "
+                    "AND (g.grant_id=r.record_id OR g.promotion_record_id=r.record_id)) "
+                    "ORDER BY r.source_sequence LIMIT ?",
+                    (project_id, gid, batch - len(doomed)),
+                ).fetchall())
+            if not doomed:
+                return 0
+            with self._account_transaction():
+                self._connection.executemany(
+                    "DELETE FROM record_links WHERE project_id=? AND (from_record_id=? OR to_record_id=?)",
+                    [(project, record, record) for project, record in doomed])
+                self._connection.executemany(
+                    "DELETE FROM records WHERE project_id=? AND record_id=?", doomed)
+            return len(doomed)
+
+    def ingest_goal_record(
+        self,
+        project_id: str,
+        record: dict[str, Any],
+        *,
+        now_ms: int | None = None,
+    ) -> dict[str, Any]:
+        """GL-20: the one entry the runner's collector client uses to deliver its ledger outbox, row by row.
+
+        Answers by state, so the sender knows whether to keep the row:
+        `stored` / `duplicate` (the same record_id again, as after a lost acknowledgement) and `summary` (an outbox
+        row standing for older rows the runner already coalesced; it carries no record, nothing is stored) are done;
+        `rejected` is a record the ledger will never take (invalid, not a goal record, or a changed record under a
+        stored id), which the sender drops. A refusal that may pass (the project binding is not active, the ledger is
+        busy) raises LedgerError, and the sender keeps the row and retries."""
+
+        try:
+            size = len(canonical_json(record))
+        except (TypeError, ValueError, RecursionError):
+            return {"state": "rejected"}
+        if size > GOAL_RECORD_MAX_BYTES:
+            return {"state": "rejected"}
+        if (
+            isinstance(record, dict)
+            and record.get("summary") is True
+            and record.get("record_type") in self.GOAL_RECORD_TYPES
+            and set(record) <= {"record_type", "record_id", "summary", "count"}
+        ):
+            return {"state": "summary"}
+        if isinstance(record, dict) and "trust" not in record:
+            # S36F-UNTRUSTED: every stored goal record carries the label, whoever sent it (a G0-shaped sender too).
+            record = {**record, "trust": GOAL_TEXT_TRUST}
+        try:
+            checked = validate_learning_record(record)
+        except ContractError:
+            return {"state": "rejected"}
+        if checked["record_type"] not in self.GOAL_RECORD_TYPES:
+            return {"state": "rejected"}
+        if checked["record_type"] == "goal_decision" and checked["answered_by"] != "owner":
+            # S36F-WIRE-AUTH: the runner records owner answers only (GoalStore.answer is owner-gated); nothing else
+            # may stand in the ledger as a goal decision.
+            return {"state": "rejected"}
+        try:
+            result = self.append(project_id, checked, producer="lifecycle", now_ms=now_ms)
+        except LedgerError as error:
+            if str(error) == "record identifier conflicts with existing content":
+                return {"state": "rejected"}
+            raise
+        return {"state": "duplicate" if result["duplicate"] else "stored"}
 
     def _validate_candidate_eligibility_locked(
         self, project_id: str, candidate: dict[str, Any]
@@ -11494,6 +11597,9 @@ class LearningLedger:
             ),
         )
         self._auto_link_locked(project_id, checked)
+        if checked["record_type"] not in GOAL_LINEAGE_SKIP_TYPES and not (
+                checked["record_type"] == "event" and source in {"hook", "app_server"}):
+            self._backfill_goal_lineage_locked(project_id, checked["record_id"])
         if checked['record_type'] == 'retention_summary':
             from .run_retention import index_summary
             index_summary(self, project_id, checked)
@@ -11644,6 +11750,68 @@ class LearningLedger:
                 link(ids_for_digest(digest), "evidence")
         elif kind == "learning_export":
             link(ids_for_candidate(record["candidate_digest"]), "derived_from")
+        elif kind in {"goal", "goal_evidence", "goal_decision"}:
+            self._link_goal_records_locked(project_id, record)
+
+    _GOAL_LINKS = (("goal_evidence", "evidence"), ("goal_decision", "decision"))
+
+    def _backfill_goal_lineage_locked(self, project_id: str, record_id: str) -> None:
+        """S36F-LINEAGE: a goal_evidence copy can arrive before the unit or review record it came from (the runner's
+        outbox and the run's own records travel separately). When that source record is stored, link it to every
+        stored evidence copy that names it ("derived_from", as at ingestion). Raw hook and app-server events and
+        summaries never are a goal source and skip this lookup (GOAL_LINEAGE_SKIP_TYPES), so event ingestion pays
+        nothing; the lookup reads only this project's goal_evidence rows (at most 400 per goal on the runner side, gone
+        with the goal's 90-day sweep), and links each copy that names this record."""
+        rows = self._connection.execute(
+            "SELECT record_id FROM records WHERE project_id=? AND record_type='goal_evidence' "
+            "AND CASE WHEN json_valid(CAST(content AS TEXT)) THEN "
+            "json_extract(CAST(content AS TEXT),'$.source_record_id') END=?",
+            (project_id, record_id),
+        ).fetchall()
+        for row in rows:
+            if str(row[0]) != record_id:
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO record_links VALUES(?,?,?,?)",
+                    (project_id, record_id, str(row[0]), "derived_from"),
+                )
+
+    def _link_goal_records_locked(self, project_id: str, record: dict[str, Any]) -> None:
+        """GL-20: goal -> its evidence ("evidence") and decisions ("decision"); evidence -> the stored record it came from
+        ("derived_from", the existing relation). Either side may arrive first (an outbox resend can reorder), so each arrival links to what exists."""
+
+        goal_id, target, kind = record["goal_id"], record["record_id"], record["record_type"]
+
+        def stored(record_type: str) -> list[str]:
+            return [
+                str(row[0])
+                for row in self._connection.execute(
+                    "SELECT record_id FROM records WHERE project_id=? AND record_type=? "
+                    "AND CASE WHEN json_valid(CAST(content AS TEXT)) THEN "
+                    "json_extract(CAST(content AS TEXT),'$.goal_id') END=?",
+                    (project_id, record_type, goal_id),
+                ).fetchall()
+            ]
+
+        def link(source: str, destination: str, relation: str) -> None:
+            if source != destination:
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO record_links VALUES(?,?,?,?)",
+                    (project_id, source, destination, relation),
+                )
+
+        if kind == "goal":
+            for record_type, relation in self._GOAL_LINKS:
+                for child in stored(record_type):
+                    link(target, child, relation)
+            return
+        relation = dict(self._GOAL_LINKS)[kind]
+        for parent in stored("goal"):
+            link(parent, target, relation)
+        source = record.get("source_record_id")
+        if source is not None and self._connection.execute(
+            "SELECT 1 FROM records WHERE project_id=? AND record_id=?", (project_id, source)
+        ).fetchone():
+            link(source, target, "derived_from")
 
     def commit_granted_promotion(
         self,
@@ -14110,6 +14278,10 @@ class CollectorServer:
             from .service_enrollment import issue_collector_owner
             from .collector_paths import CollectorPaths
             self._owner_verifier = issue_collector_owner(CollectorPaths(self.state.root))
+        # S36F-WIRE-AUTH: the goal runner's delivery credential; without it ingest_goal refuses every request.
+        self._goal_verifier = None
+        with contextlib.suppress(Exception):
+            self._goal_verifier = self._start_goal_delivery()
         # RS-E E2a-9: unknown projects are marked due before this collector reports ready (nothing starts here),
         # for at most WAKE_STARTUP_SECONDS; the wake thread finishes the rest at once.
         try:
@@ -14208,6 +14380,38 @@ class CollectorServer:
                 continue
             full, draining = False, outcome == "more"
             wait = SWEEP_BATCH_GAP_SECONDS if draining else min(SWEEP_IDLE_CHECK_SECONDS, due - time.monotonic())
+
+    def _start_goal_delivery(self):
+        """S36F-WIRE-AUTH: at the collector's start, a fresh goal delivery key per active project and the verifier
+        that knows them (service_enrollment, the wake key pattern). A project registered later gets its key at
+        `register`. Returns the verifier."""
+        from .service_enrollment import EnrollmentError, issue_collector_goal_verifier, issue_goal_capability
+        from .collector_paths import CollectorPaths
+        paths = CollectorPaths(self.state.root)
+        verifier = issue_collector_goal_verifier(paths)
+        for project_id, root in self.ledger.active_project_roots():
+            with contextlib.suppress(EnrollmentError):
+                issue_goal_capability(paths, Path(root), project_id)  # a project whose folder is gone cannot deliver
+        return verifier
+
+    def _goal_runner_project(self, request: dict[str, Any]) -> str | None:
+        """S36F-WIRE-AUTH: the project id bound to a valid goal delivery preamble for exactly this request (op,
+        project_root, record) whose subject is the request's root, or None. Only a goal key verifies it: a host,
+        account, owner or wake key, a preamble without its proof (a reader of the key that cannot write the state
+        root, as a sandboxed child) and a replay all fail the same way."""
+        verifier = getattr(self, "_goal_verifier", None)
+        line = request.get("runner")
+        if verifier is None or type(line) is not str or type(request.get("project_root")) is not str:
+            return None
+        try:
+            enrolled = verifier.verify(line.encode("ascii"))
+            message = canonical_json({name: request[name] for name in ("op", "project_root", "record")})
+        except Exception:
+            return None
+        if (enrolled.role != "project" or not enrolled.project_bound or enrolled.subject != request["project_root"]
+                or not hmac.compare_digest(enrolled.request_digest, hashlib.sha256(message).hexdigest())):
+            return None
+        return enrolled.bound_project
 
     def _owner_request(self, request: dict[str, Any], fields: tuple[str, ...]) -> bool:
         """E2a-3/11 (review round 1): whether the request carries the owner's proof for exactly these fields, its
@@ -14359,7 +14563,8 @@ class CollectorServer:
                       (self.ledger.sweep_superseded_attestations, loose),  # O0c P9: only the latest attestation stays
                       (self.ledger.sweep_account_retention, loose),
                       (release_holds, loose),
-                      (self.ledger.sweep_run_retention, loose)]
+                      (self.ledger.sweep_run_retention, loose),
+                      (self.ledger.sweep_goal_retention, loose)]  # S36F-RETENTION: goal copies 90 days after their last record
             pending_events = getattr(self, "_event_retention_more", False)
             selected = (([sweeps[1]] if pending_events else []) + [sweeps[5]] +
                         ([sweeps[6]] if getattr(self.ledger, '_run_retention_more', False) else [])) if holds_only else sweeps
@@ -14509,6 +14714,20 @@ class CollectorServer:
                         return {"ok": False, "code": "record_conflict"}
                     raise
                 return {"ok": True, **result}
+            if request.get("op") == "ingest_goal" and set(request) == {
+                "protocol", "op", "project_root", "record", "runner",
+            }:
+                # S36F-WIRE (GL-20): the goal runner's outbox drain, one record per request, after the same-runtime
+                # gate above. S36F-WIRE-AUTH (round 3): the runner's goal delivery preamble is checked FIRST, before
+                # anything is looked up; the project is the one its key was issued for (the verifier's, never the
+                # request's), and a request naming another root is refused. Every failure is the same refusal.
+                # ingest_goal_record then fixes the producer ("lifecycle"), bounds and validates the record, takes
+                # only owner answers, and stores a record_id once; the record's own outcome is `state`.
+                project_id = self._goal_runner_project(request)
+                if project_id is None or self.ledger.project_for_root(Path(request["project_root"])) != project_id:
+                    return {"ok": False, "code": "operation_rejected"}
+                receipt = self.ledger.ingest_goal_record(project_id, request["record"])
+                return {"ok": True, "state": receipt["state"]}
             if request.get("op") == "issue_result_repair" and set(request) == {
                 "protocol",
                 "op",
@@ -14535,6 +14754,11 @@ class CollectorServer:
                     from .collector_paths import CollectorPaths
                     # UPDFIX-5 (L1.2): a valid key is kept, so registering again changes no file.
                     keep_wake_capability(CollectorPaths(self.state.root), Path(request["project_root"]), project_id)
+                with contextlib.suppress(Exception):
+                    from .service_enrollment import keep_goal_capability
+                    from .collector_paths import CollectorPaths
+                    # S36F-WIRE-AUTH: the project's goal delivery key (kept when valid, like the wake key).
+                    keep_goal_capability(CollectorPaths(self.state.root), Path(request["project_root"]), project_id)
                 return {"ok": True, "project_id": project_id}
             if request.get("op") == "launch_status" and set(request) == {"protocol", "op", "project_root", "owner"}:
                 # RS-E E2a-11: whether setup's launch record exists for this registered root (read only). Review

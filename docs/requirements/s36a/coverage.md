@@ -24,8 +24,8 @@ TRACE is expanded below to per-method links in `tests/requirements/s36a.json`.
 | GL-17 | 2 | 3 | 0 | S36c, S36e |
 | GL-18 | 0 | 2 | 0 | S36c |
 | GL-19 | 4 | 3 | 0 | S36b, S36c, S36d |
-| GL-20 | 2 | 0 | 6 | S36f |
-| GL-21 | 1 | 0 | 0 | S36f |
+| GL-20 | 2 | 0 | 6 | S36f (graduated: all 9 tests green, see docs/requirements/s36f) |
+| GL-21 | 1 | 0 | 0 | S36f (graduated) |
 | GL-22 | 3 | 0 | 0 | S36e |
 | GL-23 | 2 | 0 | 0 | S36e |
 | GL-24 | 1 | 0 | 0 | S36e |

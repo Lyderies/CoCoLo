@@ -16,6 +16,7 @@ COLLECTOR_MUTATING_OPERATIONS = frozenset({
     "learning_moved_if_empty", "shutdown", "shutdown_if_drained",
     "record_launch",  # RS-E E2a-3: setup's launch record
     "start_unpark",  # RS-E E2c-4: the owner's start command ends a crash-loop park
+    "ingest_goal",  # S36f GL-20: the goal runner's ledger outbox drain (goal, goal_evidence, goal_decision)
 })
 RUNTIME_UPDATE_COMMAND = "./setup.sh --update"
 RUNTIME_UPGRADE_MESSAGE = (

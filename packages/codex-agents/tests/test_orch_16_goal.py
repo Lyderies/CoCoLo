@@ -12,7 +12,6 @@ the marker/registry row and adds normal requirements metadata (TF-5).
 import json
 import os
 from pathlib import Path
-import unittest
 from unittest import mock
 
 from tests.goal_support import GoalBase, FakeLauncher, FakeSession, step
@@ -658,7 +657,7 @@ class GL19Caps(GoalBase):
 
 
 class GL20Outbox(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL20_a_ledger_refusal_goes_to_the_outbox_and_drains_later(self):
         """GL-20 Ledger copy without a schema change. Test: ... a ledger refusal goes to the outbox and drains later (the
         ledger record types are tested in cocolo-goal test_goal_ledger.py)."""
@@ -676,21 +675,25 @@ class GL20Outbox(GoalBase):
         self.assertIn("goal_evidence", self.ledger.types())
         self.assertEqual("", outbox.read_text().strip())
 
-    @unittest.expectedFailure
+    @requirements('GL-20', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL20_the_outbox_is_capped_at_500_oldest_summarised(self):
         """GL-20 / design section 6: the outbox is capped at 500 rows, the oldest summarised."""
         self.prepare_goal()
-        self.new_goal(step("S", {"text": "t", "kind": "check", "command": "c"}))
         self.ledger.accept = False
-        for i in range(1500):
-            self.engine.record_evidence("C-1", "test_green", "r%d" % i)
+        for g in range(38):                       # decision 589: 38 goals x 40 steps, each DONE, through public paths only
+            self.new_goal(*[step("S%d" % i, {"text": "t", "kind": "record"}) for i in range(1, 41)])
+            for i in range(1, 41):
+                self.store.set_step_state("S-%d" % i, "RUNNING")
+                self.engine.record_evidence("C-%d" % i, "merge", "r%d-%d" % (g, i))
+            self.engine.iterate()
+            self.store.finish("done")
         rows = [json.loads(row) for row in (self.root / "ledger-outbox.jsonl").read_text().splitlines()]
         self.assertLessEqual(len(rows), 500)
         self.assertTrue(any(r.get("summary") for r in rows))
 
 
 class GL21StaleCollector(GoalBase):
-    @unittest.expectedFailure
+    @requirements('GL-21', why_not_scenario='Fake clock, launcher, routing and records isolate deterministic goal policy.')
     def test_GL21_an_older_collector_blocks_live_checks_and_asks_once(self):
         """GL-21 Stale collector. Test: a fake collector digest older than the merged one blocks live checks, asks the
         install question once, and clears after the digest matches."""

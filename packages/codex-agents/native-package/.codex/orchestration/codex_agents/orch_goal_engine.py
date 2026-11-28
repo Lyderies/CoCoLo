@@ -9,11 +9,13 @@ import json
 import re
 
 from .installed_catalogue import installed_context
-from .orch_goal import (CHECKS_MAX, FIELD_MAX, STEP_CHECKS_MAX, STEPS_MAX, GoalRefused, QUESTIONS_MAX,
+from .orch_goal import (BLOCKS_MAX, CHECKS_MAX, FIELD_MAX, STEP_CHECKS_MAX, STEPS_MAX, GoalRefused, QUESTIONS_MAX,
                         WINDOW_SECONDS)
 from .routing import escalate_goal_route
 
 ACTIVE = ('running', 'opening')
+COLLECTOR_REF = 'collector-digest'
+COLLECTOR_STALE_ALERT = 'Health: collector runs older code than the merged build; a restart needs your install.'
 ANALYSIS_RETRY_SECONDS = 60
 ANALYSIS_RETRIES_MAX = 3
 REFUSAL_TRIES_MAX = 3            # launch attempts for one unit that a coded refusal keeps back
@@ -549,7 +551,69 @@ class GoalEngine:
             row = row['fallback']
         return row
 
-    def _blocks(self, data):
+    def _collector_digests(self):
+        """(running, merged) or None when unknown (no collector, unreadable, or an empty digest)."""
+        if self.collector is None:
+            return None
+        try:
+            running, merged = self.collector.digests()
+        except Exception:
+            return None
+        if not running or not merged:
+            return None
+        return running, merged
+
+    def _stale_collector(self, data, digests):
+        """GL-21. A collector that runs older code than the merged build cannot answer a live check: each unfinished step
+        with a live check gets an external block, the owner is told once per merged digest, and the install question is
+        asked once per merged digest as soon as the open-question cap leaves room (S36F-ASK-LATER). A collector once seen
+        stale stays stale until its digest is seen EQUAL to the merged one: unknown digests never clear it
+        (S36F-STALE-KEEP); unknown digests on a collector never seen stale never block work. Other steps go on."""
+        meta = data['meta']
+        if digests is not None and digests[0] == digests[1]:
+            known = meta.pop('collector_stale', None)
+            meta.pop('collector_notified', None)
+            meta.pop('collector_asked', None)
+            if known is not None:
+                for question in data['questions']:
+                    if question.get('collector') and question.get('state', 'open') == 'open':
+                        question['state'] = 'answered'
+                self.store._log(data, 'collector runs the merged code again')
+            return False
+        if digests is None:
+            merged = meta.get('collector_stale')
+            if merged is None:
+                return False
+        else:
+            merged = meta['collector_stale'] = digests[1]
+        blocked = []
+        live = {c['id'] for c in data['goal']['checks'] if c['kind'] == 'live'}
+        for step in data['steps']:
+            if step['state'] == 'DONE' or not live.intersection(step['checks']):
+                continue
+            if not any(b['kind'] == 'external' and b['ref'] == COLLECTOR_REF for b in step['blocks']):
+                if len(step['blocks']) >= self.store._cap('blocks', BLOCKS_MAX):
+                    continue
+                step['blocks'].append({'id': self.store._id(data, 'B'), 'kind': 'external', 'ref': COLLECTOR_REF,
+                                       'since': self.clock()})
+                step['state'] = 'BLOCKED'
+            blocked.append(step['id'])
+        if not blocked:
+            return True
+        if meta.get('collector_notified') != merged:
+            meta['collector_notified'] = merged
+            self._alert(data, COLLECTOR_STALE_ALERT, blocked[0])
+        if (meta.get('collector_asked') != merged and 'install' in data['goal']['ask_list']
+                and sum(q.get('state', 'open') == 'open' for q in data['questions']) < QUESTIONS_MAX):
+            meta['collector_asked'] = merged
+            data['questions'].append({
+                'id': self.store._id(data, 'Q'), 'kind': 'install', 'step': blocked[0], 'collector': True,
+                'text': 'The collector runs older code than the merged build. Install the new version so live checks can run?',
+                'options': ['Install now', 'Later'], 'why': 'live checks need the collector on the merged code',
+                'state': 'open', 'ts': self.clock()})
+        return True
+
+    def _blocks(self, data, stale=False):
         done = {s['id'] for s in data['steps'] if s['state'] == 'DONE'}
         answered = {d['id'] for d in data['decisions']}
         for step in data['steps']:
@@ -557,7 +621,8 @@ class GoalEngine:
             for block in step['blocks']:
                 kind, ref = block['kind'], block['ref']
                 clear = ((kind == 'owner' and ref in answered) or (kind == 'step' and ref in done)
-                         or (kind == 'external' and self.checker.run(ref, timeout_s=60)))
+                         or (kind == 'external' and ref == COLLECTOR_REF and not stale)
+                         or (kind == 'external' and ref != COLLECTOR_REF and self.checker.run(ref, timeout_s=60)))
                 if not clear:
                     remaining.append(block)
                 else:
@@ -644,26 +709,34 @@ class GoalEngine:
         data['meta'].setdefault('pending_alerts', []).append(text)
 
     def _deliver(self):
-        """Deliver committed work only; interruption leaves the outbox replayable.
+        """Deliver committed work only; interruption leaves the outbox replayable (GL-20).
 
-        G5 supplies the ledger envelope/idempotent consumer for record_id. An
-        acknowledgement lost after acceptance may replay the same record id.
+        Rows leave the outbox once the ledger accepted them, in one commit after the batch. A crash or a refusal in
+        between leaves the delivered rows queued: the ledger stores a repeated record_id once, so a resend is harmless.
+        A receipt whose state is `rejected` is a record the ledger will never take; it is dropped with a log line so one
+        bad row cannot hold the rest.
         """
         snapshot = self.store._snapshot()
-        for record in snapshot['ledger-outbox']:
-            try:
-                receipt = self.ledger.write(copy.deepcopy(record))
-            except Exception:
-                # Adapter refusal/outage: keep the committed record for G5.
-                break
-            if receipt is False or (isinstance(receipt, dict) and
-                                    (receipt.get('ok') is False or receipt.get('state') == 'refused')):
-                break
-            with self.store.transaction() as data:
-                data['ledger-outbox'] = [r for r in data['ledger-outbox'] if r['record_id'] != record['record_id']]
+        delivered, rejected = set(), []
+        try:
+            for record in snapshot['ledger-outbox']:
+                try:
+                    receipt = self.ledger.write(copy.deepcopy(record))
+                except Exception:
+                    # Adapter refusal/outage: keep the committed record queued.
+                    break
                 if isinstance(receipt, dict) and receipt.get('state') == 'rejected':
-                    # A record the ledger will never take is dropped, so one bad row cannot hold the rest back.
-                    self.store._log(data, 'ledger copy rejected, dropped: ' + str(record['record_id'])[:80])
+                    rejected.append(record['record_id'])
+                elif receipt is False or (isinstance(receipt, dict) and
+                                          (receipt.get('ok') is False or receipt.get('state') == 'refused')):
+                    break
+                delivered.add(record['record_id'])
+        finally:
+            if delivered:
+                with self.store.transaction() as data:
+                    data['ledger-outbox'] = [r for r in data['ledger-outbox'] if r['record_id'] not in delivered]
+                    for record_id in rejected:
+                        self.store._log(data, 'ledger copy rejected, dropped: ' + str(record_id)[:80])
         for alert in snapshot['meta'].get('pending_alerts', []):
             self.alerts.append(alert['text'] if isinstance(alert, dict) else alert)
             with self.store.transaction() as data:
@@ -736,8 +809,11 @@ class GoalEngine:
                         self.store._log(data, 'check failed; escalated once: ' + cid, step['id'])
             if passed:
                 step.update(state='DONE', pct=100)
-                data['ledger-outbox'].append({'record_type': 'goal_evidence', 'goal_id': data['goal']['id'],
-                                              'step_id': step['id'], 'record_id': data['goal']['id'] + ':' + step['id'] + ':done'})
+                # GL-11/GL-20: DONE writes the ledger copy of the evidence that proved it, in this same commit.
+                for cid in step['checks']:
+                    proof = next(e for e in reversed(data['evidence']) if e['id'] in checks[cid]['evidence']
+                                 and e['check'] == cid and self._has_evidence(data, {**checks[cid], 'evidence': [e['id']]}))
+                    self.store._copy_evidence(data, proof)
 
     def _route(self, unit, usage):
         kind = 'code' if unit['task_kind'] == 'fix' else unit['task_kind']
@@ -889,6 +965,12 @@ class GoalEngine:
                 self.store._log(data, 'launched ' + unit['id'], step['id'])
             if waiting_analysis:
                 break
+        if not result['picked']:
+            # GL-3: with nothing to launch the iteration still works on the first step that is neither DONE nor
+            # BLOCKED (recurring first); a step that is already RUNNING counts as pickable.
+            waiting = next((s['id'] for s in ordered if s['state'] not in ('DONE', 'BLOCKED')), None)
+            if waiting is not None:
+                result['picked'].append(waiting)
         result['slots_used'] = used()
 
     def iterate(self, trigger='event'):
@@ -897,6 +979,7 @@ class GoalEngine:
         if not snapshot['goal'] or snapshot['goal']['state'] == 'draft':
             return result
         results = self.launcher.poll()
+        digests = self._collector_digests()
         if self._needs_recovery(snapshot, results):
             # Committed on its own: a crash while launching must not lose results already taken from the launcher.
             with self.store.transaction() as data:
@@ -905,7 +988,8 @@ class GoalEngine:
         # so a crash mid-launch finds it queued and reattaches it instead of creating and starting it again (GL-23).
         with self.store.transaction() as data:
             if data['goal']['state'] == 'running':
-                self._blocks(data)
+                stale = self._stale_collector(data, digests)
+                self._blocks(data, stale)
                 self._recurring(data)
                 self._gates(data)
                 self._done(data)
