@@ -418,3 +418,91 @@ here. No VERSION or digest-catalogue file appears in the changed-file list.
 ## 0.8.69 install refusal: Codex review corrections (decision 372)
 - MED: idle unproven text no longer advises `kill <pid>` (pid reuse bypasses the A1 pin/recheck). New: "Nothing was changed. Retry ./setup.sh --update. If it is refused again, collect `ps -o pid,lstart,command -p <pid>` and the setup output and ask for help (docs/troubleshooting.md, 'Update hand-over')." docs/troubleshooting.md matches. Assertion in test_B4t_0869_idle_service_that_cannot_be_proven_names_a_working_step: old `assertIn("kill {pid}")` -> new `assertNotIn('kill')` + exact new wording (test of wording added in df9fd5d1).
 - LOW: takeover_preflight captures one peer pid per planning pass, shared by every trusted tree. Test test_one_peer_identity_is_captured_per_planning_pass (registered RS-B-B4t-0, RS-B-B4t-3).
+
+## 0.8.75 RS-B-B4t-2.1: finished result recordable after a service hand-over (decision 481, branch fix/0875-owner-after-update)
+- Defect (e2e L12.3 `l12_3_finished_result_stays_recordable_after_the_update`): after an update with a child running, record and
+  recheck of a result finished before the update exited 2 "host run orchestration is unavailable".
+- Root cause: the record command's owner gate (`bridged_run_owner`, `run.describe`) asks the run driver, which knows only the runs in
+  its memory (held, `_retired`, `_lost`, `_fenced`). A successor service never held a run that finished before it started, answers
+  `history_orchestration_unavailable`, and the gate returns None. The CLI then fell back to the legacy account-ledger owner
+  (`LearningLedger.host_owner`), which reads the account ledger's `orchestrations` table. Since project-held history, orchestrations
+  live in the project store (`learning-*-orchestration` go to the project service); the account binding is `history_owner='project'`
+  with an `orchestration_id`, and the account `orchestrations` table has 0 rows (measured in the new test's fixture). So the
+  fallback can never succeed for a project-held run. A Codex child failed the same way with `history_invalid_input`.
+- Durable owner: the project store's `project_result_contexts` row (host class, stored open inputs), already used by the D1 record
+  path (`history.result_reference` authorizer + `stored_attempt_context`).
+- Fix: when the driver does not hold the run, the record command asks the project store (`stored_run_owner` in client_runtime, via
+  `_stored_run_owner` in cli.py): the service's authorizer compares the stored host class with the caller's enrolled one. Owned ->
+  the usual project record path (which rechecks context, inputs, orchestration owner and result body); `history_not_authorized` ->
+  host_client_mismatch; not found / unreachable -> the old path, unchanged. Nothing is written by the lookup.
+- Tests: tests/test_b4t_record_after_handover.py (Codex child and Claude child; record + recheck after a hand-over, another host class
+  refused, a never-held run refused). Red on 14d263f9 (4 failures), green after. No existing assertion changed.
+- E2E (single scene, 71 s): STILL RED after this fix, for two further reasons found by probing the scene:
+  1. Design question (route across a package update): the record with no route derives the route from the CURRENT install.
+     After the update the derived route differs from the route the run was opened with only in
+     `execution_configuration.package_digest` (probe: the route keys that differ = ['execution_configuration'], its keys that differ =
+     ['package_digest'], nothing else). The open inputs digest binds the route, so the store answers `history_conflict` and the record
+     says `recheck_inputs_mismatch`. A route derived after an update can never match. Choices for the primary/owner: (a) when the
+     command derives the route itself, bind the run's ORIGINAL route kept in the project store's stored context (needs a store lookup
+     by run handle, attempt, host class and assignment/task/grant without the route: a new history op or payload, so op-set and
+     reply-shape pins move); (b) the primary passes the original `--route` (the e2e scene passes none, so the scene would change).
+  2. Separate defect, not yet diagnosed: recording WITH the original `--route` on the successor fails `history_invalid_response`
+     (exit 2). The successor's client refuses a reply while reading or admitting the result the 0.8.66 predecessor wrote. Next step:
+     find which history/orchestration/result-read decode refuses it (record_codex_result_client calls result_reference,
+     orchestration.status, read_record, read_result, admit_host_result).
+- State: the owner-gate layer is fixed and committed (unit-proven). RS-B-B4t-2.1 is not met end-to-end until 1 and 2 are settled.
+
+## 0.8.76 RS-B-B4t-2.1 round 2 (decision 485: moved to 0.8.76; route = option (a); fix the decode defect)
+- Route (a): new history op `history.stored_route` (payload run_handle, attempt; reply {route}). The service authorizes it like
+  `history.result_reference`, from the attempt's stored context for the caller's enrolled host class
+  (`project_result_contexts.stored_attempt_context` with inputs_digest None), and returns only the stored route. The record
+  command (cli.py, no route given) asks for it via `client_runtime.stored_run_route`. The same call names the owner when the
+  driver does not hold the run (this replaces round 1's `stored_run_owner`, which derived the route from the install). The
+  record then binds the stored route; result_reference still compares the caller's assignment/task/grant with it.
+- Decode defect (history_invalid_response), from code reading: a 0.8.66 attempt's stored binding names the 0.8.66 runtime.
+  1. history_api `history.result_reference` reply check pinned binding.runtime_digest == envelope runtime (the client's
+     runtime). It is dropped there, as `history.admit_host_result`'s request decoder already allows predecessor custody.
+  2. result_read_service pinned the binding runtime to the service runtime. A predecessor runtime is now served only when
+     `successor_custody(store, binding runtime, service runtime, project=True)` holds and the store fence is this runtime.
+  3. The record client's `orchestration.status` used the current scope, so the stored orchestration scope differs and the
+     reply is other_scope. A predecessor attempt now asks with the binding's scope, which the service serves only through
+     `adopted_orchestration_scope` (the existing B4t path).
+- Result read: a predecessor runtime's binding is accepted only when the trusted adapter (service_host._authorize_result,
+  via ResultPersistenceLane.predecessor_custody) proved the takeover chain, carried as
+  ResultReadAuthorization.predecessor_custody. The service still refuses a wrong runtime before opening history
+  (the existing test_result_read_api assertions hold).
+- A history_not_authorized from history.stored_route is NOT taken as "another owner" (a context that does not verify is refused
+  alike, and the existing test_cli_open_client_runtime `route: False` -> history_invalid_input case holds). The command goes on as
+  before, where an unproven caller is refused. Round 1's own new other-host test now asserts "refused, nothing written" instead
+  of host_client_mismatch (this unit's test, never merged).
+- Proof: red on ca93fa1d (4 fail: recheck_inputs_mismatch x2, history_not_authorized, missing store method), green after.
+  The e2e scene l12_3_finished_result_stays_recordable_after_the_update PASSES (74 s). 48 affected modules each alone plus
+  test_project_driver in 3 class groups all OK (1281 s); metadata_errors [].
+- Not run: tests/test_reply_shape_live (soak layer; it drives about 30 modules, including the 577 s test_project_driver, so it is
+  over the 5-minute cap). It is for the full run: `$PY -B -m unittest tests.test_reply_shape_live` from packages/codex-agents.
+- Tests:
+  - test_b4t_record_after_handover: new test_B4t_2_1_the_record_binds_the_route_the_run_was_opened_with_not_the_one_installed_since
+  - test_b4t_takeover_store.StoreTests (the real 0.8.66 archive plus takeover):
+    test_B4t_2_1_the_successor_reads_the_result_of_an_adopted_predecessor_attempt and
+    test_B4t_2_1_the_stored_route_and_reference_of_a_predecessor_attempt_reach_the_successor_client
+  - Pins changed: see assertions.md.
+
+## 0.8.76 RS-B-B4t-2.1 review round 2 (decision 505, Codex NOT-READY: MED-1, MED-2, LOW)
+- MED-1: `history.result_reference` and `history.stored_route` are answered for an attempt bound to an earlier runtime
+  only when `project_takeover.predecessor_custody` holds. That is a store-local check: this store adopted that runtime
+  along its own takeover chain. It runs in service_host `_own_lineage` before either reply, against the runtime the
+  request was authenticated for. A missing or unrelated chain gets a refusal and nothing is returned. The result read
+  uses the same helper.
+- MED-2: `project_result_contexts.stored_attempt_route` checks the stored host class first. A different class confirmed
+  by the keyed context is the plain `history_unrecordable_host_class`, an existing code, which the client turns into
+  host_client_mismatch as before. An unverifiable context stays history_not_authorized, so the owner is unknown and
+  the old path applies. The assertion removed in round 2 (test_b4t_record_after_handover, other host class ->
+  host_client_mismatch) is restored exactly.
+- LOW: because the class is checked first, a not-ready, expired or legacy refusal from stored_route is about the
+  caller's own attempt; elsewhere the owner stays unknown.
+- Tests: test_b4t_takeover_store gains
+  test_B4t_2_1_only_this_stores_own_takeover_chain_vouches_for_an_older_runtime and
+  test_B4t_2_1_an_older_runtimes_route_and_reference_are_answered_only_along_the_takeover_chain. This unit's own round-2
+  test now expects history_unrecordable_host_class for the verified other class (it expected history_not_authorized).
+  Red before the fix (5: import x2, host_client_mismatch x2, plain code), green after. 48 modules each alone plus
+  test_project_driver in 3 groups all OK (1098 s). The e2e scene passes (72 s). No pre-existing assertion changed.

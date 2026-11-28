@@ -422,7 +422,9 @@ class AuthorityTests(unittest.TestCase):
         # S44a: learning-status reads each provider's run-usage coverage from the project's service.
         'history.run_usage',
         # B4t (DESIGN-0.4.0-B4-takeover D2.9, D2.8, H4b): the one new read and the owner stop for an update.
-        'history.takeover_report', 'service.stop_for_update'})
+        'history.takeover_report', 'service.stop_for_update',
+        # RS-B-B4t-2.1 (decision 485): the route a published attempt was opened with, read from its stored context.
+        'history.stored_route'})
 
     def test_operation_set_unchanged(self):
         self.assertEqual(self.OPERATIONS, history_api.HISTORY_OPERATIONS)

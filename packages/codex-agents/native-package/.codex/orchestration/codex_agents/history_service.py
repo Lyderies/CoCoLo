@@ -477,6 +477,15 @@ class HistoryService:
                     raise HistoryError('history_not_authorized')
                 self._history()
                 result = self._store.committed_result_reference(binding)
+            elif request.operation == 'history.stored_route':
+                # RS-B-B4t-2.1: the route stored with this host class's attempt (its stored context authorized it).
+                if authorization.host_result_context is None:
+                    raise HistoryError('history_not_authorized')
+                context = authorization.host_result_context
+                if (context.binding.run_handle, context.binding.attempt) != (request.payload['run_handle'],
+                                                                             request.payload['attempt']):
+                    raise HistoryError('history_not_authorized')
+                result = {'route': context.snapshot()[1]['route']}
             elif request.operation == 'history.worker_input':
                 # A recorded worker's exact originals, for the account open of its
                 # verifier: checked against the worker's consumed grant first.

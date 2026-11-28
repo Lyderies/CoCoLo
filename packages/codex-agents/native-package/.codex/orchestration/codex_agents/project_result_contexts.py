@@ -749,9 +749,12 @@ def stored_worker_context(history, outcome_digest: str, *, host_class: str,
 
 
 def stored_attempt_context(history, run_handle: str, attempt: int, *, host_class: str,
-                           inputs_digest: str) -> HostResultContext:
+                           inputs_digest: str | None) -> HostResultContext:
     """A published attempt named by its run handle, attempt and open inputs digest, for its own host class: what
-    the record command needs to find its result once the service that ran it has gone."""
+    the record command needs to find its result once the service that ran it has gone.
+
+    RS-B-B4t-2.1: with `inputs_digest` None (only `history.stored_route`, which returns the stored route alone) the
+    inputs are not compared; the record that follows still names them, and they are compared then."""
     row = _row(history, run_handle, attempt)
     if row is None:
         # O0d R1: no such dispatch. Named plainly, as the dispatch view named it; the run handle is a random
@@ -762,12 +765,31 @@ def stored_attempt_context(history, run_handle: str, attempt: int, *, host_class
     _readable(row, recorded=False)
     if row["host_class"] != host_class:
         raise HistoryError("history_not_authorized")  # another host class's run: not this caller's to ask about
-    if not matches(inputs_digest, _DIGEST):
-        raise HistoryError("history_invalid_input")
-    if not secrets.compare_digest(_read(history, row)["inputs_digest"], inputs_digest):
-        raise HistoryError("history_conflict")  # O0d R1: this caller's run, but not with those original inputs
+    if inputs_digest is not None:
+        if not matches(inputs_digest, _DIGEST):
+            raise HistoryError("history_invalid_input")
+        if not secrets.compare_digest(_read(history, row)["inputs_digest"], inputs_digest):
+            raise HistoryError("history_conflict")  # O0d R1: this caller's run, but not with those original inputs
     binding = _lease_binding(history, row)
     return _checked(history, row, binding, host_class)
+
+
+def stored_attempt_route(history, run_handle: str, attempt: int, *, host_class: str) -> HostResultContext:
+    """RS-B-B4t-2.1: a published attempt's stored context by run handle and attempt, for `history.stored_route`.
+
+    The stored host class is checked first, so every later refusal (not ready, expired, legacy) is about this
+    caller's own attempt. A host class that is not the caller's is named plainly only when the attempt's keyed
+    context confirms it (`history_unrecordable_host_class`); a context that cannot be verified is not authorized."""
+    row = _row(history, run_handle, attempt)
+    if row is None:
+        raise HistoryError("history_not_found")
+    if row["host_class"] != host_class:
+        try:
+            verified = row["state"] in FILE_STATES and _read(history, row)["host_class"] == row["host_class"]
+        except HistoryError:
+            verified = False
+        raise HistoryError("history_unrecordable_host_class" if verified else "history_not_authorized")
+    return stored_attempt_context(history, run_handle, attempt, host_class=host_class, inputs_digest=None)
 
 
 def committed_reference(history, binding: AttemptBinding) -> dict:

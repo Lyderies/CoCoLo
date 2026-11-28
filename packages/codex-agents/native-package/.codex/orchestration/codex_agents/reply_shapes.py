@@ -227,6 +227,7 @@ REPLY_FIELDS = {'history.takeover_report': {'optional': [], 'required': ['record
                                          'source',
                                          'source_sequence']},
  'history.result_reference': {'optional': [], 'required': ['binding', 'delivery']},
+ 'history.stored_route': {'optional': [], 'required': ['route']},
  'history.routing_evidence': {'optional': [], 'required': ['trusted']},
  'history.worker_input': {'optional': [], 'required': ['reference', 'worker']},
  'history.worker_reference': {'optional': [],
