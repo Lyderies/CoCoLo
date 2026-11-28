@@ -58,7 +58,7 @@ class CoreRecords:
             for line in (self.dir / name).read_text().splitlines():
                 try:
                     out.append(json.loads(line))
-                except ValueError:
+                except (ValueError, RecursionError):
                     pass
             return out
         except OSError:
