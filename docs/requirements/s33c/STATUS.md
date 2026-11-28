@@ -32,3 +32,33 @@ COCOLO_SKIP_REAL_PODMAN=1 PYTHONPATH=scripts ~/Code/temp/cocolo-tfvenv/bin/pytho
 Also reserve core transport/security/reconnect modules: test_core_api_transport, test_core_api_hardening,
 test_core_api_events, test_core_api_talk_control, test_core_api_round3/round5/round6 and root:test_e2e_core_api.
 No full suite is running. No permission exception is needed; the original exact method-set pin is intact.
+
+## Round 2 accepted requirements (decision 590; before new tests/code)
+TERM-9.R2.STARTUP: real argv through main reaches checked capacity; failures include a plain reason.
+TERM-9.R2.CACHE: one core-wide bounded 8-second cache includes failed reads, enrollment reused across refreshes for the same routing binding, no proof per poll; stop releases enrollment.
+TERM-6.R2.SNAPSHOT: report reads identify saved snapshots and their last report time (legacy fallback: state record mtime), without claiming liveness.
+Terminal also owns TERM-7.R2.MODELS/UNKNOWN, TERM-6.R2.CLI/KEYS and TERM-9.R2.LIMIT as described in its STATUS.md.
+
+## Round 2 ready — uncommitted
+
+- TERM-9.R2.STARTUP: `test_main_real_argv_reaches_checked_project_and_real_capacity` red unknown -> real store capacity,
+  via actual main argv, canonical project check and fake routing hint; capacity_report_client is never patched.
+  `test_capacity_failure_has_plain_content_free_reason` red missing capacity_reason -> plain, content-free reason.
+- TERM-9.R2.CACHE: `test_capacity_cache_shared_bounded_and_failures_cached` red 30 reads -> 1 across three sessions;
+  expiry at 8 seconds, failures cached and recovery verified. `test_core_reuses_enrollment_across_refreshes_and_releases_on_stop`
+  red 5 proofs for 5 polls -> 1; two actual service exchanges use one enrollment. Enrollment is released on stop.
+  `test_failed_enrollment_is_retried_after_cache_expiry` red 1 enrollment -> 2 after failed enrollment then recovery.
+  Existing service protocol requires a fresh single-use proof for each actual refresh, never reused as authentication;
+  cached health calls create none. Unconsumed proofs are withdrawn in finally, including after a delivered request.
+- TERM-6.R2.SNAPSHOT: projection metadata says saved snapshot, scope and when; runner stores report_saved_at separately
+  from later state updates. Legacy records label their fallback time as state record saved. Both core projection and
+  runner timestamp tests red missing fields -> green. This is one additive state field; no database/schema/reason-code change.
+- R2-RED.log / R2-RUNNER-RED.log / R2-RECOVERY-RED.log retain the actual failing assertions before each fix.
+- R2-CHECKS.log: S33c, runner usage, runner backup/restore/legacy records and metadata; 24 tests, 7.0 s;
+  metadata_errors=[]; failed_units=[]. R2-INPROCESS.log: 41 original core read, terminal, method-table and scope tests,
+  0.103 s, with only transport setup/client construction adapted; socket.socket forbidden.
+- R2-RUFF.log: repository lint passes. R2-requirements-proof.txt: catalogue regenerated twice byte-identically.
+- No baseline assertion changed/removed; no provider CLI, live service, database fallback, import-time I/O or .git write.
+  The terminal fixture was re-captured against this exact core, including actual in-process orchestration-report CLI.
+
+Primary native socket checks remain the commands/modules listed above; sandbox-safe core assertions already pass.

@@ -181,7 +181,8 @@ def read_runtime_hint(state, project_root):
     return scope, endpoints[0], endpoints[1]
 
 
-def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, host_client=None):
+def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, host_client=None,
+                   owner="client", proof_cleanup=None):
     """Enroll this checked CLI process for the hinted endpoints it is about to use.
 
     Each key is read once from the owner-only state root, and each request leaves
@@ -229,9 +230,15 @@ def enroll_clients(state, project_root, scope, endpoints=(), *, account=None, ho
                                        subject=subject, context=contexts.pop(Path(socket_path), None))
         except EnrollmentError:
             raise OSError() from None
-        return line, lambda: withdraw_proof(proofs, line)
+        def withdraw():
+            if proof_cleanup is not None and withdraw in proof_cleanup:
+                proof_cleanup.remove(withdraw)
+            withdraw_proof(proofs, line)
+        if proof_cleanup is not None:
+            proof_cleanup.append(withdraw)
+        return line, withdraw
 
-    install_enrollment(preamble if preambles else None)
+    install_enrollment(preamble if preambles else None, owner=owner)
     return contexts
 
 
@@ -1171,16 +1178,39 @@ def account_takeover_report_client(state_root, project_root, *, host_client, pre
         install_enrollment(None)
 
 
-def capacity_report_client(state_root, project_root, *, host_client):
-    """Each limit of this project's store with its live count, or None when its service is not running."""
+def capacity_report_client(state_root, project_root, *, host_client, session=None):
+    """Bounded diagnostic; an optional core session retains enrollment, never a spent proof.
+
+    Each actual exchange still needs the service's single-use request proof. Cached core polls do
+    no exchange and create none; always withdraw any unconsumed proof when the exchange ends.
+    """
+    retained = session if session is not None else {}
+    cleanup = retained.setdefault('proof_cleanup', [])
+    reason = "The learning state for this project's capacity could not be read."
     try:
         state = CollectorPaths(state_root)
+        reason = "The project service could not be reached from its saved connection details."
         scope, _, endpoint = read_runtime_hint(state, project_root)
         history = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=2)
-        enroll_clients(state, project_root, scope, (endpoint,), host_client=host_client)
-        return history.capacity_report()
+        binding = (state.root, project_root, scope, endpoint, host_client)
+        if session is None or retained.get('binding') != binding:
+            enroll_clients(state, project_root, scope, (endpoint,), host_client=host_client,
+                           owner=retained.get('owner', 'client'), proof_cleanup=cleanup)
+            retained['binding'] = binding
+        reason = "The project service did not provide readable capacity."
+        result = history.capacity_report()
+        retained.pop('reason', None)
+        return result
     except Exception:
-        return None  # A diagnostic: it never stops learning-status (review 034-security).
+        retained['reason'] = reason
+        # A missing/stale capability must be checked again after the core's failure cache expires.
+        retained.pop('binding', None)
+        if session is not None:
+            install_enrollment(None, owner=retained.get('owner', 'client'))
+        return None  # A diagnostic: never stop learning-status or expose private exception text.
+    finally:
+        for withdraw in list(cleanup):
+            withdraw()
 
 
 def run_usage_client(state_root, project_root, *, host_client):
