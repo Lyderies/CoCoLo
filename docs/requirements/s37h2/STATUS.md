@@ -9,12 +9,16 @@ Worktree `~/Code/temp/cocolo-s37h2`, branch `feat/s37h2-pool-proof`, base `8a0d2
 | S37-POOL-1c | `StubbornChildTests`: a child ignoring SIGTERM and SIGHUP, with one member in its group and one that left it (own session); an acknowledged cancel leaves none of them and the group is gone. Second test: the owned stop signal is made to fail (`PermissionError`), the executor's own kill still ends the group | green guard, see below |
 | S37-N2-1 | `tests/test_s37h2_plain_input_errors.py` (4 tests) | red (no `reason`) -> green after the product change |
 
-## S37-POOL-1c finding (no product fix needed)
-owned_execution sends SIGKILL (not TERM) to the group, so a child ignoring TERM cannot survive it; the failure is caught
-(owned_execution.py `_signal_owned_group`) but bridge.py `_kill_child` kills the tracked tree and the group again before the
-reap, so a failed owned signal is followed by the executor's kill (tested). A member that leaves the group before the
-service's tracking (0.25 s poll) has seen it is NOT killed: documented process_tree limit; the run's cleanup is then
-unconfirmed and capacity stays `retained` (never released). First run of the test without the 2 s tracking wait showed it.
+## S37-POOL-1c (round 2, decision 706; review HIGH)
+Round 1 waited 2 s before cancelling and so hid a real gap. New test `..._a_cancel_before_tracking_adopts_a_new_session_member_still_ends_it`
+(no wait, tracking slowed with bridge.TRACK_INTERVAL_SECONDS=30) was RED on 2e1d9543 (the new-session member survived) and is green
+after the product change: `process_tree.freeze_run_tree` (SIGSTOP the group, then walk descendants by parent pid across sessions,
+verified by each record, bounded rounds/3 s) and `kill_frozen` (SIGKILL each frozen pid still the same process, check gone), called from
+`owned_execution._signal_owned_group` before and after the existing group SIGKILL. A failed signal still falls to the executor's kill.
+Not guaranteed: a process already reparented away before the freeze (double-fork orphan): capacity stays `retained` (tree evidence /
+run tag) and the cancel/status reply carries `cleanup_note` = "a process started by this run may still be running; CoCoLo keeps its
+slot until it is gone" while the stop is requested and not confirmed (`client_runtime.run_control_client`). Full containment is the
+settled M3 design (DESIGN-0.4.0-M3.md F6, tree check: Linux cgroup/PID namespace, macOS sandbox) for write children.
 
 ## N2
 `ContractError(..., reason=, next_step=)`; cli.py prints them beside the unchanged `error`, `field`. Sites: unavailable input

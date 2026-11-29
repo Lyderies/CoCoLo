@@ -4,12 +4,14 @@ Real dispatch processes and fake provider children, as in test_s37h_project_pool
 group a run owns is read from the project's launch journal (the child pid the service recorded for that run), never guessed.
 """
 import json
+import signal
+import unittest
 import os
 import time
 from types import SimpleNamespace
 from unittest import mock
 
-from codex_agents import owned_execution
+from codex_agents import bridge, client_runtime, owned_execution
 from tests.learning_support import FAKE_CHILD
 from tests.test_project_driver import DriverHarness
 from test_framework import requirements
@@ -73,7 +75,7 @@ class PoolHelpers(DriverHarness):
             output, errors = process.communicate(timeout=30)
             self.assertEqual(2, process.returncode, (output + errors).decode(errors='replace'))
             reply = json.loads(output)
-            self.assertEqual('preparation_full', reply.get('reason_code'), reply)
+            self.assertEqual('preparation_full', reply.get('reason_code'), (reply, errors.decode(errors='replace')[-1500:]))
             self.assertNotIn('dispatch_invalid_response', output.decode(errors='replace'))
         return running, refused
 
@@ -210,3 +212,51 @@ class StubbornChildTests(PoolHelpers):
         while time.monotonic() < deadline and (self.alive(child['pgid']) or not gone(child['pid'])):
             time.sleep(0.1)
         self.assertFalse(self.alive(child['pgid']), 'the child process group is left after a failed owned signal')
+
+    @requirements('S37-POOL-1c', why_not_scenario=WHY)
+    def test_S37_POOL_1c_a_cancel_before_tracking_adopts_a_new_session_member_still_ends_it(self):
+        """No wait before the cancel, and tracking slowed so it has not adopted the member: the cancel itself must freeze the
+        run's tree, walk its descendants by parent across sessions, and kill every one it proved descends from the run."""
+        runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'stubborn'}, {'sleep': 600},
+                                {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        with mock.patch.object(bridge, 'TRACK_INTERVAL_SECONDS', 30.0):
+            process = self.separate_dispatch(runs[0][0], runs[0][1], runs[0][3])
+            self.wait_for(lambda: len(self.children()) == 1 and (self.tools / 'members.json').exists(), seconds=60)
+            child = self.children()[0]
+            members = json.loads((self.tools / 'members.json').read_text().replace('(', '[').replace(')', ']'))
+            for pid in members:  # A member the product failed to end must not outlive the test.
+                self.addCleanup(lambda pid=pid: gone(pid) or os.kill(pid, signal.SIGKILL))
+            self.cancel(runs[0])
+            output, errors = process.communicate(timeout=60)
+        self.assertEqual('cancelled', json.loads(output)['bridge_report']['terminal_state'], (output + errors).decode(errors='replace'))
+        pids = {'child': child['pid'], 'same_group_member': members[0], 'left_group_member': members[1]}
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not all(gone(pid) for pid in pids.values()):
+            time.sleep(0.1)
+        self.assertEqual({}, {name: pid for name, pid in pids.items() if not gone(pid)},
+                         'an acknowledged cancel left work of the run running')
+
+
+class CleanupNoteTests(unittest.TestCase):
+    """A stop that is not yet proven complete is reported plainly, never as stopped."""
+
+    def reply(self, state):
+        result = {'cancellation_state': state}
+        view = SimpleNamespace(observed_at_ns=1, result=result)
+        client = SimpleNamespace(status=lambda target: view, cancel=lambda target: view)
+        with mock.patch.object(client_runtime, '_usage_recovery', return_value=None), \
+                mock.patch.object(client_runtime, 'CollectorPaths'), \
+                mock.patch.object(client_runtime, 'read_runtime_hint', return_value=(None, 'endpoint', None)), \
+                mock.patch.object(client_runtime, 'enroll_clients'), \
+                mock.patch.object(client_runtime, 'ControlClient', return_value=client), \
+                mock.patch.object(client_runtime, 'ServiceTarget'):
+            return client_runtime.run_control_client('s', 'p', 'project.cancel', 'orch', 'run', 1, host_client='x')
+
+    @requirements('S37-POOL-1c', why_not_scenario='A fixed message on the control reply; the real process path is tested above.')
+    def test_S37_POOL_1c_a_requested_stop_says_a_process_may_still_run(self):
+        self.assertEqual('a process started by this run may still be running; CoCoLo keeps its slot until it is gone',
+                         self.reply('stop_requested')['cleanup_note'])
+
+    @requirements('S37-POOL-1c', why_not_scenario='A fixed message on the control reply; the real process path is tested above.')
+    def test_S37_POOL_1c_a_confirmed_cleanup_has_no_note(self):
+        self.assertNotIn('cleanup_note', self.reply('cleanup_confirmed'))

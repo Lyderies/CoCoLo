@@ -8325,11 +8325,14 @@
  },
  "S37-POOL-1c": {
   "checks": [
+   "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_confirmed_cleanup_has_no_note",
+   "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_requested_stop_says_a_process_may_still_run",
+   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_cancel_before_tracking_adopts_a_new_session_member_still_ends_it",
    "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_failed_owned_stop_signal_is_followed_by_the_executors_own_kill",
    "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_acknowledged_cancel_ends_a_child_that_ignores_term"
   ],
   "source": "tests/requirements/s37h2.json#S37-POOL-1c",
-  "statement": "An acknowledged cancel ends with the child's whole process group gone even when members ignore SIGTERM and SIGHUP; a failed stop signal is escalated, and a group that cannot be stopped is reported plainly."
+  "statement": "A cancel freezes the run's tree before it kills it: the process group is stopped (SIGSTOP), every descendant provable by parent pid across sessions is found (bounded rounds) and stopped, then all are killed and checked gone, even when they ignore SIGTERM and SIGHUP or a signal fails. Guaranteed: the group and every descendant seen by that walk. NOT guaranteed: a process reparented away before the freeze (for example a double-fork orphan); that keeps the slot retained and the cancel/status reply says plainly `cleanup_note`: a process started by this run may still be running; CoCoLo keeps its slot until it is gone. It never claims stopped. Full containment is the settled M3 design (DESIGN-0.4.0-M3.md F6, tree check: Linux cgroup/PID namespace, macOS sandbox) for write children."
  },
  "S37-R4a": {
   "checks": [
