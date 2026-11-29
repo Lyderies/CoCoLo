@@ -25,18 +25,17 @@ cd "$ROOT"
 # Each bounded half runs every check for every seed: own FAIL required, no ERROR anywhere.
 "$PY" -B scripts/cocolo_conformance.py --verify-seeded-faults --whole-suite --fault-half 1
 "$PY" -B scripts/cocolo_conformance.py --verify-seeded-faults --whole-suite --fault-half 2
-# The additional lenient target must be refused independently by all five checks.
-for std in STD-17 STD-19 STD-25 STD-30 STD-32; do
-    if output=$("$PY" -B scripts/cocolo_conformance.py --seeded-fault lenient_decoder --std "$std"); then
-        echo "ERROR: lenient decoder unexpectedly conformed to $std" >&2
-        exit 1
-    fi
-    printf '%s\n' "$output"
-    case "$output" in
-        "FAIL $std: invalid host request effect"*) ;;
-        *) echo "ERROR: lenient decoder did not produce its labelled FAIL" >&2; exit 1 ;;
-    esac
-done
+# The lenient request decoder violates STD-17 only; unrelated checks must pass.
+if output=$("$PY" -B scripts/cocolo_conformance.py --seeded-fault lenient_decoder --std STD-17); then
+    echo "ERROR: lenient decoder unexpectedly conformed to STD-17" >&2
+    exit 1
+fi
+printf '%s\n' "$output"
+case "$output" in
+    "FAIL STD-17: invalid host request effect"*) ;;
+    *) echo "ERROR: lenient decoder did not produce its labelled FAIL" >&2; exit 1 ;;
+esac
+"$PY" -B scripts/cocolo_conformance.py --seeded-fault lenient_decoder --std STD-19 --std STD-25 --std STD-30 --std STD-32
 # Explicit seeded CLI failure; success here would break the handoff.
 if "$PY" -B scripts/cocolo_conformance.py --seeded-fault stop_flag; then
     echo 'ERROR: seeded stop_flag target unexpectedly conformed' >&2

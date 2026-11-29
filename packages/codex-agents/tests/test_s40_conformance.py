@@ -28,6 +28,7 @@ class ConformanceTests(unittest.TestCase):
             with self.subTest(fault=fault), mod.FaultyAdapter(fault) as target:
                 report = mod.run_check(check, target)
                 self.assertFalse(report['passed'], fault)
+                self.assertEqual('FAIL', report['outcome'], report)
                 self.assertEqual('STD-%d' % number, report['std'])
                 self.assertTrue(report['reason'])
 
@@ -97,7 +98,7 @@ class ConformanceTests(unittest.TestCase):
 
     @requirements('STD-17')
     def test_std_17(self):
-        self.verify(17, ['accept_v2'])
+        self.verify(17, ['accept_v2', 'lenient_decoder'])
 
     @requirements('STD-18')
     def test_std_18(self):
@@ -277,13 +278,15 @@ class ReviewCorrectionTests(unittest.TestCase):
         self.assertTrue(report['passed'], report)
 
     @requirements('STD-17', 'STD-19', 'STD-25', 'STD-30', 'STD-32')
-    def test_lenient_decoder_is_detected_by_each_independent_check(self):
+    def test_lenient_decoder_is_attributed_only_to_std_17(self):
         mod = runner()
+        self.assertEqual('STD-17', mod.FAULTS['lenient_decoder'])
         for number in (17, 19, 25, 30, 32):
             with self.subTest(std=number), mod.FaultyAdapter('lenient_decoder') as target:
                 report = mod.run_check(mod.CHECKS['STD-%d' % number], target)
-                self.assertEqual('FAIL', report.get('outcome'), report)
-                self.assertEqual('invalid host request effect', report['reason'])
+                self.assertEqual('FAIL' if number == 17 else 'PASS', report.get('outcome'), report)
+                if number == 17:
+                    self.assertEqual('invalid host request effect', report['reason'])
 
     @requirements('STD-17', 'STD-19', 'STD-25', 'STD-30', 'STD-32')
     def test_checks_use_only_plain_data_surface(self):

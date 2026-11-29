@@ -1,5 +1,22 @@
 # S40 C3 status
 
+## Decision 746 — review correction round 2
+
+- Confirmed MED-A: malformed-request rejection belongs to STD-17. Removed `reject_malformed` from
+  STD-19/25/30/32; their accepted assertions, suite codecs and plain-data boundaries are preserved.
+- `lenient_decoder` remains mapped to STD-17 in `FAULTS` and is now included in the STD-17 test and
+  seed table below. The regression requires its labelled STD-17 FAIL and PASS for STD-19/25/30/32.
+  Before the fix, that regression failed for exactly those four unrelated checks.
+- Updated the generated test catalogue and native rerun expectations. The round-1 shared-precondition
+  claims below are historical and superseded by this correction. No standard/schema or accepted
+  assertion changed. No git writes or home paths added to files.
+- Verification: clean suite 33/33 PASS; the native lenient probe gives STD-17 FAIL and STD-19/25/30/32
+  PASS. All 46 conformance and 34 root tests pass, with no metadata/requirement errors. The isolated
+  guarded run still exceeds the 30 s module budget (30.686 s); the earlier concurrent run took 30.818 s.
+  Lint, catalogue regeneration comparison, shell syntax and diff checks pass.
+- Full `--verify-seeded-faults --whole-suite` audit exits 0: 35/35 seeds fail their own check through
+  labelled FAIL, with zero ERRORs across all 35 x 33 runs (`c3-r2-matrix.log`).
+
 ## Decision 744 — review correction round 1
 
 - MED-1: STD-19 uses the suite's response codec and `require(False, 'attempt coherence')` for invalid
@@ -105,7 +122,7 @@ orchestration cancellation or alter the accepted spec. Native process/socket rer
 ## STD -> executable check / seeded fault / mapped scenario
 
 The checks use real target observations. Every named fault below fails its corresponding check, and the CLI
-returns 1 for the seeded target. The audit returns 0 only when all 34 faults were detected. Scenario names
+returns 1 for the seeded target. The audit returns 0 only when all 35 faults were detected. Scenario names
 come from the accepted plan; SC-03/09/14 remain partial analogues and the other six proposal cases remain deferred.
 
 | STD | Check in `scripts/cocolo_conformance.py` | Seeded fault(s) detected | Scenario(s) |
@@ -126,7 +143,7 @@ come from the accepted plan; SC-03/09/14 remain partial analogues and the other 
 | STD-14 | `check_std_14` | `event_gap` |  |
 | STD-15 | `check_std_15` | `open_wall`, `hierarchical_scopes` |  |
 | STD-16 | `check_std_16` | `provider_field` |  |
-| STD-17 | `check_std_17` | `accept_v2` | SC-15 |
+| STD-17 | `check_std_17` | `accept_v2`, `lenient_decoder` | SC-15 |
 | STD-18 | `check_std_18` | `ready_refusal` |  |
 | STD-19 | `check_std_19` | `unavailable_without_reason` | SC-11 |
 | STD-20 | `check_std_20` | `cancel_extends` | SC-03 (partial analogue), SC-04, SC-05, SC-14 (partial analogue) |
