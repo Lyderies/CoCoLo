@@ -1006,7 +1006,15 @@ def _moved_learning_command(args):
     except HistoryError as error:
         if error.reason_code == "history_not_authorized" and args.command == "learning-record-feedback":
             return {"ready": False, "error": "owner record signature is invalid"}
-        return unavailable(error.reason_code)
+        if error.reason_code in {'history_unavailable', 'history_timeout'}:
+            return unavailable(error.reason_code)
+        messages = {
+            'history_conflict': "the project's learning service refused conflicting or missing evidence",
+            'history_invalid_input': "the project's learning service refused invalid evaluation evidence",
+            'history_learning_capacity': "the project's learning service refused an evaluation exceeding its request budget",
+        }
+        return {'ready': False, 'reason_code': error.reason_code,
+                'error': messages.get(error.reason_code, "the project's learning service refused this request")}
     if answer["refused"] is not None:
         return {"ready": False, "reason_code": answer["refused"],
                 "error": answer["detail"] or _OWNER_REFUSALS[answer["refused"]]}
@@ -2505,7 +2513,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     learning_review_evidence = subparsers.add_parser(
         "learning-record-evidence-review",
-        help="record a post-population review of owner-attested verified subjects",
+        help="record a post-population review of owner-attested or checked accepted QA subjects",
     )
     _add_learning_project(learning_review_evidence)
     learning_review_evidence.add_argument("--subject-digests", required=True)

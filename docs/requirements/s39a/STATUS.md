@@ -1,6 +1,8 @@
-# S39a P1 — implemented; primary native validation pending
+# S39a P1 fix round 1 — implementation complete; owner edits/native verification pending
 
-Worktree: `cocolo-s39a`, branch `feat/s39a-learning-p1`; changes are uncommitted as instructed. No git writes. Builder rules 0.4.0 read fully. Authority: PLAN-0.4.0 M5 P1 and PLAN-0.4.0-v2 S39a; migration/activation design and `test_learning_migration.py` inspected.
+Work ONLY in `~/Code/temp/cocolo-s39a`, `feat/s39a-learning-p1`, starting head `373300d4`.
+Builder rules 0.4.0 reread first. Decision 707 overrides commit instruction: **no git writes; all changes remain uncommitted**.
+Review: 040-s39a-build, NOT-READY (H1–H3, M1–M2, L1–L4). No other worktree or running service modified.
 
 ## Accepted requirements (written before the red tests)
 
@@ -9,73 +11,33 @@ Worktree: `cocolo-s39a`, branch `feat/s39a-learning-p1`; changes are uncommitted
 - **S39A-3** A comparison over the complete assigned population and a subsequent durable evidence review records its result in the project store while the shared ledger still refuses moved learning.
 - **S39A-4** The owner CLI routes moved-project evaluation, trial, evidence review and comparison to the enrolled project service and fails closed on missing or invalid evidence without launching providers or paid usage.
 
-## Red → green evidence
+## Decision 707 requirements and implementation
 
-All test names below are in `tests.test_s39a_project_evaluation.ProjectEvaluationTests`.
+Accepted before regression tests (the original red log is retained): rollback must keep/refuse every P1 type; P1 reads only bounded indexed referenced evidence regardless of project lifetime; ordinary host results must avoid scanning the records table; reviews require exactly one checked/attested source. Cover evaluate CLI routing, distinguish refusals from outage, and correct lifetime-cap metadata. Existing assertions are immutable.
 
-| ID | Evidence | Red | Final |
-|---|---|---|---|
-| S39A-1 | `test_evaluate_assignment_records_in_project_and_shared_still_refuses`; `test_evaluate_candidate_records_decision_in_project` | Missing project operation; evaluate action then refused `history_invalid_request` | PASS: project assignment/decision persisted; shared refusal unchanged |
-| S39A-2 | `test_trial_records_in_project_and_shared_still_refuses`; `test_live_result_binding_requires_exact_assigned_configuration_and_fixture`; `test_project_result_owner_passes_evaluation_binding_to_original_outcome` | Missing project operation and live-result binding (two binding tests red in 0.674 s) | PASS: original project result receives durable binding; project trial persisted; shared refusal unchanged |
-| S39A-3 | `test_comparison_records_complete_population_in_project_and_shared_still_refuses`; `test_comparison_reads_existing_attested_ready_calibration` | Missing operation; then attested calibration refused (`history_not_authorized`, 0.216 s) | PASS: complete assigned population and post-population review used; comparison persisted in project |
-| S39A-4 | `test_moved_cli_routes_each_p1_command_to_project_owner`; `test_assignment_refuses_unfrozen_case_without_writes`; `test_missing_outcome_fails_without_writes` | Missing CLI routes; unfrozen case wrongly accepted (0.085 s) | PASS: enrolled project-owner route; missing/unfrozen evidence fails before writes |
+| Finding | Change and files | Red → green evidence |
+|---|---|---|
+| H1 | Existing operation-set pin **untouched**. Exact owner old → new in `assertions.md` (question 670). Audit found no other op/reply/contract pin needing edits. | Full `test_b2_service_outcome`: 54/55 pass; ONLY `AuthorityTests.test_operation_set_unchanged` fails for `history.learning_evaluation`. |
+| H2 | `project_learning_activation.py` DERIVED_TYPES now includes assignment, trial, review, comparison and promotion alongside existing case/candidate/feedback. | `test_rollback_refuses_each_p1_record`: ten rollback attempts wrongly succeed → all refuse `migration_reconciliation_required` and keep records/moved authority, across empty and activated-import cutovers. |
+| H3 | `evaluation.py::_project_evaluation_rows` follows candidate/case/assignment/trial/outcome/feedback/review/calibration/promotion references. Indexed per-key newest-first limits and request byte/kind budgets replace the lifetime corpus snapshot. Binding reads only its candidate and case. | `test_p1_calls_and_binding_ignore_outcomes_past_lifetime_cap`: capacity refusal → every P1 call plus original-result binding works with **10,001 unrelated outcomes**; actual SQL plans require indexed reads without table scans or temporary sorts. Existing request-budget refusal assertions still pass. |
+| M1 | `evaluation.py`, `project_history.py`: four derived indexes cover live/import content digest, type and per-kind reference. Ordinary results search only the assignment portion of the type index. Exact optional SQL is validated on open; indexes are installed on reopen/upgrade and carried in SQLite backups. | `test_ordinary_result_binding_uses_assignment_index`: wrong plan → required `records_evaluation_digest` plan. `test_evaluation_indexes_survive_backup_and_are_rebuilt_on_reopen`: backup/rebuild/forged-index checks PASS. Existing chunk-corruption tests exposed malformed JSON during index writes → JSON validity guard → all 13 chunk-membership tests PASS. |
+| M2 | `evaluation.py`: operational QA must have canonical bytes/digest, exact outcome id/digest and evidence linkage, accepted verdict, matching host pair and owner row seal. Exactly one checked source counts. `cli.py` help names both supported QA sources. | Rejected QA, bad digest, bad seal and multiple attested QA + operational row all wrongly pass old checks → refuse. Valid sealed operational QA and exactly one attested QA pass. New rejection and exactly-one tests PASS. |
+| L1/L2 | New test covers `learning-evaluate-candidate` without editing existing subtests; `cli.py` preserves outage text for unavailable/timeout and returns evidence/budget refusal text otherwise. | `test_evaluate_cli_route_and_p1_refusal_text`: routing PASS; three misleading outage messages red → correct refusal wording green. |
+| L3 | Existing enrolled-primary authorization convention retained, as review permits for P1. | P3 grants (d23) must revisit owner-only review/evaluation authority; no authority change made here. |
+| L4 | `tests/lifetime_caps.json`: place S39a entries beside existing evaluation entries, accurately describe indexed dependency reads and assignment-only json_each scan. | `test_lifetime_cap_guard`: PASS; request buffers end on return/refusal, unrelated lifetime records are never counted. |
 
-Initial requirement run: four missing-operation errors plus four missing-route subtest failures, 0.337 s. Also added a provenance regression red (`lifecycle` != `evaluator`, 0.205 s), then preserved lifecycle attribution on evaluation decisions. Existing assertions changed/removed: **none**. `assertions.md` contains no old → new proposal.
+## Existing assertions / primary action
 
-## Final behavior and files
+**No existing assertion changed or removed.** AST comparison confirms all 21 pre-existing S39a methods are unchanged; only seven tests and a fixture helper were added. B2 test file is unchanged.
 
-- Runtime: `cli.py`, `codex_agents/evaluation.py`, `client_runtime.py`, `history_api.py`, `history_service.py`, `project_history.py`, `reply_shapes.py`, `service_host.py` beneath `packages/codex-agents/native-package/.codex/orchestration/`.
-- Moved commands: create evaluation assignment, record trial, record evidence review, record comparison, evaluate candidate. Each is a reference-only owner request to the enrolled project service. The service derives results from its activated import plus live corpus and writes live project records.
-- Gates: bounded snapshot/refusal, canonical content digests, frozen/reviewed cases predating candidate creation, exact installed configuration/client binding, owner-invalidated evidence excluded, exact assigned trial population, post-population independent review, configuration confounding checks, attested ready calibration, inert evaluated/rejected lifecycle transition. Ordinary host results use a small matching-assignment lookup and do not load the learning snapshot.
-- `project_history.py` now derives existing optional evaluation digests from the original task/configuration and durable plan when recording an original host result. Routine project QA preserves these fields; no client supplies an evaluation label or outcome body.
-- `learning_store.py` and `learning_cycle_core.py` remain unchanged. The existing project cycle was already routed correctly. Shared-ledger moved-project refusal remains pinned by existing migration assertions and new P1 tests.
-- Tests: new `test_s39a_project_evaluation.py` (16 tests); only the driver list in existing `test_reply_shape_live.py` extended. Registered test layers/stages/timings, S39A statements and generated requirement catalogue; two bounded reads registered in `tests/lifetime_caps.json`.
-- No table/column, learning-record shape, or reason-code change. Existing evaluation fields now receive their bound values on live outcomes. No provider/model name added to generic code, no provider launch or paid/canary usage, and no import-time persistence I/O. No copy/backup/restore record-shape change requiring additional backup-module runs.
+`assertions.md` contains exact owner-only old → new proposals for H1 and the existing M2 success fixture. The old `test_review_requires_durable_qa_and_records_verified_project_review` expects acceptance from `{'accepted': True}` plus a fake seal and a relinked outcome; the corrected service now refuses it. It is deliberately left red. The owner proposal supplies checked/sealed QA and rebuilds the linked trial while preserving the existing assertions. Do not restore acceptance of unchecked rows to make this test pass.
 
-## Verification
+The operation/reply/contract audit covers dynamic operation sets, old-release fixture, reply-shape live driver, API request/result validators, owner/host sets and learning record shapes. The prior-release reply catalogue must remain unchanged. No new record shape, table, column, reason code, provider or model name was added; four exact optional derived indexes were added.
 
-All module invocations used `~/Code/temp/cocolo-tfvenv/bin/python -B` and `COCOLO_SKIP_REAL_PODMAN=1`; named modules only, no full suite. Ruff from `~/Code/temp/cocolo-lintvenv/bin/ruff check .`: PASS. Final `git diff --check`: PASS.
+## Verification and durability
 
-Final green selection: 7 modules, 68 tests (16 new P1 tests), no failures, no budget failures, `metadata_errors: []`. Full module evidence and failure logs are saved here, rather than depending on scratch paths. The broader native-dependent selections are **not claimed green**.
+Seven new tests: **7/7 PASS, 2.719 s**. Full S39a module: 22/23 pass, only the owner fixture above red. Full B2: 54/55 pass, only the owner op-set pin red. Final core/backup/record-copy/affected runner selections have `metadata_errors: []`; no budget failures. Every migration/backup/restore-named module and broader record enumeration/recovery modules were run; complete module list, times and limits are in `fix-round1-modules.md`, structured outcomes in `fix-round1-verification.json`, full failure traces in `fix-round1-failures/`.
 
-| Runner record | Elapsed seconds | Result |
-|---|---:|---|
-| `core-verification.json` | 116.954 | 10 failing/timeout fragments; primary native rerun; `metadata_errors: []` |
-| `compatibility-verification.json` | 3.316 | 1 failing/timeout fragments; primary native rerun; `metadata_errors: []` |
-| `reply-producer-verification.json` | 240.465 | 1 failing/timeout fragments; primary native rerun; `metadata_errors: []` |
-| `result-binding-verification.json` | 14.025 | 2 failing/timeout fragments; primary native rerun; `metadata_errors: []` |
-| `green-verification.json` | 7.968 | PASS; `metadata_errors: []` |
+`fix-round1-red.txt` records original H2/H3/M1/M2/L2 reds; `fix-round1-qa-red.txt` separately demonstrates rejected/digest/seal/exactly-one defects against the original QA check; `fix-round1-index-corruption-red.txt` records the index-corruption regression; `fix-round1-new-tests-green.txt` records all seven final greens. Metadata regenerated twice byte-identically; `root:test_generate_test_metadata`, lifetime-cap guard, repo-wide pinned Ruff and `git diff --check` PASS.
 
-The core dispatch-client module exceeded its 60 s integration budget (116.937 s), waiting for sandbox-denied process startup. The live reply producer module was attempted with `--profile soak` and a 240 s worker ceiling; its worker/process group was reaped at the ceiling (240.5 s), with its stack/log preserved. No test run remains in flight. The other failures show denied socket creation (`PermissionError: [Errno 1] Operation not permitted`), unavailable subprocess endpoints, or operational-check sandbox preflight refusal. The logs include downstream service/moved refusals when their collector cannot start. Do not weaken those tests.
-
-Every named module run (latest seconds; fragmented module time is summed):
-
-| Module | Seconds | Result |
-|---|---:|---|
-| `codex:tests.test_cli_ledger_boundary` | 0.222 | PASS |
-| `codex:tests.test_dispatch_client_runtime` | 116.937 | native rerun |
-| `codex:tests.test_evaluation` | 0.172 | PASS |
-| `codex:tests.test_history_api` | 1.972 | native rerun |
-| `codex:tests.test_history_service_upgrade` | 1.285 | PASS |
-| `codex:tests.test_learning_cli` | 16.392 | native rerun |
-| `codex:tests.test_learning_cli_records` | 21.372 | native rerun |
-| `codex:tests.test_learning_cycle_core` | 3.584 | PASS |
-| `codex:tests.test_learning_engine` | 2.812 | native rerun |
-| `codex:tests.test_learning_migration` | 26.476 | native rerun |
-| `codex:tests.test_learning_store` | 16.174 | native rerun |
-| `codex:tests.test_lifetime_cap_guard` | 1.080 | PASS |
-| `codex:tests.test_project_history` | 1.619 | PASS |
-| `codex:tests.test_project_host_result` | 19.685 | native rerun |
-| `codex:tests.test_project_learning_live` | 0.730 | PASS |
-| `codex:tests.test_project_qa_commit` | 27.926 | native rerun |
-| `codex:tests.test_project_worker_result` | 10.422 | PASS |
-| `codex:tests.test_reply_shape_compatibility` | 0.243 | PASS |
-| `codex:tests.test_reply_shape_live` | 240.076 | native rerun |
-| `codex:tests.test_s39a_project_evaluation` | 3.528 | PASS |
-| `codex:tests.test_service_host` | 4.693 | native rerun |
-| `codex:tests.test_validation_cli_client_boundary` | 1.249 | native rerun |
-| `root:test_generate_test_metadata` | 7.964 | PASS |
-
-## Primary handoff
-
-Builder decision 649 requires the primary's **native** run of the full listed socket/process modules and affected modules before review. Run `native-rerun.sh` from this directory/repo on the primary's native boundary; it contains every named module above and keeps the reply producer soak separate. No approval or assertion change is being requested. The source is implemented and the new P1 evidence is green; native-dependent verification remains the primary's required step before committing. Changes remain uncommitted.
+Remaining non-owner module failures show sandbox-denied sockets/processes or operational-check preflight (full traces retained); these are **not claimed green**. Decision 649 requires the primary's native socket/process rerun before review. Updated `native-rerun.sh` retains the prior complete socket/process list, adds B2 plus all fix-round migration/backup/restore/record-copy modules, and keeps live reply production separate. Apply owner-approved proposals first because the script stops on failures. No test/full run remains in flight. The primary commits and performs native verification; this builder performs no git write.

@@ -163,41 +163,73 @@ def validate_project_evaluation(action, arguments):
             raise HistoryError('history_invalid_request')
 
 
-def _project_evaluation_rows(history):
-    """A bounded, ordered union of the activated import and this project's live rows.
+# Optional derived indexes: exact SQL is checked by ProjectHistory on every open.
+# The reference expression has one meaning per record type; it never indexes
+# arbitrary payload JSON from ordinary host events.
+EVALUATION_REFERENCE = """CASE WHEN record_type IN ('candidate','promotion','evaluation_trial','feedback')
+ AND json_valid(CAST(content AS TEXT)) THEN CASE record_type
+ WHEN 'candidate' THEN json_extract(CAST(content AS TEXT),'$.candidate_digest')
+ WHEN 'promotion' THEN json_extract(CAST(content AS TEXT),'$.candidate_digest')
+ WHEN 'evaluation_trial' THEN json_extract(CAST(content AS TEXT),'$.evaluation_assignment_digest')
+ WHEN 'feedback' THEN json_extract(CAST(content AS TEXT),'$.run_id') END END"""
+EVALUATION_INDEXES = {
+    f'{table}_evaluation_{suffix}':
+        f'CREATE INDEX {table}_evaluation_{suffix} ON {table}'
+        f"(project_id,{scope}record_type,{expression},source_sequence)"
+    for table, scope in (('records', ''), ('project_learning_records', 'import_id,'))
+    for suffix, expression in (('digest', 'content_digest'), ('reference', EVALUATION_REFERENCE))
+}
 
-    Sequence tuples preserve cutover order even when both stores start at 1.
-    Inactive/staged imports never supply evidence. Duplicate identities must
-    have exactly the same bytes and source.
+
+def _project_evaluation_rows(history, action=None, arguments=None, *, references=(), follow=True):
+    """Read only a bounded dependency closure of the requested evaluation.
+
+    Point lookups use record identity, content digest or the indexed per-kind
+    reference. Limits apply to this request's evidence, never project lifetime.
+    Sequence tuples preserve activated-import/live cutover ordering.
     """
     from .history_contracts import HistoryError
     from .learning_contracts import MAX_RECORD_BYTES, content_digest, parse_bounded_json
-    from .learning_cycle_core import MAX_CASES, MAX_OUTCOMES, MAX_SNAPSHOT_BYTES
+    from .learning_cycle_core import MAX_CASES, MAX_SNAPSHOT_BYTES
     from .project_learning_activation import activation
 
-    kinds = ('candidate', 'evaluation_case', 'evaluation_assignment', 'evaluation_trial',
-             'outcome', 'feedback', 'evidence_review', 'qa_evidence', 'grader_calibration', 'promotion', 'comparison')
     cutover = activation(history)
     imported = None if cutover is None else cutover['import_id']
-    entries, used = {}, 0
-    for origin, table, scope, params in (
-            (0, 'project_learning_records', ' AND import_id=?', (imported,)),
-            (1, 'records', '', ())):
-        if origin == 0 and imported is None:
+    pending = list(references)
+    arguments = arguments or {}
+    if 'candidate_digest' in arguments:
+        pending.append(('candidate', 'reference', arguments['candidate_digest']))
+    for identity in arguments.get('case_ids', []):
+        pending.append(('evaluation_case', 'record_id', identity))
+    for field, kind in (('evaluation_assignment_digest', 'evaluation_assignment'),
+                        ('outcome_digest', 'outcome'), ('comparison_digest', 'comparison'),
+                        ('independent_review_digest', 'evidence_review'),
+                        ('grader_calibration_digest', 'grader_calibration')):
+        if arguments.get(field) is not None:
+            pending.append((kind, 'content_digest', arguments[field]))
+    for digest in arguments.get('subject_digests', []):
+        pending.extend((kind, 'content_digest', digest) for kind in ('evaluation_trial', 'outcome'))
+    entries, seen, counts, used = {}, set(), {}, 0
+    while pending:
+        kind, field, value = pending.pop()
+        if (kind, field, value) in seen:
             continue
-        for kind in kinds:
-            limit = MAX_OUTCOMES if kind == 'outcome' else MAX_CASES
+        seen.add((kind, field, value))
+        for origin, table, scope, params in (
+                (0, 'project_learning_records', ' AND import_id=?', (imported,)),
+                (1, 'records', '', ())):
+            if origin == 0 and imported is None:
+                continue
+            expression = EVALUATION_REFERENCE if field == 'reference' else field
+            index = '' if field == 'record_id' else (
+                f' INDEXED BY {table}_evaluation_' + ('reference' if field == 'reference' else 'digest'))
             cursor = history._connection.execute(
-                f'SELECT record_id,content,content_digest,source,source_sequence FROM {table} '
-                'WHERE project_id=?' + scope + ' AND record_type=? ORDER BY source_sequence LIMIT ?',
-                (history.project_id, *params, kind, limit + 1))
+                f'SELECT record_id,content,content_digest,source,source_sequence FROM {table}{index} '
+                'WHERE project_id=?' + scope + f' AND record_type=? AND {expression}=? '
+                'ORDER BY source_sequence DESC LIMIT ?',
+                (history.project_id, *params, kind, value, MAX_CASES + 1))
             try:
-                count = 0
                 for identity, raw, digest, source, sequence in cursor:
-                    count += 1
-                    used += len(raw)
-                    if count > limit or used > MAX_SNAPSHOT_BYTES:
-                        raise HistoryError('history_learning_capacity')
                     record = parse_bounded_json(history._stored_blob(raw, maximum=MAX_RECORD_BYTES))
                     if (record.get('record_id') != identity or record.get('record_type') != kind
                             or content_digest(record) != digest):
@@ -209,9 +241,64 @@ def _project_evaluation_rows(history):
                             raise HistoryError('history_conflict')
                         continue
                     entries[identity] = entry
+                    counts[kind] = counts.get(kind, 0) + 1
+                    used += len(raw)
+                    if counts[kind] > MAX_CASES or used > MAX_SNAPSHOT_BYTES:
+                        raise HistoryError('history_learning_capacity')
+                    if not follow:
+                        continue
+                    if kind == 'candidate':
+                        pending.extend(('outcome', 'content_digest', d) for d in record['evidence_digests'])
+                        if action == 'evaluate':
+                            pending.append(('promotion', 'reference', record['candidate_digest']))
+                    elif kind == 'evaluation_case':
+                        pending.append(('outcome', 'record_id', record['source_outcome_id']))
+                    elif kind == 'evaluation_assignment':
+                        pending.append(('candidate', 'reference', record['candidate_digest']))
+                        pending.extend(('evaluation_case', 'record_id', i) for i in record['case_ids'])
+                        pending.append(('evaluation_trial', 'reference', digest))
+                    elif kind == 'evaluation_trial':
+                        pending.append(('outcome', 'content_digest', record['outcome_digest']))
+                    elif kind == 'outcome':
+                        pending.append(('feedback', 'reference', record['run_id']))
+                        if action == 'review':
+                            pending.extend(('qa_evidence', 'content_digest', d) for d in record['evidence_digests'])
             finally:
                 cursor.close()
     return entries
+
+
+def _checked_evaluation_qa(history, outcome):
+    """A sealed accepted operational QA linked to this exact durable outcome."""
+    import secrets
+    from .history_contracts import HistoryError
+    from .learning_contracts import MAX_RECORD_BYTES, canonical_json, content_digest, keyed_digest, parse_bounded_json
+    from .operational_qa_contracts import checked_operational_qa
+    from .project_qa_commit import QA_COLUMNS, _QA_DOMAIN
+
+    # outcome_record_id has an existing UNIQUE(project_id,outcome_record_id) index.
+    row = history._connection.execute(
+        'SELECT * FROM project_operational_qa WHERE project_id=? AND outcome_record_id=?',
+        (history.project_id, outcome['record_id'])).fetchone()
+    if row is None:
+        return False
+    try:
+        value = dict(row)
+        raw = history._stored_blob(value['qa'], maximum=MAX_RECORD_BYTES)
+        qa = checked_operational_qa(parse_bounded_json(raw), allow_legacy=True)
+        if (raw != canonical_json(qa) or content_digest(qa) != value['qa_digest']
+                or value['qa_digest'] not in outcome['evidence_digests']
+                or value['outcome_digest'] != content_digest(outcome)
+                or qa['host_outcome_digest'] != value['worker_outcome_digest']
+                or qa['verifier_host_outcome_digest'] != value['verifier_outcome_digest']
+                or qa['accepted'] is not True):
+            return False
+        value['qa'] = qa
+        material = {k: value[k] for k in QA_COLUMNS['project_operational_qa'] if k != 'record_seal'}
+        return secrets.compare_digest(value['record_seal'], keyed_digest(
+            history._result_key, _QA_DOMAIN + canonical_json(material)))
+    except (HistoryError, KeyError, TypeError, ValueError):
+        return False
 
 
 def project_evaluation(history, action, arguments, *, clients, now_ms, policy=None):
@@ -231,7 +318,7 @@ def project_evaluation(history, action, arguments, *, clients, now_ms, policy=No
 
     history._require_owner()
     validate_project_evaluation(action, arguments)
-    rows = _project_evaluation_rows(history)
+    rows = _project_evaluation_rows(history, action, arguments)
 
     def refuse():
         raise HistoryError('history_conflict')
@@ -340,10 +427,8 @@ def project_evaluation(history, action, arguments, *, clients, now_ms, policy=No
                     refuse()
                 attested = [entry for entry in kind('qa_evidence')
                             if entry[1] in outcome['evidence_digests'] and has_attestation(entry[0]['record_id'])]
-                operational = history._connection.execute(
-                    'SELECT 1 FROM project_operational_qa WHERE project_id=? AND outcome_digest=?',
-                    (history.project_id, content_digest(outcome))).fetchone()
-                if len(attested) != 1 and operational is None:
+                operational = _checked_evaluation_qa(history, outcome)
+                if len(attested) + int(operational) != 1:
                     refuse()
             material = dict(schema_version=1, record_type='evidence_review',
                             subject_digests=sorted(arguments['subject_digests']), accepted=True, observed_at_ms=now_ms)
@@ -413,7 +498,9 @@ def project_evaluation(history, action, arguments, *, clients, now_ms, policy=No
                 grader_calibration=calibration, subjective_grading_required=arguments['subjective_grading_required'])
         record = validate_learning_record(record)
         raw = canonical_json(record)
-        existing = rows.get(record['record_id'])
+        existing = _project_evaluation_rows(
+            history, references=[(record['record_type'], 'record_id', record['record_id'])],
+            follow=False).get(record['record_id'])
         if existing is not None:
             if existing[:3] != (record, content_digest(record), source):
                 refuse()
@@ -446,7 +533,7 @@ def project_evaluation_binding(history, assignment_id, configuration, *, fixture
         if table == 'project_learning_records' and imported is None:
             continue
         matches = history._connection.execute(
-            f'SELECT content FROM {table} WHERE project_id=?' + scope +
+            f'SELECT content FROM {table} INDEXED BY {table}_evaluation_digest WHERE project_id=?' + scope +
             " AND record_type='evaluation_assignment' AND EXISTS("
             "SELECT 1 FROM json_each(CAST(content AS TEXT),'$.trial_plan') "
             "WHERE json_extract(value,'$.trial_id')=?) LIMIT ?",
@@ -465,7 +552,9 @@ def project_evaluation_binding(history, assignment_id, configuration, *, fixture
     if len(plans) != 1:
         raise HistoryError('history_conflict')
     plan = plans[0]
-    rows = _project_evaluation_rows(history)
+    rows = _project_evaluation_rows(history, references=[
+        ('candidate', 'reference', assigned['candidate_digest']),
+        ('evaluation_case', 'record_id', plan['case_id'])], follow=False)
     candidates = [entry[0] for entry in rows.values() if entry[0]['record_type'] == 'candidate'
                   and entry[0]['candidate_digest'] == assigned['candidate_digest']]
     case = rows.get(plan['case_id'])

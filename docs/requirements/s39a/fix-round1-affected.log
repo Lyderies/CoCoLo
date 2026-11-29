@@ -1,0 +1,384 @@
+FAILED codex:tests.test_history_api (exit 1) -> /private/tmp/pt47jz2ypt/16.log
+AssertionError: 'ready' != ''
+- ready
+
+
+======================================================================
+FAIL: test_terminal_delivery_and_acknowledgement_replay_survive_process_restart (tests.test_history_api.HistoryProcessApiTests.test_terminal_delivery_and_acknowledgement_replay_survive_process_restart)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 760, in test_terminal_delivery_and_acknowledgement_replay_survive_process_restart
+    client, _, stop = self.start("terminal", PROJECT_A)
+                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 716, in start
+    self.assert_line(process, "ready")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 721, in assert_line
+    self.assertEqual(expected, process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+----------------------------------------------------------------------
+Ran 31 tests in 1.567s
+
+FAILED (failures=4)
+
+FAILED codex:tests.test_learning_engine (exit 1) -> /private/tmp/pt47jz2ypt/13.log
+======================================================================
+ERROR: test_operational_check_snapshots_pinned_python_runtime_tree (tests.test_learning_engine.VerifiedQaTests.test_operational_check_snapshots_pinned_python_runtime_tree)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_engine.py", line 479, in test_operational_check_snapshots_pinned_python_runtime_tree
+    report = run_operational_check_suite(root, scratch_root=scratch)
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_engine.py", line 2290, in run_operational_check_suite
+    raise ContractError(
+    ...<2 lines>...
+    )
+codex_agents.contracts.ContractError: operational check sandbox preflight failed; run through an approved unsandboxed command boundary
+
+======================================================================
+FAIL: test_operational_check_sandbox_preflight_is_available (tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_preflight_is_available)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_engine.py", line 1253, in test_operational_check_sandbox_preflight_is_available
+    self.assertTrue(operational_sandbox_preflight())
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 70 tests in 2.673s
+
+FAILED (failures=1, errors=6)
+
+FAILED codex:tests.test_service_host (exit 1) -> /private/tmp/pt47jz2ypt/12.log
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_unenrolled_control_connections_cannot_take_the_project_listeners_budget (tests.test_service_host.ServiceHostTests.test_unenrolled_control_connections_cannot_take_the_project_listeners_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+----------------------------------------------------------------------
+Ran 17 tests in 4.476s
+
+FAILED (failures=19, errors=3)
+
+FAILED codex:tests.test_learning_store#1 (exit 1) -> /private/tmp/pt47jz2ypt/10.log
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_spoofed_project_manifest_cannot_replace_active_collector (tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_store.py", line 3879, in test_spoofed_project_manifest_cannot_replace_active_collector
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+----------------------------------------------------------------------
+Ran 50 tests in 8.422s
+
+FAILED (errors=3)
+
+FAILED codex:tests.test_learning_store#0 (exit 1) -> /private/tmp/pt47jz2ypt/8.log
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_second_collector_cannot_replace_the_active_socket (tests.test_learning_store.LearningStoreTests.test_second_collector_cannot_replace_the_active_socket)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_store.py", line 4188, in test_second_collector_cannot_replace_the_active_socket
+    first.start()
+    ~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+----------------------------------------------------------------------
+Ran 50 tests in 10.816s
+
+FAILED (errors=2)
+
+FAILED codex:tests.test_project_host_result#1 (exit 1) -> /private/tmp/pt47jz2ypt/11.log
+...E..........
+======================================================================
+ERROR: test_actual_socket_client_reconciles_project_owned_outcome_on_writer_thread (tests.test_project_host_result.ProjectHostResultTests.test_actual_socket_client_reconciles_project_owned_outcome_on_writer_thread)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_project_host_result.py", line 570, in test_actual_socket_client_reconciles_project_owned_outcome_on_writer_thread
+    listener.bind(str(endpoint))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+----------------------------------------------------------------------
+Ran 14 tests in 10.806s
+
+FAILED (errors=1)
+
+FAILED codex:tests.test_project_qa_commit#0 (exit 1) -> /private/tmp/pt47jz2ypt/6.log
+...............F
+======================================================================
+FAIL: test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa (tests.test_project_qa_commit.ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_project_qa_commit.py", line 591, in test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa
+    self.fail(server.stderr.read(3000))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Traceback (most recent call last):
+  File "<string>", line 8, in <module>
+    listener.settimeout(15);listener.bind(sys.argv[1]);listener.listen(2)
+                            ~~~~~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+
+----------------------------------------------------------------------
+Ran 16 tests in 16.574s
+
+FAILED (failures=1)
+
+FAILED codex:tests.test_learning_cli (exit 1) -> /private/tmp/pt47jz2ypt/4.log
+  },
+  "unresolved_launches": null
+}
+
+
+======================================================================
+FAIL: test_status_reports_unregistered_project_without_identifiers (tests.test_learning_cli.LearningCliTests.test_status_reports_unregistered_project_without_identifiers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli.py", line 189, in test_status_reports_unregistered_project_without_identifiers
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        "unregistered", report["ingestion"]["registered_project_state"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: 'unregistered' != 'unavailable'
+- unregistered
++ unavailable
+
+
+----------------------------------------------------------------------
+Ran 9 tests in 17.948s
+
+FAILED (failures=4, errors=2)
+
+FAILED codex:tests.test_learning_cli_records (exit 1) -> /private/tmp/pt47jz2ypt/3.log
+- []
++ ["CollectorError('collector endpoint could not be created')"]
+
+======================================================================
+FAIL: test_trusted_host_lifecycle_opens_and_records_exact_assignment (tests.test_learning_cli_records.LearningCliTests.test_trusted_host_lifecycle_opens_and_records_exact_assignment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli_records.py", line 233, in test_trusted_host_lifecycle_opens_and_records_exact_assignment
+    orchestration = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-26d60e926406e217679573ed57800038"
+}
+
+
+----------------------------------------------------------------------
+Ran 5 tests in 23.658s
+
+FAILED (failures=2)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+RUN RECORD: /tmp/s39a-fix1/cocolo-test-record-2y_muqoj/run.json
+{
+ "elapsed_seconds": 24.3,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 202.703,
+ "over_budget": [],
+ "budget_failures": [],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 3.0140047499444336,
+ "preflight_seconds": 9.954249375034124,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [],
+ "units": 20,
+ "tests": {
+  "codex": 462
+ },
+ "failed_units": [
+  "codex:tests.test_history_api",
+  "codex:tests.test_learning_engine",
+  "codex:tests.test_service_host",
+  "codex:tests.test_learning_store#1",
+  "codex:tests.test_learning_store#0",
+  "codex:tests.test_project_host_result#1",
+  "codex:tests.test_project_qa_commit#0",
+  "codex:tests.test_learning_cli",
+  "codex:tests.test_learning_cli_records"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_learning_cli_records",
+   24.3
+  ],
+  [
+   "codex:tests.test_run_holds#0",
+   22.2
+  ],
+  [
+   "codex:tests.test_run_holds#1",
+   21.4
+  ],
+  [
+   "codex:tests.test_learning_cli",
+   18.6
+  ],
+  [
+   "codex:tests.test_project_qa_commit#1",
+   17.6
+  ],
+  [
+   "codex:tests.test_project_qa_commit#0",
+   17.4
+  ],
+  [
+   "codex:tests.test_project_worker_result",
+   13.1
+  ],
+  [
+   "codex:tests.test_project_host_result#0",
+   13.1
+  ]
+ ],
+ "logs": "/private/tmp/pt47jz2ypt"
+}
+Unchecked requirements (98): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L19.1, L19.2, L19.3, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

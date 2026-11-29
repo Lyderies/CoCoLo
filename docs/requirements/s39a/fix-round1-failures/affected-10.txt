@@ -1,0 +1,62 @@
+.....E........E.............................E.....
+======================================================================
+ERROR: test_app_server_cli_normalizes_and_ingests_through_collector (tests.test_learning_store.LearningStoreTests.test_app_server_cli_normalizes_and_ingests_through_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_store.py", line 4229, in test_app_server_cli_normalizes_and_ingests_through_collector
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_collector_serializes_concurrent_clients (tests.test_learning_store.LearningStoreTests.test_collector_serializes_concurrent_clients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_store.py", line 3621, in test_collector_serializes_concurrent_clients
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_spoofed_project_manifest_cannot_replace_active_collector (tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_store.py", line 3879, in test_spoofed_project_manifest_cannot_replace_active_collector
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+----------------------------------------------------------------------
+Ran 50 tests in 8.422s
+
+FAILED (errors=3)

@@ -1,0 +1,1260 @@
+{
+ "runs": {
+  "core-final": {
+   "elapsed_seconds": 7.6,
+   "metadata_errors": [],
+   "tests": {
+    "codex": 63,
+    "root": 5
+   },
+   "failed_units": [
+    "codex:tests.test_s39a_project_evaluation"
+   ],
+   "budget_failures": [],
+   "modules": [
+    {
+     "module": "test_generate_test_metadata",
+     "tests": 5,
+     "nonpassing": [],
+     "seconds": 7.445
+    },
+    {
+     "module": "tests.test_lifetime_cap_guard",
+     "tests": 7,
+     "nonpassing": [],
+     "seconds": 0.854
+    },
+    {
+     "module": "tests.test_s39a_project_evaluation",
+     "tests": 23,
+     "nonpassing": [
+      {
+       "test": "tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_durable_qa_and_records_verified_project_review",
+       "outcome": "error"
+      }
+     ],
+     "seconds": 5.219
+    },
+    {
+     "module": "tests.test_reply_shape_compatibility",
+     "tests": 3,
+     "nonpassing": [],
+     "seconds": 0.003
+    },
+    {
+     "module": "tests.test_history_service_upgrade",
+     "tests": 30,
+     "nonpassing": [],
+     "seconds": 0.524
+    }
+   ]
+  },
+  "backup-migration": {
+   "elapsed_seconds": 24.9,
+   "metadata_errors": [],
+   "tests": {
+    "codex": 152
+   },
+   "failed_units": [
+    "codex:tests.test_learning_migration#0",
+    "codex:tests.test_learning_cli_keys_upgrade",
+    "codex:tests.test_learning_migration#1"
+   ],
+   "budget_failures": [],
+   "modules": [
+    {
+     "module": "tests.test_backup_installed_project",
+     "tests": 2,
+     "nonpassing": [],
+     "seconds": 0.644
+    },
+    {
+     "module": "tests.test_account_observation_backup",
+     "tests": 2,
+     "nonpassing": [],
+     "seconds": 0.544
+    },
+    {
+     "module": "tests.test_owner_backup_streamed",
+     "tests": 10,
+     "nonpassing": [],
+     "seconds": 8.361
+    },
+    {
+     "module": "tests.test_learning_source_image",
+     "tests": 33,
+     "nonpassing": [],
+     "seconds": 4.299
+    },
+    {
+     "module": "tests.test_learning_qa_upgrade",
+     "tests": 3,
+     "nonpassing": [],
+     "seconds": 0.094
+    },
+    {
+     "module": "tests.test_owner_backup_streamed_b",
+     "tests": 20,
+     "nonpassing": [],
+     "seconds": 24.023
+    },
+    {
+     "module": "tests.test_learning_migration",
+     "tests": 6,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 6.941
+    },
+    {
+     "module": "tests.test_owner_backup_streamed",
+     "tests": 10,
+     "nonpassing": [],
+     "seconds": 18.367
+    },
+    {
+     "module": "tests.test_learning_source_transfer",
+     "tests": 13,
+     "nonpassing": [],
+     "seconds": 6.248
+    },
+    {
+     "module": "tests.test_backup_reply_private",
+     "tests": 11,
+     "nonpassing": [],
+     "seconds": 5.574
+    },
+    {
+     "module": "tests.test_learning_cli_keys_upgrade",
+     "tests": 11,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_a_project_backup_is_streamed_so_its_size_never_meets_a_memory_bound",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_an_upgrade_that_cannot_fit_refuses_before_writing_any_backup",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_registration_upgrades_an_earlier_versions_ledger_only_when_approved",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_replacing_the_owner_key_through_the_cli",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_status_and_key_replacement_carry_no_private_value_anywhere",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 15.221
+    },
+    {
+     "module": "tests.test_large_project_backups",
+     "tests": 4,
+     "nonpassing": [],
+     "seconds": 18.123
+    },
+    {
+     "module": "tests.test_learning_source_image_legacy",
+     "tests": 7,
+     "nonpassing": [],
+     "seconds": 3.221
+    },
+    {
+     "module": "tests.test_learning_chunk_upgrade",
+     "tests": 5,
+     "nonpassing": [],
+     "seconds": 0.132
+    },
+    {
+     "module": "tests.test_large_project_backups",
+     "tests": 4,
+     "nonpassing": [],
+     "seconds": 9.286
+    },
+    {
+     "module": "tests.test_learning_migration",
+     "tests": 11,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 19.086
+    }
+   ]
+  },
+  "record-copy-contracts": {
+   "elapsed_seconds": 23.2,
+   "metadata_errors": [],
+   "tests": {
+    "codex": 356
+   },
+   "failed_units": [
+    "codex:tests.test_learning_chunk_membership",
+    "codex:tests.test_s14b_upgrade_indexes",
+    "codex:tests.test_b2_service_outcome"
+   ],
+   "budget_failures": [],
+   "modules": [
+    {
+     "module": "tests.test_project_holds_schema",
+     "tests": 40,
+     "nonpassing": [],
+     "seconds": 1.594
+    },
+    {
+     "module": "tests.test_project_results",
+     "tests": 46,
+     "nonpassing": [],
+     "seconds": 2.611
+    },
+    {
+     "module": "tests.test_rsf_s2_regressions",
+     "tests": 20,
+     "nonpassing": [],
+     "seconds": 1.219
+    },
+    {
+     "module": "tests.test_project_learning_corpus",
+     "tests": 18,
+     "nonpassing": [],
+     "seconds": 0.946
+    },
+    {
+     "module": "tests.test_project_history",
+     "tests": 35,
+     "nonpassing": [],
+     "seconds": 1.569
+    },
+    {
+     "module": "tests.test_s14b_upgrade_indexes",
+     "tests": 10,
+     "nonpassing": [
+      {
+       "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_a_schema_16_ledger_migrated_through_17_gets_the_indexes",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_cli_upgrade_ledger_creates_the_five_indexes_and_a_sweep_removes_a_record",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_offline_register_upgrade_ledger_performs_17_to_18_with_the_indexes",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 13.308
+    },
+    {
+     "module": "tests.test_rsf_s3_resumable",
+     "tests": 5,
+     "nonpassing": [],
+     "seconds": 4.746
+    },
+    {
+     "module": "tests.test_refusal_steps",
+     "tests": 14,
+     "nonpassing": [],
+     "seconds": 0.511
+    },
+    {
+     "module": "tests.test_learning_contracts",
+     "tests": 18,
+     "nonpassing": [],
+     "seconds": 0.006
+    },
+    {
+     "module": "tests.test_project_learning_identity",
+     "tests": 12,
+     "nonpassing": [],
+     "seconds": 1.805
+    },
+    {
+     "module": "tests.test_account_store_recovery",
+     "tests": 19,
+     "nonpassing": [],
+     "seconds": 3.715
+    },
+    {
+     "module": "tests.test_learning_chunk_membership",
+     "tests": 13,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_chunk_membership.LearningChunkMembershipTests.test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 0.357
+    },
+    {
+     "module": "tests.test_legacy_capacity_upgrade",
+     "tests": 12,
+     "nonpassing": [],
+     "seconds": 2.179
+    },
+    {
+     "module": "tests.test_rsa_step3",
+     "tests": 5,
+     "nonpassing": [],
+     "seconds": 3.334
+    },
+    {
+     "module": "tests.test_rsf_s7_account",
+     "tests": 4,
+     "nonpassing": [],
+     "seconds": 0.753
+    },
+    {
+     "module": "tests.test_project_learning_qa",
+     "tests": 13,
+     "nonpassing": [],
+     "seconds": 0.909
+    },
+    {
+     "module": "tests.test_learning_outcome_pages",
+     "tests": 6,
+     "nonpassing": [],
+     "seconds": 0.222
+    },
+    {
+     "module": "tests.test_rsf_s6_classify",
+     "tests": 11,
+     "nonpassing": [],
+     "seconds": 7.69
+    },
+    {
+     "module": "tests.test_b2_service_outcome",
+     "tests": 55,
+     "nonpassing": [
+      {
+       "test": "tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 22.321
+    }
+   ]
+  },
+  "affected": {
+   "elapsed_seconds": 24.3,
+   "metadata_errors": [],
+   "tests": {
+    "codex": 462
+   },
+   "failed_units": [
+    "codex:tests.test_history_api",
+    "codex:tests.test_learning_engine",
+    "codex:tests.test_service_host",
+    "codex:tests.test_learning_store#1",
+    "codex:tests.test_learning_store#0",
+    "codex:tests.test_project_host_result#1",
+    "codex:tests.test_project_qa_commit#0",
+    "codex:tests.test_learning_cli",
+    "codex:tests.test_learning_cli_records"
+   ],
+   "budget_failures": [],
+   "modules": [
+    {
+     "module": "tests.test_run_retention",
+     "tests": 26,
+     "nonpassing": [],
+     "seconds": 3.87
+    },
+    {
+     "module": "tests.test_learning_engine",
+     "tests": 70,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_enforces_temporary_storage_bound",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_runner_uses_only_approved_commands",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_denies_fork",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_denies_unrelated_authority",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_preflight_is_available",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_snapshot_guard_invalidates_tampering",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_snapshots_pinned_python_runtime_tree",
+       "outcome": "error"
+      }
+     ],
+     "seconds": 2.673
+    },
+    {
+     "module": "tests.test_project_worker_result",
+     "tests": 16,
+     "nonpassing": [],
+     "seconds": 12.304
+    },
+    {
+     "module": "tests.test_service_host",
+     "tests": 17,
+     "nonpassing": [
+      {
+       "test": "tests.test_service_host.EnrolledFrontendTests.test_a_closed_connection_releases_its_context_at_once",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_service_host.EnrolledFrontendTests.test_a_line_completed_after_the_deadline_is_refused",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_service_host.EnrolledFrontendTests.test_a_refused_attach_and_a_closed_frontend_leave_no_context",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_service_host.OwnerDirectoryWhileListeningTests.test_UP1_a_directory_made_while_another_thread_binds_a_listener_is_owner_only",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_finished_exchanges_free_their_context_slots",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_fresh_cli_lifecycle_uses_only_what_the_host_published",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_only_a_fresh_exact_single_use_preamble_reaches_the_owner",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_restart_replaces_the_capability_and_keeps_history",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_second_host_refuses_without_disturbing_the_first",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_second_host_with_another_history_still_cannot_take_the_same_root",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_service_host.ServiceHostTests.test_unenrolled_control_connections_cannot_take_the_project_listeners_budget",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 4.476
+    },
+    {
+     "module": "tests.test_learning_cycle_core",
+     "tests": 15,
+     "nonpassing": [],
+     "seconds": 4.568
+    },
+    {
+     "module": "tests.test_run_holds",
+     "tests": 36,
+     "nonpassing": [],
+     "seconds": 21.38
+    },
+    {
+     "module": "tests.test_project_qa_commit",
+     "tests": 16,
+     "nonpassing": [
+      {
+       "test": "tests.test_project_qa_commit.ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 16.574
+    },
+    {
+     "module": "tests.test_project_learning_live",
+     "tests": 18,
+     "nonpassing": [],
+     "seconds": 0.577
+    },
+    {
+     "module": "tests.test_cli_ledger_boundary",
+     "tests": 3,
+     "nonpassing": [],
+     "seconds": 0.079
+    },
+    {
+     "module": "tests.test_learning_store",
+     "tests": 50,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_store.LearningStoreTests.test_collector_rejects_forged_binding_and_unavailability_is_bounded",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_store.LearningStoreTests.test_second_collector_cannot_replace_the_active_socket",
+       "outcome": "error"
+      }
+     ],
+     "seconds": 10.816
+    },
+    {
+     "module": "tests.test_project_host_result",
+     "tests": 15,
+     "nonpassing": [],
+     "seconds": 12.25
+    },
+    {
+     "module": "tests.test_learning_retention",
+     "tests": 15,
+     "nonpassing": [],
+     "seconds": 1.167
+    },
+    {
+     "module": "tests.test_learning_store",
+     "tests": 50,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_store.LearningStoreTests.test_app_server_cli_normalizes_and_ingests_through_collector",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_store.LearningStoreTests.test_collector_serializes_concurrent_clients",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector",
+       "outcome": "error"
+      }
+     ],
+     "seconds": 8.422
+    },
+    {
+     "module": "tests.test_learning_cli",
+     "tests": 9,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_cli.LearningCliTests.test_concurrent_direct_commands_serialize_and_leave_collector_active",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli.LearningCliTests.test_only_learning_register_creates_missing_runtime_authorization",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli.LearningCliTests.test_status_allows_time_for_owner_signature_verification",
+       "outcome": "error"
+      },
+      {
+       "test": "tests.test_learning_cli.LearningCliTests.test_status_recovers_collector_and_direct_command_restarts_it",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli.LearningCliTests.test_status_reports_unregistered_project_without_identifiers",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 17.948
+    },
+    {
+     "module": "tests.test_learning_cli_records",
+     "tests": 5,
+     "nonpassing": [
+      {
+       "test": "tests.test_learning_cli_records.LearningCliTests.test_provider_observation_and_billing_attestation_commands",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_learning_cli_records.LearningCliTests.test_trusted_host_lifecycle_opens_and_records_exact_assignment",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 23.658
+    },
+    {
+     "module": "tests.test_project_host_result",
+     "tests": 14,
+     "nonpassing": [
+      {
+       "test": "tests.test_project_host_result.ProjectHostResultTests.test_actual_socket_client_reconciles_project_owned_outcome_on_writer_thread",
+       "outcome": "error"
+      }
+     ],
+     "seconds": 10.806
+    },
+    {
+     "module": "tests.test_history_api",
+     "tests": 31,
+     "nonpassing": [
+      {
+       "test": "tests.test_history_api.HistoryProcessApiTests.test_actual_b_api_commits_while_a_owner_holds_a_write_transaction",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_history_api.HistoryProcessApiTests.test_explicit_record_read_frame_can_exceed_the_ordinary_reply_limit",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_history_api.HistoryProcessApiTests.test_lost_reply_is_not_retried_and_explicit_retry_returns_first_metadata",
+       "outcome": "failed"
+      },
+      {
+       "test": "tests.test_history_api.HistoryProcessApiTests.test_terminal_delivery_and_acknowledgement_replay_survive_process_restart",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 1.567
+    },
+    {
+     "module": "tests.test_evaluation",
+     "tests": 4,
+     "nonpassing": [],
+     "seconds": 0.016
+    },
+    {
+     "module": "tests.test_run_holds",
+     "tests": 35,
+     "nonpassing": [],
+     "seconds": 20.603
+    },
+    {
+     "module": "tests.test_project_qa_commit",
+     "tests": 17,
+     "nonpassing": [],
+     "seconds": 16.777
+    }
+   ]
+  },
+  "final-regressions": {
+   "elapsed_seconds": 21.4,
+   "metadata_errors": [],
+   "tests": {
+    "codex": 131
+   },
+   "failed_units": [
+    "codex:tests.test_s39a_project_evaluation",
+    "codex:tests.test_b2_service_outcome"
+   ],
+   "budget_failures": [],
+   "modules": [
+    {
+     "module": "tests.test_reply_shape_compatibility",
+     "tests": 3,
+     "nonpassing": [],
+     "seconds": 0.004
+    },
+    {
+     "module": "tests.test_learning_chunk_membership",
+     "tests": 13,
+     "nonpassing": [],
+     "seconds": 0.263
+    },
+    {
+     "module": "tests.test_lifetime_cap_guard",
+     "tests": 7,
+     "nonpassing": [],
+     "seconds": 0.962
+    },
+    {
+     "module": "tests.test_s39a_project_evaluation",
+     "tests": 23,
+     "nonpassing": [
+      {
+       "test": "tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_durable_qa_and_records_verified_project_review",
+       "outcome": "error"
+      }
+     ],
+     "seconds": 5.4
+    },
+    {
+     "module": "tests.test_b2_service_outcome",
+     "tests": 55,
+     "nonpassing": [
+      {
+       "test": "tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged",
+       "outcome": "failed"
+      }
+     ],
+     "seconds": 20.672
+    },
+    {
+     "module": "tests.test_history_service_upgrade",
+     "tests": 30,
+     "nonpassing": [],
+     "seconds": 0.587
+    }
+   ]
+  },
+  "metadata-final": {
+   "elapsed_seconds": 7.2,
+   "metadata_errors": [],
+   "tests": {
+    "codex": 7,
+    "root": 5
+   },
+   "failed_units": [],
+   "budget_failures": []
+  }
+ },
+ "latest_modules": {
+  "test_generate_test_metadata": {
+   "run": "core-final",
+   "tests": 5,
+   "seconds": 7.445,
+   "nonpassing": []
+  },
+  "tests.test_lifetime_cap_guard": {
+   "run": "final-regressions",
+   "tests": 7,
+   "seconds": 0.962,
+   "nonpassing": []
+  },
+  "tests.test_s39a_project_evaluation": {
+   "run": "final-regressions",
+   "tests": 23,
+   "seconds": 5.4,
+   "nonpassing": [
+    {
+     "test": "tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_durable_qa_and_records_verified_project_review",
+     "outcome": "error"
+    }
+   ]
+  },
+  "tests.test_reply_shape_compatibility": {
+   "run": "final-regressions",
+   "tests": 3,
+   "seconds": 0.004,
+   "nonpassing": []
+  },
+  "tests.test_history_service_upgrade": {
+   "run": "final-regressions",
+   "tests": 30,
+   "seconds": 0.587,
+   "nonpassing": []
+  },
+  "tests.test_backup_installed_project": {
+   "run": "backup-migration",
+   "tests": 2,
+   "seconds": 0.644,
+   "nonpassing": []
+  },
+  "tests.test_account_observation_backup": {
+   "run": "backup-migration",
+   "tests": 2,
+   "seconds": 0.544,
+   "nonpassing": []
+  },
+  "tests.test_owner_backup_streamed": {
+   "run": "backup-migration",
+   "tests": 20,
+   "seconds": 26.728,
+   "nonpassing": []
+  },
+  "tests.test_learning_source_image": {
+   "run": "backup-migration",
+   "tests": 33,
+   "seconds": 4.299,
+   "nonpassing": []
+  },
+  "tests.test_learning_qa_upgrade": {
+   "run": "backup-migration",
+   "tests": 3,
+   "seconds": 0.094,
+   "nonpassing": []
+  },
+  "tests.test_owner_backup_streamed_b": {
+   "run": "backup-migration",
+   "tests": 20,
+   "seconds": 24.023,
+   "nonpassing": []
+  },
+  "tests.test_learning_migration": {
+   "run": "backup-migration",
+   "tests": 17,
+   "seconds": 26.026999999999997,
+   "nonpassing": [
+    {
+     "test": "tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_learning_source_transfer": {
+   "run": "backup-migration",
+   "tests": 13,
+   "seconds": 6.248,
+   "nonpassing": []
+  },
+  "tests.test_backup_reply_private": {
+   "run": "backup-migration",
+   "tests": 11,
+   "seconds": 5.574,
+   "nonpassing": []
+  },
+  "tests.test_learning_cli_keys_upgrade": {
+   "run": "backup-migration",
+   "tests": 11,
+   "seconds": 15.221,
+   "nonpassing": [
+    {
+     "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_a_project_backup_is_streamed_so_its_size_never_meets_a_memory_bound",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_an_upgrade_that_cannot_fit_refuses_before_writing_any_backup",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_registration_upgrades_an_earlier_versions_ledger_only_when_approved",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_replacing_the_owner_key_through_the_cli",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli_keys_upgrade.LearningCliTests.test_status_and_key_replacement_carry_no_private_value_anywhere",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_large_project_backups": {
+   "run": "backup-migration",
+   "tests": 8,
+   "seconds": 27.409,
+   "nonpassing": []
+  },
+  "tests.test_learning_source_image_legacy": {
+   "run": "backup-migration",
+   "tests": 7,
+   "seconds": 3.221,
+   "nonpassing": []
+  },
+  "tests.test_learning_chunk_upgrade": {
+   "run": "backup-migration",
+   "tests": 5,
+   "seconds": 0.132,
+   "nonpassing": []
+  },
+  "tests.test_project_holds_schema": {
+   "run": "record-copy-contracts",
+   "tests": 40,
+   "seconds": 1.594,
+   "nonpassing": []
+  },
+  "tests.test_project_results": {
+   "run": "record-copy-contracts",
+   "tests": 46,
+   "seconds": 2.611,
+   "nonpassing": []
+  },
+  "tests.test_rsf_s2_regressions": {
+   "run": "record-copy-contracts",
+   "tests": 20,
+   "seconds": 1.219,
+   "nonpassing": []
+  },
+  "tests.test_project_learning_corpus": {
+   "run": "record-copy-contracts",
+   "tests": 18,
+   "seconds": 0.946,
+   "nonpassing": []
+  },
+  "tests.test_project_history": {
+   "run": "record-copy-contracts",
+   "tests": 35,
+   "seconds": 1.569,
+   "nonpassing": []
+  },
+  "tests.test_s14b_upgrade_indexes": {
+   "run": "record-copy-contracts",
+   "tests": 10,
+   "seconds": 13.308,
+   "nonpassing": [
+    {
+     "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_a_schema_16_ledger_migrated_through_17_gets_the_indexes",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_cli_upgrade_ledger_creates_the_five_indexes_and_a_sweep_removes_a_record",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_offline_register_upgrade_ledger_performs_17_to_18_with_the_indexes",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_rsf_s3_resumable": {
+   "run": "record-copy-contracts",
+   "tests": 5,
+   "seconds": 4.746,
+   "nonpassing": []
+  },
+  "tests.test_refusal_steps": {
+   "run": "record-copy-contracts",
+   "tests": 14,
+   "seconds": 0.511,
+   "nonpassing": []
+  },
+  "tests.test_learning_contracts": {
+   "run": "record-copy-contracts",
+   "tests": 18,
+   "seconds": 0.006,
+   "nonpassing": []
+  },
+  "tests.test_project_learning_identity": {
+   "run": "record-copy-contracts",
+   "tests": 12,
+   "seconds": 1.805,
+   "nonpassing": []
+  },
+  "tests.test_account_store_recovery": {
+   "run": "record-copy-contracts",
+   "tests": 19,
+   "seconds": 3.715,
+   "nonpassing": []
+  },
+  "tests.test_learning_chunk_membership": {
+   "run": "final-regressions",
+   "tests": 13,
+   "seconds": 0.263,
+   "nonpassing": []
+  },
+  "tests.test_legacy_capacity_upgrade": {
+   "run": "record-copy-contracts",
+   "tests": 12,
+   "seconds": 2.179,
+   "nonpassing": []
+  },
+  "tests.test_rsa_step3": {
+   "run": "record-copy-contracts",
+   "tests": 5,
+   "seconds": 3.334,
+   "nonpassing": []
+  },
+  "tests.test_rsf_s7_account": {
+   "run": "record-copy-contracts",
+   "tests": 4,
+   "seconds": 0.753,
+   "nonpassing": []
+  },
+  "tests.test_project_learning_qa": {
+   "run": "record-copy-contracts",
+   "tests": 13,
+   "seconds": 0.909,
+   "nonpassing": []
+  },
+  "tests.test_learning_outcome_pages": {
+   "run": "record-copy-contracts",
+   "tests": 6,
+   "seconds": 0.222,
+   "nonpassing": []
+  },
+  "tests.test_rsf_s6_classify": {
+   "run": "record-copy-contracts",
+   "tests": 11,
+   "seconds": 7.69,
+   "nonpassing": []
+  },
+  "tests.test_b2_service_outcome": {
+   "run": "final-regressions",
+   "tests": 55,
+   "seconds": 20.672,
+   "nonpassing": [
+    {
+     "test": "tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_run_retention": {
+   "run": "affected",
+   "tests": 26,
+   "seconds": 3.87,
+   "nonpassing": []
+  },
+  "tests.test_learning_engine": {
+   "run": "affected",
+   "tests": 70,
+   "seconds": 2.673,
+   "nonpassing": [
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_enforces_temporary_storage_bound",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_runner_uses_only_approved_commands",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_denies_fork",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_denies_unrelated_authority",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_sandbox_preflight_is_available",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_snapshot_guard_invalidates_tampering",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_engine.VerifiedQaTests.test_operational_check_snapshots_pinned_python_runtime_tree",
+     "outcome": "error"
+    }
+   ]
+  },
+  "tests.test_project_worker_result": {
+   "run": "affected",
+   "tests": 16,
+   "seconds": 12.304,
+   "nonpassing": []
+  },
+  "tests.test_service_host": {
+   "run": "affected",
+   "tests": 17,
+   "seconds": 4.476,
+   "nonpassing": [
+    {
+     "test": "tests.test_service_host.EnrolledFrontendTests.test_a_closed_connection_releases_its_context_at_once",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_service_host.EnrolledFrontendTests.test_a_line_completed_after_the_deadline_is_refused",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_service_host.EnrolledFrontendTests.test_a_refused_attach_and_a_closed_frontend_leave_no_context",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_service_host.OwnerDirectoryWhileListeningTests.test_UP1_a_directory_made_while_another_thread_binds_a_listener_is_owner_only",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_finished_exchanges_free_their_context_slots",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_fresh_cli_lifecycle_uses_only_what_the_host_published",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_only_a_fresh_exact_single_use_preamble_reaches_the_owner",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_restart_replaces_the_capability_and_keeps_history",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_second_host_refuses_without_disturbing_the_first",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_second_host_with_another_history_still_cannot_take_the_same_root",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_service_host.ServiceHostTests.test_unenrolled_control_connections_cannot_take_the_project_listeners_budget",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_learning_cycle_core": {
+   "run": "affected",
+   "tests": 15,
+   "seconds": 4.568,
+   "nonpassing": []
+  },
+  "tests.test_run_holds": {
+   "run": "affected",
+   "tests": 71,
+   "seconds": 41.983000000000004,
+   "nonpassing": []
+  },
+  "tests.test_project_qa_commit": {
+   "run": "affected",
+   "tests": 33,
+   "seconds": 33.351,
+   "nonpassing": [
+    {
+     "test": "tests.test_project_qa_commit.ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_project_learning_live": {
+   "run": "affected",
+   "tests": 18,
+   "seconds": 0.577,
+   "nonpassing": []
+  },
+  "tests.test_cli_ledger_boundary": {
+   "run": "affected",
+   "tests": 3,
+   "seconds": 0.079,
+   "nonpassing": []
+  },
+  "tests.test_learning_store": {
+   "run": "affected",
+   "tests": 100,
+   "seconds": 19.238,
+   "nonpassing": [
+    {
+     "test": "tests.test_learning_store.LearningStoreTests.test_collector_rejects_forged_binding_and_unavailability_is_bounded",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_store.LearningStoreTests.test_second_collector_cannot_replace_the_active_socket",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_store.LearningStoreTests.test_app_server_cli_normalizes_and_ingests_through_collector",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_store.LearningStoreTests.test_collector_serializes_concurrent_clients",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector",
+     "outcome": "error"
+    }
+   ]
+  },
+  "tests.test_project_host_result": {
+   "run": "affected",
+   "tests": 29,
+   "seconds": 23.055999999999997,
+   "nonpassing": [
+    {
+     "test": "tests.test_project_host_result.ProjectHostResultTests.test_actual_socket_client_reconciles_project_owned_outcome_on_writer_thread",
+     "outcome": "error"
+    }
+   ]
+  },
+  "tests.test_learning_retention": {
+   "run": "affected",
+   "tests": 15,
+   "seconds": 1.167,
+   "nonpassing": []
+  },
+  "tests.test_learning_cli": {
+   "run": "affected",
+   "tests": 9,
+   "seconds": 17.948,
+   "nonpassing": [
+    {
+     "test": "tests.test_learning_cli.LearningCliTests.test_concurrent_direct_commands_serialize_and_leave_collector_active",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli.LearningCliTests.test_only_learning_register_creates_missing_runtime_authorization",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli.LearningCliTests.test_status_allows_time_for_owner_signature_verification",
+     "outcome": "error"
+    },
+    {
+     "test": "tests.test_learning_cli.LearningCliTests.test_status_recovers_collector_and_direct_command_restarts_it",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli.LearningCliTests.test_status_reports_unregistered_project_without_identifiers",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_learning_cli_records": {
+   "run": "affected",
+   "tests": 5,
+   "seconds": 23.658,
+   "nonpassing": [
+    {
+     "test": "tests.test_learning_cli_records.LearningCliTests.test_provider_observation_and_billing_attestation_commands",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_learning_cli_records.LearningCliTests.test_trusted_host_lifecycle_opens_and_records_exact_assignment",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_history_api": {
+   "run": "affected",
+   "tests": 31,
+   "seconds": 1.567,
+   "nonpassing": [
+    {
+     "test": "tests.test_history_api.HistoryProcessApiTests.test_actual_b_api_commits_while_a_owner_holds_a_write_transaction",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_history_api.HistoryProcessApiTests.test_explicit_record_read_frame_can_exceed_the_ordinary_reply_limit",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_history_api.HistoryProcessApiTests.test_lost_reply_is_not_retried_and_explicit_retry_returns_first_metadata",
+     "outcome": "failed"
+    },
+    {
+     "test": "tests.test_history_api.HistoryProcessApiTests.test_terminal_delivery_and_acknowledgement_replay_survive_process_restart",
+     "outcome": "failed"
+    }
+   ]
+  },
+  "tests.test_evaluation": {
+   "run": "affected",
+   "tests": 4,
+   "seconds": 0.016,
+   "nonpassing": []
+  }
+ }
+}
