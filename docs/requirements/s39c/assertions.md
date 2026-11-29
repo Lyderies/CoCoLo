@@ -51,19 +51,25 @@ new routing operation has a REAL service producer. Its assertions are unchanged.
 The native module inventory is derived from both audits, every matching filename,
 and S39b's full native list; nonexistent guessed names are recorded separately.
 
-## Additional accepted migration pin (UNAPPLIED)
+## Fix round 1: preserve the accepted shared-ledger refusal
 
+The proposed migration assertion edit is withdrawn. The accepted
 `test_learning_migration.LearningMigrationTests.test_retired_ledger_refuses_learning_records_but_not_other_work`
-currently expects `LEARNING_MOVED_ERROR` from `trusted_routing_evidence_refs`.
-Old: `with self.assertRaisesRegex(LedgerError, LEARNING_MOVED_ERROR):` around
-`self.source.trusted_routing_evidence_refs(self.project, cited)`.
-New: mock the project-service read, assert its exact trusted refs and exact
-state/project/task/owner-label call; when it returns unavailable, assert
-`LedgerError("project routing evidence could not be checked")`.
-Reason: S39c explicitly replaces that interim refusal with a project-store
-read; all shared-ledger writes and cycle-refusal assertions stay unchanged.
-The exact owner patch for this and B2 is owner-pin-edits.patch. It is NOT applied.
+remains unchanged: shared `trusted_routing_evidence_refs` raises exactly
+`LEARNING_MOVED_ERROR` for a moved project's cited evidence. The migration
+hunk has been removed from owner-pin-edits.patch; only the B2 proposal remains.
 
-assertion-audit.json enumerates every changed pre-existing assertion AST. All
-entries are the explicitly authorized S39b MovedRoutingTests; no other existing
-assertion changed. New test/helper setup and catalogue entries are additive.
+S39c's own `test_moved_trusted_refs_use_project_authority_and_never_frozen_ledger`
+now targets the separate CLI reader, retaining the same trusted-reference,
+project-root and unavailable-service assertions:
+- Old: `self.p2.ledger.trusted_routing_evidence_refs(self.store.project_id, task)`.
+- New: `cli._trusted_route_evidence(self.p2.ledger, self.store.project_id, self.p2.fixture.project_a, task)`.
+The mock targets that reader's imported service client instead of the shared
+ledger's former delegation. This corrects S39c's unaccepted reader-boundary
+assumption; no accepted migration assertion changes.
+
+The added regression
+`test_shared_refs_refuse_after_move_while_route_uses_project_evidence` checks
+both boundaries independently: exact moved refusal with no project-service
+lookup, and promoted routing using project-service refs with no shared-reader
+call. `fix-round-1-red.txt` records both subtests failing before the fix.

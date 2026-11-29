@@ -8875,7 +8875,8 @@
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_owner_invalidation_in_project_prevents_pre_move_promotion_routing",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_project_drift_and_unreleased_candidates_never_route",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime",
-   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_request_and_reply_are_closed_and_release_bound"
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_request_and_reply_are_closed_and_release_bound",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_shared_refs_refuse_after_move_while_route_uses_project_evidence"
   ],
   "source": "tests/requirements/s39c.json#S39C-3",
   "statement": "Moved routing reads bounded indexed project-store lifecycle and never routes rolled-back, drifted or invalidated candidates."

@@ -48,7 +48,7 @@ Implementation:
   owner-authorization/reply tables and closed request/result codecs. Clients get
   at most one general candidate, bound to the requested slice and released digest,
   or a reviewed frozen case plus one current canary candidate. It grants no run.
-- Moved ledger routing and canary readers ask that project's authenticated owner
+- Moved lifecycle routing and canary readers ask that project's authenticated owner
   service using its registered canonical root, never the frozen shared lifecycle.
   Unavailable project reads refuse; no fallback to shared promotions is allowed.
   Task reconnaissance refs use the existing project routing-evidence service.
@@ -114,7 +114,7 @@ Verification (latest tree):
   explicitly authorized S39b pause-test/helper assertion updates.
 
 Primary handoff:
-1. Review/apply ONLY owner-pin-edits.patch (two accepted pins, exact old/new in
+1. Review/apply ONLY owner-pin-edits.patch (B2 operation pin only, exact old/new in
    assertions.md), then run native-rerun.sh. It contains 108 named modules,
    including test_learning_cli_records, every located op/reply/contract pin,
    every migration/backup/restore module and every routing module; live reply
@@ -126,3 +126,29 @@ Primary handoff:
    was performed. Work remains uncommitted on feat/s39c-learning-p3.
 
 Final focused result: 86 tests PASS in 11.202 s; metadata_errors=[], budget_failures=[]; all S39C and L19.1-.3 passed. No test process remains running.
+
+
+Fix round 1 (supersedes the migration-pin proposal and preview above):
+- The accepted migration test is unchanged. Shared trusted_routing_evidence_refs
+  again raises LEARNING_MOVED_ERROR for moved cited evidence. All four CLI route
+  callers use _trusted_route_evidence, which asks history.routing_evidence for
+  moved projects and fails closed on an unavailable project reader.
+- New dual-boundary regression: red first (1 failure, 1 error, 0.250 s), then
+  green together with the unchanged accepted assertion and project reader
+  availability test (3 tests, 0.848 s). See fix-round-1-red.txt.
+- S39c's own reader test now targets the separate CLI path; exact invocation
+  changes are recorded in assertions.md. The migration patch proposal is removed.
+- No git writes, installed-service changes or paid/provider launches.
+
+- Named-module run completed: 427 outcomes, 306 passed, 121 failed/errored;
+  elapsed 57.420 s, preflight 9.751 s. All S39C-1..6 passed; S39a 23/23,
+  S39b 32/32, S39c 20/20, routing 59/59, CLI boundary 3/3 and metadata 5/5 pass.
+  Migration: 15/17 pass, including the accepted exact shared refusal; its two
+  CLI service-start checks fail in this socket-denied sandbox (the same
+  pre-existing moved-cycle failure is recorded above). Learning store has five
+  collector socket errors; bridge has 114 socket/process-tracking failures.
+  metadata_errors=[], budget_failures=[]; no test remains running.
+  See fix-round-1-summary.json and fix-round-1-green.json.run.json for details.
+- Catalogue regeneration is byte-identical; pinned Ruff and git diff --check pass.
+  test_learning_migration.py remains byte-unchanged. Native rerun of the nine
+  selected modules is required for the sandbox-blocked service/process checks.

@@ -1523,7 +1523,7 @@ def _validated_assignment_route(
     ):
         ledger, project_id = _learning_ledger(args)
         try:
-            trusted = ledger.trusted_routing_evidence_refs(project_id, task)
+            trusted = _trusted_route_evidence(ledger, project_id, args.project_root, task)
             route = _available_route(
                 task,
                 policy,
@@ -1971,6 +1971,22 @@ def _installed_route(args: argparse.Namespace, task: dict) -> dict:
         _close_ledger(ledger)
 
 
+def _trusted_route_evidence(ledger, project_id, project_root, task):
+    """Read moved evidence from its project service; shared evidence stays retired."""
+    checked = validate_task(task)
+    if not checked['routing_evidence_refs']:
+        return frozenset()
+    if not ledger.learning_moved(project_id):
+        return ledger.trusted_routing_evidence_refs(project_id, checked)
+    try:
+        trusted = routing_evidence_client(ledger.state.root, project_root, checked, host_client=_host_client())
+    except (ContractError, StateError, OSError):
+        raise LedgerError("project routing evidence could not be checked") from None
+    if trusted is None:
+        raise LedgerError("project routing evidence could not be checked")
+    return trusted
+
+
 def _trusted_host_route(
     ledger: LearningLedger,
     project_id: str,
@@ -1987,7 +2003,7 @@ def _trusted_host_route(
         ORCHESTRATION_ROOT / "config" / "routing-policy.json",
         ORCHESTRATION_ROOT / "config" / "discovery-policy.json",
     )
-    trusted = ledger.trusted_routing_evidence_refs(project_id, task)
+    trusted = _trusted_route_evidence(ledger, project_id, project_root, task)
     if provider_snapshot is _FRESH_SNAPSHOT:
         provider_snapshot = ledger.provider_state_snapshot(project_id)
     # A verifier bound to a worker outcome is routed only when that outcome is
@@ -2860,7 +2876,7 @@ def main() -> int:
                        if args.fallback_from_run_handle is None else None)
             ledger, project_id = _learning_ledger(args)
             try:
-                trusted = ledger.trusted_routing_evidence_refs(project_id, task)
+                trusted = _trusted_route_evidence(ledger, project_id, args.project_root, task)
                 try:
                     ledger.verification_worker_result(project_id, task)
                 except LedgerError as error:
@@ -2974,7 +2990,7 @@ def main() -> int:
                 policy = load_policy(
                     ORCHESTRATION_ROOT / "config" / "routing-policy.json"
                 )
-                trusted = ledger.trusted_routing_evidence_refs(project_id, task)
+                trusted = _trusted_route_evidence(ledger, project_id, args.project_root, task)
                 report = _available_route(
                     task,
                     policy,

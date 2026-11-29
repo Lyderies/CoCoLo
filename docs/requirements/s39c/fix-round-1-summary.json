@@ -1,0 +1,52 @@
+{
+  "elapsed_seconds": 57.420391125022434,
+  "preflight_seconds": 9.751340665970929,
+  "metadata_errors": [],
+  "budget_failures": [],
+  "requirements": {
+    "S39C-1": "passed",
+    "S39C-2": "passed",
+    "S39C-3": "passed",
+    "S39C-4": "passed",
+    "S39C-5": "passed",
+    "S39C-6": "passed"
+  },
+  "module_outcomes": {
+    "codex:tests.test_learning_migration": {
+      "passed": 15,
+      "failed": 2
+    },
+    "codex:tests.test_learning_store": {
+      "passed": 95,
+      "error": 5
+    },
+    "codex:tests.test_s39c_project_routing": {
+      "passed": 20
+    },
+    "codex:tests.test_cli_ledger_boundary": {
+      "passed": 3
+    },
+    "root:test_generate_test_metadata": {
+      "passed": 5
+    },
+    "codex:tests.test_bridge": {
+      "failed": 98,
+      "passed": 54,
+      "error": 16
+    },
+    "codex:tests.test_routing": {
+      "passed": 59
+    },
+    "codex:tests.test_s39b_project_lifecycle": {
+      "passed": 32
+    },
+    "codex:tests.test_s39a_project_evaluation": {
+      "passed": 23
+    }
+  },
+  "limitations": [
+    "Migration CLI: project service unavailable in sandbox (2 failures); accepted shared-ledger assertion passes.",
+    "Learning store: collector socket bind denied (5 errors).",
+    "Bridge: socket/process tracking unavailable (98 failures, 16 errors); native rerun required."
+  ]
+}

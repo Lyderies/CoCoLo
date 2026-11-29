@@ -12614,20 +12614,7 @@ class LearningLedger:
         if not references:
             return frozenset()
         if self.learning_moved(project_id):
-            from .client_runtime import routing_evidence_client
-            from .hosts import OWNER_CLIENT
-            with self._held():
-                row = self._connection.execute(
-                    "SELECT canonical_root FROM projects WHERE project_id=? AND status='active'", (project_id,)).fetchone()
-            if row is None:
-                raise LedgerError("project learning store is unavailable")
-            try:
-                trusted = routing_evidence_client(self.state.root, Path(row[0]), checked, host_client=OWNER_CLIENT)
-            except (ContractError, StateError, OSError):
-                raise LedgerError("project routing evidence could not be checked") from None
-            if trusted is None:
-                raise LedgerError("project routing evidence could not be checked")
-            return trusted
+            raise LedgerError(LEARNING_MOVED_ERROR)
         expected_task_id = keyed_digest(self.state.digest_key(), checked["id"])
         accepted: set[str] = set()
         with self._held():
