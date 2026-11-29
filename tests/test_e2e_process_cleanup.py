@@ -24,12 +24,13 @@ def launch(world):
     service = world.base / 'collector_host.py'
     native = ("import os,signal,time; from pathlib import Path; "
               "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
-              "Path(%r).write_text(str(os.getpid())); time.sleep(90)" % str(root / 'service.pid'))
+              "Path(%r).write_text(str(os.getpid())); os.replace(%r, %r); time.sleep(90)"
+              % (str(root / 'service.pid.tmp'), str(root / 'service.pid.tmp'), str(root / 'service.pid')))
     service.write_text("import signal,time,sys,subprocess\nfrom pathlib import Path\n"
         "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         + "child=subprocess.Popen([%r,'-c',%r],start_new_session=True)\n" % (world.python, native)
         + "while not Path(%r).exists(): time.sleep(.01)\n" % str(root / 'service.pid')
-        + "Path(sys.argv[1]).write_text(str(__import__('os').getpid()))\ntime.sleep(90)\n")
+        + "import os\nPath(sys.argv[1] + '.tmp').write_text(str(os.getpid()))\nos.replace(sys.argv[1] + '.tmp', sys.argv[1])\ntime.sleep(90)\n")
     return subprocess.Popen([str(world.shim), str(service), str(root / 'child.pid')],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env=world.env, start_new_session=True)

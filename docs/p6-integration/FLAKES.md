@@ -237,3 +237,11 @@ All under the synthetic load above. Every runner run reported `metadata_errors: 
 
 `~/Code/temp/cocolo-lintvenv/bin/ruff check .`: all checks passed. No test module, requirement ID or registry row was
 added, so no registry change was needed.
+
+## F7: test_e2e_process_cleanup reads an empty child.pid (2026-11-29, decision 781)
+
+Seen once in the fifth Phase 7 integration full run (int/p7-runahead 48ca3c2f): `ValueError: invalid literal for int() with base 10: ''` at
+`tests/test_e2e_process_cleanup.py` flow(). Cause: a TEST FIXTURE race — the fixture service wrote `child.pid` (and its child wrote `service.pid`)
+with a plain `write_text`, so the file exists before its content is written; the test waits for `exists()` and then reads it. Under full-run load the
+read can land between create and write. Fix (fixture only, no assertion changed): both pid files are written to `<name>.tmp` and moved into place with
+`os.replace`, so they appear only complete. Evidence: alone 5/5 before and 3/3 after; under load (6 parallel copies x 2 rounds) 12/12 green after.
