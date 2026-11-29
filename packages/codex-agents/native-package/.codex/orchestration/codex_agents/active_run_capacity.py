@@ -183,6 +183,7 @@ CRASHED_CLAIM_GRACE_MS = 3_600_000
 # with another boot's uptime. Linux names it in /proc; macOS in kern.bootsessionuuid. None when unreadable (the
 # caller then keeps the older inference: uptime below the reading means a reboot).
 BOOT_KEY_PREFIX = "capacity_claim_boot_v1:"
+BOOT_UNKNOWN = "unknown"  # a claim made while the boot was unreadable
 _BOOT_ID = re.compile(r"[0-9A-Za-z-]{8,64}")
 
 

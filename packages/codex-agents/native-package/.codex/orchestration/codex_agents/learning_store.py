@@ -8115,7 +8115,7 @@ class LearningLedger:
         once, with both boots and its reading in the evidence, so no later uptime can count it again. A claim whose
         boot is unknown (older ledger, restore, unreadable boot when claimed) is never released by this rule and
         keeps the older inference. Writes: call it in a write transaction, never inside a read-only scope."""
-        from .active_run_capacity import BOOT_KEY_PREFIX
+        from .active_run_capacity import BOOT_KEY_PREFIX, BOOT_UNKNOWN
         boot = self._boot_identity()
         if boot is None or not self._connection.in_transaction:
             return 0
@@ -8134,7 +8134,7 @@ class LearningLedger:
                 "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
             key = (slot["project_id"], slot["handle_digest"])
             held.add(key)
-            if key in recorded and recorded[key][1] != boot:
+            if key in recorded and recorded[key][1] not in (boot, BOOT_UNKNOWN):
                 self._release_slot_locked(
                     key[0], key[1], "crashed", now, monotonic,
                     proof={"boot_changed": {"from": recorded[key][1], "to": boot},
@@ -8163,7 +8163,14 @@ class LearningLedger:
             "execution_deadline_ns": deadline, "claimed_at_ms": claimed_at, "deadline_at_ms": wall_deadline,
         }))
 
+    def _forget_claim_boot_locked(self, project, handle):
+        from .active_run_capacity import BOOT_KEY_PREFIX
+        low = f"{BOOT_KEY_PREFIX}{project}:{handle}:"
+        self._connection.execute("DELETE FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+                                 (low, low[:-1] + chr(ord(low[-1]) + 1)))
+
     def _reserve_active_capacity_locked(self, project, handle, run, bridge, provider, account, policy, timestamp, deadline, reference):
+        from .active_run_capacity import BOOT_KEY_PREFIX, BOOT_UNKNOWN
         if not self._connection.in_transaction:
             raise ClaimError("claim_unavailable")
         deadline_ns = reference + (deadline - timestamp) * 1_000_000
@@ -8177,11 +8184,11 @@ class LearningLedger:
         clock_owner = self._capacity_clock_owner(
             OwnedExecutionKey(project, handle, run, bridge), reference, deadline_ns, timestamp, deadline,
         )
-        boot = self._boot_identity()  # CR-1: the boot this reading belongs to (unreadable: none, i.e. unknown)
-        if boot is not None:
-            from .active_run_capacity import BOOT_KEY_PREFIX
-            self._connection.execute("INSERT OR IGNORE INTO additive_migrations VALUES(?)",
-                                     (f"{BOOT_KEY_PREFIX}{project}:{handle}:{boot}",))
+        # CR-1: the boot this reading belongs to, replacing any key an earlier claim of this project and handle left
+        # (same transaction); unreadable is written as an explicit `unknown`, which the boot rule never releases.
+        self._forget_claim_boot_locked(project, handle)
+        self._connection.execute("INSERT INTO additive_migrations VALUES(?)",
+                                 (f"{BOOT_KEY_PREFIX}{project}:{handle}:{self._boot_identity() or BOOT_UNKNOWN}",))
         self._connection.execute(
             "INSERT INTO active_run_capacity(project_id,handle_digest,run_id,bridge_run_id,kind,provider,"
             "account_fingerprint,runtime_digest,policy_digest,claimed_at_ms,deadline_at_ms,"
@@ -13276,6 +13283,7 @@ class LearningLedger:
         if proof is not None:
             evidence["proof"] = proof
         decision = content_digest(evidence)
+        self._forget_claim_boot_locked(project_id, handle_digest)  # CR-1, whatever the boot's readability
         # F5: the evidence is kept next to its digest, so the decision can be checked again later.
         self._connection.execute(
             "UPDATE run_holds SET release_kind=?,receipt=?,evidence=? WHERE kind='run_slot' AND project_id=? "

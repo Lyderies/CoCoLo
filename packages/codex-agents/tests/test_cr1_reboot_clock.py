@@ -141,6 +141,25 @@ class RebootClockTests(unittest.TestCase):
                 lambda: self.ledger._check_active_capacity_locked("codex", row["account_fingerprint"]))
 
     @requirements('CR-1', why_not_scenario='Each boot case (reboot, same boot, unreadable boot, no record) is separate evidence; one campaign would hide which rule failed.')
+    def test_CR_1_a_reused_project_and_handle_never_inherits_the_old_claims_boot(self):
+        """Confirm HIGH: a claim released while the boot was unreadable, then its project and handle reused by a live
+        claim made while the boot was still unreadable, is unknown: a later readable boot does not release it."""
+        with self.booted("boot-aaaaaaaa"):
+            self.case.claim()
+        old = self.rows()[0]
+        with self.booted(None), self.ledger._account_transaction():
+            self.assertTrue(self.ledger._release_slot_locked(old["project_id"], old["handle_digest"], "crashed", 1, 1))
+        with self.booted(None), self.ledger._account_transaction():  # the row goes (retention); the handle is reused
+            self.ledger._connection.execute("DELETE FROM active_run_capacity")
+            self.ledger._reserve_active_capacity_locked(
+                old["project_id"], old["handle_digest"], old["run_id"], old["bridge_run_id"], old["provider"],
+                old["account_fingerprint"], learning_store.INSTALLED_ACTIVE_RUN_LIMITS, old["claimed_at_ms"],
+                old["deadline_at_ms"], old["clock_reference_ns"])
+        with self.booted("boot-bbbbbbbb"), self.ledger._account_transaction():
+            self.assertEqual(0, self.ledger._note_boot_locked(old["claimed_at_ms"], old["clock_reference_ns"] + 1))
+        self.assertIsNone(self.rows()[0]["released_at_ms"])
+
+    @requirements('CR-1', why_not_scenario='Each boot case (reboot, same boot, unreadable boot, no record) is separate evidence; one campaign would hide which rule failed.')
     def test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot(self):
         """Review MED: the boot is reconciled outside the admission's read-only scope, so a valid claim is not
         refused for the write."""
