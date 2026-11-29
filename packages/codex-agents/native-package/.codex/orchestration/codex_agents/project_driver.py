@@ -988,7 +988,13 @@ class RunDriver:
                 # S37-POOL-1d: the writer lane's bounded queue was full at this step. That is no answer about the run:
                 # it is asked again on the driver's next step (as the registration is), never refused to the client,
                 # which reports an unknown refusal as `dispatch_unavailable` instead of the pool's own answer.
-                run.state = 'recording_registration'
+                if self._clock() - run.opened_at >= REGISTERED_IDLE_SECONDS:
+                    # Bounded by the deadline a registered run already obeys (no new clock): a lane that never has
+                    # room ends the run with the plain `run_unavailable`, withdrawn and released like an idle run.
+                    run.withdraw_reason = 'registered_idle'
+                    self._fail(run, 'run_unavailable')
+                else:
+                    run.state = 'recording_registration'
             return
         try:
             run.prepared = self._preparation.submit(run.preparation)

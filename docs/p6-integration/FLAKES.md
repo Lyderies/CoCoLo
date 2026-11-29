@@ -169,6 +169,10 @@ Merged int/p6-runahead 660eaeb0 into this branch first (fast-forward).
   `recording_registration`, so the driver's next step repeats `_after_registration` -> `_begin` ->
   `_start_preparation`; the client's prepare keeps waiting (state reads `preparing`). Any other `HistoryError`
   still propagates as before, so a service that is really unavailable still answers `dispatch_unavailable`.
+- Round 2 (review f6): the retry is bounded by the run's own registered-idle deadline (REGISTERED_IDLE_SECONDS from
+  `opened_at`); on expiry the run ends `run_unavailable` (existing plain reason), withdrawn as `registered_idle` and
+  released. Test `..._a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it` (red: client hangs; green 8 s). The
+  first test now asserts at least 3 asks per run, not an exact count.
 - New requirement S37-POOL-1d, test `BusyLaneTests.test_S37_POOL_1d_...` (test_s37h2_pool_proof.py): the lane's
   `memory_hold` raises `history_writer_busy` for the first two `take_preparation` asks of each run (once while the
   client's prepare is answered, once from the driver's step); four submissions must still end 3 running and 1
