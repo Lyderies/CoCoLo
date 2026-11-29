@@ -89,6 +89,10 @@ export TMPDIR=/tmp/s39b-native COCOLO_SKIP_REAL_PODMAN=1 COCOLO_WORKER_TIMEOUT=2
   --module codex:tests.test_s39b_project_lifecycle \
   --module codex:tests.test_service_host \
   --module codex:tests.test_validation_cli_client_boundary \
+  --module codex:tests.test_record_context \
+  --module codex:tests.test_run_provenance \
+  --module codex:tests.test_host_open_provenance \
+  --module codex:tests.test_project_operational_qa \
   --module root:test_generate_test_metadata \
   --save-timings docs/requirements/s39b/native-4.json
 "$S39B_PY" -B scripts/parallel_tests.py --profile soak --module codex:tests.test_reply_shape_live --save-timings docs/requirements/s39b/native-reply-shape-live.json

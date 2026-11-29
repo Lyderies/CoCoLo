@@ -20,6 +20,7 @@ codex:tests.test_evaluation
 codex:tests.test_history_api
 codex:tests.test_history_service_upgrade
 codex:tests.test_holds_report
+codex:tests.test_host_open_provenance
 codex:tests.test_large_project_backups
 codex:tests.test_learning_adapters
 codex:tests.test_learning_chunk_membership
@@ -53,12 +54,14 @@ codex:tests.test_project_learning_corpus
 codex:tests.test_project_learning_identity
 codex:tests.test_project_learning_live
 codex:tests.test_project_learning_qa
+codex:tests.test_project_operational_qa
 codex:tests.test_project_qa_commit
 codex:tests.test_project_request_queue
 codex:tests.test_project_results
 codex:tests.test_project_service
 codex:tests.test_project_worker_result
 codex:tests.test_rate_limit_contracts
+codex:tests.test_record_context
 codex:tests.test_refusal_steps
 codex:tests.test_reply_shape_compatibility
 codex:tests.test_rsa_step3
@@ -67,6 +70,7 @@ codex:tests.test_rsf_s3_resumable
 codex:tests.test_rsf_s6_classify
 codex:tests.test_rsf_s7_account
 codex:tests.test_run_holds
+codex:tests.test_run_provenance
 codex:tests.test_run_retention
 codex:tests.test_s14b_upgrade_indexes
 codex:tests.test_s15_contract_caps

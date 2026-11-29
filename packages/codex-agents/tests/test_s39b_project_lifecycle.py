@@ -31,6 +31,16 @@ class ProjectLifecycleTests(unittest.TestCase):
         self.case = {**self.p1.cases[0], 'record_id': 'canary-case', 'corpus_state': 'canary'}
         fixture_record(self.store, self.case, 'evaluator', 601)
         self.bounds = [content_digest(self.case)]
+        # Synthetic custody for the existing replay fixtures. Production custody
+        # is exercised separately by ProductionBillingTests with real stores.
+        self.billing = mock.patch.object(project_learning_owner, '_canary_billing_route',
+            side_effect=lambda history, outcome: (
+                None if outcome['record_id'].endswith('-None') else
+                'paid' if outcome['record_id'].endswith('-1') else 'subscription'))
+        self.billing.start()
+        self.addCleanup(self.billing.stop)
+        for cost in (0, 1, None):
+            self.paired(cost, champion_only=True)
 
     def call(self, action, now_ms=700, **arguments):
         return project_learning_owner.project_lifecycle(
@@ -49,19 +59,26 @@ class ProjectLifecycleTests(unittest.TestCase):
         return self.call('start_canary', comparison_digest=digest, case_digests=self.bounds,
                          grant=self.grant('canary', digest))
 
-    def paired(self, cost=0):
+    def paired(self, cost=0, *, champion_only=False):
         outcomes = []
         # Synthetic sealed operational QA from the P1 fixture, one distinct row per outcome.
-        for cohort in ('champion', 'candidate'):
+        for cohort in (('champion',) if champion_only else ('champion', 'candidate')):
             outcome = trial_outcome(self.case, cohort, self.candidate)
-            outcome['usage']['cost_microunits'] = cost
-            outcome['usage_sources']['cost_microunits'] = dict(
-                source='unavailable' if cost is None else 'host_observed', coverage='end_to_end_complete')
+            if not getattr(self, 'production_usage', False):
+                outcome['usage']['cost_microunits'] = cost
+                outcome['usage_sources']['cost_microunits'] = dict(
+                    source='unavailable' if cost is None else 'host_observed', coverage='end_to_end_complete')
             from codex_agents.learning_contracts import keyed_digest
             from codex_agents.project_qa_commit import QA_COLUMNS, _QA_DOMAIN
             from tests.test_project_learning_live import fixture_review
             index = len(outcomes) + 1 + (10 if cost is None else 100 * cost)
+            index += 1000 if getattr(self, 'production_usage', False) else 0
             outcome['record_id'] += f'-{cost}'
+            previous = self.store._connection.execute('SELECT content FROM records WHERE project_id=? AND record_id=?',
+                (self.store.project_id, outcome['record_id'])).fetchone()
+            if previous is not None:
+                outcomes.append(json.loads(previous[0]))
+                continue
             qa = dict(schema_version=1, record_type='operational_qa',
                 host_outcome_digest=f'{index+10000:064x}', verifier_host_outcome_digest=f'{index+20000:064x}',
                 evaluator_assignment_digest='c'*64, evaluator_result_digest='d'*64,
@@ -84,6 +101,8 @@ class ProjectLifecycleTests(unittest.TestCase):
                     'WHERE worker_outcome_digest=?',
                     (row['outcome_record_id'], row['outcome_digest'], row['record_seal'], row['worker_outcome_digest']))
             outcomes.append(outcome)
+        if champion_only:
+            return
         review = self.p1.call('review', subject_digests=sorted(content_digest(o) for o in outcomes))['record']
         return dict(comparison_digest=content_digest(self.comparison),
                     independent_review_digest=content_digest(review), observed_at_ms=800,
@@ -375,6 +394,107 @@ class ProjectLifecycleTests(unittest.TestCase):
                                                        ('outcome', outcome_digest))
         self.assertEqual('canary_passed', self.lifecycle().status)
 
+    @requirements('S39B-2', why_not_scenario=WHY)
+    def test_production_shaped_canary_passes_without_recorded_cost(self):
+        from codex_agents.learning_engine import build_outcome
+        from codex_agents.learning_adapters import empty_usage
+        from tests.learning_support import assignment, result
+        original = trial_outcome
+
+        def production_outcome(case, cohort, candidate):
+            shape = original(case, cohort, candidate)
+            assigned = assignment()
+            assigned.update({k: shape[k] for k in ('model', 'effort', 'role')})
+            assigned['assignment_id'] = shape['record_id']
+            body = result()
+            body['assignment_id'] = assigned['assignment_id']
+            return build_outcome(assignment=assigned, result=body, digest_key=self.store._result_key,
+                run_id=shape['run_id'], task_slice=shape['task_slice'], fixture_digest=shape['fixture_digest'],
+                **{k: shape[k] for k in ('topology', 'max_parallel', 'verification_required', 'verifier_digest',
+                    'bounds_digest', 'package_digest', 'policy_digest', 'agent_digest', 'skill_digests',
+                    'prompt_digest', 'client_digest', 'evaluation_candidate_digest', 'evaluation_case_digest')},
+                deterministic_pass=True, security_pass=True, quality_score=1.0, repairs=0, repair_reason_codes=[],
+                delegation_overhead_tokens=0, no_progress_events=0, terminal_failure=False,
+                verifier_disagreement=False, accepted=True, coverage='end_to_end_complete',
+                workflow_usage={**empty_usage(),
+                    'input_tokens': 100, 'cached_tokens': 0, 'output_tokens': 50}, observed_at_ms=750)
+
+        # Synthetic native custody is separate from the real outcome producer.
+        # No numeric cost value is assigned in this path.
+        with mock.patch(__name__ + '.trial_outcome', side_effect=production_outcome), \
+                mock.patch.object(project_learning_owner, '_canary_billing_route', return_value='subscription', create=True):
+            self.production_usage = True
+            self.paired(champion_only=True)
+            self.start()
+            answer = self.call('complete_canary', **self.paired())
+        self.assertEqual('canary_passed', answer['record']['action'])
+        outcomes = [json.loads(raw) for raw in stored(self.store, 'outcome')]
+        self.assertTrue(any(o['usage']['cost_microunits'] is None for o in outcomes))
+
+    @requirements('S39B-2', why_not_scenario=WHY)
+    def test_zero_cost_without_subscription_proof_refuses_every_coverage(self):
+        from codex_agents.contracts import ContractError
+        from codex_agents.learning_engine import require_free_canary_outcome
+        for coverage in ('partial', 'handshake_only', 'conflicting', 'unknown', 'end_to_end_complete', None):
+            with self.subTest(coverage=coverage):
+                outcome = trial_outcome(self.case, 'candidate', self.candidate)
+                outcome['usage']['cost_microunits'] = 0
+                if coverage is None:
+                    outcome.pop('usage_sources')
+                else:
+                    outcome['usage_sources']['cost_microunits'] = dict(source='host_observed', coverage=coverage)
+                with self.assertRaisesRegex(ContractError, 'canary never spends paid usage'):
+                    require_free_canary_outcome(outcome)
+
+    @requirements('S39B-1', why_not_scenario=WHY)
+    def test_candidate_outcome_before_canary_start_is_refused_without_writes(self):
+        arguments = self.paired()
+        self.start()
+        before = self.store._connection.total_changes
+        with self.assertRaises(HistoryError):
+            self.call('complete_canary', **arguments)
+        self.assertEqual(before, self.store._connection.total_changes)
+
+    @requirements('S39B-1', why_not_scenario=WHY)
+    def test_comparison_trial_outcome_reuse_is_refused_independently_of_order(self):
+        self.start()
+        arguments = self.paired()
+        trial = json.loads(stored(self.store, 'evaluation_trial')[0])
+        trial['outcome_digest'] = arguments['case_results'][0]['candidate_outcome_digest']
+        trial.pop('record_id')
+        trial['record_id'] = 'trial:' + content_digest(trial)
+        # A later evaluation ingestion must not permit the same outcome to
+        # count again as canary evidence, even though its sequence is later.
+        fixture_record(self.store, trial, 'evaluator', 790)
+        before = self.store._connection.total_changes
+        with self.assertRaises(HistoryError):
+            self.call('complete_canary', **arguments)
+        self.assertEqual(before, self.store._connection.total_changes)
+
+    @requirements('S39B-1', 'S39B-6', why_not_scenario=WHY)
+    def test_completion_returns_report_for_promotion_grant_on_repeat_and_wire(self):
+        from codex_agents.history_api import HistoryRequest, encode_history_request, decode_history_request, _validate_result
+        self.start()
+        arguments = self.paired()
+        answer = self.call('complete_canary', **arguments)
+        self.assertEqual(answer['record']['evidence_digest'], content_digest(answer['canary_report']))
+        self.assertEqual(answer['canary_report'], self.call('complete_canary', **arguments)['canary_report'])
+        payload = dict(action='complete_canary', arguments=dict(
+            candidate_digest=self.candidate['candidate_digest'], **arguments))
+        request = decode_history_request(encode_history_request(HistoryRequest(1, 'history.learning_evaluation',
+            content_digest(payload), self.store.project_id, 'a'*64, payload)))
+        _validate_result(request, answer)
+        for bad in ({'stored': True, 'record': answer['record']},
+                    {**answer, 'canary_report': self.comparison},
+                    {**answer, 'record': {**answer['record'], 'evidence_digest': '0'*64}}):
+            with self.subTest(bad=bad), self.assertRaises(HistoryError):
+                _validate_result(request, bad)
+        args = SimpleNamespace(command='learning-complete-canary', state_root=self.p1.fixture.state_root,
+            project_root=self.p1.fixture.project_a, candidate_digest=self.candidate['candidate_digest'], **arguments)
+        with mock.patch.object(cli, '_start_project_host'), mock.patch.object(cli, '_json_input', return_value=arguments['case_results']), \
+                mock.patch.object(cli, 'owner_learning_client', return_value=answer):
+            self.assertEqual(answer['canary_report'], cli._moved_learning_command(args)['canary_report'])
+
     @requirements('S39B-6', why_not_scenario=WHY)
     def test_cli_routes_all_p2_commands(self):
         for command, action in [('learning-start-canary', 'start_canary'),
@@ -393,6 +513,66 @@ class ProjectLifecycleTests(unittest.TestCase):
                     self.assertTrue(cli._moved_learning_command(args)['ready'])
                 self.assertEqual('evaluation', send.call_args.args[2])
                 self.assertEqual(action, send.call_args.kwargs['action'])
+
+
+class ProductionBillingTests(unittest.TestCase):
+    @requirements('S39B-2', why_not_scenario=WHY)
+    def test_original_subscription_admission_proves_production_outcome_without_cost(self):
+        from tests.test_b2_service_outcome import B2Fixture
+        from codex_agents.learning_engine import require_free_canary_outcome
+        fixture = B2Fixture(methodName='runTest')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.primary_record()
+        outcome = json.loads(stored(fixture.store, 'outcome')[0])
+        self.assertIsNone(outcome['usage']['cost_microunits'])
+        route = project_learning_owner._canary_billing_route(fixture.store, outcome)
+        self.assertEqual('subscription', route)
+        require_free_canary_outcome(outcome, billing_route=route)
+        # No original admission, an altered run, and a missing proof are unknown.
+        with mock.patch.object(fixture.store, '_execution_provenance', side_effect=HistoryError('history_conflict')):
+            self.assertIsNone(project_learning_owner._canary_billing_route(fixture.store, outcome))
+        changed = {**outcome, 'run_id': 'another-run'}
+        self.assertIsNone(project_learning_owner._canary_billing_route(fixture.store, changed))
+
+    @requirements('S39B-2', why_not_scenario=WHY)
+    def test_corrupt_subscription_consumption_is_unknown(self):
+        from tests.test_b2_service_outcome import B2Fixture
+        fixture = B2Fixture(methodName='runTest')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        fixture.primary_record()
+        outcome = json.loads(stored(fixture.store, 'outcome')[0])
+        fixture.store._connection.execute('UPDATE project_execution_consumptions SET grant=?', (b'{}',))
+        self.assertIsNone(project_learning_owner._canary_billing_route(fixture.store, outcome))
+
+    @requirements('S39B-2', why_not_scenario=WHY)
+    def test_checked_production_qa_resolves_original_subscription_without_cost(self):
+        from tests.test_project_qa_commit import ProjectQACommitTests
+        from codex_agents.learning_engine import require_free_canary_outcome
+        fixture = ProjectQACommitTests(methodName='runTest')
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        committed = fixture.commit()
+        outcome = json.loads(fixture.store.record(committed['outcome_record_id']).content)
+        self.assertTrue(committed['accepted'])
+        self.assertIsNone(outcome['usage']['cost_microunits'])
+        route = project_learning_owner._canary_billing_route(fixture.store, outcome)
+        self.assertEqual('subscription', route)
+        require_free_canary_outcome(outcome, billing_route=route)
+        fixture.store._connection.execute("UPDATE project_operational_qa SET record_seal=?", ('0'*64,))
+        self.assertIsNone(project_learning_owner._canary_billing_route(fixture.store, outcome))
+
+    @requirements('S39B-2', why_not_scenario=WHY)
+    def test_paid_credits_and_unknown_routes_refuse_even_with_complete_zero_cost(self):
+        from codex_agents.contracts import ContractError
+        from codex_agents.learning_engine import require_free_canary_outcome
+        outcome = verification_outcome()
+        outcome['usage']['cost_microunits'] = 0
+        outcome['usage_sources']['cost_microunits'] = dict(source='host_observed', coverage='end_to_end_complete')
+        for route in ('paid', 'credits', 'unknown', None):
+            with self.subTest(route=route), self.assertRaises(ContractError):
+                require_free_canary_outcome(outcome, billing_route=route)
 
 
 if __name__ == '__main__':

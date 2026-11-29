@@ -175,12 +175,13 @@ EVALUATION_REFERENCE = """CASE WHEN record_type IN ('candidate','promotion','eva
  WHEN 'promotion' THEN json_extract(CAST(content AS TEXT),'$.candidate_digest')
  WHEN 'evaluation_trial' THEN json_extract(CAST(content AS TEXT),'$.evaluation_assignment_digest')
  WHEN 'feedback' THEN json_extract(CAST(content AS TEXT),'$.run_id') END END"""
+EVALUATION_RUN = "CASE WHEN json_valid(CAST(content AS TEXT)) THEN json_extract(CAST(content AS TEXT),'$.run_id') END"
 EVALUATION_INDEXES = {
     f'{table}_evaluation_{suffix}':
         f'CREATE INDEX {table}_evaluation_{suffix} ON {table}'
         f"(project_id,{scope}record_type,{expression},source_sequence)"
     for table, scope in (('records', ''), ('project_learning_records', 'import_id,'))
-    for suffix, expression in (('digest', 'content_digest'), ('reference', EVALUATION_REFERENCE))
+    for suffix, expression in (('digest', 'content_digest'), ('reference', EVALUATION_REFERENCE), ('run', EVALUATION_RUN))
 }
 
 
@@ -223,9 +224,9 @@ def _project_evaluation_rows(history, action=None, arguments=None, *, references
                 (1, 'records', '', ())):
             if origin == 0 and imported is None:
                 continue
-            expression = EVALUATION_REFERENCE if field == 'reference' else field
+            expression = {'reference': EVALUATION_REFERENCE, 'run': EVALUATION_RUN}.get(field, field)
             index = '' if field == 'record_id' else (
-                f' INDEXED BY {table}_evaluation_' + ('reference' if field == 'reference' else 'digest'))
+                f' INDEXED BY {table}_evaluation_' + ({'reference': 'reference', 'run': 'run'}.get(field, 'digest')))
             cursor = history._connection.execute(
                 f'SELECT record_id,content,content_digest,source,source_sequence FROM {table}{index} '
                 'WHERE project_id=?' + scope + f' AND record_type=? AND {expression}=? '
@@ -262,6 +263,10 @@ def _project_evaluation_rows(history, action=None, arguments=None, *, references
                         pending.append(('evaluation_trial', 'reference', digest))
                     elif kind == 'evaluation_trial':
                         pending.append(('outcome', 'content_digest', record['outcome_digest']))
+                    elif kind == 'comparison':
+                        # Include the exact comparison population for canary replay exclusion.
+                        pending.append(('evaluation_assignment', 'content_digest', record['evaluation_assignment_digest']))
+                        pending.extend(('evaluation_trial', 'content_digest', d) for d in record['trial_digests'])
                     elif kind == 'canary_report':
                         # A later owner rejection must still block promotion of this report.
                         pending.extend(('outcome', 'content_digest', pair[field])

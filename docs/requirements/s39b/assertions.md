@@ -36,3 +36,24 @@ reason-code union in test_refusal_steps; its plain next step is registered.
 
 All pre-existing test Python files are byte-unchanged. The lifetime-cap registry
 has one additive P2 request-validation entry; no existing entry is changed.
+
+## Fix round 1 (decision 717)
+
+No existing assertion changed or removed. `fix-round-1-assertion-audit.txt`
+compares every original test method's assertion AST with HEAD. The B2 op-set
+proposal above remains UNAPPLIED; no other pin edit is proposed.
+
+Fixture adaptations only in test_s39b_project_lifecycle.py:
+- `setUp` now stores champion baselines before the grant. `start` performs no
+  extra setup writes, preserving the existing no-write assertions.
+- `paired` reuses those baselines, can build only the champion half, and has a
+  separate real-builder option with the production unknown-cost usage shape.
+- Existing synthetic custody explicitly stubs the new billing resolver with
+  subscription / paid / unknown categories. ProductionBillingTests separately
+  exercise real original account admissions, consumed grants, protected host
+  opens, host outcomes and committed QA, without that stub.
+
+M2 extends S39a's new, not-yet-released operation with `canary_report` only for
+completion. It is registered as optional in reply_shapes.py and required/bound
+by history_api's action-specific validator. P1 replies stay `record, stored`.
+The prior-release fixture lacks this S39a operation and remains untouched.

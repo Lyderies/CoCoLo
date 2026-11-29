@@ -3743,11 +3743,16 @@ def compare_candidate(
     return report("promote", [], metrics)
 
 
-def require_free_canary_outcome(outcome: dict[str, Any]) -> None:
-    """Replay evidence must prove zero cost; unknown cost is not proof of free use."""
-    checked = validate_outcome(outcome, stored=True)
-    if checked['usage']['cost_microunits'] != 0:
-        raise ContractError('a canary never spends paid usage; replay requires known zero-cost evidence')
+def require_free_canary_outcome(outcome: dict[str, Any], *, billing_route: str | None = None) -> None:
+    """Require the run's verified subscription route; cost estimates prove nothing.
+
+    Callers obtain this category from protected original admission, bound to
+    this outcome. A missing/legacy route, paid use or credits is unknown/paid,
+    including when a partial cost observation happens to contain zero.
+    """
+    validate_outcome(outcome, stored=True)
+    if billing_route != 'subscription':
+        raise ContractError('a canary never spends paid usage; replay requires a verified subscription admission')
 
 
 def build_canary_report(
