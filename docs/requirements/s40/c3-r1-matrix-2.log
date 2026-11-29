@@ -1,0 +1,19 @@
+DETECTED SEEDED-FAULT revive -> STD-2
+DETECTED SEEDED-FAULT cancel_state -> STD-4
+DETECTED SEEDED-FAULT stopped_success -> STD-6
+DETECTED SEEDED-FAULT lenient_results -> STD-8
+DETECTED SEEDED-FAULT parse_closes -> STD-10
+DETECTED SEEDED-FAULT missing_method -> STD-12
+DETECTED SEEDED-FAULT event_gap -> STD-14
+DETECTED SEEDED-FAULT provider_field -> STD-16
+DETECTED SEEDED-FAULT ready_refusal -> STD-18
+DETECTED SEEDED-FAULT cancel_extends -> STD-20
+DETECTED SEEDED-FAULT extra_state -> STD-22
+DETECTED SEEDED-FAULT stale_schema -> STD-24
+DETECTED SEEDED-FAULT grant_ignored -> STD-26
+DETECTED SEEDED-FAULT relay_extra_field -> STD-28
+DETECTED SEEDED-FAULT labels_trusted -> STD-30
+DETECTED SEEDED-FAULT money_leak -> STD-32
+DETECTED SEEDED-FAULT hierarchical_scopes -> STD-15
+
+Elapsed: 148 s; exit 0.

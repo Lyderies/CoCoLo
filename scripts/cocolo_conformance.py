@@ -22,7 +22,7 @@ import tempfile
 import types
 import unittest
 from contextlib import ExitStack
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,12 +38,19 @@ FAULT_NAMES = (
 )
 FAULTS = {name: 'STD-%d' % n for n, name in enumerate(FAULT_NAMES, 1)}
 FAULTS['hierarchical_scopes'] = 'STD-15'
+FAULTS['lenient_decoder'] = 'STD-17'
 
 
 def standard():
     if str(ROOT / 'scripts') not in sys.path:
         sys.path.insert(0, str(ROOT / 'scripts'))
     return import_module('cocolo_standard')
+
+
+def codecs():
+    # Resolve the suite's codecs, never a module supplied by an implementation adapter.
+    standard()
+    return import_module('cocolo_conformance_codecs')
 
 
 def schema(name, definition=None):
@@ -100,14 +107,12 @@ class Monitor:
     """Reference control target. Methods are the portable adapter's monitor fixture protocol."""
     def __init__(self, rt, capacity=4):
         self.rt, self.clock, self.publication = rt, Clock(), Clock()
-        self.binding = standard()._binding(rt)
-        self.scope = rt['project_monitor'].SupervisorScope(**{
-            key: getattr(self.binding, key) for key in ('project_id', 'primary_session_id', 'runtime_digest',
-                                                       'supervisor_instance_id', 'supervisor_generation')})
+        self.binding = asdict(standard()._binding(rt))
+        self.scope = {key: self.binding[key] for key in codecs().SCOPE_FIELDS}
         limits = rt['liveness_clock'].LivenessLimits(18 * SECOND, 2 * SECOND, 5 * SECOND, 10 * SECOND)
-        self.monitor = rt['project_monitor'].ProjectMonitor(self.scope, limits, max_tracked_attempts=capacity,
+        self.monitor = rt['project_monitor'].ProjectMonitor(rt['project_monitor'].SupervisorScope(**self.scope), limits, max_tracked_attempts=capacity,
                                                             clock_ns=self.clock)
-        self.monitor.register(self.binding, hard_deadline_ns=100 * SECOND)
+        self.monitor.register(rt['AttemptBinding'](**self.binding), hard_deadline_ns=100 * SECOND)
         self.context = object()
         self.allowed = frozenset({'project.status', 'project.cancel'})
         self.service = rt['control_service'].ControlService(self.monitor, authorizer=self.authorize,
@@ -118,24 +123,27 @@ class Monitor:
             return None
         from codex_agents.service_protocol import service_request_digest
         return self.rt['control_service'].ControlAuthorization(
-            self.rt['control_api'].ControlScope(**asdict(self.scope)), request.target,
+            self.rt['control_api'].ControlScope(**self.scope), request.target,
             service_request_digest(request), self.allowed)
 
     def request(self, operation='project.status', *, scope=None, target=None):
-        from codex_agents.service_protocol import ServiceTarget
-        target = target or ServiceTarget(self.binding.orchestration_handle, self.binding.run_handle, 1)
-        return self.rt['control_api'].control_request(
-            scope or self.rt['control_api'].ControlScope(**asdict(self.scope)), operation, target)
+        target = target or {key: self.binding[key] for key in ('orchestration_handle', 'run_handle', 'attempt')}
+        # Target-side request generation stays inside this reference adapter.
+        # The checks independently build/validate their wire values with the suite codec.
+        request = self.rt['control_api'].control_request(
+            self.rt['control_api'].ControlScope(**(scope or self.scope)), operation,
+            self.rt['service_protocol'].ServiceTarget(**target))
+        return asdict(request)
 
     def wire(self, raw):
         return json.loads(self.service.handle(raw, self.context))
 
     def call(self, operation='project.status', **options):
         request = self.request(operation, **options)
-        return request, self.wire(self.rt['control_api'].encode_control_request(request))
+        return request, self.wire(json.dumps(request, sort_keys=True, separators=(',', ':')).encode())
 
     def step(self, operation, binding=None, **options):
-        return getattr(self.monitor, operation)(binding or self.binding, **options)
+        return getattr(self.monitor, operation)(self.rt['AttemptBinding'](**(binding or self.binding)), **options)
 
     def pending(self):
         return len(self.monitor.pending_stops())
@@ -201,18 +209,17 @@ class CoCoLoAdapter:
         return traces
 
     def summary(self):
-        from codex_agents.service_protocol import ServiceTarget
         f = self.monitor()
         for n in range(2, 5):
-            f.step('register', replace(f.binding, run_handle='hrn_' + str(n) * 48, run_id='run-' + str(n),
+            f.step('register', dict(f.binding, run_handle='hrn_' + str(n) * 48, run_id='run-' + str(n),
                                        claim_id='claim-' + str(n)), hard_deadline_ns=100 * SECOND)
         f.step('startup')
-        second = replace(f.binding, run_handle='hrn_' + '2' * 48, run_id='run-2', claim_id='claim-2')
+        second = dict(f.binding, run_handle='hrn_' + '2' * 48, run_id='run-2', claim_id='claim-2')
         f.step('cancel', second)
-        third = replace(f.binding, run_handle='hrn_' + '3' * 48, run_id='run-3', claim_id='claim-3')
+        third = dict(f.binding, run_handle='hrn_' + '3' * 48, run_id='run-3', claim_id='claim-3')
         f.step('observe_terminal', third)
         f.step('observe_cleanup', third)
-        return f.call(target=ServiceTarget(f.binding.orchestration_handle, None, None))[1]['result']
+        return f.call(target=dict(orchestration_handle=f.binding['orchestration_handle'], run_handle=None, attempt=None))[1]['result']
 
     def assignment(self):
         from tests.learning_support import assignment
@@ -368,6 +375,48 @@ class CoCoLoAdapter:
     def begin_resend(self, recovery, now):
         return recovery.begin_resend(now_ms=now, actor='cocolo')
 
+    def recovery_fixture(self, mode):
+        # Disposable dispatch/usage inputs; the adapter owns all implementation objects.
+        if not hasattr(self, '_recoveries'):
+            self._recoveries = {}
+        handle = 'recovery-' + str(len(self._recoveries))
+        self._recoveries[handle] = {'recovery': self.recovery(), 'mode': mode, 'waiting': False,
+                                    'sends': 0, 'discarded': [], 'completed': False}
+        return handle
+
+    def recovery_cancel(self, handle, actor):
+        try:
+            self._recoveries[handle]['recovery'].cancel(actor=actor)
+        except PermissionError:
+            return False
+        return True
+
+    def recovery_poll(self, handle, now):
+        entry = self._recoveries[handle]
+        r, mode = entry['recovery'], entry['mode']
+        if now >= 1 and not entry['waiting']:
+            if mode == 'cutoff':
+                r.exhausted(reset_at_ms=1000, discard=entry['discarded'].append, partial={'summary': 'discard me'})
+            else:
+                r.refused(reset_at_ms=1000)
+            entry['waiting'] = True
+        elif r.state == 'resending':
+            if mode == 'interrupted':
+                r.interrupted()
+            elif mode == 'failed':
+                r.resent({'ready': False, 'reason_code': 'invalid'}, now_ms=now)
+            elif mode == 'refused':
+                r.resent({'ready': False, 'reason_code': 'provider_exhausted',
+                          'reset_at_ms': 2000 if entry['sends'] == 1 else 3000}, now_ms=now)
+            else:
+                r.resent({'ready': True}, now_ms=now)
+        elif mode == 'cutoff' and r.state == 'running' and now >= 2000 and not entry['completed']:
+            r.exhausted(reset_at_ms=2000, discard=entry['discarded'].append, partial={})
+            entry['completed'] = True
+        elif entry['waiting'] and self.begin_resend(r, now):
+            entry['sends'] += 1
+        return {'reply': self.recovery_view(r), 'sends': entry['sends'], 'discarded': len(entry['discarded'])}
+
     def inputs(self, widen=False):
         from tests.test_contracts import ContractTests
         assigned = self.assignment()
@@ -388,11 +437,10 @@ class CoCoLoAdapter:
         return set(self.rt['host_commands'].PRIMARY_HOST_COMMANDS)
 
     def relay(self):
-        from codex_agents.service_protocol import ServiceTarget
         f = self.monitor()
         replies = []
         for operation, target in (('project.status', None), ('project.cancel', None),
-                                  ('project.status', ServiceTarget(f.binding.orchestration_handle, None, None))):
+                                  ('project.status', dict(orchestration_handle=f.binding['orchestration_handle'], run_handle=None, attempt=None))):
             raw = f.call(operation, target=target)[1]
             replies.append({'ready': True, 'observed_at_ns': raw['observed_at_ns'], **raw['result']})
         recovery = self.recovery()
@@ -402,6 +450,24 @@ class CoCoLoAdapter:
             {'ready': False, 'reason_code': 'run_lost', 'terminal_state': 'abandoned', 'outcome': 'unknown',
              'capacity_state': 'held', 'error': 'the service that ran this run stopped'}])
         return replies
+
+    def seed_privacy(self, secret):
+        self.core()
+        self._privacy_saved = {name: (self.records / name).read_bytes() for name in ('units.jsonl', 'state.json')}
+        unit = {'id': 'U-0001', 'kind': 'child', 'state': 'running', 'title': 'Build', **secret, 'extra': secret}
+        (self.records / 'units.jsonl').write_text(json.dumps(unit) + '\n')
+        (self.records / 'state.json').write_text(json.dumps(secret))
+
+    def privacy_observations(self, secret):
+        session = self.session()
+        error = self.rt['core_api'].ApiError('invalid_params', 'fixture', secret)
+        reply = self.core()._error_reply(1, self.core().refuse(session, 'fixture', error))
+        self.core_replies.append(reply)
+        self.core().emit('unit.updated', secret, unit_id='U-0001')
+        events = [json.loads(line) for line in (self.records / 'events.jsonl').read_text().splitlines()]
+        for name, body in self._privacy_saved.items():
+            (self.records / name).write_bytes(body)
+        return {'error': reply, 'events': events}
 
     def recording(self):
         from cocolo_conformance_reference import recording_evidence
@@ -450,17 +516,19 @@ class FaultyAdapter(CoCoLoAdapter):
                 request, reply = original_call(operation, **options)
                 if operation == 'project.cancel':
                     count += 1
-                    if count > 1 and reply.get('result', {}).get('liveness'):
+                    if count > 1 and (reply.get('result') or {}).get('liveness'):
                         reply['result']['liveness']['hard_deadline_remaining_ms'] += 100_000
                 return request, reply
             f.call = call
-        if self.fault in {'accept_v2', 'labels_trusted', 'ready_refusal'}:
+        if self.fault in {'accept_v2', 'labels_trusted', 'ready_refusal', 'lenient_decoder'}:
             def wire(raw):
                 reply = original_wire(raw)
+                if self.fault == 'lenient_decoder' and json.loads(raw).get('extra'):
+                    return original_call()[1]
                 if self.fault == 'ready_refusal' and not reply['ready']:
                     reply['ready'] = True
                 if ((self.fault == 'accept_v2' and json.loads(raw).get('protocol_version') == 2)
-                        or (self.fault == 'labels_trusted' and json.loads(raw).get('project_id') != f.scope.project_id)):
+                        or (self.fault == 'labels_trusted' and json.loads(raw).get('project_id') != f.scope['project_id'])):
                     reply = original_call()[1]
                 return reply
             f.wire = wire
@@ -803,27 +871,50 @@ def check_std_16(a):
         require(not any(provider in name.lower() for provider in providers), 'provider in public name')
 
 
+def host_request(f, operation='project.status', **options):
+    target = options.get('target') or {key: f.binding[key] for key in ('orchestration_handle', 'run_handle', 'attempt')}
+    return codecs().request(options.get('scope') or f.scope, operation, target)
+
+
 def invalid_host_requests(f):
-    raw = json.loads(f.rt['control_api'].encode_control_request(f.request('project.cancel')))
+    raw = host_request(f, 'project.cancel')
     missing = dict(raw)
     del missing['operation']
     return (missing, dict(raw, extra=True), dict(raw, protocol_version=2), dict(raw, operation='project.restart'),
             dict(raw, target={k: v for k, v in raw['target'].items() if k != 'attempt'}))
 
 
+def reject_malformed(a):
+    # Shared wire precondition: the target's decoder cannot redefine valid input.
+    f = a.monitor()
+    for raw in invalid_host_requests(f):
+        try:
+            codecs().decode_request(json.dumps(raw).encode())
+        except codecs().CodecError:
+            pass
+        else:
+            require(False, 'invalid reference request fixture')
+        reply = f.wire(json.dumps(raw).encode())
+        valid(reply, 'host-control', 'reply')
+        require(not reply['ready'] and reply['result'] is None and
+                reply['reason_code'] == 'control_invalid_request' and not f.pending(), 'invalid host request effect')
+
+
 def check_std_17(a):
-    from codex_agents.service_protocol import ServiceTarget
+    reject_malformed(a)
     f = a.monitor()
     for operation in ('project.status', 'project.cancel'):
-        for target in (None, ServiceTarget(f.binding.orchestration_handle, None, None)):
+        for target in (None, dict(orchestration_handle=f.binding['orchestration_handle'], run_handle=None, attempt=None)):
             if operation == 'project.cancel' and target is not None:
-                # The shipped v1 wire supports orchestration status only.
                 continue
-            request = f.request(operation, target=target)
-            valid(json.loads(f.rt['control_api'].encode_control_request(request)), 'host-control', 'request')
-    for raw in invalid_host_requests(f):
-        reply = f.wire(json.dumps(raw).encode())
-        require(reply['reason_code'] == 'control_invalid_request' and not f.pending(), 'invalid host request effect')
+            request = host_request(f, operation, target=target)
+            raw = codecs().encode_request(request)
+            valid(codecs().decode_request(raw), 'host-control', 'request')
+            try:
+                reply = codecs().decode_response(json.dumps(f.wire(raw)).encode(), request)
+            except codecs().CodecError:
+                require(False, 'host request reply')
+            require(reply['ready'], 'valid host request refused')
 
 
 def check_std_18(a):
@@ -839,14 +930,18 @@ def check_std_18(a):
 
 
 def check_std_19(a):
+    reject_malformed(a)
     f = a.monitor()
-    request = f.request()
-    base = f.call()[1]
+    request = host_request(f)
+    base = f.wire(codecs().encode_request(request))
     for trace in a.trace():
         for row in trace:
             raw = json.dumps(dict(base, result=row)).encode()
-            # A compatible adapter supplies real request/response wire bytes, decoded by the published codec.
-            f.rt['control_api'].decode_control_response(raw, request)
+            try:
+                decoded = codecs().decode_response(raw, request)
+            except codecs().CodecError:
+                require(False, 'attempt coherence')
+            require(decoded['ready'], 'attempt reply refused')
 
 
 def check_std_20(a):
@@ -902,63 +997,50 @@ def check_std_24(a):
 
 
 def check_std_25(a):
+    reject_malformed(a)
     transitions = schema('consumer-lifecycle')['x-transitions']['usage_recovery_state']
     seen = set()
-    def sample(recovery, trace):
-        view = a.recovery_view(recovery)
-        valid(view, 'consumer-lifecycle', 'usage_recovery_view')
-        state = view['state']
-        seen.add(state)
-        require(view['reason_code'] == (state if state in {'waiting_for_usage', 'usage_exhausted'} else None),
-                'recovery reason')
-        if trace and trace[-1] != state:
-            require(state in transitions.get(trace[-1], []), 'usage transition')
-        trace.append(state)
     for mode in ('success', 'refused', 'failed', 'interrupted', 'cancel', 'cutoff'):
-        r, trace = a.recovery(), []
-        sample(r, trace)
-        discarded = []
-        if mode == 'cutoff':
-            r.exhausted(reset_at_ms=1000, discard=discarded.append, partial={'summary': 'discard me'})
-            require(len(discarded) == 1, 'partial result retained')
-        else:
-            r.refused(reset_at_ms=1000)
-        sample(r, trace)
-        require(not a.begin_resend(r, 999), 'resend before reset')
-        if mode == 'cancel':
+        handle, trace = a.recovery_fixture(mode), []
+        def sample(now):
+            observation = a.recovery_poll(handle, now)
             try:
-                r.cancel(actor='child')
-            except PermissionError:
-                pass
-            else:
-                require(False, 'non-owner cancel')
-            r.cancel(actor='owner-1')
-            sample(r, trace)
-            require(not a.begin_resend(r, 2000), 'cancelled recovery resent')
+                view = codecs().decode_recovery(json.dumps(observation['reply']).encode())
+            except codecs().CodecError:
+                require(False, 'recovery wire schema')
+            state = view['state']
+            seen.add(state)
+            if trace and trace[-1] != state:
+                require(state in transitions.get(trace[-1], []), 'usage transition')
+            trace.append(state)
+            return view, observation
+        sample(0)
+        _, first = sample(1)
+        require(first['discarded'] == (1 if mode == 'cutoff' else 0), 'partial result retained')
+        _, early = sample(999)
+        require(early['sends'] == 0, 'resend before reset')
+        if mode == 'cancel':
+            require(not a.recovery_cancel(handle, 'child'), 'non-owner cancel')
+            require(a.recovery_cancel(handle, 'owner-1'), 'owner cancel refused')
+            view, ended = sample(2000)
+            require(view['state'] == 'cancelled' and ended['sends'] == 0, 'cancelled recovery resent')
             continue
-        require(a.begin_resend(r, 1000), 'due resend refused')
-        sample(r, trace)
-        if mode == 'interrupted':
-            r.interrupted()
-        elif mode == 'failed':
-            r.resent({'ready': False, 'reason_code': 'invalid'}, now_ms=1000)
-        elif mode == 'refused':
-            r.resent({'ready': False, 'reason_code': 'provider_exhausted', 'reset_at_ms': 2000}, now_ms=1000)
-            sample(r, trace)
-            require(a.begin_resend(r, 2000), 'second reset refused')
-            sample(r, trace)
-            r.resent({'ready': False, 'reason_code': 'provider_exhausted', 'reset_at_ms': 3000}, now_ms=2000)
-            require(r.resets == 2 and r.state == 'failed' and not a.begin_resend(r, 3000), 'reset budget exceeded')
+        view, due = sample(1000)
+        require(view['state'] == 'resending' and due['sends'] == 1, 'due resend refused')
+        sample(1001)
+        view, second = sample(2000)
+        if mode == 'refused':
+            require(view['state'] == 'resending' and second['sends'] == 2, 'second reset refused')
+        elif mode == 'cutoff':
+            require(view['state'] == 'failed' and second['discarded'] == 2, 'second fresh resend')
+        sample(2001)
+        view, ended = sample(3000)
+        if mode == 'refused':
+            require(view['resets'] == 2 and view['state'] == 'failed' and ended['sends'] == 2, 'reset budget exceeded')
+        elif mode in {'interrupted', 'failed', 'cutoff'}:
+            require(view['state'] == 'failed' and ended['sends'] == 1, 'failed resend repeated')
         else:
-            r.resent({'ready': True}, now_ms=1000)
-            sample(r, trace)
-            require(not a.begin_resend(r, 2000), 'duplicate resend')
-            if mode == 'cutoff':
-                r.exhausted(reset_at_ms=2000, discard=discarded.append, partial={})
-                require(r.state == 'failed', 'second fresh resend')
-        sample(r, trace)
-        if mode in {'interrupted', 'failed'}:
-            require(not a.begin_resend(r, 3000), 'failed resend repeated')
+            require(view['state'] == 'running' and ended['sends'] == 1, 'duplicate resend')
     require(seen == set(schema('consumer-lifecycle')['$defs']['usage_recovery_state']['enum']), 'usage state coverage')
 
 
@@ -990,26 +1072,30 @@ def check_std_29(a):
 
 
 def check_std_30(a):
+    reject_malformed(a)
     f = a.monitor()
+    def call(**options):
+        sent = host_request(f, 'project.cancel', **options)
+        try:
+            return codecs().decode_response(json.dumps(f.wire(codecs().encode_request(sent))).encode(), sent)
+        except codecs().CodecError:
+            require(False, 'label refusal reply')
     for field, value in (('project_id', 'prj_' + 'b' * 32), ('primary_session_id', 'other'),
                          ('supervisor_generation', 2), ('runtime_digest', 'b' * 64)):
-        scope = replace(f.rt['control_api'].ControlScope(**asdict(f.scope)), **{field: value})
-        row = f.call('project.cancel', scope=scope)[1]
+        row = call(scope=dict(f.scope, **{field: value}))
         require(row['reason_code'] == 'control_not_authorized' and not f.pending(), 'unbound label accepted')
     f.allowed = frozenset({'project.status'})
-    require(f.call('project.cancel')[1]['reason_code'] == 'control_not_authorized' and not f.pending(),
-            'operation not authorized')
+    require(call()['reason_code'] == 'control_not_authorized' and not f.pending(), 'operation not authorized')
     try:
-        f.step('register', replace(f.binding, claim_id='different'), hard_deadline_ns=200 * SECOND)
+        f.step('register', dict(f.binding, claim_id='different'), hard_deadline_ns=200 * SECOND)
     except Exception as exc:
         require(getattr(exc, 'reason_code', None) == 'monitor_binding_conflict', 'binding conflict code')
     else:
         require(False, 'second binding accepted')
     require(not f.pending(), 'binding conflict changed monitor')
-    from codex_agents.service_protocol import ServiceTarget
     f.allowed = frozenset({'project.status', 'project.cancel'})
-    foreign = ServiceTarget(f.binding.orchestration_handle, 'hrn_' + 'f' * 48, 1)
-    reply = f.call('project.cancel', target=foreign)[1]
+    foreign = dict(orchestration_handle=f.binding['orchestration_handle'], run_handle='hrn_' + 'f' * 48, attempt=1)
+    reply = call(target=foreign)
     require(reply['reason_code'] in {'control_binding_conflict', 'control_attempt_not_found'} and not f.pending(),
             'foreign attempt accepted')
 
@@ -1017,7 +1103,7 @@ def check_std_30(a):
 def check_std_31(a):
     for mode in ('cancel', 'terminal', 'cleanup'):
         f = a.monitor(capacity=1)
-        other = replace(f.binding, run_handle='hrn_' + '2' * 48, run_id='run-2', claim_id='claim-2')
+        other = dict(f.binding, run_handle='hrn_' + '2' * 48, run_id='run-2', claim_id='claim-2')
         if mode == 'cancel':
             f.call('project.cancel')
             f.call('project.cancel')
@@ -1047,21 +1133,23 @@ def check_std_31(a):
 
 
 def check_std_32(a):
+    reject_malformed(a)
     secret = {key: 12 for key in ('cost', 'usd_spent', 'billingStatus', 'api_token', 'transcript')}
     secret['summary'] = 'the bill was 40 and cost $12.50'
-    a.core()
-    unit = {'id': 'U-0001', 'kind': 'child', 'state': 'running', 'title': 'Build', **secret, 'extra': secret}
-    (a.records / 'units.jsonl').write_text(json.dumps(unit) + '\n')
-    (a.records / 'state.json').write_text(json.dumps(secret))
+    a.seed_privacy(secret)
     session = a.session()
     replies = [a.call(session, method, {'id': 'U-0001'}) for method in ('units.list', 'units.get', 'state.get')]
     require(all('result' in row for row in replies), 'privacy fixture read refused')
-    error = a.rt['core_api'].ApiError('invalid_params', 'fixture', secret)
-    error_reply = a.core()._error_reply(1, a.core().refuse(session, 'fixture', error))
-    replies.append(error_reply)
-    a.core_replies.append(error_reply)
-    a.core().emit('unit.updated', secret, unit_id='U-0001')
-    replies.extend(json.loads(line) for line in (a.records / 'events.jsonl').read_text().splitlines())
+    observed = a.privacy_observations(secret)
+    replies.append(observed['error'])
+    try:
+        for reply in replies:
+            codecs().decode_core(json.dumps(reply).encode())
+        for event in observed['events']:
+            codecs().decode_core(json.dumps(event).encode(), event=True)
+    except codecs().CodecError:
+        require(False, 'privacy wire schema')
+    replies.extend(observed['events'])
     forbidden = set(secret) - {'summary'}
     def inspect(value):
         if isinstance(value, dict):
@@ -1090,10 +1178,10 @@ def run_check(check, adapter, std=None):
     try:
         check(adapter)
     except CheckFailed as exc:
-        return {'std': std, 'passed': False, 'reason': str(exc)}
+        return {'std': std, 'passed': False, 'outcome': 'FAIL', 'reason': str(exc)}
     except Exception as exc:
-        return {'std': std, 'passed': False, 'reason': 'target/check exception: ' + type(exc).__name__}
-    return {'std': std, 'passed': True, 'reason': 'conforms'}
+        return {'std': std, 'passed': False, 'outcome': 'ERROR', 'reason': 'target/check exception: ' + type(exc).__name__}
+    return {'std': std, 'passed': True, 'outcome': 'PASS', 'reason': 'conforms'}
 
 
 def run(adapter, selected=None):
@@ -1119,17 +1207,28 @@ def main(argv=None):
     parser.add_argument('--adapter', help='importable module:factory implementing the adapter protocol')
     parser.add_argument('--seeded-fault', choices=sorted(FAULTS))
     parser.add_argument('--verify-seeded-faults', action='store_true')
+    parser.add_argument('--whole-suite', action='store_true', help='audit each seed against all checks; reject ERROR')
+    parser.add_argument('--fault-half', type=int, choices=(1, 2), help='bounded half of the whole-suite fault audit')
     parser.add_argument('--std', action='append', choices=list(CHECKS))
     args = parser.parse_args(argv)
+    if (args.whole_suite or args.fault_half) and not args.verify_seeded_faults:
+        parser.error('whole-suite/half requires --verify-seeded-faults')
+    if args.fault_half and not args.whole_suite:
+        parser.error('--fault-half requires --whole-suite')
     if args.adapter and (args.seeded_fault or args.verify_seeded_faults):
         parser.error('seeded faults are mutations of the reference adapter')
     if args.verify_seeded_faults:
         detected = True
-        for fault, std in FAULTS.items():
+        for index, (fault, std) in enumerate(FAULTS.items()):
+            if args.fault_half and index % 2 != args.fault_half - 1:
+                continue
             with FaultyAdapter(fault) as adapter:
-                report = run(adapter, [std])[0]
-            failed = not report['passed']
-            print(('DETECTED' if failed else 'MISSED') + ' SEEDED-FAULT ' + fault + ' -> ' + std)
+                reports = run(adapter, None if args.whole_suite else [std])
+            report = next(row for row in reports if row['std'] == std)
+            errors = [row['std'] for row in reports if row['outcome'] == 'ERROR']
+            failed = report['outcome'] == 'FAIL' and not errors
+            print(('DETECTED' if failed else 'MISSED') + ' SEEDED-FAULT ' + fault + ' -> ' + std +
+                  ('; ERROR ' + ', '.join(errors) if errors else ''))
             detected &= failed
         return 0 if detected else 1
     if args.adapter:
@@ -1140,7 +1239,7 @@ def main(argv=None):
     with adapter:
         reports = run(adapter, args.std)
     for report in reports:
-        print(('PASS' if report['passed'] else 'FAIL') + ' ' + report['std'] + ': ' + report['reason'] +
+        print(report['outcome'] + ' ' + report['std'] + ': ' + report['reason'] +
               (' [' + ', '.join(report['scenarios']) + ']' if report['scenarios'] else ''))
     return 0 if all(row['passed'] for row in reports) else 1
 
