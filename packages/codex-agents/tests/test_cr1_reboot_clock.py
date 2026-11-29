@@ -14,6 +14,7 @@ from unittest import mock
 
 from test_framework import requirements
 from codex_agents import learning_store
+from codex_agents.sql_read_budget import SQLReadLimits
 from codex_agents.active_run_capacity import ActiveRunLimits
 from codex_agents.account_claim_contracts import ClaimError
 from codex_agents.learning_store import LearningLedger
@@ -36,6 +37,7 @@ class RebootClockTests(unittest.TestCase):
                 mock.patch.object(self.ledger, "_clock_ms", return_value=now), \
                 mock.patch.object(self.ledger, "_capacity_clock_reference", return_value=monotonic), \
                 self.ledger._account_transaction():
+            self.ledger._note_boot_locked(now, monotonic)  # admission reconciles the boot first
             try:
                 self.ledger._check_active_capacity_locked("codex", account)
             except ClaimError:
@@ -99,18 +101,59 @@ class RebootClockTests(unittest.TestCase):
             self.assertTrue(self.counted(account, row["deadline_at_ms"] - 1, row["clock_reference_ns"] + 1))
 
     @requirements('CR-1', why_not_scenario='Each boot case (reboot, same boot, unreadable boot, no record) is separate evidence; one campaign would hide which rule failed.')
-    def test_CR_1_a_ledger_with_no_boot_record_is_read_and_records_the_boot_without_releasing(self):
-        """Upgrade: a ledger written before CR-1 has slots and no boot record; the first look records the boot
-        and frees nothing (the earlier slots keep today's inference)."""
+    def test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule(self):
+        """Upgrade: a slot written before CR-1 (or on a restore) has no boot recorded, so it is unknown and keeps
+        the older inference whatever boot is now seen."""
         self.case.claim()  # claimed with the real boot identity, as an older ledger would hold it
-        self.ledger._connection.execute("DELETE FROM additive_migrations WHERE feature_key LIKE 'capacity_boot_v1:%'")
+        self.ledger._connection.execute("DELETE FROM additive_migrations WHERE feature_key LIKE 'capacity_claim_boot_v1:%'")
         row = self.rows()[0]
         with self.booted("boot-bbbbbbbb"):
             self.assertTrue(self.counted(row["account_fingerprint"], row["deadline_at_ms"] - 1,
                                          row["clock_reference_ns"] + 1))
         self.assertIsNone(self.rows()[0]["released_at_ms"])
-        self.assertEqual(["capacity_boot_v1:boot-bbbbbbbb"], [r[0] for r in self.ledger._connection.execute(
-            "SELECT feature_key FROM additive_migrations WHERE feature_key LIKE 'capacity_boot_v1:%'")])
+
+    @requirements('CR-1', why_not_scenario='Each boot case (reboot, same boot, unreadable boot, no record) is separate evidence; one campaign would hide which rule failed.')
+    def test_CR_1_a_live_run_claimed_while_the_boot_was_unreadable_is_never_freed_when_it_reads_again(self):
+        """Review HIGH: boot A, reboot to B, B's boot unreadable while B's run is admitted, then readable: only
+        the claim recorded under A is released; B's live run (boot unknown) is not."""
+        with self.booted("boot-aaaaaaaa"):
+            self.case.claim()
+        old = self.rows()[0]
+        with self.booted(None):
+            project, launch = self.base.new_attempt()
+            self.assertEqual("claimed", self.base.claim((project, launch), "unreadable")["state"])
+        with self.booted("boot-bbbbbbbb"), self.ledger._account_transaction():
+            self.assertEqual(1, self.ledger._note_boot_locked(old["claimed_at_ms"], old["clock_reference_ns"] + 1))
+        released = {r["handle_digest"]: r["released_at_ms"] is not None for r in self.rows()}
+        self.assertEqual([True, False], sorted(released.values(), reverse=True))
+        self.assertTrue(released[old["handle_digest"]])
+
+    @requirements('CR-1', why_not_scenario='Each boot case (reboot, same boot, unreadable boot, no record) is separate evidence; one campaign would hide which rule failed.')
+    def test_CR_1_the_capacity_check_inside_the_read_only_scope_writes_nothing(self):
+        """Review MED: admission runs the check inside a SELECT-only scope; a boot change seen there must not
+        make it write (the scope refuses writes). The boot is reconciled before the scope is entered."""
+        with self.booted("boot-aaaaaaaa"):
+            self.case.claim()
+        row = self.rows()[0]
+        now = row["deadline_at_ms"] - 1
+        with self.booted("boot-bbbbbbbb"), self.ledger._account_transaction():
+            self.ledger._connection.transaction_read_call(
+                SQLReadLimits(100_000, 1000, 2 * 1_048_576),
+                lambda: self.ledger._check_active_capacity_locked("codex", row["account_fingerprint"]))
+
+    @requirements('CR-1', why_not_scenario='Each boot case (reboot, same boot, unreadable boot, no record) is separate evidence; one campaign would hide which rule failed.')
+    def test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot(self):
+        """Review MED: the boot is reconciled outside the admission's read-only scope, so a valid claim is not
+        refused for the write."""
+        with self.booted("boot-aaaaaaaa"):
+            self.case.claim()
+        old = self.rows()[0]
+        with self.booted("boot-bbbbbbbb"):
+            project, launch = self.base.new_attempt()
+            self.assertEqual("claimed", self.base.claim((project, launch), "after-reboot")["state"])
+        by = {r["handle_digest"]: r for r in self.rows()}
+        self.assertIsNotNone(by[old["handle_digest"]]["released_at_ms"])
+        self.assertEqual(2, len(by))
 
 
 if __name__ == "__main__":

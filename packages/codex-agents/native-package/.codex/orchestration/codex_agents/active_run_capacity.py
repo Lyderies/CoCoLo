@@ -182,7 +182,7 @@ CRASHED_CLAIM_GRACE_MS = 3_600_000
 # CR-1: the identity of this boot of the machine, so a monotonic reading taken in one boot is never compared
 # with another boot's uptime. Linux names it in /proc; macOS in kern.bootsessionuuid. None when unreadable (the
 # caller then keeps the older inference: uptime below the reading means a reboot).
-BOOT_KEY_PREFIX = "capacity_boot_v1:"
+BOOT_KEY_PREFIX = "capacity_claim_boot_v1:"
 _BOOT_ID = re.compile(r"[0-9A-Za-z-]{8,64}")
 
 
