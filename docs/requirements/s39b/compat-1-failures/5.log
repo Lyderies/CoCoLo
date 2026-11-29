@@ -1,0 +1,120 @@
+FFFFF
+======================================================================
+FAIL: test_active_child_can_be_inspected_and_cancelled_while_result_reader_stalls_writer (tests.test_dispatch_client_runtime.DispatchClientRuntimeTests.test_active_child_can_be_inspected_and_cancelled_while_result_reader_stalls_writer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 205, in test_active_child_can_be_inspected_and_cancelled_while_result_reader_stalls_writer
+    child = self.start(hold_result_read=True)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 53, in start
+    child = self.fixture.start(self.fixture.fixture.scope, self.fixture.fixture.request,
+        self.fixture.fixture.directory, 'rpc', with_provenance=True, client_dispatch=True,
+        hold_result_publish=hold_result_publish, hold_result_read=hold_result_read, await_release=await_release,
+        product_runtime=True, actual_preparation=actual_preparation)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 520, in start
+    child = super().start(*args, **options)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 196, in start
+    scope, request = self.open_prepared(child, original)
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 636, in open_prepared
+    opened = self.account(command, child['context'])
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 583, in account
+    self.assertLess(time.monotonic(), end)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 879959.701948 not less than 879959.699894791
+
+======================================================================
+FAIL: test_actual_account_release_retires_dispatch_payload_and_replay_cannot_launch (tests.test_dispatch_client_runtime.DispatchClientRuntimeTests.test_actual_account_release_retires_dispatch_payload_and_replay_cannot_launch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 158, in test_actual_account_release_retires_dispatch_payload_and_replay_cannot_launch
+    child = self.start(await_release=True, actual_preparation=True)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 53, in start
+    child = self.fixture.start(self.fixture.fixture.scope, self.fixture.fixture.request,
+        self.fixture.fixture.directory, 'rpc', with_provenance=True, client_dispatch=True,
+        hold_result_publish=hold_result_publish, hold_result_read=hold_result_read, await_release=await_release,
+        product_runtime=True, actual_preparation=actual_preparation)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 520, in start
+    child = super().start(*args, **options)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 196, in start
+    scope, request = self.open_prepared(child, original)
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 636, in open_prepared
+    opened = self.account(command, child['context'])
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 583, in account
+    self.assertLess(time.monotonic(), end)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 879983.464120625 not less than 879983.461420666
+
+======================================================================
+FAIL: test_actual_dispatch_metadata_is_idempotent_and_uses_original_writer (tests.test_dispatch_client_runtime.DispatchClientRuntimeTests.test_actual_dispatch_metadata_is_idempotent_and_uses_original_writer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 66, in test_actual_dispatch_metadata_is_idempotent_and_uses_original_writer
+    child = self.start()
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 53, in start
+    child = self.fixture.start(self.fixture.fixture.scope, self.fixture.fixture.request,
+        self.fixture.fixture.directory, 'rpc', with_provenance=True, client_dispatch=True,
+        hold_result_publish=hold_result_publish, hold_result_read=hold_result_read, await_release=await_release,
+        product_runtime=True, actual_preparation=actual_preparation)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 520, in start
+    child = super().start(*args, **options)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 196, in start
+    scope, request = self.open_prepared(child, original)
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 636, in open_prepared
+    opened = self.account(command, child['context'])
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 583, in account
+    self.assertLess(time.monotonic(), end)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 880006.519234208 not less than 880006.518933125
+
+======================================================================
+FAIL: test_fresh_normal_cli_dispatch_never_opens_database_or_takes_collector (tests.test_dispatch_client_runtime.DispatchClientRuntimeTests.test_fresh_normal_cli_dispatch_never_opens_database_or_takes_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 121, in test_fresh_normal_cli_dispatch_never_opens_database_or_takes_collector
+    child = self.start(hold_result_publish=True)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 53, in start
+    child = self.fixture.start(self.fixture.fixture.scope, self.fixture.fixture.request,
+        self.fixture.fixture.directory, 'rpc', with_provenance=True, client_dispatch=True,
+        hold_result_publish=hold_result_publish, hold_result_read=hold_result_read, await_release=await_release,
+        product_runtime=True, actual_preparation=actual_preparation)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 520, in start
+    child = super().start(*args, **options)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 196, in start
+    scope, request = self.open_prepared(child, original)
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 636, in open_prepared
+    opened = self.account(command, child['context'])
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 583, in account
+    self.assertLess(time.monotonic(), end)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 880029.544562791 not less than 880029.542595375
+
+======================================================================
+FAIL: test_missing_runtime_never_falls_back_to_client_persistence (tests.test_dispatch_client_runtime.DispatchClientRuntimeTests.test_missing_runtime_never_falls_back_to_client_persistence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 147, in test_missing_runtime_never_falls_back_to_client_persistence
+    child = self.start()
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 53, in start
+    child = self.fixture.start(self.fixture.fixture.scope, self.fixture.fixture.request,
+        self.fixture.fixture.directory, 'rpc', with_provenance=True, client_dispatch=True,
+        hold_result_publish=hold_result_publish, hold_result_read=hold_result_read, await_release=await_release,
+        product_runtime=True, actual_preparation=actual_preparation)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 520, in start
+    child = super().start(*args, **options)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 196, in start
+    scope, request = self.open_prepared(child, original)
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 636, in open_prepared
+    opened = self.account(command, child['context'])
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 583, in account
+    self.assertLess(time.monotonic(), end)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 880056.573035083 not less than 880056.570899916
+
+----------------------------------------------------------------------
+Ran 5 tests in 121.003s
+
+FAILED (failures=5)

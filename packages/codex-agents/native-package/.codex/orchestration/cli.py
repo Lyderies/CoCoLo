@@ -907,6 +907,7 @@ def _start_project_host(args):
 
 _MOVED_LEARNING_COMMANDS = frozenset({
     "learning-run-cycle", "learning-analyze", "learning-record-feedback", "learning-review-case",
+    "learning-start-canary", "learning-complete-canary", "learning-promote", "learning-rollback", "learning-record-drift",
     "learning-mine-case", "learning-create-evaluation-assignment", "learning-record-trial",
     "learning-record-evidence-review", "learning-record-comparison", "learning-evaluate-candidate",
 })
@@ -956,6 +957,8 @@ def _moved_learning_command(args):
 
     try:
         actions = {
+            'learning-start-canary': 'start_canary', 'learning-complete-canary': 'complete_canary',
+            'learning-promote': 'promote', 'learning-rollback': 'rollback', 'learning-record-drift': 'drift',
             'learning-evaluate-candidate': 'evaluate',
             'learning-create-evaluation-assignment': 'assignment',
             'learning-record-trial': 'trial', 'learning-record-comparison': 'comparison',
@@ -963,14 +966,31 @@ def _moved_learning_command(args):
         }
         if args.command in actions:
             from codex_agents.evaluation import EVALUATION_ARGUMENTS
+            from codex_agents.project_learning_owner import LIFECYCLE_ARGUMENTS
             action = actions[args.command]
-            arguments = {name: getattr(args, name) for name in EVALUATION_ARGUMENTS[action]}
-            for name in ('case_ids', 'subject_digests'):
+            fields = {**EVALUATION_ARGUMENTS, **LIFECYCLE_ARGUMENTS}[action]
+            arguments = {name: getattr(args, name) for name in fields}
+            for name in ('case_ids', 'subject_digests', 'case_digests', 'case_results'):
                 if name in arguments:
                     arguments[name] = _json_input(arguments[name])
+            if 'grant' in arguments:
+                arguments['grant'] = _bounded_json_input(arguments['grant'])
+            if action == 'complete_canary':
+                pairs = arguments['case_results']
+                if type(pairs) is not list or any(type(pair) is not dict or set(pair) not in (
+                        {'case_digest', 'champion_outcome_digest', 'candidate_outcome_digest'},
+                        {'case_digest', 'champion_outcome', 'candidate_outcome'}) for pair in pairs):
+                    raise ContractError('canary replays stored outcome pairs only; paid usage is refused')
+                arguments['case_results'] = [dict(
+                    case_digest=pair['case_digest'],
+                    champion_outcome_digest=pair['champion_outcome_digest'] if 'champion_outcome_digest' in pair
+                    else content_digest(pair['champion_outcome']),
+                    candidate_outcome_digest=pair['candidate_outcome_digest'] if 'candidate_outcome_digest' in pair
+                    else content_digest(pair['candidate_outcome'])) for pair in pairs]
             answer = owner_learning_client(args.state_root, args.project_root, 'evaluation',
                                            action=action, arguments=arguments)
-            return {'ready': True, **answer,
+            return {'ready': action != 'complete_canary' or answer['record'].get('action') != 'canary_failed',
+                    **answer,
                     **({'decision_ready': answer['record']['decision'] == 'promote'}
                        if action == 'comparison' else {})}
         if args.command in {"learning-run-cycle", "learning-analyze"}:
@@ -1009,6 +1029,7 @@ def _moved_learning_command(args):
         if error.reason_code in {'history_unavailable', 'history_timeout'}:
             return unavailable(error.reason_code)
         messages = {
+            'history_canary_paid_usage': 'a canary never spends paid usage; replay requires known zero-cost evidence',
             'history_conflict': "the project's learning service refused conflicting or missing evidence",
             'history_invalid_input': "the project's learning service refused invalid evaluation evidence",
             'history_learning_capacity': "the project's learning service refused an evaluation exceeding its request budget",

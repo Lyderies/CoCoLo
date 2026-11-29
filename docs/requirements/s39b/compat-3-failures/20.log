@@ -1,0 +1,19 @@
+F..........
+======================================================================
+FAIL: test_actual_shared_socket_lost_read_reply_and_restart_keep_metadata_and_body (tests.test_project_service.ProjectServiceTests.test_actual_shared_socket_lost_read_reply_and_restart_keep_metadata_and_body)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_service.py", line 297, in test_actual_shared_socket_lost_read_reply_and_restart_keep_metadata_and_body
+    process, stop = start("drop")
+                    ~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_service.py", line 292, in start
+    self.assertEqual("ready", process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 2.512s
+
+FAILED (failures=1)

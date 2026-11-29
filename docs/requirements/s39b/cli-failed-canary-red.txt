@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 324, in test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain
+    self.assertFalse(cli._moved_learning_command(args)['ready'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 1 test in 1.302s
+
+FAILED (failures=1)

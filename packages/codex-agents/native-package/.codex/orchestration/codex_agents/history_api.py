@@ -432,7 +432,8 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
         except (ContractError, ValueError, TypeError):
             raise HistoryError('history_invalid_response') from None
         expected = {'evaluate': 'promotion', 'assignment': 'evaluation_assignment', 'trial': 'evaluation_trial',
-                    'review': 'evidence_review', 'comparison': 'comparison'}
+                    'review': 'evidence_review', 'comparison': 'comparison',
+                    **dict.fromkeys(('start_canary', 'complete_canary', 'promote', 'rollback', 'drift'), 'promotion')}
         if record['record_type'] != expected[request.payload['action']]:
             raise HistoryError('history_invalid_response')
     elif operation in {'history.learning_feedback', 'history.learning_review_case'}:

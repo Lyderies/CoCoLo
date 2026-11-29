@@ -257,3 +257,270 @@ def review_case(history, case_id, *, review_digest, similarity_group_digest, des
             raise OwnerRecordRefused("case_review_refused", str(error)) from None
         created = _append(history, reviewed, content, "evaluator", now_ms)
     return {"stored": created, "record": reviewed}
+
+
+# P2 uses reference-only requests. Canary means replay of already stored evidence;
+# this module has no provider, admission, routing or launch adapter.
+LIFECYCLE_ARGUMENTS = {
+    'start_canary': {'candidate_digest', 'comparison_digest', 'case_digests', 'grant'},
+    'complete_canary': {'candidate_digest', 'comparison_digest', 'independent_review_digest',
+                        'case_results', 'observed_at_ms'},
+    'promote': {'candidate_digest', 'canary_report_digest', 'grant'},
+    'rollback': {'candidate_digest', 'evidence_digest', 'observed_at_ms'},
+    'drift': {'candidate_digest', 'comparison_digest', 'observed_at_ms'},
+}
+
+
+def validate_project_lifecycle(action, arguments):
+    """Closed requests, bounded before any evidence lookup."""
+    from .learning_contracts import validate_owner_grant
+
+    if type(arguments) is not dict or set(arguments) != LIFECYCLE_ARGUMENTS[action]:
+        raise HistoryError('history_invalid_request')
+    for name, value in arguments.items():
+        if name == 'grant':
+            try:
+                validate_owner_grant(value)
+            except (ContractError, TypeError, ValueError):
+                raise HistoryError('history_invalid_request') from None
+        elif name == 'observed_at_ms':
+            if not valid_integer(value):
+                raise HistoryError('history_invalid_request')
+        elif name in {'case_digests', 'case_results'}:
+            if type(value) is not list or not 0 < len(value) <= MAX_CASES:
+                raise HistoryError('history_invalid_request')
+            digests = []
+            for item in value:
+                if name == 'case_results':
+                    if (type(item) is not dict or set(item) != {
+                            'case_digest', 'champion_outcome_digest', 'candidate_outcome_digest'}
+                            or not all(matches(v, _DIGEST) for v in item.values())):
+                        raise HistoryError('history_invalid_request')
+                    digests.append(item['case_digest'])
+                else:
+                    if not matches(item, _DIGEST):
+                        raise HistoryError('history_invalid_request')
+                    digests.append(item)
+            if len(set(digests)) != len(digests):
+                raise HistoryError('history_invalid_request')
+        elif not matches(value, _DIGEST):
+            raise HistoryError('history_invalid_request')
+
+
+class AuthorizedLearningGrant:
+    """Exact grant proof supplied only by the authenticated service adapter.
+
+    The account owner verified its detached signature with the current owner key.
+    The project owner still checks scope, time, prerequisites and single use.
+    """
+    def __init__(self, digest):
+        self.digest = digest
+
+    def verify(self, grant):
+        from .learning_contracts import content_digest
+        return self.digest is not None and self.digest == content_digest(grant)
+
+
+def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
+    """Derive P2 transitions from bounded project evidence, then atomically append.
+
+    Immutable promotion records are the state: reverting resolves to the exact
+    base digest (which may itself be the previously promoted configuration).
+    A grant and its transition share a transaction; the grant record's primary
+    key plus the candidate's durable transition log provide single use.
+    """
+    from .evaluation import _project_evaluation_rows, _checked_evaluation_qa
+    from .learning_contracts import content_digest
+    from .learning_engine import (CandidateLifecycle, build_canary_report, candidate_matches_outcome,
+                                  require_free_canary_outcome)
+
+    history._require_owner()
+    if action not in LIFECYCLE_ARGUMENTS or not valid_integer(now_ms):
+        raise HistoryError('history_invalid_request')
+    validate_project_lifecycle(action, arguments)
+    refs = [('candidate', 'reference', arguments['candidate_digest']),
+            ('promotion', 'reference', arguments['candidate_digest'])]
+    for field, kind in (('comparison_digest', 'comparison'), ('canary_report_digest', 'canary_report'),
+                        ('independent_review_digest', 'evidence_review')):
+        if field in arguments:
+            refs.append((kind, 'content_digest', arguments[field]))
+    refs.extend(('evaluation_case', 'content_digest', d) for d in arguments.get('case_digests', []))
+    for pair in arguments.get('case_results', []):
+        refs.append(('evaluation_case', 'content_digest', pair['case_digest']))
+        refs.extend(('outcome', 'content_digest', pair[k])
+                    for k in ('champion_outcome_digest', 'candidate_outcome_digest'))
+    # Review traversal also reads only QA digests linked to the selected outcomes.
+    rows = _project_evaluation_rows(history, action='review', references=refs)
+
+    def refuse():
+        raise HistoryError('history_conflict')
+
+    def one(kind, digest):
+        found = [e for e in rows.values() if e[0]['record_type'] == kind and e[1] == digest]
+        if len(found) != 1:
+            refuse()
+        return found[0]
+
+    candidates = [e for e in rows.values() if e[0]['record_type'] == 'candidate'
+                  and e[0]['candidate_digest'] == arguments['candidate_digest']]
+    if len(candidates) != 1:
+        refuse()
+    candidate = validate_learning_record(candidates[0][0])
+    invalidated = {e[0]['run_id'] for e in rows.values() if e[0]['record_type'] == 'feedback'
+                   and e[0]['label'] in {'rejected', 'corrected'}}
+    if action not in {'rollback', 'drift'} and any(
+            e[0]['run_id'] in invalidated for e in rows.values() if e[0]['record_type'] == 'outcome'):
+        refuse()
+    transitions = [e[0] for e in sorted(rows.values(), key=lambda e: e[3])
+                   if e[0]['record_type'] == 'promotion']
+    authority = authority or AuthorizedLearningGrant(None)
+
+    def evidence(kind, field):
+        record, _, source, sequence = one(kind, arguments[field])
+        record = validate_learning_record(record)
+        if (source != 'evaluator' or record['candidate_digest'] != candidate['candidate_digest']
+                or record['champion_digest'] != candidate['base_digest']):
+            refuse()
+        return record, sequence
+
+    def checked_qa(outcome):
+        attested = 0
+        for entry in rows.values():
+            qa, digest, _, _ = entry
+            if qa['record_type'] != 'qa_evidence' or digest not in outcome['evidence_digests']:
+                continue
+            linked = history._connection.execute(
+                'SELECT 1 FROM project_owner_attestations WHERE project_id=? AND subject_record_id=?',
+                (history.project_id, qa['record_id'])).fetchone()
+            imported = _import_id(history)
+            if linked is None and imported is not None:
+                linked = history._connection.execute(
+                    'SELECT 1 FROM project_learning_attestations WHERE project_id=? AND import_id=? '
+                    'AND subject_record_id=?', (history.project_id, imported, qa['record_id'])).fetchone()
+            attested += int(linked is not None)
+        if attested + int(_checked_evaluation_qa(history, outcome)) != 1:
+            refuse()
+
+    try:
+        lifecycle = CandidateLifecycle.restore(candidate=candidate, champion_digest=candidate['base_digest'],
+            project_id=history.project_id, authority=authority, digest_key=history._result_key, promotions=transitions)
+        extra = []
+        if action in {'start_canary', 'promote'}:
+            grant = arguments['grant']
+            if not authority.verify(grant):
+                raise HistoryError('history_not_authorized')
+            kind = 'comparison' if action == 'start_canary' else 'canary_report'
+            field = 'comparison_digest' if action == 'start_canary' else 'canary_report_digest'
+            proof, sequence = evidence(kind, field)
+            # Import/live tuple order and evidence timestamp both bind the grant.
+            stored = history._connection.execute(
+                'SELECT ingested_at_ms FROM records WHERE project_id=? AND record_id=?',
+                (history.project_id, proof['record_id'])).fetchone()
+            if stored is None:
+                stored = history._connection.execute(
+                    'SELECT ingested_at_ms FROM project_learning_records WHERE project_id=? AND import_id=? '
+                    'AND record_id=?', (history.project_id, _import_id(history), proof['record_id'])).fetchone()
+            if stored is None:
+                refuse()
+            proof_time = max(stored[0], proof.get('observed_at_ms', 0))
+            if grant['issued_at_ms'] < proof_time:
+                refuse()
+            if action == 'start_canary':
+                if proof['decision'] != 'promote' or not any(t['action'] == 'evaluated'
+                        and t['evidence_digest'] == arguments[field] for t in transitions):
+                    refuse()
+                for digest in arguments['case_digests']:
+                    case = one('evaluation_case', digest)[0]
+                    if (case['corpus_state'] != 'canary' or not case['frozen'] or not case['reviewed']
+                            or case['task_slice'] != candidate['task_slice']):
+                        refuse()
+            elif proof['passed'] is not True or not any(t['action'] == 'canary_passed'
+                    and t['evidence_digest'] == arguments[field] for t in transitions):
+                refuse()
+            if action == 'promote':
+                for pair in proof['case_outcomes']:
+                    for field_name in ('champion_outcome_digest', 'candidate_outcome_digest'):
+                        outcome = one('outcome', pair[field_name])[0]
+                        checked_qa(outcome)
+                        try:
+                            require_free_canary_outcome(outcome)
+                        except ContractError as error:
+                            raise HistoryError('history_canary_paid_usage', message=str(error)) from None
+            previous = [t for t in transitions if t['grant_id'] == grant['record_id']]
+            if previous:
+                if (len(previous) != 1 or previous[0]['evidence_digest'] != arguments[field]
+                        or (action == 'start_canary' and previous[0]['canary_case_digests']
+                            != sorted(arguments['case_digests']))):
+                    refuse()
+                return {'stored': False, 'record': previous[0]}
+            # A grant present without its transition is inconsistent, never reusable.
+            if corpus_record(history, grant['record_id'], 'owner_grant') is not None:
+                refuse()
+
+            def commit(signed, transition):
+                extra.append((signed, 'owner'))
+
+            if action == 'start_canary':
+                record = lifecycle.start_canary(grant=grant, case_digests=arguments['case_digests'],
+                    evidence_digest=arguments[field], now_ms=now_ms, commit=commit)
+            else:
+                record = lifecycle.promote(grant=grant, evidence_digest=arguments[field], now_ms=now_ms, commit=commit)
+        elif action == 'complete_canary':
+            comparison, _ = evidence('comparison', 'comparison_digest')
+            started = [t for t in transitions if t['action'] == 'canary_started']
+            if (len(started) != 1 or started[0]['evidence_digest'] != arguments['comparison_digest']
+                    or comparison['decision'] != 'promote'
+                    or sorted(p['case_digest'] for p in arguments['case_results']) != lifecycle.canary_cases):
+                refuse()
+            review, _, source, review_sequence = one('evidence_review', arguments['independent_review_digest'])
+            digests, pairs = [], []
+            for pair in arguments['case_results']:
+                case = one('evaluation_case', pair['case_digest'])[0]
+                results = {}
+                for cohort in ('champion', 'candidate'):
+                    outcome, digest, provenance, sequence = one('outcome', pair[cohort+'_outcome_digest'])
+                    if (provenance not in {'evaluator', 'verifier'} or sequence >= review_sequence
+                            or outcome['task_slice'] != case['task_slice']
+                            or outcome['fixture_digest'] != case['fixture_digest']
+                            or not candidate_matches_outcome(candidate, cohort, outcome)):
+                        refuse()
+                    # Unknown cost is not evidence that a canary was free.
+                    try:
+                        require_free_canary_outcome(outcome)
+                    except ContractError as error:
+                        raise HistoryError('history_canary_paid_usage', message=str(error)) from None
+                    checked_qa(outcome)
+                    digests.append(digest)
+                    results[cohort+'_outcome'] = outcome
+                pairs.append({'case_digest': pair['case_digest'], **results})
+            if source != 'verifier' or review['accepted'] is not True or review['subject_digests'] != sorted(digests):
+                refuse()
+            report = build_canary_report(candidate_digest=candidate['candidate_digest'],
+                champion_digest=candidate['base_digest'], case_results=pairs,
+                comparison_digest=arguments['comparison_digest'],
+                independent_review_digest=arguments['independent_review_digest'],
+                observed_at_ms=arguments['observed_at_ms'])
+            repeated = [t for t in transitions if t['action'] in {'canary_passed', 'canary_failed'}
+                        and t['evidence_digest'] == content_digest(report)]
+            if repeated:
+                return {'stored': False, 'record': repeated[0]}
+            record = lifecycle.complete_canary(report=report, now_ms=arguments['observed_at_ms'])
+            extra.append((report, 'evaluator'))
+        elif action == 'drift':
+            comparison, sequence = evidence('comparison', 'comparison_digest')
+            promoted = [e for e in rows.values() if e[0]['record_type'] == 'promotion'
+                        and e[0]['action'] == 'promoted']
+            if len(promoted) != 1 or sequence <= promoted[0][3]:
+                refuse()
+            record = lifecycle.record_drift(comparison=comparison, evidence_digest=arguments['comparison_digest'],
+                                            now_ms=arguments['observed_at_ms'])
+        else:
+            record = lifecycle.rollback(active_digest=candidate['candidate_digest'],
+                evidence_digest=arguments['evidence_digest'], now_ms=arguments['observed_at_ms'])
+        with history._transaction():
+            for value, source in [*extra, (record, 'lifecycle')]:
+                checked = validate_learning_record(value)
+                _append(history, checked, canonical_json(checked), source, now_ms)
+        return {'stored': True, 'record': record}
+    except (ContractError, KeyError, TypeError, ValueError):
+        raise HistoryError('history_conflict') from None

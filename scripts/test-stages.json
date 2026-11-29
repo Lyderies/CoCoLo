@@ -601,5 +601,6 @@
  "codex:tests.test_orch_16_goal_caps": "integration",
  "codex:tests.test_orch_16_goal_outbox": "integration",
  "codex:tests.test_s36b_goal_log_bounds": "integration",
- "codex:tests.test_s39a_project_evaluation": "integration"
+ "codex:tests.test_s39a_project_evaluation": "integration",
+ "codex:tests.test_s39b_project_lifecycle": "integration"
 }

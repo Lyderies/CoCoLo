@@ -1,0 +1,164 @@
+...............................EEEEE
+======================================================================
+ERROR: test_RS_A_G1_pruned_evidence_unknown_times_and_pruned_sources_still_open (tests.test_run_holds.RunHoldTests.test_RS_A_G1_pruned_evidence_unknown_times_and_pruned_sources_still_open)
+Round 2 G1: what the register may legitimately lack (pruned evidence, history's unknown times, a
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_active_run_capacity.py", line 24, in setUp
+    self.case.setUp()
+    ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_claim_operation.py", line 28, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_launch_claims.py", line 126, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_bridge.py", line 203, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2219, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_RS_A_G2_an_abandoned_binding_later_consumed_by_fallback_is_adopted_with_an_unknown_time (tests.test_run_holds.RunHoldTests.test_RS_A_G2_an_abandoned_binding_later_consumed_by_fallback_is_adopted_with_an_unknown_time)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_active_run_capacity.py", line 24, in setUp
+    self.case.setUp()
+    ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_claim_operation.py", line 28, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_launch_claims.py", line 126, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_bridge.py", line 203, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2219, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_RS_A_G5_an_empty_batch_s_work_does_not_grow_with_released_claimed_history (tests.test_run_holds.RunHoldTests.test_RS_A_G5_an_empty_batch_s_work_does_not_grow_with_released_claimed_history)
+Round 2 G5: expiry candidates come from held register rows, so released claimed bindings (pending for
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_active_run_capacity.py", line 24, in setUp
+    self.case.setUp()
+    ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_claim_operation.py", line 28, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_launch_claims.py", line 126, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_bridge.py", line 203, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2219, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_RS_A_G8_the_benchmark_refuses_history_the_validator_would_refuse (tests.test_run_holds.RunHoldTests.test_RS_A_G8_the_benchmark_refuses_history_the_validator_would_refuse)
+Round 3 (review 040-rsa-code-r3-3): the harness checks the history it builds with the ledger's own
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_active_run_capacity.py", line 24, in setUp
+    self.case.setUp()
+    ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_claim_operation.py", line 28, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_launch_claims.py", line 126, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_bridge.py", line 203, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2219, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_RS_A_deletion_keeps_todays_caution_inside_the_day_after_a_crashed_release (tests.test_run_holds.RunHoldTests.test_RS_A_deletion_keeps_todays_caution_inside_the_day_after_a_crashed_release)
+Draft 4b: a crashed or lost release inside machine_idle's day still blocks deletion, since its
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_active_run_capacity.py", line 24, in setUp
+    self.case.setUp()
+    ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_claim_operation.py", line 28, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_account_launch_claims.py", line 126, in setUp
+    self.fixture.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_bridge.py", line 203, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2219, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+----------------------------------------------------------------------
+Ran 36 tests in 65.615s
+
+FAILED (errors=5)

@@ -65,6 +65,8 @@ class HistoryAuthorization:
     # Of those, the ones whose folder this service never learned (so it cannot retry them).
     preparation_cleanup_unlocated: int | None = None
 
+    learning_grant_digest: str | None = None
+
     def __post_init__(self) -> None:
         if (
             not matches(self.project_id, _PROJECT) or not matches(self.runtime_digest, _DIGEST)
@@ -73,6 +75,7 @@ class HistoryAuthorization:
             or type(self.allowed_operations) is not frozenset or not self.allowed_operations
             or any(type(operation) is not str for operation in self.allowed_operations)
             or not self.allowed_operations <= HISTORY_OPERATIONS
+            or (self.learning_grant_digest is not None and not matches(self.learning_grant_digest, _DIGEST))
             or (self.host_result_context is not None and type(self.host_result_context) is not HostResultContext)
             or (self.host_open_context is not None and type(self.host_open_context) is not HostOpenContext)
             or (self.worker_result_context is not None and type(self.worker_result_context) is not WorkerResultContext)
@@ -405,13 +408,15 @@ class HistoryService:
             elif request.operation == 'history.learning_evaluation':
                 from pathlib import Path
                 from .evaluation import project_evaluation
+                from .project_learning_owner import AuthorizedLearningGrant
                 from .learning_adapters import load_client_capabilities
                 from .routing import load_policy
                 config = Path(__file__).resolve().parent.parent / 'config'
                 result = project_evaluation(
                     self._history(), request.payload['action'], request.payload['arguments'],
                     clients=load_client_capabilities(config / 'learning-clients.json'),
-                    policy=load_policy(config / 'routing-policy.json'), now_ms=self._clock())
+                    policy=load_policy(config / 'routing-policy.json'), now_ms=self._clock(),
+                    authority=AuthorizedLearningGrant(authorization.learning_grant_digest))
             elif request.operation in {'history.learning_feedback', 'history.learning_review_case'}:
                 from .project_learning_owner import OwnerRecordRefused, record_feedback, review_case
                 self._history()

@@ -28,7 +28,7 @@ from .collector_client import COLLECTOR_RUNTIME_DIGEST, CollectorClient
 from .collector_paths import CollectorPaths, StateError, _assert_no_symlink_components, _canonical_project_root, _check_owner_mode
 from .history_contracts import AttemptBinding, HistoryError, valid_integer
 from .hosts import OWNER_CLIENT
-from .learning_contracts import canonical_json, keyed_digest
+from .learning_contracts import canonical_json, content_digest, keyed_digest
 from .orchestration_api import ORCHESTRATION_OPERATIONS, OrchestrationScope, orchestration_request_digest
 from .orchestration_service import OrchestrationAuthorization
 from .control_api import ControlScope, encode_control_request
@@ -606,6 +606,18 @@ class ProjectServiceHost:
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
                                         frozenset({'history.admit_host_result', 'history.read_record'}),
                                         host_result_context=original)
+        if request.operation == 'history.learning_evaluation' and request.payload['action'] in {'start_canary', 'promote'}:
+            # The account owner checks its current public key; no key access in this service.
+            grant = request.payload['arguments']['grant']
+            try:
+                valid = CollectorClient(self._state.socket, timeout=10).verify_owner_record(
+                    self._project_root, grant, base64.b64decode(grant['signature_b64'], validate=True))
+            except Exception:
+                return None
+            if valid is not True:
+                return None
+            return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
+                'host', frozenset({request.operation}), learning_grant_digest=content_digest(grant))
         if request.operation in {'history.learning_cycle', 'history.learning_report', 'history.learning_review_case',
                                  'history.learning_evaluation',
                                  'history.orchestration_report', 'history.capacity_report', 'history.holds_report',

@@ -3743,6 +3743,13 @@ def compare_candidate(
     return report("promote", [], metrics)
 
 
+def require_free_canary_outcome(outcome: dict[str, Any]) -> None:
+    """Replay evidence must prove zero cost; unknown cost is not proof of free use."""
+    checked = validate_outcome(outcome, stored=True)
+    if checked['usage']['cost_microunits'] != 0:
+        raise ContractError('a canary never spends paid usage; replay requires known zero-cost evidence')
+
+
 def build_canary_report(
     *,
     candidate_digest: str,

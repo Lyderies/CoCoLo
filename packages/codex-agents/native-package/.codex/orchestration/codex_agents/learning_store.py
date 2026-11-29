@@ -14903,9 +14903,15 @@ class CollectorServer:
                     # owner key and its check stay with this owner. Nothing is stored here.
                     checked = validate_learning_record(record)
                     signature = base64.b64decode(request["signature_b64"], validate=True)
-                    return {"ok": True, "valid": checked["record_type"] == "feedback" and bool(
-                        OwnerGrantAuthority.for_state(self.ledger.state).verify_owner_record(
-                            project_id, checked, signature))}
+                    authority = OwnerGrantAuthority.for_state(self.ledger.state)
+                    if checked["record_type"] == "owner_grant":
+                        valid = (checked["project_id"] == project_id
+                                 and base64.b64decode(checked["signature_b64"], validate=True) == signature
+                                 and authority.verify(checked))
+                    else:
+                        valid = checked["record_type"] == "feedback" and authority.verify_owner_record(
+                            project_id, checked, signature)
+                    return {"ok": True, "valid": bool(valid)}
                 if request["op"] == "confirm_legacy_slot" and record.get("record_type") != "run_slot_confirmation":
                     return {"ok": False, "code": "operation_rejected"}
                 # The owner's signature is the authority; the ledger verifies it.

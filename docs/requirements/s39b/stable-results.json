@@ -1,0 +1,226 @@
+{
+ "elapsed_seconds": 73.1,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 697.184,
+ "over_budget": [
+  {
+   "module": "codex:tests.test_lifetime_cap_guard",
+   "seconds": 6.8603566250531,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_project_qa_commit",
+   "seconds": 114.00420899991877,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_rsf_s2_regressions",
+   "seconds": 8.73582408297807,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_run_holds",
+   "seconds": 136.48329266707879,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_s14b_upgrade_indexes",
+   "seconds": 73.07058825006243,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  }
+ ],
+ "budget_failures": [
+  {
+   "module": "codex:tests.test_lifetime_cap_guard",
+   "seconds": 6.8603566250531,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_project_qa_commit",
+   "seconds": 114.00420899991877,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_rsf_s2_regressions",
+   "seconds": 8.73582408297807,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_run_holds",
+   "seconds": 136.48329266707879,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_s14b_upgrade_indexes",
+   "seconds": 73.07058825006243,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  }
+ ],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 22.062869083951227,
+ "preflight_seconds": 72.55553879099898,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "S14b-6"
+ ],
+ "units": 26,
+ "tests": {
+  "codex": 386,
+  "root": 5
+ },
+ "failed_units": [
+  "codex:tests.test_project_request_queue",
+  "codex:tests.test_service_host",
+  "codex:tests.test_project_service",
+  "codex:tests.test_validation_cli_client_boundary",
+  "codex:tests.test_project_qa_commit#0",
+  "codex:tests.test_s14b_upgrade_indexes"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_s14b_upgrade_indexes",
+   73.1
+  ],
+  [
+   "codex:tests.test_run_holds#0",
+   70.1
+  ],
+  [
+   "codex:tests.test_run_holds#1",
+   66.4
+  ],
+  [
+   "codex:tests.test_project_qa_commit#1",
+   57.1
+  ],
+  [
+   "codex:tests.test_project_qa_commit#0",
+   56.9
+  ],
+  [
+   "root:test_generate_test_metadata",
+   46.0
+  ],
+  [
+   "codex:tests.test_rsf_s6_classify",
+   39.6
+  ],
+  [
+   "codex:tests.test_project_worker_result",
+   38.9
+  ]
+ ],
+ "logs": "/private/tmp/ptk6req8q6"
+}

@@ -1,0 +1,20 @@
+..........F
+======================================================================
+FAIL: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_migration.py", line 315, in test_command_moves_reports_refuses_and_rolls_back
+    store_cycle = self._run("learning-run-cycle")
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "project learning has moved to its project store",
+  "ready": false
+}
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 89.422s
+
+FAILED (failures=1)
