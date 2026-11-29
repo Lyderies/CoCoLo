@@ -16,3 +16,9 @@ the real capacity count admission uses: while the escaped member runs, three new
 `preparation_full` refusal. Proof it is sensitive: with the release path forced (project_driver.PUBLISHED_VIEW_SECONDS = 0 and
 ProcessTree.cleanup_after_owned_wait -> True, a local patch since reverted) the test FAILED (`result_capacity_busy` instead of
 `preparation_full`); with only the 120 s hold removed it still passed, because the unconfirmed cleanup alone keeps the slot.
+
+## Decision 716: my own, never-accepted test
+`test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told`: ran under the default 120 s publication hold, which could mask an
+erroneous release -> now patches `project_driver.PUBLISHED_VIEW_SECONDS = 0` for the test (restored after), so only the unconfirmed cleanup holds
+the slot. Proof: with only `ProcessTree.cleanup_after_owned_wait` forced True (hold still 0, local patch reverted) the test FAILED
+(`result_capacity_busy` instead of `preparation_full`); unforced it passes.

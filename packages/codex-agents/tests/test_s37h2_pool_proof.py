@@ -11,7 +11,7 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
-from codex_agents import bridge, client_runtime, owned_execution
+from codex_agents import bridge, client_runtime, owned_execution, project_driver
 from tests.learning_support import FAKE_CHILD
 from tests.test_project_driver import DriverHarness
 from test_framework import requirements
@@ -222,6 +222,10 @@ class StubbornChildTests(PoolHelpers):
         never released and no reply says it is stopped; the status carries the plain note."""
         runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'stubborn'}, {'sleep': 600},
                                 {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        # No publication hold: only the unconfirmed cleanup can keep the cancelled run's slot (decision 716).
+        hold = mock.patch.object(project_driver, 'PUBLISHED_VIEW_SECONDS', 0)
+        hold.start()
+        self.addCleanup(hold.stop)
         with mock.patch.object(bridge, 'TRACK_INTERVAL_SECONDS', 30.0):
             process = self.separate_dispatch(runs[0][0], runs[0][1], runs[0][3])
             self.wait_for(lambda: len(self.children()) == 1 and (self.tools / 'members.json').exists(), seconds=60)
