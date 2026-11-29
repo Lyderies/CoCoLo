@@ -9174,9 +9174,11 @@
   "statement": "Core framing. A line that is not JSON gets `parse_error` and the same connection then answers a valid call; a JSON value that is not JSON-RPC 2.0 gets `invalid_request`; an over-long line gets `too_large`."
  },
  "STD-11": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_standard.Round2CoreTests.test_same_major_versions_are_accepted_and_another_major_is_refused"
+  ],
   "source": "tests/requirements/s40.json#STD-11",
-  "statement": "Core handshake. Before `initialize` every call gets `not_initialized`; `initialize` with another major version gets `version_mismatch` with `data.supported` equal to `1.0`; a valid `initialize` returns the protocol, the features of 5.2 and the scope."
+  "statement": "Core handshake. Before `initialize` every call gets `not_initialized`; `initialize` with the same major version (`1.0`, `1.999`, `1`) succeeds and returns protocol `1.0`, the features of 5.2 and the scope; another major version (`2.0`, `0.9`, `01.0`) gets `version_mismatch` with `data.supported` equal to `1.0`."
  },
  "STD-12": {
   "checks": [
@@ -9185,7 +9187,7 @@
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_core_records_fail"
   ],
   "source": "tests/requirements/s40.json#STD-12",
-  "statement": "`schema.get`. Its reply validates against `schema_get_result`, lists every method but `initialize` with the scope and confirm flag of 5.4, and its walled methods, event kinds, notifications and error codes equal the published lists in order."
+  "statement": "`schema.get`. Its reply validates against `schema_get_result`, lists every method but `initialize` with the `schema.get` scope label and confirm flag of 5.4, and its walled methods, event kinds, notifications and error codes equal the published lists in order."
  },
  "STD-13": {
   "checks": [
@@ -9204,9 +9206,11 @@
   "statement": "Events. Every event validates against the `event` definition, its `seq` values run 1, 2, 3 ... with no gap, and its `data` holds only the fields listed for its kind."
  },
  "STD-15": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_scope_method_matrix_is_published_whole_and_is_not_hierarchical"
+  ],
   "source": "tests/requirements/s40.json#STD-15",
-  "statement": "Scopes and wall. A token of each scope may call exactly the methods whose lowest scope it reaches (`forbidden` otherwise), a method marked confirm first answers `confirm_required`, and every walled method gets `owner_terminal_only` even with an owner token."
+  "statement": "Scopes and wall. A token of each scope may call exactly the methods `x-scope-methods` lists for that scope (`forbidden` otherwise; scopes are not levels), a method marked confirm first answers `confirm_required`, and every walled method gets `owner_terminal_only` even with an owner token."
  },
  "STD-16": {
   "checks": [],
@@ -9219,7 +9223,7 @@
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail"
   ],
   "source": "tests/requirements/s40.json#STD-17",
-  "statement": "Host requests. Every control request validates against the `request` definition; a request with a missing or extra field, another protocol version, an unknown operation or a malformed target is refused with `control_invalid_request` and no effect."
+  "statement": "Host wire requests. Every request to CoCoLo's project host validates against the `request` definition; a request with a missing or extra field, another protocol version, an unknown operation or a malformed target is refused with `control_invalid_request` and no effect."
  },
  "STD-18": {
   "checks": [
@@ -9227,12 +9231,12 @@
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail"
   ],
   "source": "tests/requirements/s40.json#STD-18",
-  "statement": "Host replies. Every control reply validates against the `reply` definition, `ready` is true exactly when `reason_code` is null, a refused reply has `result` null, and `durable` is false."
+  "statement": "Host wire replies. Every reply of CoCoLo's project host validates against the `reply` definition, `ready` is true exactly when `reason_code` is null, a refused reply has `result` null, and `durable` is false."
  },
  "STD-19": {
   "checks": [],
   "source": "tests/requirements/s40.json#STD-19",
-  "statement": "Attempt coherence. An attempt reply obeys the rules of 6.3 (health from the live snapshot, or `cleaned` / `unavailable` without one), as checked by the shipped response decoder."
+  "statement": "Attempt coherence. An attempt reply obeys the rules of 6.6 (health from the live snapshot, or `cleaned` / `unavailable` without one), as checked by the shipped response decoder."
  },
  "STD-2": {
   "checks": [
@@ -9243,34 +9247,46 @@
   "statement": "Health transitions. For one attempt, every change between two consecutive observations is listed in the 3.1 transition table; `cleaned` never changes; nothing returns to `starting`."
  },
  "STD-20": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_standard.Round2BehaviourTests.test_a_repeated_cancel_keeps_its_stop_and_deadline_and_the_slot_waits_for_cleanup",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
+  ],
   "source": "tests/requirements/s40.json#STD-20",
-  "statement": "Cancel is a request. A `project.cancel` reply never says `running`; a repeated cancel returns the same result and never extends the deadline; clean-up is reported only after it was confirmed."
+  "statement": "Cancel is a request, and idempotent in its effects. A `project.cancel` reply never says `running`; a repeated cancel leaves `stop_reason`, `stop_requested` and the hard deadline as the first stop set them (the remaining time never grows) and starts no second stop, while it may report newer observations (`terminal_observed`, `cleanup_confirmed`, ages); clean-up is reported only after it was confirmed."
  },
  "STD-21": {
   "checks": [
    "codex:tests.test_s40_standard.RealRecordTests.test_real_refusal_frames_validate"
   ],
   "source": "tests/requirements/s40.json#STD-21",
-  "statement": "Refusal line. A host that will not take a connection sends exactly one line `{\"refused\": code}` with a code of 6.1, and nothing else."
+  "statement": "Refusal line. CoCoLo's project host, when it will not take a connection, sends exactly one line `{\"refused\": code}` with a code of 6.6, and nothing else."
  },
  "STD-22": {
   "checks": [
    "codex:tests.test_s40_standard.VocabularyTests.test_orchestration_contract_vocabulary_is_published"
   ],
   "source": "tests/requirements/s40.json#STD-22",
-  "statement": "Orchestration names. The orchestration operations and states an implementation serves equal the lists of 3.5 and 6.4, with protocol version 1."
+  "statement": "Orchestration names. The orchestration operations and states an implementation serves equal the lists of 3.5 and 6.6, with protocol version 1."
  },
  "STD-23": {
   "checks": [
+   "codex:tests.test_s40_standard.Round2CoreTests.test_same_major_versions_are_accepted_and_another_major_is_refused",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_run_states_page_points_to_the_standard_and_agrees_with_it",
    "codex:tests.test_s40_standard.VocabularyTests.test_every_published_schema_carries_the_standard_version",
    "codex:tests.test_s40_standard.VocabularyTests.test_published_schemas_are_exactly_what_the_code_builds"
   ],
   "source": "tests/requirements/s40.json#STD-23",
-  "statement": "Versions. Every published schema carries the standard version 0.1 and its `$id`; each contract refuses an unknown protocol version before any effect (`version_mismatch` for the core API, `control_invalid_request` for the host)."
+  "statement": "Versions. Every published schema carries the standard version 0.1 and its `$id`; the core accepts the same major version and refuses another (`version_mismatch`); CoCoLo's project host accepts exactly version 1 and refuses another with `control_invalid_request` and no effect; docs/run-states.md states the same rule."
  },
  "STD-24": {
   "checks": [
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_attempt_reply_field_fails_the_check",
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_result_reason_code_fails_the_check",
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_unclassified_code_list_fails_the_check",
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_usage_recovery_state_fails_the_check",
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_unchanged_copy_of_the_runtime_passes",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_each_local_routing_scenario_is_mapped_to_a_check_or_deferred",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_every_runtime_code_list_is_published_or_excluded_by_name",
    "codex:tests.test_s40_standard.SeededFaultTests.test_a_seeded_stale_schema_is_reported",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_run_state_record_fails_and_unknown_keywords_are_refused",
    "codex:tests.test_s40_standard.VocabularyTests.test_every_code_in_the_code_is_in_the_spec_and_the_reverse",
@@ -9279,12 +9295,72 @@
    "codex:tests.test_s40_standard.VocabularyTests.test_spec_numbers_its_requirements_and_the_plan_covers_each"
   ],
   "source": "tests/requirements/s40.json#STD-24",
-  "statement": "One source. The published schemas equal what `scripts/cocolo_standard.py` builds from the code, and every code in the code is in this document and the schemas, and the reverse."
+  "statement": "One source. The published schemas equal what `scripts/cocolo_standard.py` builds from the code; every code in the code is in this document and the schemas, and the reverse; every string-code constant of a public runtime module is published or excluded by name; every closed object's fields equal the runtime's field inventory and real keys; an added code or field in a copy of the runtime makes `--check` fail."
+ },
+ "STD-25": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_usage_recovery_state_fails_the_check",
+   "codex:tests.test_s40_standard.Round2RecordTests.test_real_usage_recovery_views_validate",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_usage_recovery_axis_is_published_from_the_code"
+  ],
+  "source": "tests/requirements/s40.json#STD-25",
+  "statement": "Usage recovery. Every usage-recovery state an implementation reports is one of 3.6, every change is in the 3.6 transition table, `reason_code` is `waiting_for_usage` or `usage_exhausted` exactly in those states (null otherwise), `reset_at_ms` is a non-negative integer or null, `replacement_run_handle` is an `hrn_` handle or null, a resend never starts before the reset time, at most two resets happen, and only the owner cancels."
+ },
+ "STD-26": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_consumer_lifecycle_names_shipped_commands_and_existing_schemas"
+  ],
+  "source": "tests/requirements/s40.json#STD-26",
+  "statement": "Consumer inputs. A consumer's task, assignment, parent grant and result are checked by the shipped validators named in 6.1; an assignment whose permissions exceed its parent grant is refused; the `x-input-schemas` digests equal the shipped schema files."
+ },
+ "STD-27": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_consumer_lifecycle_names_shipped_commands_and_existing_schemas"
+  ],
+  "source": "tests/requirements/s40.json#STD-27",
+  "statement": "Consumer lifecycle. Every lifecycle command is a shipped primary host command, every shipped primary host command is in a 6.2 step or listed as not in 0.1, and the steps and their commands equal `x-steps`."
+ },
+ "STD-28": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2RecordTests.test_real_run_control_relay_replies_validate",
+   "codex:tests.test_s40_standard.Round2RecordTests.test_real_usage_recovery_views_validate"
+  ],
+  "source": "tests/requirements/s40.json#STD-28",
+  "statement": "Status and cancel relay. Every `learning-run-status` and `learning-cancel-run` reply validates against `run_control_reply`: a live attempt, a live summary, a usage-recovery view or a refusal, and nothing else."
+ },
+ "STD-29": {
+  "checks": [],
+  "source": "tests/requirements/s40.json#STD-29",
+  "statement": "Recording and QA. `learning-record-host-result` accepts exactly the dispatched result with its bridge terminal state and refuses an edited result or a changed terminal state; a verifier is accepted only when opened with `verification_for_outcome` naming the worker's `host_outcome_digest`; operational QA is accepted only when both results meet the same criteria, all checks pass and neither has unverified claims."
  },
  "STD-3": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
+  ],
   "source": "tests/requirements/s40.json#STD-3",
-  "statement": "Stop coupling. A liveness snapshot has health `stopping` exactly when its `stop_reason` is set, and `terminal` exactly when `terminal` is true; an attempt's `stop_requested` equals \"`stop_reason` is set\", and its `stop_reason` is one of the codes in 3.2."
+  "statement": "Stop coupling. When `liveness` is present, it has health `stopping` exactly when its `stop_reason` is set and `terminal` exactly when `terminal` is true; when `liveness` is null, the attempt's health is `cleaned` (clean-up confirmed) or `unavailable` (stop reason `monitor_unavailable`). In every attempt reply `stop_requested` equals \"`stop_reason` is set\", and `stop_reason` is null or one of the codes in 3.2."
+ },
+ "STD-30": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
+  ],
+  "source": "tests/requirements/s40.json#STD-30",
+  "statement": "Label binding. A host wire request whose scope labels differ from the host's own scope, whose caller's authorization names another scope, target, digest or operation, or whose attempt binding differs, is refused (`control_not_authorized`, `control_wrong_scope` or `control_binding_conflict`) and changes nothing."
+ },
+ "STD-31": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2BehaviourTests.test_a_repeated_cancel_keeps_its_stop_and_deadline_and_the_slot_waits_for_cleanup",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
+  ],
+  "source": "tests/requirements/s40.json#STD-31",
+  "statement": "Capacity release. An attempt's monitor slot is freed only once its end and its clean-up are both observed: before that, forgetting it is refused (`monitor_attempt_live`) and a new attempt beyond the limit is refused (`monitor_capacity_exceeded`), whatever the clock says or however often it was cancelled."
+ },
+ "STD-32": {
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
+  ],
+  "source": "tests/requirements/s40.json#STD-32",
+  "statement": "No money, secrets or transcripts. No core reply, error or event carries a key matching the money or secret patterns of 5.3, a money amount in text (replaced with `[amount removed]`), or transcript text."
  },
  "STD-4": {
   "checks": [
@@ -9294,7 +9370,7 @@
    "codex:tests.test_s40_standard.VocabularyTests.test_spec_transition_tables_equal_the_schema_and_the_code"
   ],
   "source": "tests/requirements/s40.json#STD-4",
-  "statement": "Cancellation state. `cancellation_state` is computed from the three flags as in 6.3, the flags never turn off, and every change is listed in the 3.3 transition table."
+  "statement": "Cancellation state. `cancellation_state` is computed from the three flags as in 6.6, the flags never turn off, and every change is listed in the 3.3 transition table."
  },
  "STD-5": {
   "checks": [],
@@ -9309,16 +9385,20 @@
  "STD-7": {
   "checks": [
    "codex:tests.test_s40_standard.RealRecordTests.test_real_results_validate_against_the_result_envelope",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_usage_boundary_values_agree_between_the_schema_and_the_runtime",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_results_fail",
    "codex:tests.test_s40_standard.VocabularyTests.test_result_envelope_is_the_shipped_result_schema"
   ],
   "source": "tests/requirements/s40.json#STD-7",
-  "statement": "Result envelope. Every result validates against `result-envelope.schema.json`, whose fields equal the shipped `schemas/result.schema.json`; an unknown field, a missing required field or an unknown code fails."
+  "statement": "Result envelope. Every result validates against `result-envelope.schema.json`, whose fields equal the shipped `schemas/result.schema.json`; an unknown field, a missing required field or an unknown code fails; and for every usage field the schema and `contracts.validate_result` accept and refuse the same boundary values (integers for counts and `latency_ms`, any non-negative number for `cost`)."
  },
  "STD-8": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_each_result_consistency_rule_is_refused_with_its_published_code",
+   "codex:tests.test_s40_standard.Round2VocabularyTests.test_result_validation_reason_codes_are_published_from_the_code"
+  ],
   "source": "tests/requirements/s40.json#STD-8",
-  "statement": "Result consistency. A result that breaks a consistency rule of section 4 is refused with its fixed reason code, and each rule is checked separately."
+  "statement": "Result consistency. A result that breaks a rule of the section 4 table is refused with that rule's code, each rule checked separately; a negative verdict may carry `fail` or `not_run` evidence; every code a refusal carries is one of the published result reason codes (4.1), which equal the code's `RESULT_VALIDATION_REASON_CODES`."
  },
  "STD-9": {
   "checks": [

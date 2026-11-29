@@ -1198,6 +1198,13 @@ def validate_result(data: Any, *, assignment: Any) -> dict[str, Any]:
                     "invalid_usage",
                     f"usage.{field} must be null or a non-negative number",
                 )
+            # S40 round 2 (decision 737): counts and milliseconds are whole numbers, as
+            # schemas/result.schema.json says; only `cost` may be fractional.
+            if field != "cost" and type(value) is not int:
+                raise ResultContractError(
+                    "invalid_usage",
+                    f"usage.{field} must be null or a non-negative integer",
+                )
     return dict(data)
 
 
