@@ -372,14 +372,6 @@
   "source": "tests/requirements/cand1.json#CAND1-ALERT-1",
   "statement": "The owner alert that a run container could not be stopped stays in the project's status attention list for as long as the stop is being retried: while the retried stop is under way (the journal says stopping, after an earlier failed attempt) the alert is still shown, saying it is being tried again, and it ends only when the stop is confirmed (the container is gone). The counts by state are unchanged."
  },
- "CAND1-QA-1": {
-  "checks": [
-   "codex:tests.test_cand1_close_qa_scope.CloseQaScopeTests.test_CAND1_QA_1_a_close_after_update_reads_qa_under_the_recorded_scope",
-   "codex:tests.test_cand1_close_qa_scope.CloseQaScopeTests.test_CAND1_QA_1_a_close_without_an_update_still_reads_under_the_current_scope"
-  ],
-  "source": "tests/requirements/cand1.json#CAND1-QA-1",
-  "statement": "The advisory QA read after the close (or status) of an orchestration opened before an update uses the scope the orchestration was recorded in (the runtime it was opened under), not the current runtime's scope, so its qa field is present when the run's pair was not accepted."
- },
  "CR-1": {
   "checks": [
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",

@@ -1,7 +1,6 @@
 # cand1 assertions: proposals for the owner
 
-No existing assertion was changed or removed in the committed code. CAND1-ALERT-1 and CAND1-QA-1 are additive (new modules
-`tests/test_cand1_stop_alert.py` 3 tests, `tests/test_cand1_close_qa_scope.py` 2 tests; red on 5b8e1525, green after).
+No existing assertion was changed or removed in the committed code. CAND1-ALERT-1 is additive (`tests/test_cand1_stop_alert.py`, 3 tests).
 
 ## PROPOSAL (not applied): CAND1-CANCEL-1, a confirmed cancel frees its slot at once
 Origin: OWNER-DECISIONS-0.4.0.md decision 656 (cancelled run keeps its project slot up to 120 s, PUBLISHED_VIEW_SECONDS, project_driver.py).
@@ -79,4 +78,4 @@ if result['bridge_report'].get('terminal_state') == 'cancelled' and (Path(endpoi
 ## Notes
 - CAND1-ALERT-1: the `stop_failed` list and counts keep their shape; only the `attention` line is kept (saying it is trying again) while a
   retried stop is `stopping` after a failed attempt.
-- CAND1-QA-1: `_orchestration_qa` now receives the scope the lifecycle call ran under (the recorded one after an update).
+- CAND1-QA-1: REVERTED, see STATUS.md (the old digest is refused by the history service and the refusal was swallowed).
