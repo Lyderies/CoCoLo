@@ -1559,10 +1559,7 @@ def orchestration_lifetime_client(state_root, project_root, *, host_client, orch
 
 
 def _orchestration_qa(endpoint, scope, snapshot):
-    """Advisory QA after a successful lifecycle call; never turn a committed close into failure.
-
-    `scope` is the one the lifecycle call itself ran under: for an orchestration opened before an update, the scope it
-    was recorded in (CAND1-QA-1), not the current runtime's."""
+    """Advisory QA after a successful lifecycle call; never turn a committed close into failure."""
     try:
         report = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=10).orchestration_report(
             snapshot['orchestration_id'])
@@ -1624,7 +1621,7 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
                 raise HostClientMismatch('host_client_mismatch')
             if operation == 'orchestration.status':
                 return {'ready': True, **snapshot, **current, 'usage': _goal_usage(snapshot), 'request_id': identity,
-                        **_orchestration_qa(endpoint, actor, snapshot)}
+                        **_orchestration_qa(endpoint, scope, snapshot)}
             payload['expected_sequence'] = snapshot['sequence'] if expected_sequence is None else expected_sequence
             if operation in {'orchestration.checkpoint', 'orchestration.close'}:
                 payload.update(goal_tokens_used=goal_tokens_used, goal_time_used_seconds=goal_time_used_seconds)
@@ -1642,7 +1639,7 @@ def orchestration_client(state_root, project_root, operation, *, host_client, or
         raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
                                        expected_sequence=captured_sequence) from None
     return {'ready': True, **snapshot, **result, 'usage': _goal_usage(snapshot), 'request_id': identity,
-            **(_orchestration_qa(endpoint, actor, snapshot) if operation == 'orchestration.close' else {}),
+            **(_orchestration_qa(endpoint, scope, snapshot) if operation == 'orchestration.close' else {}),
             **({'opened_before_update': True} if opened_before_update else {}),
             **({'expected_sequence': captured_sequence} if captured_sequence is not None else {})}
 
