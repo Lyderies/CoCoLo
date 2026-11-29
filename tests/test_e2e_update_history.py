@@ -191,6 +191,95 @@ class RequirementTests(unittest.TestCase):
         self.assertIn("more than 512 admission records and a ledger over 128 MiB", rows["L12.6a"]["statement"])
 
 
+class RefusedClaimJudgeTests(unittest.TestCase):
+    """L12.7 (red first, S43): the judge reads a refused claim the earlier release left and what the next service did."""
+
+    def scene(self, **changes):
+        stuck = SimpleNamespace(steps={"open": (0, {"run_handle": "h"}), "result_preflight": (0, {}),
+                                       "dispatch": (2, {"reason_code": "admission_capture_limit"})})
+        values = dict(tag=uh.CLAIM_TAG, old_version=uh.tag_version(uh.CLAIM_TAG), stuck=stuck, stuck_handle="h",
+                      event_copies=uh.CLAIM_EVENTS, stuck_states_before=["pending", "pending", "pending"],
+                      stuck_before=(2, {"reason_code": "history_conflict"}),
+                      update=SimpleNamespace(timed_out=False, code=0),
+                      stuck_after=(0, {"classification": "already_closed"}),
+                      stuck_states_after=["pending", "pending", "abandoned"])
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def stimulus(self, scene) -> bool:
+        return judged(uh.claim_refused_on_earlier_release, scene)
+
+    def test_the_stimulus_is_a_refused_claim_the_earlier_release_cannot_settle(self):
+        self.assertTrue(self.stimulus(self.scene()))
+
+    def test_a_claim_that_was_not_refused_is_not_the_stimulus(self):
+        scene = self.scene()
+        scene.stuck.steps["dispatch"] = (0, {})
+        self.assertFalse(self.stimulus(scene))
+
+    def test_a_run_the_earlier_release_already_closed_is_not_the_stimulus(self):
+        self.assertFalse(self.stimulus(self.scene(stuck_states_before=["pending", "pending", "abandoned"],
+                                                  stuck_before=(0, {"classification": "already_closed"}))))
+
+    def test_an_update_that_leaves_the_run_pending_fails(self):
+        self.assertFalse(judged(uh.refused_claim_closed_by_the_next_service,
+                                self.scene(update=SimpleNamespace(timed_out=False, code=1))))
+
+    def test_a_run_still_in_conflict_after_the_update_fails(self):
+        scene = self.scene(stuck_after=(2, {"reason_code": "history_conflict"}), stuck_states_after=["pending"] * 3)
+        self.assertFalse(judged(uh.refused_claim_closed_by_the_next_service, scene))
+
+
+class ClosedOnceJudgeTests(unittest.TestCase):
+    """L12.7 round 2: one settlement of the run's own id, no launch, nothing changes when the service restarts."""
+
+    def scene(self, **changes):
+        closed = {"binding": [("abandoned", "claim_refused")], "launch_claims": 0, "active_run_capacity": 0,
+                  "capacity_completions": 0, "capacity_executions": 0, "run_provenance": 1}
+        values = dict(restarted=True, stuck_run_id="r1", footprint_closed=closed, footprint_replayed=dict(closed),
+                      invocations_closed=2, invocations_replayed=2)
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def test_one_abandoned_binding_with_no_launch_and_a_stable_replay_passes(self):
+        self.assertTrue(judged(uh.closed_once_without_a_launch, self.scene()))
+
+    def test_two_bindings_for_the_run_fail(self):
+        scene = self.scene()
+        scene.footprint_closed["binding"] = [("abandoned", "a"), ("abandoned", "b")]
+        scene.footprint_replayed = dict(scene.footprint_closed)
+        self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_launch_claim_for_the_run_fails(self):
+        scene = self.scene()
+        scene.footprint_closed["launch_claims"] = 1
+        scene.footprint_replayed = dict(scene.footprint_closed)
+        self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_second_closure_after_the_restart_fails(self):
+        scene = self.scene()
+        scene.footprint_replayed = {**scene.footprint_closed, "run_provenance": 2}
+        self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_service_that_never_restarted_fails_even_with_unchanged_counts(self):
+        self.assertFalse(judged(uh.closed_once_without_a_launch, self.scene(restarted=False)))
+
+    def test_every_restart_attempt_refused_is_not_a_start(self):
+        calls = []
+
+        def refusing(host, *args, **kwargs):
+            calls.append(args)
+            return 2, {"error": "host run orchestration is unavailable", "ready": False}, ""
+        self.assertFalse(uh.start_service_again(refusing, uh.time.monotonic() + 0.05, pause=0.01))
+        self.assertGreater(len(calls), 1)
+
+    def test_a_ready_answer_is_a_start(self):
+        self.assertTrue(uh.start_service_again(lambda host, *a, **k: (0, {"ready": True}, ""), uh.time.monotonic() + 1))
+
+    def test_a_child_started_by_the_restart_fails(self):
+        self.assertFalse(judged(uh.closed_once_without_a_launch, self.scene(invocations_replayed=3)))
+
+
 class ReleaseTests(unittest.TestCase):
     def test_each_earlier_release_is_in_the_repository_and_is_not_this_build(self):
         for tag in uh.TAGS:
