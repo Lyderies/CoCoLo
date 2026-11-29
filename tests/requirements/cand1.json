@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/cand1.md",
+ "requirements": [
+  {
+   "id": "CAND1-ALERT-1",
+   "statement": "The owner alert that a run container could not be stopped stays in the project's status attention list for as long as the stop is being retried: while the retried stop is under way (the journal says stopping, after an earlier failed attempt) the alert is still shown, saying it is being tried again, and it ends only when the stop is confirmed (the container is gone). The counts by state are unchanged.",
+   "source": "tests/requirements/cand1.json#CAND1-ALERT-1"
+  }
+ ]
+}
