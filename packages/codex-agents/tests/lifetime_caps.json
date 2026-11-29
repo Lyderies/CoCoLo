@@ -1507,7 +1507,7 @@
   },
   "learning_store.py::__init__": {
    "checks": 1,
-   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16→17 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
+   "ends": "Schema-version comparison, not a lifetime count: the legacy flag lasts one owner connection. Step 16\u219217 replaces the singleton machine-local epoch, preserves project records, and creates no accumulating quota.",
    "test": "test_schema16_registration_gate_waits_for_writer_then_upgrades_without_record_consent",
    "kind": "validation"
   },
@@ -2300,7 +2300,7 @@
   },
   "project_history.py::replay_candidates": {
    "checks": 1,
-   "ends": "D4 (RS-D draft 3 §6): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
+   "ends": "D4 (RS-D draft 3 \u00a76): one bounded page per replay pass (at most REPLAY_PASS_LIMIT = 4 publications tried, each one body of at most 1 MiB) over `project_result_publications`, which holds only unfinished publications: a row ends with its commit or with the transaction that records `retiring`, so nothing accumulates and tombstones cost nothing; a refused row stays for retirement and the cursor moves on, so it never holds later ones back",
    "test": "test_the_replay_pass_completes_at_most_four_publications_and_the_next_pass_the_rest",
    "kind": "count"
   },
@@ -2599,7 +2599,7 @@
   },
   "project_result_contexts.py::_sweep_candidates": {
    "checks": 1,
-   "ends": "D3 (RS-D draft 4 §1): a per-pass batch bound over the live partial index (rows not `ended` or `expired`); a selected context ends `ended` when its files are gone, so only unfinished custody is ever scanned and tombstones cost nothing",
+   "ends": "D3 (RS-D draft 4 \u00a71): a per-pass batch bound over the live partial index (rows not `ended` or `expired`); a selected context ends `ended` when its files are gone, so only unfinished custody is ever scanned and tombstones cost nothing",
    "test": "test_U8_the_context_sweep_is_bounded_and_fair_across_passes",
    "kind": "count"
   },
@@ -2617,7 +2617,7 @@
   },
   "project_result_contexts.py::repairs": {
    "checks": 1,
-   "ends": "D3 (RS-D draft 3 §4): three report bounds per page, over contexts in `repair_required`, over reservations in `retiring` that have no context row, and over contexts in `retiring`, in that order with a cursor for the next page; each ends `ended` or `expired` once the retry succeeds or an operator removes the directory under its fixed name",
+   "ends": "D3 (RS-D draft 3 \u00a74): three report bounds per page, over contexts in `repair_required`, over reservations in `retiring` that have no context row, and over contexts in `retiring`, in that order with a cursor for the next page; each ends `ended` or `expired` once the retry succeeds or an operator removes the directory under its fixed name",
    "test": "test_R2_a_truncated_report_says_so_and_its_continuation_reaches_every_remaining_entry",
    "kind": "count"
   },
@@ -3839,7 +3839,7 @@
   "client_runtime.py::_read_runtime_endpoints": {
    "checks": 0,
    "kind": "validation",
-   "ends": "An optional hint list contains 1–16 distinct predecessor digests within the existing 8192-byte file. Invalid and past-limit lists refuse the hint.",
+   "ends": "An optional hint list contains 1\u201316 distinct predecessor digests within the existing 8192-byte file. Invalid and past-limit lists refuse the hint.",
    "test": "test_R8b_8_publish_and_reader"
   },
   "client_runtime.py::orchestration_client": {
@@ -3864,6 +3864,11 @@
    "ends": "S38 (P6 integration fix): at most MAX_RUNS usage recoveries per project host. A finished recovery (resent and no longer running on this host, failed or cancelled, with no send in flight) is forgotten, first listed first, to make room for the next wait or cut-off run; only live ones (waiting, cut off, resending, or a resent run still here) fill the bound, and each ends by its resend, its failure after two resets or one fresh resend, or the owner's cancel. A wait past a bound of live ones is refused plainly (history_service_unavailable) and a cut-off run past it simply ends usage_exhausted without an automatic resend. The past-the-bound tests run twice the bound of finished recoveries through it, refuse only while live ones fill it, keep a resent run still here and a send in flight, and take the next wait or cut-off once one ends; the cut-off path has its own test (test_S38_usage_cutoffs_past_the_bound_take_a_finished_recoverys_place_and_never_exceed_it).",
    "test": "test_S38_usage_waits_past_the_bound_forget_finished_recoveries_and_wait_only_on_live_ones",
    "kind": "count"
+  },
+  "project_learning_live.py::validate_routing_request": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "At most 256 versioned release identities per routing request; request is refused before SQL and discarded on return. This bounds a request, not retained project history."
   }
  }
 }

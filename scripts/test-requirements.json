@@ -1829,17 +1829,23 @@
   "statement": "An owner edit made to a file while a landing is in progress is kept, not overwritten or lost (GA-18)."
  },
  "L19.1": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason."
  },
  "L19.2": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded."
  },
  "L19.3": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P3: the pipeline's end state is recorded and the learning refusal (LEARNING_MOVED_ERROR) no longer applies."
  },
@@ -8829,15 +8835,80 @@
   "checks": [
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_baseline_route_binding_survives_pause_note_at_cutover",
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_baseline_route_reaches_admission_after_orchestration_moves_learning",
-   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_empty_release_fast_route_reports_pause_without_ledger",
-   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_cli_route_reports_baseline_and_plain_note",
-   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_routing_does_not_consult_shared_release_authority",
-   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_shared_promotion_routes_baseline_with_plain_note",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_empty_release_fast_route_has_no_pause_without_ledger",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_cli_route_reports_project_candidate_without_pause",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_routing_requires_versioned_release_and_project_state",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_shared_promotion_routes_project_candidate_without_pause",
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_non_moved_shared_promotion_routes_exactly_as_before",
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_pre_move_shared_promotion_rolled_back_in_project_is_not_routed"
   ],
   "source": "tests/requirements/s39b.json#S39B-7",
-  "statement": "Until S39c supplies project-store routing, a project whose learning has moved never routes any shared-ledger promotion, whether promoted before or after the move; it routes the baseline/default and plainly reports \"learned routing is paused for this project until its project store routing is available\". Non-moved project routing is unchanged, with providers remaining pluggable."
+  "statement": "S39B-7 interim pause is superseded by S39c / decision 728: moved projects route released candidates using project-store lifecycle, never frozen shared state, without the pause note; unchanged baselines and non-moved routing remain stable."
+ },
+ "S39C-1": {
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_calibration_cli_uses_project_owner",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_missing_or_wrong_calibration_authority_appends_nothing",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_native_adapter_checks_actual_owner_calibration_signature",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_newly_stored_calibration_is_used_by_subjective_project_comparison",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_signed_calibration_wire_stores_exact_record_and_attestation",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+  ],
+  "source": "tests/requirements/s39c.json#S39C-1",
+  "statement": "Owner-signed grader calibration works on project stores and fails closed without exact signature authority."
+ },
+ "S39C-2": {
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_native_adapter_checks_actual_owner_calibration_signature",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_grant_scope_signature_time_and_single_use_are_enforced",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+  ],
+  "source": "tests/requirements/s39c.json#S39C-2",
+  "statement": "Evidence-bound project grants enforce owner signature, scope, time and single use without paid launches."
+ },
+ "S39C-3": {
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_ledger_moved_reader_calls_project_service_and_fails_closed",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_trusted_refs_use_project_authority_and_never_frozen_ledger",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_owner_invalidation_in_project_prevents_pre_move_promotion_routing",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_project_drift_and_unreleased_candidates_never_route",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_request_and_reply_are_closed_and_release_bound"
+  ],
+  "source": "tests/requirements/s39c.json#S39C-3",
+  "statement": "Moved routing reads bounded indexed project-store lifecycle and never routes rolled-back, drifted or invalidated candidates."
+ },
+ "S39C-4": {
+  "checks": [
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion"
+  ],
+  "source": "tests/requirements/s39c.json#S39C-4",
+  "statement": "Project-store routing replaces the S39B-7 pause while unchanged bindings and non-moved routes remain stable."
+ },
+ "S39C-5": {
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_reads_indexed_rows_and_one_attested_champion_qa",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_wire_refuses_completed_lifecycle_and_is_read_only",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_project_canary_routes_only_current_state_with_checked_champion"
+  ],
+  "source": "tests/requirements/s39c.json#S39C-5",
+  "statement": "Moved canary routing uses project-store reviewed cases, current canary state and checked champion QA."
+ },
+ "S39C-6": {
+  "checks": [
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_calibration_blocks_migration_rollback",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_imports_perform_no_persistence_access",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_newly_stored_calibration_is_used_by_subjective_project_comparison",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_signed_calibration_wire_stores_exact_record_and_attestation",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_wire_refuses_completed_lifecycle_and_is_read_only",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_ledger_moved_reader_calls_project_service_and_fails_closed",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_request_and_reply_are_closed_and_release_bound"
+  ],
+  "source": "tests/requirements/s39c.json#S39C-6",
+  "statement": "P1-P3 run on project stores with rollback protection, closed wire contracts and no import-time I/O."
  },
  "S44A-1": {
   "checks": [

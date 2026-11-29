@@ -1,0 +1,183 @@
+METADATA: S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_empty_release_fast_route_reports_pause_without_ledger
+METADATA: S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_cli_route_reports_baseline_and_plain_note
+METADATA: S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_routing_does_not_consult_shared_release_authority
+METADATA: S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_shared_promotion_routes_baseline_with_plain_note
+FAILED codex:tests.test_s39c_project_routing (exit 1) -> /private/tmp/ptt0ly6hyy/2.log
+    self.assertEqual(content_digest(self.record), authorized.learning_grant_digest)
+                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'learning_grant_digest'
+
+======================================================================
+FAIL: test_p1_p3_end_state_is_recorded_and_routes_from_project (tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 282, in test_p1_p3_end_state_is_recorded_and_routes_from_project
+    self.assertEqual([self.p2.candidate], project_learning_live.project_routing_candidates(
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        self.store, selection_slice, released_candidate_digests=frozenset({self.p2.candidate['candidate_digest']})))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'schema_version': 1, 'record_type': 'can[2976 chars]ed'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': 1, 'record_type': 'candidate', 'scope': 'general', 'task_slice': 'coding-medium-low', 'target': 'model_effort', 'effect': 'optimize', 'base_digest': '3a8bf810e6c6c4f04d7a17d5de7bfe96e1e8a081f4d48b4d8478a8219f386570', 'patch_digest': '1b3a6c91344575019b833805e6e40cd8333b8a2fc78f15acad16aab365b0d744', 'change_manifest': [{'path_code': 'routing.model_effort', 'before_digest': 'c703c79e57cb51c5a3431acd18c13ed99e247e0e18d41167e4dca7bfdb2174b1', 'after_digest': 'b78f26d3133fba88f892c96cf7641095cc0e2d4d1bf4ec7c647e5509fe8dc1ff', 'before_value': {'model': 'gpt-6-sol', 'effort': 'medium'}, 'after_value': {'model': 'gpt-6-luna', 'effort': 'high'}}], 'champion_configuration': {'model': 'gpt-6-sol', 'effort': 'medium', 'role': 'codex_agents_implementation_worker', 'topology': 'single', 'max_parallel': 1, 'verification_required': True, 'verifier_digest': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bounds_digest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'package_digest': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'policy_digest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'agent_digest': 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'skill_digests': ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'], 'prompt_digest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'client_digest': 'f27c83cd7e3c719f8d73a95ed98f18a407f30e9de71ba601dd30d659fcc6915d'}, 'candidate_configuration': {'model': 'gpt-6-luna', 'effort': 'high', 'role': 'codex_agents_implementation_worker', 'topology': 'single', 'max_parallel': 1, 'verification_required': True, 'verifier_digest': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bounds_digest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'package_digest': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'policy_digest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'agent_digest': 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'skill_digests': ['aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'], 'prompt_digest': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'client_digest': 'f27c83cd7e3c719f8d73a95ed98f18a407f30e9de71ba601dd30d659fcc6915d'}, 'evidence_digests': ['cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'], 'eligibility_receipt': {'task_slice': 'coding-medium-low', 'evidence_set_digest': '6d77960cb94321f0d022a25ae3ea8744a9fd3a294626d459101a114fd7823200', 'independent_case_count': 20, 'usage_complete': True, 'version_unconfounded': True, 'task_mix_matched': True, 'retry_deduplicated': True, 'verifier_evidence_complete': True}, 'record_id': 'cand:69a5831fd14d56ce0a6c52f4ddfca91a11603803146290c975c89cb5878e16d1', 'candidate_digest': '2481e04867e1fbdcf30f0b63163884c2fe273aa396db9f495a2f520893500ee4', 'status': 'proposed'}
+
+Diff is 4248 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 13 tests in 3.839s
+
+FAILED (failures=1, errors=1)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+RUN RECORD: docs/requirements/s39c/focused.json.run.json
+{
+ "elapsed_seconds": 11.4,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 30.827,
+ "over_budget": [],
+ "budget_failures": [],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 2.7410769580164924,
+ "preflight_seconds": 9.360519957961515,
+ "metadata_errors": [
+  "S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_empty_release_fast_route_reports_pause_without_ledger",
+  "S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_cli_route_reports_baseline_and_plain_note",
+  "S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_routing_does_not_consult_shared_release_authority",
+  "S39B-7: missing or unlinked check codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_shared_promotion_routes_baseline_with_plain_note"
+ ],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "L19.1",
+  "L19.2",
+  "L19.3",
+  "S39C-1",
+  "S39C-2",
+  "S39C-3",
+  "S39C-6"
+ ],
+ "units": 5,
+ "tests": {
+  "codex": 75,
+  "root": 5
+ },
+ "failed_units": [
+  "codex:tests.test_s39c_project_routing"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_s39b_project_lifecycle",
+   11.4
+  ],
+  [
+   "root:test_generate_test_metadata",
+   7.6
+  ],
+  [
+   "codex:tests.test_s39a_project_evaluation",
+   6.2
+  ],
+  [
+   "codex:tests.test_s39c_project_routing",
+   4.5
+  ],
+  [
+   "codex:tests.test_lifetime_cap_guard",
+   1.0
+  ]
+ ],
+ "logs": "/private/tmp/ptt0ly6hyy"
+}
+Unchecked requirements (95): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

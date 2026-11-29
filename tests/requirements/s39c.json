@@ -1,0 +1,11 @@
+{
+ "authority": "docs/requirements/s39c/STATUS.md",
+ "requirements": [
+  {"id":"S39C-1","statement":"Owner-signed grader calibration works on project stores and fails closed without exact signature authority."},
+  {"id":"S39C-2","statement":"Evidence-bound project grants enforce owner signature, scope, time and single use without paid launches."},
+  {"id":"S39C-3","statement":"Moved routing reads bounded indexed project-store lifecycle and never routes rolled-back, drifted or invalidated candidates."},
+  {"id":"S39C-4","statement":"Project-store routing replaces the S39B-7 pause while unchanged bindings and non-moved routes remain stable."},
+  {"id":"S39C-5","statement":"Moved canary routing uses project-store reviewed cases, current canary state and checked champion QA."},
+  {"id":"S39C-6","statement":"P1-P3 run on project stores with rollback protection, closed wire contracts and no import-time I/O."}
+ ]
+}

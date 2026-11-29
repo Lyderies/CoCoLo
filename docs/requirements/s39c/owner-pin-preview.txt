@@ -1,0 +1,7 @@
+test_operation_set_unchanged (tests._s39c_preview_test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged) ... ok
+test_retired_ledger_refuses_learning_records_but_not_other_work (tests._s39c_preview_test_learning_migration.LearningMigrationTests.test_retired_ledger_refuses_learning_records_but_not_other_work) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.717s
+
+OK

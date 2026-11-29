@@ -12342,6 +12342,19 @@ class LearningLedger:
         ]
         return candidates[0], promotions
 
+    def _project_learning_request(self, project_id, **payload):
+        from .client_runtime import owner_learning_client
+        from .history_contracts import HistoryError
+        with self._held():
+            row = self._connection.execute(
+                "SELECT canonical_root FROM projects WHERE project_id=? AND status='active'", (project_id,)).fetchone()
+        if row is None:
+            raise LedgerError("project learning store is unavailable")
+        try:
+            return owner_learning_client(self.state.root, Path(row[0]), 'routing', **payload)
+        except (HistoryError, OSError, StateError, ContractError):
+            raise LedgerError("project learning routing could not be checked") from None
+
     def routing_candidates(
         self,
         project_id: str,
@@ -12356,12 +12369,10 @@ class LearningLedger:
         if not released_candidate_digests:
             return []
 
+        if self.learning_moved(project_id):
+            return self._project_learning_request(project_id, action='promoted', selection_slice=selection_slice,
+                released_candidate_digests=sorted(released_candidate_digests))['candidates']
         with self._held():
-            # S39B-7 / decision 722: this copy cannot observe a project-store
-            # rollback or drift. S39c owns the project routing read; until then
-            # no shared promotion may select a route after cutover.
-            if self._learning_moved_locked(project_id):
-                return []
             candidate_rows = self._connection.execute(
                 "SELECT content,source_sequence FROM records WHERE project_id=? "
                 "AND record_type='candidate' ORDER BY source_sequence",
@@ -12431,6 +12442,9 @@ class LearningLedger:
 
         from .learning_engine import CandidateLifecycle, OwnerGrantAuthority
 
+        if self.learning_moved(project_id):
+            result = self._project_learning_request(project_id, action='canary', case_id=case_id)
+            return result['case'], result['candidates'][0]
         with self._held():
             case_rows = self._connection.execute(
                 "SELECT content FROM records WHERE project_id=? "
@@ -12600,9 +12614,20 @@ class LearningLedger:
         if not references:
             return frozenset()
         if self.learning_moved(project_id):
-            # The owner may have rejected a run in the project store since the move;
-            # this frozen copy cannot vouch for any.
-            raise LedgerError(LEARNING_MOVED_ERROR)
+            from .client_runtime import routing_evidence_client
+            from .hosts import OWNER_CLIENT
+            with self._held():
+                row = self._connection.execute(
+                    "SELECT canonical_root FROM projects WHERE project_id=? AND status='active'", (project_id,)).fetchone()
+            if row is None:
+                raise LedgerError("project learning store is unavailable")
+            try:
+                trusted = routing_evidence_client(self.state.root, Path(row[0]), checked, host_client=OWNER_CLIENT)
+            except (ContractError, StateError, OSError):
+                raise LedgerError("project routing evidence could not be checked") from None
+            if trusted is None:
+                raise LedgerError("project routing evidence could not be checked")
+            return trusted
         expected_task_id = keyed_digest(self.state.digest_key(), checked["id"])
         accepted: set[str] = set()
         with self._held():
@@ -14914,7 +14939,7 @@ class CollectorServer:
                                  and base64.b64decode(checked["signature_b64"], validate=True) == signature
                                  and authority.verify(checked))
                     else:
-                        valid = checked["record_type"] == "feedback" and authority.verify_owner_record(
+                        valid = checked["record_type"] in {"feedback", "grader_calibration"} and authority.verify_owner_record(
                             project_id, checked, signature)
                     return {"ok": True, "valid": bool(valid)}
                 if request["op"] == "confirm_legacy_slot" and record.get("record_type") != "run_slot_confirmation":
