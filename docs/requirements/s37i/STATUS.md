@@ -2,14 +2,14 @@
 
 Worktree `~/Code/temp/cocolo-s37i`, branch `feat/s37i-w13-measure`, base `361cd993`. Not merged, not installed.
 
-Counted by `tests/test_setup_w13_starts.py` (one full straight set-up through the real `setup.sh` in a pty, the stand-in `python3` logs every start).
+Counted by `tests/test_setup_w13_starts.py` (one full straight set-up through the REAL terminal driver: `bash setup.sh` in a pty, the stand-in `python3` logs every start).
 Cost: about 6 s per run, no generated data.
 
 | Requirement | Evidence | Result |
 | --- | --- | --- |
-| S37-W13 (at most 5) | `test_a_full_straight_set_up_starts_python_at_most_five_times` | red at 18 (listing in the failure), now 17: expected failure until the design change below |
-| S37-W13 (no new start) | `..._no_more_often_than_the_measured_floor` (<= 17) | green |
-| S37-W13 (version check) | `VersionCheckLivesInTheWizardTests` (3) | green; red first: launcher still carried the check, wizard had none |
+| S37-W13 (at most 5, planned) | `test_a_full_straight_set_up_starts_python_at_most_five_times` | red at 18 (listing in the failure), now 17: expected failure until the design change below |
+| S37-W13r (no new start, real pty driver) | `..._no_more_often_than_the_measured_floor` (<= 17) | green |
+| S37-W13r (version check) | `VersionCheckLivesInTheWizardTests` (3) | green; red first: launcher still carried the check, wizard had none |
 
 ## Starts of one run (17 now)
 | # | Start | Why it stays |
