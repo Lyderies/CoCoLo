@@ -12,7 +12,9 @@ detached watchdog has enforced that deadline). Its row stays unreleased either w
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ctypes
 import hashlib
+import re
 
 from .stored_providers import PROVIDER_SQL_CHECK
 
@@ -176,6 +178,30 @@ CAPACITY_OBJECTS = (
 # much sooner, once kernel evidence shows that nothing of it still runs
 # (`account_lost_run`), and from then on it does not count either.
 CRASHED_CLAIM_GRACE_MS = 3_600_000
+
+# CR-1: the identity of this boot of the machine, so a monotonic reading taken in one boot is never compared
+# with another boot's uptime. Linux names it in /proc; macOS in kern.bootsessionuuid. None when unreadable (the
+# caller then keeps the older inference: uptime below the reading means a reboot).
+BOOT_KEY_PREFIX = "capacity_claim_boot_v1:"
+BOOT_UNKNOWN = "unknown"  # a claim made while the boot was unreadable
+_BOOT_ID = re.compile(r"[0-9A-Za-z-]{8,64}")
+
+
+def boot_identity():
+    value = None
+    try:
+        with open("/proc/sys/kernel/random/boot_id", "r", encoding="ascii") as handle:
+            value = handle.read(128).strip()
+    except (OSError, ValueError):
+        try:
+            libc = ctypes.CDLL(None)
+            size = ctypes.c_size_t(64)
+            buffer = ctypes.create_string_buffer(64)
+            if libc.sysctlbyname(b"kern.bootsessionuuid", buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) == 0:
+                value = buffer.value.decode("ascii")
+        except (OSError, AttributeError, ValueError, UnicodeError):
+            value = None
+    return value if type(value) is str and _BOOT_ID.fullmatch(value) else None
 # Compatibility constant for unrelated conservative checks; never release authority.
 LEGACY_RUN_MAX_MS = 24 * 3_600_000
 # A run settled that way has this fixed abandonment reason on its host binding.
