@@ -225,10 +225,7 @@ if [ -z "$PY" ]; then
   fi
   exit 1
 fi
-if ! "$PY" "${PYF[@]}" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
-  echo "python3 is older than 3.11. Fix: install Python 3.11 or later and put it first on PATH." >&2
-  exit 1
-fi
+# The Python 3.11 version check is the wizard's own first step (scripts/setup-wizard.py, S37-W13): no start here.
 
 # The wizard itself (scripts/setup_wizard), in the trusted Python, isolated.
 COCOLO_PYTHON=$PY COCOLO_OWNER_PATH=$OWNER_PATH COCOLO_BASH_VERSION=${BASH_VERSION%%(*} \

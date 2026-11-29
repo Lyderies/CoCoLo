@@ -8644,6 +8644,21 @@
   "source": "tests/requirements/s37g.json#S37-R8b-9",
   "statement": "Print plain close-after-update success and fixed state/other-scope guidance."
  },
+ "S37-W13": {
+  "checks": [],
+  "source": "tests/requirements/s37i.json#S37-W13",
+  "statement": "PLANNED, NOT MET, deferred: one full set-up run starts COCOLO's Python at most 5 times. Measured 17 through the real terminal driver (18 before S37i). No passing check is linked to this requirement until at most 5 is proved; the unmet check is an expected failure kept off it. Reaching 5 needs the design change in docs/requirements/s37i/STATUS.md."
+ },
+ "S37-W13r": {
+  "checks": [
+   "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_no_more_often_than_the_measured_floor",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_older_python_is_refused_plainly_by_the_wizard_before_anything_else_loads",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_the_launcher_starts_python_only_to_run_the_wizard",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_the_version_guard_comes_before_the_bootstrap_in_the_wizard_file"
+  ],
+  "source": "tests/requirements/s37i.json#S37-W13r",
+  "statement": "Ratchet, not the target: one full set-up run through the real terminal driver (setup.sh in a pty, the stand-in python3 logging every real start) starts Python at most 17 times, so no start is added; the launcher's version check is the wizard's own first step."
+ },
  "S38-1": {
   "checks": [
    "codex:tests.test_s38_usage_recovery.HostThreadEnrollmentTests.test_a_host_resend_thread_neither_replaces_nor_uses_another_callers_client_enrollment",

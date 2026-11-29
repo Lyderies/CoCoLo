@@ -615,5 +615,6 @@
  "codex:tests.test_s37h2_pool_proof": "scenario",
  "codex:tests.test_s37h2_pool_stubborn": "scenario",
  "codex:tests.test_s37h2_pool_busy": "scenario",
- "codex:tests.test_s37h2_plain_input_errors": "scenario"
+ "codex:tests.test_s37h2_plain_input_errors": "scenario",
+ "root:test_setup_w13_starts": "scenario"
 }

@@ -6,6 +6,14 @@ Isolated mode leaves this folder off sys.path, so this clone's own scripts folde
 the standard library (W1.8); nothing is imported from the project or the current folder.
 """
 
+# S37-W13: the version check lives here, not in a Python start of its own in setup.sh. It runs before anything
+# newer than the syntax of this file loads, so an older python3 is refused in plain words.
+if __name__ == '__main__':
+    import sys as _v_sys
+    if _v_sys.version_info < (3, 11):
+        _v_sys.stderr.write("python3 is older than 3.11. Fix: install Python 3.11 or later and put it first on PATH.\n")
+        raise SystemExit(1)
+
 # S13H-2: entry-only activation; importing an owner tool performs no cache I/O.
 if __name__ == '__main__':
     import os
