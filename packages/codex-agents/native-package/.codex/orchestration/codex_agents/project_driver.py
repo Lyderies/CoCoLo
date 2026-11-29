@@ -104,6 +104,7 @@ from .host_open_contracts import OpenProvenanceInput
 from .hosts import HOST_CLIENTS
 from .launch_journal import JournalError, LaunchJournal, new_process_token, tree_state
 from .launch_journal import entry_key as launch_journal_key
+from .usage_recovery_messages import NEW_USAGE_REQUEST_NOTE
 from .learning_contracts import canonical_json, content_digest, parse_bounded_json
 from .lost_run_contracts import SettleLostInput
 from .open_scope_contracts import OpenScopeContext, open_inputs_digest
@@ -167,6 +168,8 @@ class UsageRecovery:
 
     STATES = frozenset({'registered', 'waiting_for_usage', 'usage_exhausted', 'resending',
                         'running', 'failed', 'cancelled'})
+    INTERRUPTED_MESSAGE = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
+                           'this run has stopped and was not sent again.')
 
     def __init__(self, request_id, task, *, owner):
         self.request_id, self.task, self.owner = request_id, deepcopy(task), owner
@@ -248,8 +251,7 @@ class UsageRecovery:
         if self.state != 'resending':
             return
         self.state = 'failed'
-        self.message = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
-                        'this run has stopped and was not sent again.')
+        self.message = self.INTERRUPTED_MESSAGE
 
     def resent(self, reply, *, now_ms):
         if self.state == 'cancelled':
@@ -1559,16 +1561,33 @@ class RunDriver:
                          value['route'], value['parent_grant'], None).snapshot()
         known = self._usage.get(request['run_handle'])
         if known is not None:
-            if known['recovery'].owner != host_client or known['originals'] != value:
+            # Decision 700: an ambiguous resend used its chance. Its failed state
+            # is not a give-up that an identical open may turn into a fresh send.
+            finished = (known['recovery'].state in {'failed', 'cancelled'}
+                        and known['recovery'].message != UsageRecovery.INTERRUPTED_MESSAGE
+                        and known.get('future') is None
+                        and known.get('active') not in getattr(self, '_runs', {}))
+            # Reset metadata is not part of request identity; a new request may show
+            # a newer reset, still checked against account data before any resend.
+            originals = known['originals']
+            same = (originals == value if not finished else
+                    {k: v for k, v in originals.items() if k != 'reset_at_ms'} ==
+                    {k: v for k, v in value.items() if k != 'reset_at_ms'})
+            if known['recovery'].owner != host_client or not same:
                 raise HistoryError('history_not_authorized')
-            return
-        if not self._room_for_usage():
+            # An explicit new request may reuse a finished recovery's identity, but never
+            # replace a send still in flight or a run whose cleanup has not finished.
+            if not finished:
+                return
+        if known is None and not self._room_for_usage():
             raise HistoryError('history_service_unavailable')
         recovery = UsageRecovery(request['run_handle'], value['task'], owner=host_client)
         try:
             recovery.refused(reset_at_ms=value['reset_at_ms'])
         except ValueError:
             raise HistoryError('history_invalid_input') from None
+        if known is not None:
+            recovery.message = NEW_USAGE_REQUEST_NOTE + ' ' + recovery.message
         # S38-7: the caller's reset is shown, but only the account's own data can start a resend.
         self._usage[request['run_handle']] = {'recovery': recovery, 'originals': deepcopy(value), 'future': None,
                                               'reset_source': 'caller'}

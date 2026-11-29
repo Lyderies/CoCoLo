@@ -49,6 +49,7 @@ from .service_enrollment import (
 from .service_protocol import ServiceTarget
 from .service_transport import exchange_frame, install_enrollment
 from . import user_settings
+from .usage_recovery_messages import NEW_USAGE_REQUEST_NOTE, STOPPED_USAGE_MESSAGE
 
 
 ACCOUNT_START_SECONDS = 10.0
@@ -1687,6 +1688,9 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
                                operation=operation, orchestration_handle=orchestration_handle)
     if recovery is not None:
         return recovery
+    stopped = _stopped_usage_recovery(state_root, project_root, run_handle, host_client, orchestration_handle)
+    if stopped is not None:
+        return stopped
     try:
         state = CollectorPaths(state_root)
         scope, endpoint, result_endpoint = read_runtime_hint(state, project_root)
@@ -1709,6 +1713,71 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
         # S37-POOL-1c: a stop is a request; until the run's tree is proven gone this says so, never "stopped".
         report['cleanup_note'] = CLEANUP_NOT_PROVEN_NOTE
     return report
+
+
+def _stopped_usage_recovery(state_root, project_root, run_handle, host_client, orchestration_handle):
+    """Read-only L2 explanation for this handle's still-waiting private journal entry.
+
+    The registry supplies project identity; journal content grants no authority. Probe
+    the host under the hint lock so its startup interval is never described as stopped.
+    Missing, unsafe or uncertain metadata keeps the ordinary control refusal.
+    """
+    import fcntl
+    from .project_host_client import HINT_LOCK, _host_alive
+    descriptor = hint_lock = None
+    try:
+        state = CollectorPaths(state_root)
+        root = _canonical_project_root(Path(project_root))
+        directory = runtime_directory(state, root)
+        _assert_no_symlink_components(directory)
+        _check_owner_mode(directory, directory=True)
+        project_id = CollectorClient(state.socket, timeout=2).project(root)
+        journal = state.root / 'projects' / project_id / 'usage-recovery.json'
+        _assert_no_symlink_components(journal)
+        _check_owner_mode(journal.parent, directory=True)
+        _check_owner_mode(journal, directory=False)
+        limit = 5 * 1_048_576
+        descriptor = os.open(journal, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        info = os.fstat(descriptor)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > limit):
+            return None
+        with os.fdopen(descriptor, 'rb') as stream:
+            descriptor = None
+            value = parse_bounded_json(stream.read(limit + 1), max_bytes=limit)
+        if (value.keys() != {'version', 'project_id', 'requests'} or value['version'] != 1
+                or value['project_id'] != project_id or type(value['requests']) is not dict):
+            return None
+        entry = value['requests'].get(run_handle)
+        if type(entry) is not dict:
+            return None
+        recovery, originals = entry.get('recovery'), entry.get('originals')
+        if (type(recovery) is not dict or type(originals) is not dict
+                or recovery.get('request_id') != run_handle or recovery.get('owner') != host_client
+                or originals.get('orchestration_handle') != orchestration_handle
+                or recovery.get('state') not in {'waiting_for_usage', 'usage_exhausted', 'resending'}):
+            return None
+        try:
+            _check_owner_mode(directory / HINT_LOCK, directory=False)
+            hint_lock = os.open(directory / HINT_LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            pass  # Older metadata may have only the host lock.
+        if hint_lock is not None:
+            try:
+                fcntl.flock(hint_lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return {'ready': False, 'reason_code': 'control_unavailable',
+                        'error': "CoCoLo's service is starting; try this command again shortly"}
+        _check_owner_mode(directory / 'host.lock', directory=False)
+        if _host_alive(directory) is not False:
+            return None
+    except Exception:
+        return None
+    finally:
+        for opened in (descriptor, hint_lock):
+            if opened is not None:
+                os.close(opened)
+    return {'ready': False, 'reason_code': 'control_unavailable', 'error': STOPPED_USAGE_MESSAGE}
 
 
 def _usage_recovery(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
@@ -1759,6 +1828,8 @@ def usage_message(reply, *, now_ms=None):
         left = (f'about {minutes} minute' + ('s' if minutes != 1 else '') if minutes < 90
                 else f'about {round(minutes / 60)} hours')
         line = f"Waiting for usage; it resets at {time.strftime('%H:%M', when)} {day} (local time), in {left}."
+    if reply.get('message', '').startswith(NEW_USAGE_REQUEST_NOTE + ' '):
+        line = NEW_USAGE_REQUEST_NOTE + ' ' + line
     return {**reply, 'message': line}
 
 
