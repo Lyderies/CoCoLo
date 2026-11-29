@@ -328,13 +328,16 @@ def parse_bounded_json_value(
 
 
 def route_identity(route: Any) -> Any:
-    """A route as bound by open, dispatch and results: without its advisory, timestamped availability audit.
+    """A route as bound by open, dispatch and results, without advisory reporting.
 
     RT-RX-18: availability data lives outside the selection identity. Routes stored before RT-ROUTE-EXHAUSTED
     have no availability field, so their digests are unchanged.
+    S39B-7: cutover may add the learning pause note between route and open;
+    the selected configuration and candidate digests still bind the choice.
     """
-    if isinstance(route, dict) and "availability" in route:
-        return {key: value for key, value in route.items() if key != "availability"}
+    if isinstance(route, dict):
+        return {key: value for key, value in route.items()
+                if key not in {"availability", "learning_routing_note"}}
     return route
 
 

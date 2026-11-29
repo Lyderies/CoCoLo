@@ -116,6 +116,7 @@ from codex_agents.learning_contracts import (  # noqa: E402
     parse_bounded_json,
     parse_bounded_json_value,
     provider_for_model,
+    route_identity,
     validate_learning_record,
 )
 from codex_agents.learning_engine import (  # noqa: E402
@@ -1659,9 +1660,7 @@ class RouteStale(ContractError):
 
 
 def _same_route(left, right):
-    # Snapshot timestamps are advisory, and are refreshed between route and open.
-    return {k: v for k, v in left.items() if k != "availability"} == {
-        k: v for k, v in right.items() if k != "availability"}
+    return route_identity(left) == route_identity(right)
 
 
 _FRESH_SNAPSHOT = object()
@@ -3412,8 +3411,8 @@ def main() -> int:
                     (supplied_route.get("verifier") or {}).get("provider") !=
                     (current_route.get("verifier") or {}).get("provider"))
                 if (not changed_provider or
-                        {k: v for k, v in supplied_route.items() if k not in selection_fields} !=
-                        {k: v for k, v in current_route.items() if k not in selection_fields}):
+                        {k: v for k, v in route_identity(supplied_route).items() if k not in selection_fields} !=
+                        {k: v for k, v in route_identity(current_route).items() if k not in selection_fields}):
                     raise RouteStale("route again")
 
             if current_route.get("dispatch") == "bridge" and supplied_route.get("dispatch") != "bridge":

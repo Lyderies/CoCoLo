@@ -12,7 +12,7 @@ from tests.test_project_learning_live import fixture_record, project_store, stor
 from tests.learning_support import sign_owner_grant, trial_outcome, verification_outcome
 from codex_agents import learning_migration, project_learning_owner
 from codex_agents.history_contracts import HistoryError
-from codex_agents.learning_contracts import canonical_json, content_digest
+from codex_agents.learning_contracts import canonical_json, content_digest, route_identity
 from codex_agents.learning_engine import CandidateLifecycle, OwnerGrantAuthority
 from tests.test_bridge import cli
 
@@ -726,3 +726,55 @@ class MovedRoutingTests(unittest.TestCase):
         route = self.route()
         self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
         self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+
+    def baseline_routes_across_move(self):
+        self.release_reader.return_value = frozenset()
+        # The collector read is the only service seam; route both sides of an
+        # actual cutover through the empty-release fast path, without sockets.
+        with mock.patch.object(cli, '_project_moved',
+                side_effect=lambda *_: self.ledger.learning_moved(self.project)):
+            before = cli._store_free_route(self.fixture.project_a, self.task,
+                state_root=self.fixture.state_root, provider_snapshot=None)[0]
+            self.move()  # Opening an orchestration can perform this cutover.
+            after = cli._store_free_route(self.fixture.project_a, self.task,
+                state_root=self.fixture.state_root, provider_snapshot=None)[0]
+        self.assertNotIn('learning_routing_note', before)
+        self.assertEqual(self.NOTE, after.get('learning_routing_note'))
+        self.assertEqual(before['execution_configuration'], after['execution_configuration'])
+        self.assertEqual([], after['learning_candidate_digests'])
+        return before, after
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_baseline_route_reaches_admission_after_orchestration_moves_learning(self):
+        before, after = self.baseline_routes_across_move()
+        args = SimpleNamespace(command='learning-open-host-run', host_client=None,
+            project_root=self.fixture.project_a, task='task', route='route',
+            assignment='assignment', parent_grant=None, fallback_receipt=None)
+        with mock.patch.object(cli, 'build_parser') as parser, \
+                mock.patch.object(cli, '_require_protected_runtime'), \
+                mock.patch.object(cli, '_require_own_roots'), \
+                mock.patch.object(cli, '_json_input', side_effect=[self.task, before, {}, None]), \
+                mock.patch.object(cli, 'validate_assignment'), \
+                mock.patch.object(cli, '_refuse_uncommitted_read_paths'), \
+                mock.patch.object(cli, '_installed_route', return_value=after), \
+                mock.patch.object(cli, '_start_project_host'), \
+                mock.patch.object(cli, 'api_keys_present', return_value=True), \
+                mock.patch.object(cli, '_print') as output:
+            parser.return_value.parse_args.return_value = args
+            self.assertEqual(2, cli.main())
+        reply = output.call_args.args[0]
+        self.assertEqual(('provider admission denied', 'provider_api_key_present'),
+                         (reply['error'], reply['reason_code']))
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_baseline_route_binding_survives_pause_note_at_cutover(self):
+        before, after = self.baseline_routes_across_move()
+        self.assertEqual(content_digest(route_identity(before)), content_digest(route_identity(after)))
+        # Advisory text cannot hide a changed learned choice or configuration.
+        for field, value in (('learning_candidate_digests', [self.candidate['candidate_digest']]),
+                             ('execution_configuration', {**after['execution_configuration'], 'package_digest': 'f' * 64}),
+                             ('model', 'gpt-6-astra')):
+            changed = {**after, field: value}
+            with self.subTest(field=field):
+                self.assertFalse(cli._same_route(before, changed))
+                self.assertNotEqual(content_digest(route_identity(before)), content_digest(route_identity(changed)))
