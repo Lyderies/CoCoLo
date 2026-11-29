@@ -1864,8 +1864,8 @@
  "L20.1": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_external_adapter_is_used_and_exceptions_fail_closed",
-   "codex:tests.test_s40_conformance.ConformanceTests.test_l20_1_conformance_passes_and_every_fault_exits_nonzero",
-   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_seeded_audit_does_not_count_errors_as_detected_faults"
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_seeded_audit_does_not_count_errors_as_detected_faults",
+   "codex:tests.test_s40_conformance_l20.ConformanceTests.test_l20_1_conformance_passes_and_every_fault_exits_nonzero"
   ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records."
@@ -8337,21 +8337,21 @@
  },
  "S37-POOL-1c": {
   "checks": [
-   "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_confirmed_cleanup_has_no_note",
-   "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_requested_stop_says_a_process_may_still_run",
-   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_failed_owned_stop_signal_is_followed_by_the_executors_own_kill",
-   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_acknowledged_cancel_ends_a_child_that_ignores_term",
-   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told"
+   "codex:tests.test_s37h2_pool_stubborn.CleanupNoteTests.test_S37_POOL_1c_a_confirmed_cleanup_has_no_note",
+   "codex:tests.test_s37h2_pool_stubborn.CleanupNoteTests.test_S37_POOL_1c_a_requested_stop_says_a_process_may_still_run",
+   "codex:tests.test_s37h2_pool_stubborn.StubbornChildTests.test_S37_POOL_1c_a_failed_owned_stop_signal_is_followed_by_the_executors_own_kill",
+   "codex:tests.test_s37h2_pool_stubborn.StubbornChildTests.test_S37_POOL_1c_an_acknowledged_cancel_ends_a_child_that_ignores_term",
+   "codex:tests.test_s37h2_pool_stubborn.StubbornChildTests.test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told"
   ],
   "source": "tests/requirements/s37h2.json#S37-POOL-1c",
   "statement": "CoCoLo kills the run's process group on cancel (even when the child ignores SIGTERM and SIGHUP, and a failed owned signal is followed by the executor's own kill), and ends members its tracking has already adopted. A member that escapes (new session) before tracking adopts it is NOT guaranteed to stop: the run's slot stays held (never released) and the cancel/status reply says plainly `cleanup_note`: a process started by this run may still be running; CoCoLo keeps its slot until it is gone. It never claims stopped. CoCoLo signals only pids it has proven are its own at signal time; full containment is the settled M3 design (DESIGN-0.4.0-M3.md F6, tree check: Linux cgroup/PID namespace, macOS sandbox)."
  },
  "S37-POOL-1d": {
   "checks": [
-   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_busy_writer_lane_never_turns_a_full_pool_into_dispatch_unavailable",
-   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_lane_busy_for_the_whole_wait_delivers_run_unavailable_to_the_client",
-   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it",
-   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_the_busy_retry_ends_before_the_client_stops_waiting"
+   "codex:tests.test_s37h2_pool_busy.BusyLaneTests.test_S37_POOL_1d_a_busy_writer_lane_never_turns_a_full_pool_into_dispatch_unavailable",
+   "codex:tests.test_s37h2_pool_busy.BusyLaneTests.test_S37_POOL_1d_a_lane_busy_for_the_whole_wait_delivers_run_unavailable_to_the_client",
+   "codex:tests.test_s37h2_pool_busy.BusyLaneTests.test_S37_POOL_1d_a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it",
+   "codex:tests.test_s37h2_pool_busy.BusyLaneTests.test_S37_POOL_1d_the_busy_retry_ends_before_the_client_stops_waiting"
   ],
   "source": "tests/requirements/s37h2.json#S37-POOL-1d",
   "statement": "A full project pool answers its own refusal (preparation_full) however slow the project's writer lane is: when the lane's bounded queue is full at the step that takes a run's preparation, the run is asked again on the driver's next step and is never refused to the client with history_writer_busy (which a dispatch reports as dispatch_unavailable). A service that is genuinely unavailable still answers dispatch_unavailable. The asking again ends at the run's registered-idle deadline: a lane that never has room ends the run with the plain run_unavailable, withdrawn and released, holding no slot. The deadline is the earlier of the registered-idle deadline and the client's own wait (preparation_reasons.PREPARE_WAIT_SECONDS, shared with the client) minus a fixed margin (BUSY_RETRY_MARGIN_SECONDS), so the client receives run_unavailable and never its own dispatch_unavailable timeout."
@@ -9360,7 +9360,7 @@
  },
  "STD-24": {
   "checks": [
-   "codex:tests.test_s40_conformance.ConformanceTests.test_std_24",
+   "codex:tests.test_s40_conformance_std24.ConformanceTests.test_std_24",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_attempt_reply_field_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_initialize_result_field_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_result_reason_code_fails_the_check",
@@ -9468,12 +9468,12 @@
  "STD-33": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_33",
-   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_a_new_write_with_a_fractional_count_is_refused_with_invalid_usage",
-   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_operational_qa_reads_and_settles_the_stored_legacy_results",
-   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_project_history_admits_the_stored_legacy_result",
-   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_the_original_open_scope_reads_the_stored_legacy_worker_result",
-   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_the_project_driver_reads_the_stored_legacy_worker_result",
-   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_verifier_preparation_reads_the_stored_legacy_worker_result"
+   "codex:tests.test_s40_stored_legacy.StoredLegacyUsageTests.test_a_new_write_with_a_fractional_count_is_refused_with_invalid_usage",
+   "codex:tests.test_s40_stored_legacy.StoredLegacyUsageTests.test_operational_qa_reads_and_settles_the_stored_legacy_results",
+   "codex:tests.test_s40_stored_legacy.StoredLegacyUsageTests.test_project_history_admits_the_stored_legacy_result",
+   "codex:tests.test_s40_stored_legacy.StoredLegacyUsageTests.test_the_original_open_scope_reads_the_stored_legacy_worker_result",
+   "codex:tests.test_s40_stored_legacy.StoredLegacyUsageTests.test_the_project_driver_reads_the_stored_legacy_worker_result",
+   "codex:tests.test_s40_stored_legacy.StoredLegacyUsageTests.test_verifier_preparation_reads_the_stored_legacy_worker_result"
   ],
   "source": "tests/requirements/s40.json#STD-33",
   "statement": "Stored results stay readable. A new result with a fractional usage count (other than `cost`) is refused with `invalid_usage`; a result an older version already stored with such a count is still read and settled on every stored-read path (admission of the stored body, operational QA scope and commit, verifier preparation, the project host's worker read and the original open scope); other usage rules hold on every read."

@@ -3455,7 +3455,12 @@
  "codex:tests.test_s39b_project_lifecycle": 15.0,
  "codex:tests.test_s39c_project_routing": 12.0,
  "codex:tests.test_s40_standard": 12.0,
- "codex:tests.test_s40_conformance": 29.0,
- "codex:tests.test_s37h2_pool_proof": 45.0,
+ "codex:tests.test_s40_stored_legacy": 8.0,
+ "codex:tests.test_s40_conformance": 10.0,
+ "codex:tests.test_s40_conformance_std24": 7.0,
+ "codex:tests.test_s40_conformance_l20": 8.0,
+ "codex:tests.test_s37h2_pool_proof": 24.0,
+ "codex:tests.test_s37h2_pool_stubborn": 22.0,
+ "codex:tests.test_s37h2_pool_busy": 14.0,
  "codex:tests.test_s37h2_plain_input_errors": 4.5
 }

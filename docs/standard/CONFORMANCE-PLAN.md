@@ -226,7 +226,7 @@ shipped code, admit the stored body, read the QA scope, commit operational QA, p
 the worker result through the project host and the original open scope: each succeeds. A new result with 0.5 is
 refused with `invalid_usage` (validator and bridge fence); a stored result with -1, true, "1" or infinity is
 refused. Fault `stored_strict`: the adapter re-checks stored bytes with the new-write rule. (Already proved in
-S40 by `StoredLegacyUsageTests`; C3 calls it.)
+S40 by `StoredLegacyUsageTests` (now tests.test_s40_stored_legacy); C3 calls it.)
 
 ## local-routing's proposed scenarios
 

@@ -605,7 +605,12 @@
  "codex:tests.test_s39b_project_lifecycle": "integration",
  "codex:tests.test_s39c_project_routing": "integration",
  "codex:tests.test_s40_standard": "integration",
+ "codex:tests.test_s40_stored_legacy": "integration",
  "codex:tests.test_s40_conformance": "integration",
+ "codex:tests.test_s40_conformance_std24": "integration",
+ "codex:tests.test_s40_conformance_l20": "integration",
  "codex:tests.test_s37h2_pool_proof": "integration",
+ "codex:tests.test_s37h2_pool_stubborn": "integration",
+ "codex:tests.test_s37h2_pool_busy": "integration",
  "codex:tests.test_s37h2_plain_input_errors": "integration"
 }
