@@ -230,6 +230,41 @@ class RefusedClaimJudgeTests(unittest.TestCase):
         self.assertFalse(judged(uh.refused_claim_closed_by_the_next_service, scene))
 
 
+class ClosedOnceJudgeTests(unittest.TestCase):
+    """L12.7 round 2: one settlement of the run's own id, no launch, nothing changes when the service restarts."""
+
+    def scene(self, **changes):
+        closed = {"binding": [("abandoned", "claim_refused")], "launch_claims": 0, "active_run_capacity": 0,
+                  "capacity_completions": 0, "capacity_executions": 0, "run_provenance": 1}
+        values = dict(stuck_run_id="r1", footprint_closed=closed, footprint_replayed=dict(closed),
+                      invocations_closed=2, invocations_replayed=2)
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def test_one_abandoned_binding_with_no_launch_and_a_stable_replay_passes(self):
+        self.assertTrue(judged(uh.closed_once_without_a_launch, self.scene()))
+
+    def test_two_bindings_for_the_run_fail(self):
+        scene = self.scene()
+        scene.footprint_closed["binding"] = [("abandoned", "a"), ("abandoned", "b")]
+        scene.footprint_replayed = dict(scene.footprint_closed)
+        self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_launch_claim_for_the_run_fails(self):
+        scene = self.scene()
+        scene.footprint_closed["launch_claims"] = 1
+        scene.footprint_replayed = dict(scene.footprint_closed)
+        self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_second_closure_after_the_restart_fails(self):
+        scene = self.scene()
+        scene.footprint_replayed = {**scene.footprint_closed, "run_provenance": 2}
+        self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_child_started_by_the_restart_fails(self):
+        self.assertFalse(judged(uh.closed_once_without_a_launch, self.scene(invocations_replayed=3)))
+
+
 class ReleaseTests(unittest.TestCase):
     def test_each_earlier_release_is_in_the_repository_and_is_not_this_build(self):
         for tag in uh.TAGS:
