@@ -1,0 +1,216 @@
+{
+ "$defs": {
+  "admission_state": {
+   "enum": [
+    "accepted",
+    "pending",
+    "rejected",
+    "unverified"
+   ],
+   "type": "string"
+  },
+  "cancellation_state": {
+   "enum": [
+    "cleanup_confirmed",
+    "running",
+    "stop_requested",
+    "terminal_observed"
+   ],
+   "type": "string"
+  },
+  "evidence_outcome": {
+   "enum": [
+    "fail",
+    "not_run",
+    "observed",
+    "pass"
+   ],
+   "type": "string"
+  },
+  "execution_state": {
+   "enum": [
+    "cancelled",
+    "completed",
+    "failed",
+    "interrupted",
+    "invalid",
+    "timed_out",
+    "usage_exhausted"
+   ],
+   "type": "string"
+  },
+  "health": {
+   "enum": [
+    "active",
+    "cleaned",
+    "quiet",
+    "stale",
+    "starting",
+    "stopping",
+    "terminal",
+    "unavailable"
+   ],
+   "type": "string"
+  },
+  "orchestration_state": {
+   "enum": [
+    "active",
+    "cancelled",
+    "completed",
+    "failed",
+    "interrupted",
+    "paused",
+    "rolled_over"
+   ],
+   "type": "string"
+  },
+  "orchestration_terminal_state": {
+   "enum": [
+    "cancelled",
+    "completed",
+    "failed",
+    "interrupted",
+    "rolled_over"
+   ],
+   "type": "string"
+  },
+  "result_status": {
+   "enum": [
+    "blocked",
+    "cancelled",
+    "completed",
+    "failed",
+    "interrupted"
+   ],
+   "type": "string"
+  },
+  "semantic_verdict": {
+   "enum": [
+    "blocked",
+    "not-applicable",
+    "not-ready",
+    "pass",
+    "ready",
+    "ready-with-corrections",
+    "reject"
+   ],
+   "type": "string"
+  },
+  "stop_reason": {
+   "enum": [
+    "absolute_deadline",
+    "cancel_requested",
+    "monitor_unavailable",
+    "startup_silence",
+    "work_silence"
+   ],
+   "type": "string"
+  }
+ },
+ "$id": "urn:cocolo:standard:0.1:run-states",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "Every run-state code (STD-1..STD-6). The x-transitions table is derived by running the shipped liveness clock and project monitor (scripts/cocolo_standard.py explore_transitions).",
+ "properties": {
+  "admission_state": {
+   "$ref": "#/$defs/admission_state"
+  },
+  "cancellation_state": {
+   "$ref": "#/$defs/cancellation_state"
+  },
+  "evidence_outcome": {
+   "$ref": "#/$defs/evidence_outcome"
+  },
+  "execution_state": {
+   "$ref": "#/$defs/execution_state"
+  },
+  "health": {
+   "$ref": "#/$defs/health"
+  },
+  "orchestration_state": {
+   "$ref": "#/$defs/orchestration_state"
+  },
+  "orchestration_terminal_state": {
+   "$ref": "#/$defs/orchestration_terminal_state"
+  },
+  "result_status": {
+   "$ref": "#/$defs/result_status"
+  },
+  "semantic_verdict": {
+   "$ref": "#/$defs/semantic_verdict"
+  },
+  "stop_reason": {
+   "$ref": "#/$defs/stop_reason"
+  }
+ },
+ "title": "CoCoLo run states",
+ "type": "object",
+ "x-cocolo-standard-version": "0.1",
+ "x-final": {
+  "cancellation_state": [
+   "cleanup_confirmed"
+  ],
+  "health": [
+   "cleaned"
+  ]
+ },
+ "x-transitions": {
+  "cancellation_state": {
+   "running": [
+    "cleanup_confirmed",
+    "stop_requested",
+    "terminal_observed"
+   ],
+   "stop_requested": [
+    "cleanup_confirmed"
+   ],
+   "terminal_observed": [
+    "cleanup_confirmed"
+   ]
+  },
+  "health": {
+   "active": [
+    "cleaned",
+    "quiet",
+    "stale",
+    "stopping",
+    "terminal",
+    "unavailable"
+   ],
+   "quiet": [
+    "active",
+    "cleaned",
+    "stale",
+    "stopping",
+    "terminal",
+    "unavailable"
+   ],
+   "stale": [
+    "active",
+    "cleaned",
+    "quiet",
+    "stopping",
+    "terminal",
+    "unavailable"
+   ],
+   "starting": [
+    "active",
+    "cleaned",
+    "quiet",
+    "stale",
+    "stopping",
+    "terminal",
+    "unavailable"
+   ],
+   "stopping": [
+    "cleaned"
+   ],
+   "terminal": [
+    "cleaned"
+   ],
+   "unavailable": [
+    "cleaned"
+   ]
+  }
+ }
+}
