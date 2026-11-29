@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s37i.md",
+ "requirements": [
+  {
+   "id": "S37-W13",
+   "statement": "One full set-up run starts COCOLO's Python at most 5 times, measured by the stand-in python3 that logs every start. Today 17 (18 before S37i); the count is pinned so none is added, and the launcher's version check is the wizard's own first step.",
+   "source": "tests/requirements/s37i.json#S37-W13"
+  }
+ ]
+}
