@@ -605,7 +605,12 @@
  "codex:tests.test_s39b_project_lifecycle": "scenario",
  "codex:tests.test_s39c_project_routing": "scenario",
  "codex:tests.test_s40_standard": "component",
+ "codex:tests.test_s40_stored_legacy": "scenario",
  "codex:tests.test_s40_conformance": "component",
+ "codex:tests.test_s40_conformance_std24": "component",
+ "codex:tests.test_s40_conformance_l20": "component",
  "codex:tests.test_s37h2_pool_proof": "scenario",
+ "codex:tests.test_s37h2_pool_stubborn": "scenario",
+ "codex:tests.test_s37h2_pool_busy": "scenario",
  "codex:tests.test_s37h2_plain_input_errors": "scenario"
 }

@@ -474,7 +474,7 @@ class CoCoLoAdapter:
         return recording_evidence(self)
 
     def legacy_reads(self):
-        from tests.test_s40_standard import StoredLegacyUsageTests
+        from tests.test_s40_stored_legacy import StoredLegacyUsageTests
         from cocolo_conformance_reference import ledger_seams
         with ledger_seams():
             result = unittest.TestResult()

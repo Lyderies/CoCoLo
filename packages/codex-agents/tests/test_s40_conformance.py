@@ -1,4 +1,4 @@
-"""S40 C3: behavioural conformance and one independently detected mutation per plan fault."""
+"""S40 C3: behavioural conformance and one independently detected mutation per plan fault. Split from test_s40_conformance to fit its time budget; tests moved verbatim."""
 import importlib.util
 import io
 import unittest
@@ -124,10 +124,6 @@ class ConformanceTests(unittest.TestCase):
     def test_std_23(self):
         self.verify(23, ['version_ignored'])
 
-    @requirements('STD-24')
-    def test_std_24(self):
-        self.verify(24, ['stale_schema'])
-
     @requirements('STD-25')
     def test_std_25(self):
         self.verify(25, ['resend_early'])
@@ -163,22 +159,6 @@ class ConformanceTests(unittest.TestCase):
     @requirements('STD-33')
     def test_std_33(self):
         self.verify(33, ['stored_strict'])
-
-    @requirements('L20.1')
-    def test_l20_1_conformance_passes_and_every_fault_exits_nonzero(self):
-        mod = runner()
-        output = io.StringIO()
-        with redirect_stdout(output):
-            self.assertEqual(0, mod.main([]))
-        self.assertEqual(33, output.getvalue().count('PASS STD-'))
-        for case in ('SC-01', 'SC-03', 'SC-04', 'SC-05', 'SC-06', 'SC-09', 'SC-11',
-                     'SC-12', 'SC-14', 'SC-15', 'SC-17'):
-            self.assertIn(case, output.getvalue())
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(0, mod.main(['--verify-seeded-faults']))
-        for fault, std in mod.FAULTS.items():
-            with self.subTest(fault=fault), redirect_stdout(io.StringIO()):
-                self.assertEqual(1, mod.main(['--seeded-fault', fault, '--std', std]))
 
     @requirements('STD-13')
     def test_replies_from_later_checks_are_validated_too(self):
