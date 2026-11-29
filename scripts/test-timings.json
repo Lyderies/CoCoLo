@@ -2372,6 +2372,7 @@
  "codex:tests.test_rsf_s6_classify": 8.0,
  "codex:tests.test_run_driver_retries": 0.16,
  "codex:tests.test_run_holds": 46.88,
+ "codex:tests.test_cr1_reboot_clock": 2.0,
  "codex:tests.test_run_network": 20.64,
  "codex:tests.test_run_provenance": 12.73,
  "codex:tests.test_run_provenance.RunProvenanceTests.test_api_client_service_returns_exact_original_evidence_without_sql_writes": 0.67,
