@@ -1,0 +1,2 @@
+All 15 existing test methods retain their 60 original assertion expressions, byte-equivalent as ASTs.
+No existing test assertion changed or removed. New tests and fixture-only changes are additive.

@@ -7,7 +7,7 @@
   },
   {
    "id": "S39B-2",
-   "statement": "Canary completion replays only bounded durable paired outcomes with checked QA and known zero cost; any paid or unknown-cost evidence is refused with a plain reason and no writes or provider launch."
+   "statement": "Canary completion replays only bounded durable paired outcomes with checked QA and a verified original subscription admission; any paid, credits or unknown billing route is refused with a plain reason and no writes or provider launch."
   },
   {
    "id": "S39B-3",

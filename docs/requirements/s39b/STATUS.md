@@ -3,19 +3,21 @@
 Accepted before tests, 2026-11-29. Work only in cocolo-s39b; no git writes.
 
 - S39B-1: Separate owner-authorized canary and promotion transitions run on project stores, consume durable project evidence and record their results there; the shared ledger still refuses moved learning.
-- S39B-2: Canary completion replays only bounded durable paired outcomes with checked QA and known zero cost; any paid or unknown-cost evidence is refused with a plain reason and no writes or provider launch.
+- S39B-2: Canary completion replays only bounded durable paired outcomes with checked QA and a verified original subscription admission; any paid, credits or unknown billing route is refused with a plain reason and no writes or provider launch.
 - S39B-3: Rollback records exact failback to the previous promoted configuration and refuses invalid lifecycle states.
 - S39B-4: Drift uses a bounded indexed slice of later durable rejecting comparison evidence, records detection in the project store, and fails back to the previous champion.
 - S39B-5: Migration rollback protects every P2 record type, including canary reports and owner grants, in empty and activated-import cutovers.
 - S39B-6: The owner CLI and existing project evaluation wire route all P2 actions to the project owner, fail closed on authorization/evidence/capacity failures, and perform no I/O at import.
 
-Implementation is complete. Existing assertions are immutable; proposals are in assertions.md.
+**Current round-1 result: H1/H2/M1/M2 fixed; H3 STOP / not ready to merge.**
+The moved-routing authority question below needs the primary. Existing assertions
+are immutable; the inherited pin proposal remains unapplied in assertions.md.
 
 ## Implemented
 
 P2 is replay-only. `project_learning_owner.project_lifecycle` derives transitions from
 project evidence, using S39a's indexed, bounded dependency reader and activated import.
-`learning_engine.require_free_canary_outcome` requires known zero-cost durable outcomes;
+`learning_engine.require_free_canary_outcome` now requires a verified original subscription admission;
 no P2 operation has a provider/launch adapter. Completion requires the exact bounded
 case set, paired configuration/case/fixture bindings, checked QA and an accepted durable
 review of exactly those outcomes. Reports and their lifecycle transitions commit together.
@@ -57,7 +59,7 @@ additional defects before their fixes. All existing assertions remain unchanged.
 Fixtures are explicitly synthetic sealed/attested evidence, not claims of original
 runner custody or paid provider execution. Initial green: 12 tests, 26.724 s.
 
-## Final verification
+## Previous build verification (9fa9e507; superseded by round 1 below)
 
 **All 15 S39b checks PASS**, including the final missing/unchecked/owner-rejected
 canary evidence regressions. `p2-final-evidence.json` lists the registered checks;
@@ -106,3 +108,121 @@ new P2 module now has 15 tests. The completed stable selection reran all 19 modu
 source-overlapped compatibility batch plus P1, P2, evaluation, lifetime caps and GEN.
 No runtime file is edited during that selection. Its final result supersedes the
 older 13-test focused selection and the overlapped compat-3 result.
+
+## Fix round 1 accepted requirements (decision 717)
+
+H1/M1: qualify replay from the exact run's protected subscription admission, never
+from a numeric cost or its coverage. Paid, credits and unknown billing routes
+refuse. H2: retain the ledger's champion-before-start / candidate-strictly-after-start
+sequence ordering, and independently reject any comparison/evaluation trial outcome
+reused in a canary. M2: return the durable canary report alongside the transition.
+Existing assertions remain immutable; fixture adaptations will be listed separately.
+
+Routing design search (read before implementation): PLAN-0.4.0.md:1911-1915
+requires P1-P3 on project stores; PLAN-0.4.0-v2.md:734-741 assigns P2 lifecycle
+to S39b and `trusted_routing_evidence_refs` to S39c. OWNER-DECISIONS-0.4.0.md:726
+(d20) forbids paid replay/canary; :38 (717) settles recorded billing route and
+requires a stop if moved routing authority is not settled. The requested grep of
+both plans, every DESIGN-0.4.0-*.md and the owner decisions found no design for
+resolving moved-project promotions in routing (DESIGN RS-D addresses stored run
+inputs, not candidate lifecycle authority).
+
+**H3 STOP / open question for primary:** Does S39b add a bounded project-owner
+routing read (including release evidence), or does S39c own that read with
+`trusted_routing_evidence_refs`? Which authority supplies the release check for
+an imported pre-move promotion? P2's high-level requirement does not settle that
+interface. Routing code is left unchanged; the reviewed pre-move rollback/drift
+routing defect remains open, and this round is not ready to merge until resolved.
+
+### Fix implementation and review LOWs
+
+H1/M1 uses the run's **recorded passing subscription-only admission**, authenticated
+by its original account provenance, consumed grant and protected original host
+open, and tied to the exact outcome by the host admission receipt. It does not
+infer billing from model/provider names, tokens, an API-equivalent cost estimate,
+or any cost-coverage value. This route classification relies on the fixed
+subscription admission policy: admission_metadata.py:248-265 requires the owner
+no-paid/no-credits attestation and subscription identity and refuses paid usage;
+:267-299 refuses unknown billing except the explicitly attested bootstrap path.
+account_run_provenance.py:140-155 binds that exact passing admission into the
+protected proof. Any missing, inconsistent or unverified original is unknown and
+refused. Operational QA follows its sealed worker/verifier links and proves both
+original admissions. Imported/legacy evidence without retained proof refuses.
+Two derived optional run-reference indexes (live and imported records) keep
+these lookups bounded; no record format/table/schema version changes.
+
+H2 restores the ledger's champion-before / candidate-strictly-after start rule
+(learning_store.py:11414-11417) using import/live sequence tuples, and separately
+excludes every trial outcome in the comparison's evaluation assignment. The
+comparison reader follows its assignment and exact trial digests through indexed
+bounded reads. M2 returns `canary_report` on first completion and idempotent replay;
+the wire checks its type, digest, candidate and pass/fail action before the CLI
+forwards it, so promotion scripts can sign the returned report's digest.
+
+- L1: intentional ledger parity. An enrolled primary can request rollback with
+  an opaque audit `evidence_digest`; it is not a claim that the referenced record
+  exists. Rollback still requires promoted state and restores the exact base.
+  No new proof requirement or existing assertion change is introduced.
+- L2: intentional safe-direction parity. Drift may fail back on an authentic
+  rejecting comparison even after the owner invalidates its underlying outcomes;
+  owner invalidation never prevents failback. It still must postdate promotion.
+- L3: the collector verifier call has a 10-second timeout per authorization
+  (service_host.py:613). It runs on the persistence writer, not the frontend accept
+  path: ProjectRuntime.attach_project queues ingress (project_runtime.py:99-102),
+  ResultPersistenceLane owns a separate writer (result_persistence.py:194),
+  constructs HistoryService there (:1511) and executes the queued request (:1520;
+  project_request_queue.py:136 calls service.handle). Other queued writer requests
+  can wait behind this bound; frontend enrollment/control continues.
+- L4: client observation times remain audit values, as on the ledger. Sequence
+  tuples control evidence ordering; owner grants use the service clock. No new
+  time authority is inferred from those client fields.
+
+### Round-1 final verification and primary handoff
+
+- H1/M1 red -> green: `test_production_shaped_canary_passes_without_recorded_cost`,
+  `test_original_subscription_admission_proves_production_outcome_without_cost`,
+  `test_checked_production_qa_resolves_original_subscription_without_cost`,
+  `test_zero_cost_without_subscription_proof_refuses_every_coverage`,
+  `test_paid_credits_and_unknown_routes_refuse_even_with_complete_zero_cost`,
+  and `test_corrupt_subscription_consumption_is_unknown`. Real builders and
+  actual committed QA record no cost. Original proof/receipt binding is checked,
+  with missing/corrupt proof failing closed. Red traces: fix-round-1-red-confirmed.txt,
+  fix-round-1-red.txt, fix-round-1-qa-billing-red.txt and fix-round-1-corrupt-billing-red.txt.
+- H2 red -> green: `test_candidate_outcome_before_canary_start_is_refused_without_writes`
+  and `test_comparison_trial_outcome_reuse_is_refused_independently_of_order`.
+  The reuse test ingests an evaluation trial after start, independently proving
+  replay exclusion rather than merely failing the ordering gate.
+- M2 red -> green: `test_completion_returns_report_for_promotion_grant_on_repeat_and_wire`:
+  returned report, repeat, wire digest binding, malformed replies and CLI forwarding.
+- H3 has no implementation/test: stopped under 717 because the searched design
+  does not settle the project-owner routing/release interface. The full requested
+  grep is retained in fix-round-1-routing-design-search.txt. Do not treat a P2
+  transition's ready reply as proof that moved routing now observes it.
+
+Final frozen-source selection: **7 modules, 84 tests PASS, 9.6 s test wall time**
+(plus 2.9 s discovery / 9.8 s preflight), `metadata_errors: []`,
+`budget_failures: []`, `requirement_failures: []`. All **24 S39b tests** pass.
+Exact modules and evidence: fix-round-1-final-green.json.run.json and .txt.
+The catalogue was regenerated twice byte-identically; GEN passes. Repository
+Ruff, shell syntax and diff whitespace checks pass. No existing assertion changed:
+all 15 original methods retain their 60 original assertion expressions.
+
+Compatibility/provenance selection: **24 units / 304 tests, 28.3 s**,
+metadata/budget errors both empty. All backup/source-copy units pass; the existing
+socket QA tests refuse bind (Operation not permitted), S14b CLI cannot restart
+its collector, and migration CLI returns service/moved refusals. These require
+native validation, not assertion edits. Earlier history API process tests and
+learning-engine operational sandbox preflight also require native execution.
+The six module traces are retained in fix-round-1-native-needed/ (migration is
+split into two units). No blanket green claim is made for this selection.
+The earlier core selection's two S39b fixture errors were corrected and are
+superseded by the final green run. Across selections, **29 distinct modules ran**.
+
+`native-rerun.sh` now covers all **81 named modules plus the live reply producer**,
+including every original op/reply/contract pin and migration/backup/source-copy
+module, and the original admission, host-open, stored-context and operational-QA
+modules used by the new billing reader. The primary should apply only its known
+670 B2 pin, run that script natively, resolve H3, and commit/review. No git writes,
+installs, live-service actions, full-suite run or real Podman calls were made.
+No test process is left running. The worktree remains on feat/s39b-learning-p2
+at 9fa9e507 with this round uncommitted.

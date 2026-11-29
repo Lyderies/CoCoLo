@@ -8760,6 +8760,9 @@
  "S39B-1": {
   "checks": [
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_and_promotion_record_in_project_shared_refuses",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_candidate_outcome_before_canary_start_is_refused_without_writes",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_comparison_trial_outcome_reuse_is_refused_independently_of_order",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_completion_returns_report_for_promotion_grant_on_repeat_and_wire",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_missing_authority_and_failed_atomic_commit_cannot_activate_canary",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_native_adapter_and_collector_verify_exact_project_grant",
@@ -8771,12 +8774,18 @@
  },
  "S39B-2": {
   "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProductionBillingTests.test_checked_production_qa_resolves_original_subscription_without_cost",
+   "codex:tests.test_s39b_project_lifecycle.ProductionBillingTests.test_corrupt_subscription_consumption_is_unknown",
+   "codex:tests.test_s39b_project_lifecycle.ProductionBillingTests.test_original_subscription_admission_proves_production_outcome_without_cost",
+   "codex:tests.test_s39b_project_lifecycle.ProductionBillingTests.test_paid_credits_and_unknown_routes_refuse_even_with_complete_zero_cost",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_requires_checked_qa_and_complete_review",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain",
-   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_paid_or_unknown_canary_refused_plainly_without_writes"
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_paid_or_unknown_canary_refused_plainly_without_writes",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_production_shaped_canary_passes_without_recorded_cost",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_zero_cost_without_subscription_proof_refuses_every_coverage"
   ],
   "source": "tests/requirements/s39b.json#S39B-2",
-  "statement": "Canary completion replays only bounded durable paired outcomes with checked QA and known zero cost; any paid or unknown-cost evidence is refused with a plain reason and no writes or provider launch."
+  "statement": "Canary completion replays only bounded durable paired outcomes with checked QA and a verified original subscription admission; any paid, credits or unknown billing route is refused with a plain reason and no writes or provider launch."
  },
  "S39B-3": {
   "checks": [
@@ -8804,6 +8813,7 @@
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_requires_checked_qa_and_complete_review",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_routes_all_p2_commands",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_completion_returns_report_for_promotion_grant_on_repeat_and_wire",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_missing_authority_and_failed_atomic_commit_cannot_activate_canary",
    "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_native_adapter_and_collector_verify_exact_project_grant",

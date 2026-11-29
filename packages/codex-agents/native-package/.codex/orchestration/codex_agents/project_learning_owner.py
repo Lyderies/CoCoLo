@@ -321,6 +321,75 @@ class AuthorizedLearningGrant:
         return self.digest is not None and self.digest == content_digest(grant)
 
 
+def _canary_billing_route(history, outcome):
+    """Resolve the subscription-only admission of this exact recorded run.
+
+    The account's original-run attestation is issued only for a passing
+    subscription admission (account_run_provenance._snapshot). Recheck its MAC,
+    consumed grant and original host open through the existing reader. A
+    public outcome, cost estimate or client route alone supplies no proof.
+    Expired/missing companions fail closed; nothing is reconstructed.
+    """
+    from .account_claim_contracts import ClaimError
+    from .execution_grant import MAX_EXECUTION_GRANT_BYTES, verify_execution_grant
+    from .evaluation import _checked_evaluation_qa, _project_evaluation_rows
+    from .history_contracts import AttemptBinding
+    from .learning_contracts import content_digest, keyed_digest, parse_bounded_json
+
+    qa = history._connection.execute(
+        'SELECT worker_outcome_digest,verifier_outcome_digest FROM project_operational_qa '
+        'WHERE project_id=? AND outcome_record_id=?', (history.project_id, outcome['record_id'])).fetchone()
+    if qa is not None:
+        if not _checked_evaluation_qa(history, outcome):
+            return None
+        # Operational QA derives a new outcome; its sealed row binds both
+        # original host runs. Both must have known subscription admissions.
+        digests = (qa['worker_outcome_digest'], qa['verifier_outcome_digest'])
+    else:
+        digests = (content_digest(outcome),)
+    try:
+        for digest in digests:
+            hosts = _project_evaluation_rows(history, references=[('outcome', 'content_digest', digest)], follow=False)
+            if len(hosts) != 1:
+                return None
+            host, _, source, _ = next(iter(hosts.values()))
+            if source != 'host' or (digest == digests[0] and (
+                    host['run_id'] != outcome['run_id'] or host['assignment_id'] != outcome['assignment_id'])):
+                return None
+            proofs = _project_evaluation_rows(history,
+                references=[('execution_provenance', 'run', host['run_id'])], follow=False)
+            if len(proofs) != 1:
+                return None
+            proof, _, source, _ = next(iter(proofs.values()))
+            validate_learning_record(proof)
+            facts = proof['provenance']['provenance']
+            binding = AttemptBinding(**facts['binding'])
+            if (source != 'host' or binding.project_id != history.project_id
+                    or binding.run_id != host['run_id'] or facts['assignment_id'] != host['assignment_id']):
+                return None
+            consumed = history._connection.execute(
+                'SELECT grant FROM project_execution_consumptions WHERE project_id=? AND claim_id=?',
+                (history.project_id, binding.claim_id)).fetchone()
+            if consumed is None:
+                return None
+            grant = verify_execution_grant(history._result_key, binding,
+                history._stored_blob(consumed['grant'], maximum=MAX_EXECUTION_GRANT_BYTES))
+            original = history._execution_provenance(grant)
+            if original != proof['provenance']:
+                return None
+            identity = 'host_result_admission:' + keyed_digest(history._result_key,
+                b'project-host-result-v1\0' + canonical_json(binding.as_data()))
+            receipt = history.record(identity)
+            admitted = validate_learning_record(parse_bounded_json(receipt.content))
+            if (receipt.source != 'host' or admitted['record_type'] != 'host_result_admission'
+                    or admitted['run_id'] != host['run_id'] or admitted['host_outcome_digest'] != digest
+                    or admitted['registration_digest'] != grant.registration_digest):
+                return None
+        return 'subscription'
+    except (HistoryError, ClaimError, ContractError, KeyError, TypeError, ValueError):
+        return None
+
+
 def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
     """Derive P2 transitions from bounded project evidence, then atomically append.
 
@@ -443,7 +512,7 @@ def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
                         outcome = one('outcome', pair[field_name])[0]
                         checked_qa(outcome)
                         try:
-                            require_free_canary_outcome(outcome)
+                            require_free_canary_outcome(outcome, billing_route=_canary_billing_route(history, outcome))
                         except ContractError as error:
                             raise HistoryError('history_canary_paid_usage', message=str(error)) from None
             previous = [t for t in transitions if t['grant_id'] == grant['record_id']]
@@ -467,12 +536,17 @@ def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
                 record = lifecycle.promote(grant=grant, evidence_digest=arguments[field], now_ms=now_ms, commit=commit)
         elif action == 'complete_canary':
             comparison, _ = evidence('comparison', 'comparison_digest')
-            started = [t for t in transitions if t['action'] == 'canary_started']
-            if (len(started) != 1 or started[0]['evidence_digest'] != arguments['comparison_digest']
+            started = [e for e in rows.values() if e[0]['record_type'] == 'promotion'
+                       and e[0]['action'] == 'canary_started']
+            if (len(started) != 1 or started[0][0]['evidence_digest'] != arguments['comparison_digest']
                     or comparison['decision'] != 'promote'
                     or sorted(p['case_digest'] for p in arguments['case_results']) != lifecycle.canary_cases):
                 refuse()
             review, _, source, review_sequence = one('evidence_review', arguments['independent_review_digest'])
+            started_sequence = started[0][3]
+            evaluation_outcomes = {e[0]['outcome_digest'] for e in rows.values()
+                if e[0]['record_type'] == 'evaluation_trial'
+                and e[0]['evaluation_assignment_digest'] == comparison['evaluation_assignment_digest']}
             digests, pairs = [], []
             for pair in arguments['case_results']:
                 case = one('evaluation_case', pair['case_digest'])[0]
@@ -480,13 +554,16 @@ def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
                 for cohort in ('champion', 'candidate'):
                     outcome, digest, provenance, sequence = one('outcome', pair[cohort+'_outcome_digest'])
                     if (provenance not in {'evaluator', 'verifier'} or sequence >= review_sequence
+                            or (cohort == 'candidate' and sequence <= started_sequence)
+                            or (cohort == 'champion' and sequence >= started_sequence)
+                            or digest in evaluation_outcomes
                             or outcome['task_slice'] != case['task_slice']
                             or outcome['fixture_digest'] != case['fixture_digest']
                             or not candidate_matches_outcome(candidate, cohort, outcome)):
                         refuse()
-                    # Unknown cost is not evidence that a canary was free.
+                    # Only the original subscription admission proves the billing route.
                     try:
-                        require_free_canary_outcome(outcome)
+                        require_free_canary_outcome(outcome, billing_route=_canary_billing_route(history, outcome))
                     except ContractError as error:
                         raise HistoryError('history_canary_paid_usage', message=str(error)) from None
                     checked_qa(outcome)
@@ -503,7 +580,7 @@ def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
             repeated = [t for t in transitions if t['action'] in {'canary_passed', 'canary_failed'}
                         and t['evidence_digest'] == content_digest(report)]
             if repeated:
-                return {'stored': False, 'record': repeated[0]}
+                return {'stored': False, 'record': repeated[0], 'canary_report': report}
             record = lifecycle.complete_canary(report=report, now_ms=arguments['observed_at_ms'])
             extra.append((report, 'evaluator'))
         elif action == 'drift':
@@ -521,6 +598,7 @@ def project_lifecycle(history, action, arguments, *, now_ms, authority=None):
             for value, source in [*extra, (record, 'lifecycle')]:
                 checked = validate_learning_record(value)
                 _append(history, checked, canonical_json(checked), source, now_ms)
-        return {'stored': True, 'record': record}
+        return {'stored': True, 'record': record,
+                **({'canary_report': report} if action == 'complete_canary' else {})}
     except (ContractError, KeyError, TypeError, ValueError):
         raise HistoryError('history_conflict') from None

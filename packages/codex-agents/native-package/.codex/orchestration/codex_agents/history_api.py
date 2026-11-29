@@ -423,7 +423,9 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
                 or type(result.get('usage')) is not dict or type(result.get('checkpoints')) is not list):
             raise HistoryError('history_invalid_response')
     elif operation == 'history.learning_evaluation':
-        if (not _closed(result, {'stored', 'record'}) or type(result['stored']) is not bool
+        if (not _closed(result, {'stored', 'record',
+                *({'canary_report'} if request.payload['action'] == 'complete_canary' else set())})
+                or type(result['stored']) is not bool
                 or type(result['record']) is not dict):
             raise HistoryError('history_invalid_response')
         from .learning_contracts import validate_learning_record
@@ -436,6 +438,18 @@ def _validate_result(request: HistoryRequest, result: object) -> None:
                     **dict.fromkeys(('start_canary', 'complete_canary', 'promote', 'rollback', 'drift'), 'promotion')}
         if record['record_type'] != expected[request.payload['action']]:
             raise HistoryError('history_invalid_response')
+        if request.payload['action'] == 'complete_canary':
+            try:
+                report = validate_learning_record(result['canary_report'])
+                from .learning_contracts import content_digest
+                if (record['action'] not in {'canary_passed', 'canary_failed'}
+                        or report['record_type'] != 'canary_report'
+                        or content_digest(report) != record['evidence_digest']
+                        or report['candidate_digest'] != record['candidate_digest']
+                        or report['passed'] != (record['action'] == 'canary_passed')):
+                    raise ValueError()
+            except (ContractError, ValueError, TypeError, KeyError):
+                raise HistoryError('history_invalid_response') from None
     elif operation in {'history.learning_feedback', 'history.learning_review_case'}:
         from .project_learning_owner import OWNER_REASONS
         review = operation == 'history.learning_review_case'
