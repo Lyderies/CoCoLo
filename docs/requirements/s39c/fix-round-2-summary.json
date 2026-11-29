@@ -1,0 +1,40 @@
+{
+  "runs": {
+    "focused": {
+      "tests": 239,
+      "passed": 237,
+      "other": {
+        "codex:tests.test_learning_cli_records.LearningCliTests.test_provider_observation_and_billing_attestation_commands": "failed",
+        "codex:tests.test_learning_cli_records.LearningCliTests.test_trusted_host_lifecycle_opens_and_records_exact_assignment": "failed"
+      },
+      "elapsed_seconds": 22.356,
+      "preflight_seconds": 9.307,
+      "metadata_errors": [],
+      "budget_failures": []
+    },
+    "compat": {
+      "tests": 22,
+      "passed": 19,
+      "other": {
+        "codex:tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself": "failed",
+        "codex:tests.test_learning_cli_host.LearningCliTests.test_installed_host_result_derives_provenance_and_runs_learning_cycle": "failed",
+        "codex:tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back": "failed"
+      },
+      "elapsed_seconds": 16.806,
+      "preflight_seconds": 9.751,
+      "metadata_errors": [],
+      "budget_failures": []
+    },
+    "final": {
+      "tests": 35,
+      "passed": 35,
+      "other": {},
+      "elapsed_seconds": 7.394,
+      "preflight_seconds": 9.714,
+      "metadata_errors": [],
+      "budget_failures": []
+    }
+  },
+  "base_comparison": "All five wider failures reproduce at original 86013a85 runtime; fix-round-2-base-compat.txt.",
+  "native_pending": "Run fix-round-2-native-rerun.sh; full installed L19 lifecycle and socket/process paths are not proved by this sandbox."
+}

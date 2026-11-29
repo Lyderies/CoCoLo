@@ -86,6 +86,33 @@ class CalibrationTests(unittest.TestCase):
         self.assertEqual('calibrate', owner.call_args.kwargs['action'])
         self.assertIn(args.command, cli._MOVED_LEARNING_COMMANDS)
 
+    @requirements('S39C-1', why_not_scenario=WHY)
+    def test_calibration_conflicting_record_id_is_a_wire_conflict_without_writes(self):
+        self.wire(content_digest(self.record))
+        with self.store._transaction():
+            self.store._connection.execute("UPDATE records SET source='evaluator' WHERE record_id=?",
+                                           (self.record['record_id'],))
+        before = self.store._connection.total_changes
+        with self.assertRaises(HistoryError) as refused:
+            self.wire(content_digest(self.record))
+        self.assertEqual('history_conflict', refused.exception.reason_code)
+        self.assertEqual(before, self.store._connection.total_changes)
+
+    @requirements('S39C-1', why_not_scenario=WHY)
+    def test_moved_calibration_cli_refuses_wrong_input_types_plainly(self):
+        from types import SimpleNamespace
+        from tests.test_bridge import cli
+        from codex_agents.contracts import ContractError
+        args = SimpleNamespace(command='learning-calibrate-grader', project_root=self.p1.fixture.project_a,
+            state_root=self.p1.fixture.state_root, labels='labels', configuration='configuration',
+            observed_at_ms=400, signature=None)
+        for labels, configuration in (({}, self.record['configuration']), (self.record['labels'], [])):
+            with self.subTest(labels=type(labels).__name__, configuration=type(configuration).__name__), \
+                    mock.patch.object(cli, '_start_project_host'), \
+                    mock.patch.object(cli, '_json_input', side_effect=[labels, configuration]), \
+                    self.assertRaisesRegex(ContractError, 'grader inputs must be an array and an object'):
+                cli._moved_learning_command(args)
+
     @requirements('S39C-1', 'S39C-6', why_not_scenario=WHY)
     def test_newly_stored_calibration_is_used_by_subjective_project_comparison(self):
         self.wire(content_digest(self.record))
@@ -157,6 +184,23 @@ runpy.run_path(str(pathlib.Path(sys.argv[1]) / 'cli.py'), run_name='s39c_import'
             payload['arguments']['signature_b64'] = base64.b64encode(b'forged').decode()
             self.assertIsNone(host._authorize_history(request, object()))
 
+    @requirements('S39C-3', why_not_scenario=WHY)
+    def test_routing_read_enrolls_as_the_calling_host(self):
+        from types import SimpleNamespace
+        from codex_agents import client_runtime
+        from codex_agents.hosts import CODEX_HOST_CLIENT, CLAUDE_HOST_CLIENT
+        scope = SimpleNamespace(project_id=self.store.project_id, runtime_digest='a'*64)
+        payload = dict(action='canary', case_id='canary-case')
+        for host in (CODEX_HOST_CLIENT, CLAUDE_HOST_CLIENT):
+            with self.subTest(host=host), mock.patch.object(client_runtime, 'read_runtime_hint',
+                    return_value=(scope, None, 'unused.sock')), \
+                    mock.patch.object(client_runtime, 'HistoryClient') as history, \
+                    mock.patch.object(client_runtime, 'enroll_clients') as enroll:
+                client_runtime.owner_learning_client(self.p1.fixture.state_root,
+                    self.p1.fixture.project_a, 'routing', host_client=host, **payload)
+                self.assertEqual(host, enroll.call_args.kwargs['host_client'])
+                history.return_value.learning_routing.assert_called_once_with(**payload)
+
 
 class ProjectRoutingTests(unittest.TestCase):
     def setUp(self):
@@ -164,6 +208,124 @@ class ProjectRoutingTests(unittest.TestCase):
         self.p2.setUp()
         self.addCleanup(self.p2.doCleanups)
         self.store = self.p2.move()
+
+    def cli_route(self, command='learning-route', **extra):
+        from types import SimpleNamespace
+        from tests.test_bridge import cli
+        args = SimpleNamespace(command=command, project_root=self.p2.fixture.project_a,
+            state_root=self.p2.fixture.state_root, task='task', case_id='canary-case',
+            host_client=None, client_version=None, fallback_from_run_handle=None, **extra)
+        with mock.patch.object(cli, 'build_parser') as parser, \
+                mock.patch.object(cli, '_store_free_route', return_value=None), \
+                mock.patch.object(cli, '_ledger_route_recheck', return_value=None), \
+                mock.patch.object(cli, '_learning_ledger', return_value=(self.p2.ledger, self.store.project_id)), \
+                mock.patch.object(cli, '_close_ledger'), \
+                mock.patch.object(cli, '_json_input', return_value=self.p2.task), \
+                mock.patch.object(self.p2.ledger, 'provider_state_snapshot', return_value=None), \
+                mock.patch.object(cli, '_start_project_host') as start, \
+                mock.patch.object(cli, '_print') as output:
+            parser.return_value.parse_args.return_value = args
+            status = cli.main()
+        return status, output.call_args.args[0], start
+
+    @requirements('S39C-3', 'S39C-4', why_not_scenario=WHY)
+    def test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding(self):
+        from tests.test_bridge import cli
+        note = ('learned routing is unavailable for this project right now: its project service '
+                'did not answer; the default route was used')
+        for reason in ('history_service_unavailable', 'service_refused_unavailable'):
+            with self.subTest(reason=reason), mock.patch(
+                    'codex_agents.client_runtime.owner_learning_client', side_effect=HistoryError(reason)):
+                status, route, start = self.cli_route()
+                self.assertEqual(0, status)
+                self.assertEqual(self.p2.baseline['execution_configuration'], route['execution_configuration'])
+                self.assertEqual(self.p2.baseline['selection'], route['selection'])
+                self.assertEqual([], route['learning_candidate_digests'])
+                self.assertEqual(note, route['learning_routing_note'])
+                start.assert_called_once()
+                with mock.patch.object(cli, '_start_project_host'):
+                    self.assertEqual(route, self.p2.route())
+        recovered = self.p2.route()
+        self.assertEqual([self.p2.candidate['candidate_digest']], recovered['learning_candidate_digests'])
+        self.assertFalse(cli._same_route(route, recovered))
+
+    @requirements('S39C-3', why_not_scenario=WHY)
+    def test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli(self):
+        from codex_agents.learning_store import LedgerError
+        for reason, message in (
+                ('history_conflict', 'model selection candidate is ambiguous across risk variants'),
+                ('history_learning_capacity', "the project's learning service refused routing exceeding its request budget"),
+                ('history_not_authorized', "the project's learning service refused unauthorized routing")):
+            with self.subTest(reason=reason), mock.patch(
+                    'codex_agents.client_runtime.owner_learning_client', side_effect=HistoryError(reason)):
+                with self.subTest(reader='ledger'):
+                    with self.assertRaisesRegex(LedgerError, message):
+                        self.p2.ledger.routing_candidates(self.store.project_id, self.p2.selection_slice,
+                            released_candidate_digests=frozenset({self.p2.candidate['candidate_digest']}))
+                with self.subTest(reader='cli'):
+                    status, report, _ = self.cli_route()
+                    self.assertEqual(2, status)
+                    self.assertEqual(message, report['error'])
+                    self.assertFalse(report['ready'])
+
+    @requirements('S39C-5', why_not_scenario=WHY)
+    def test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback(self):
+        import json
+        from codex_agents.learning_engine import CandidateLifecycle
+        from codex_agents.learning_store import LedgerError
+        from codex_agents import project_learning_owner
+        # Freeze the shared copy at canary_approved; the project has advanced to
+        # promotion and then rollback. Neither reader may consult those old rows.
+        with self.p2.ledger._connection:
+            self.p2.ledger._connection.execute(
+                "DELETE FROM records WHERE project_id=? AND record_type='promotion' "
+                "AND json_extract(CAST(content AS TEXT),'$.action') IN ('canary_passed','promoted')",
+                (self.store.project_id,))
+        transitions = [json.loads(row[0]) for row in self.p2.ledger._connection.execute(
+            "SELECT content FROM records WHERE project_id=? AND record_type='promotion' ORDER BY source_sequence",
+            (self.store.project_id,))]
+        frozen = CandidateLifecycle.restore(candidate=self.p2.candidate,
+            champion_digest=self.p2.candidate['base_digest'], project_id=self.store.project_id,
+            authority=None, digest_key=self.store._result_key, promotions=transitions)
+        self.assertEqual('canary_approved', frozen.status)
+        case = {**p1.heldout_cases()[0], 'record_id':'canary-case', 'corpus_state':'canary',
+                'task_slice':self.p2.candidate['task_slice']}
+        fixture_record(self.store, case, 'evaluator', 500)
+        project_learning_owner.project_lifecycle(self.store, 'rollback',
+            dict(candidate_digest=self.p2.candidate['candidate_digest'], evidence_digest='c'*64, observed_at_ms=600),
+            authority=p2.OwnerGrantAuthority.for_state(self.p2.fixture.state), now_ms=600)
+        statements = []
+        self.p2.ledger._connection.set_trace_callback(statements.append)
+        try:
+            with mock.patch('codex_agents.client_runtime.owner_learning_client',
+                    side_effect=lambda state, root, op, host_client=None, **payload: project_learning_live.project_routing(
+                        self.store, payload)) as reader:
+                with self.subTest(reader='ledger'):
+                    with self.assertRaisesRegex(LedgerError, 'canary case does not resolve to exactly one candidate'):
+                        self.p2.ledger.canary_routing_candidate(self.store.project_id, case['record_id'])
+                with self.subTest(reader='cli'):
+                    status, report, start = self.cli_route('learning-route-canary')
+                    self.assertEqual(2, status)
+                    self.assertEqual('canary case does not resolve to exactly one candidate', report['error'])
+                    self.assertFalse(report['ready'])
+                    start.assert_called_once()
+                self.assertEqual(2, reader.call_count)
+                for call in reader.call_args_list:
+                    self.assertEqual('routing', call.args[2])
+                    self.assertEqual('canary', call.kwargs['action'])
+                    self.assertEqual(case['record_id'], call.kwargs['case_id'])
+        finally:
+            self.p2.ledger._connection.set_trace_callback(None)
+        self.assertFalse(any('FROM records' in sql for sql in statements), statements)
+
+    @requirements('S39C-3', 'S39C-4', why_not_scenario=WHY)
+    def test_nonempty_release_registry_omitting_candidate_keeps_baseline(self):
+        self.p2.release_reader.return_value = frozenset({'f'*64})
+        route = self.p2.route()
+        self.assertEqual(self.p2.baseline['execution_configuration'], route['execution_configuration'])
+        self.assertEqual(self.p2.baseline['selection'], route['selection'])
+        self.assertEqual([], route['learning_candidate_digests'])
+
 
     def candidates(self):
         return project_learning_live.project_routing_candidates(self.store, self.p2.selection_slice,
@@ -323,6 +485,67 @@ class CanaryAndGrantTests(unittest.TestCase):
             self.p2.setUp()
         self.addCleanup(self.p2.doCleanups)
         self.store = self.p2.store
+
+    @requirements('S39C-5', why_not_scenario=WHY)
+    def test_ledger_canary_reads_current_project_then_refuses_completed_state(self):
+        from codex_agents.learning_store import LedgerError
+        self.p2.start()
+        ledger = self.p2.p1.fixture.ledger
+        with mock.patch('codex_agents.client_runtime.owner_learning_client',
+                side_effect=lambda state, root, op, host_client=None, **payload: project_learning_live.project_routing(
+                    self.store, payload)) as reader:
+            self.assertEqual((self.p2.case, self.p2.candidate), ledger.canary_routing_candidate(
+                self.store.project_id, self.p2.case['record_id']))
+            self.assertEqual('canary', reader.call_args.kwargs['action'])
+            self.p2.call('complete_canary', **self.p2.paired())
+            with self.assertRaisesRegex(LedgerError, 'canary case does not resolve to exactly one candidate'):
+                ledger.canary_routing_candidate(self.store.project_id, self.p2.case['record_id'])
+
+    @requirements('S39C-6', 'L19.1', why_not_scenario=WHY)
+    def test_pipeline_request_bounds_refuse_plainly_without_writes(self):
+        from types import SimpleNamespace
+        from tests.test_bridge import cli
+        # The real assignment succeeds within its aggregate dependency budget;
+        # a one-byte budget refuses before any append.
+        arguments = self.p2.p1.assignment_args()
+        accepted = self.p2.p1.call('assignment', **arguments)
+        self.assertEqual(self.p2.p1.assignment, accepted['record'])
+        before = self.store._connection.total_changes
+        with mock.patch('codex_agents.learning_cycle_core.MAX_SNAPSHOT_BYTES', 1):
+            with self.assertRaises(HistoryError) as refused:
+                self.p2.p1.call('assignment', **arguments)
+            args = SimpleNamespace(command='learning-create-evaluation-assignment',
+                state_root=self.p2.p1.fixture.state_root, project_root=self.p2.p1.fixture.project_a,
+                **{**arguments, 'case_ids':'cases'})
+            with mock.patch.object(cli, '_start_project_host'), \
+                    mock.patch.object(cli, '_json_input', return_value=arguments['case_ids']), \
+                    mock.patch.object(cli, 'owner_learning_client', side_effect=lambda state, root, op, **kw:
+                        self.p2.p1.call(kw['action'], **kw['arguments'])):
+                report = cli._moved_learning_command(args)
+        self.assertEqual('history_learning_capacity', refused.exception.reason_code)
+        self.assertFalse(report['ready'])
+        self.assertEqual('history_learning_capacity', report['reason_code'])
+        self.assertEqual("the project's learning service refused an evaluation exceeding its request budget",
+                         report['error'])
+        self.assertEqual(before, self.store._connection.total_changes)
+
+    @requirements('S39C-6', 'L19.2', why_not_scenario=WHY)
+    def test_pipeline_records_each_step_in_dependency_order(self):
+        import json
+        self.p2.promote()
+        rows = [(json.loads(row[0]), row[1]) for row in self.store._connection.execute(
+            'SELECT content,source_sequence FROM records ORDER BY source_sequence')]
+        def sequences(kind):
+            return [seq for record, seq in rows if record['record_type'] == kind]
+        self.assertTrue(sequences('evaluation_assignment'))
+        self.assertTrue(sequences('evaluation_trial'))
+        self.assertTrue(sequences('comparison'))
+        self.assertLess(max(sequences('evaluation_assignment')), min(sequences('evaluation_trial')))
+        self.assertLess(max(sequences('evaluation_trial')), min(sequences('comparison')))
+        transitions = [(record['action'], seq) for record, seq in rows if record['record_type'] == 'promotion']
+        self.assertEqual(['evaluated', 'canary_started', 'canary_passed', 'promoted'],
+                         [action for action, _ in transitions])
+        self.assertLess(max(sequences('comparison')), transitions[0][1])
 
     @requirements('S39C-5', why_not_scenario=WHY)
     def test_project_canary_routes_only_current_state_with_checked_champion(self):

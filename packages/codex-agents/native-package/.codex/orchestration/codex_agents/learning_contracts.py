@@ -332,8 +332,9 @@ def route_identity(route: Any) -> Any:
 
     RT-RX-18: availability data lives outside the selection identity. Routes stored before RT-ROUTE-EXHAUSTED
     have no availability field, so their digests are unchanged.
-    S39B-7: cutover may add the learning pause note between route and open;
-    the selected configuration and candidate digests still bind the choice.
+    Keep advisory learning notes out for routes stored during S39b's pause and
+    for temporary project-service outages. The selected configuration and
+    candidate digests still bind the choice, so recovery can make a route stale.
     """
     if isinstance(route, dict):
         return {key: value for key, value in route.items()

@@ -52,6 +52,15 @@ class E2ERequirementsTests(unittest.TestCase):
         flows = {item["flow"] for item in self.doc["requirements"]}
         self.assertEqual(set(self.doc["flows"]), flows - {"all"})
 
+    def test_candidate_pipeline_has_executable_lifecycle_checks(self):
+        for requirement, check in (
+                ('L19.1', 'l19_1_pipeline_accepts_within_bounds_and_refuses_beyond'),
+                ('L19.2', 'l19_2_pipeline_records_steps_in_order'),
+                ('L19.3', 'l19_3_project_pipeline_records_and_routes_end_state')):
+            with self.subTest(requirement=requirement):
+                self.assertEqual([check], self.requirements[requirement]['checks'])
+                self.assertNotIn('deferred', self.requirements[requirement])
+
     def test_every_listed_requirement_check_exists_and_links_back(self):
         self.assertTrue(SCRIPT.is_file(), "scripts/e2e_lifecycle.py is missing")
         checks = declared_checks()

@@ -869,27 +869,27 @@
    "flow": "L19",
    "source": "PLAN-0.4.0-v2.md SW-15",
    "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Not built yet: the check is added by plan step S39a, which turns this requirement green (SW-15, decision 447)."
+   "checks": [
+    "l19_1_pipeline_accepts_within_bounds_and_refuses_beyond"
+   ]
   },
   {
    "id": "L19.2",
    "flow": "L19",
    "source": "PLAN-0.4.0-v2.md SW-15",
    "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Not built yet: the check is added by plan step S39b, which turns this requirement green (SW-15, decision 447)."
+   "checks": [
+    "l19_2_pipeline_records_steps_in_order"
+   ]
   },
   {
    "id": "L19.3",
    "flow": "L19",
    "source": "PLAN-0.4.0-v2.md SW-15",
    "statement": "Candidate pipeline P3: the pipeline's end state is recorded and the learning refusal (LEARNING_MOVED_ERROR) no longer applies.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Not built yet: the check is added by plan step S39c, which turns this requirement green (SW-15, decision 447)."
+   "checks": [
+    "l19_3_project_pipeline_records_and_routes_end_state"
+   ]
   },
   {
    "id": "L20.1",
