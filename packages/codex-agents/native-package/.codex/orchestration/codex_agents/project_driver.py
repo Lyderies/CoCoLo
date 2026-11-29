@@ -86,7 +86,7 @@ from .account_api import ACCOUNT_PROTOCOL_VERSION, AccountClient, AccountError, 
 from .account_claim_contracts import CLAIM_DENIAL_CODES, LaunchClaimInput
 from .run_failure_reasons import FAILED_BEFORE_OPEN_REASONS
 from .claim_denial import CloseDeniedInput, FenceClaimInput
-from .preparation_reasons import PREPARATION_STAGE_REASONS
+from .preparation_reasons import BUSY_RETRY_MARGIN_SECONDS, PREPARATION_STAGE_REASONS, PREPARE_WAIT_SECONDS
 from .codex_preparation import (
     MAX_PREPARATION_BYTES, MAX_PREPARATION_EXPORT_BYTES, PreparationContext, PreparationError, PreparationLimits,
     preparation_payload,
@@ -139,6 +139,12 @@ MAX_RUN_RATE_LIMIT_EVENTS = 1_000
 # Retired runs whose status this host still answers as not found (newest kept).
 MAX_RETIRED_RUNS = 256
 REGISTERED_IDLE_SECONDS = 3600  # Owner decision 90.7 (2026-11-23).
+
+
+def busy_retry_seconds():
+    """S37-POOL-1d: asking again for a lane that has no room ends at the registered-idle deadline or, if earlier, a fixed
+    margin before the client stops waiting for its run, so the client gets `run_unavailable`, never its own timeout."""
+    return min(REGISTERED_IDLE_SECONDS, PREPARE_WAIT_SECONDS - BUSY_RETRY_MARGIN_SECONDS)
 WITHDRAW_RETRY_SECONDS = 1.0  # also the first backoff of a withdrawal that failed (doubled each time)
 WITHDRAW_BACKOFF_MAX_SECONDS = 300.0
 FAILED_VIEW_SECONDS = 30.0  # a failed run is kept this long for a dispatch that has not yet asked
@@ -980,7 +986,21 @@ class RunDriver:
         run.preparation = PreparationContext(preparation_payload(run.prospective, self._root, self._bundle,
             {'PATH': os.defpath}, expected_export_commit=run.commit, worker_result=worker_result))
         if self._memory is not None:
-            self._memory.prepare(run)
+            try:
+                self._memory.prepare(run)
+            except HistoryError as error:
+                if error.reason_code != 'history_writer_busy':
+                    raise
+                # S37-POOL-1d: the writer lane's bounded queue was full at this step. That is no answer about the run:
+                # it is asked again on the driver's next step (as the registration is), never refused to the client,
+                # which reports an unknown refusal as `dispatch_unavailable` instead of the pool's own answer.
+                if self._clock() - run.opened_at >= busy_retry_seconds():
+                    # Bounded by the deadline a registered run already obeys (no new clock): a lane that never has
+                    # room ends the run with the plain `run_unavailable`, withdrawn and released like an idle run.
+                    run.withdraw_reason = 'registered_idle'
+                    self._fail(run, 'run_unavailable')
+                else:
+                    run.state = 'recording_registration'
             return
         try:
             run.prepared = self._preparation.submit(run.preparation)

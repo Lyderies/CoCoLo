@@ -605,5 +605,7 @@
  "codex:tests.test_s39b_project_lifecycle": "scenario",
  "codex:tests.test_s39c_project_routing": "scenario",
  "codex:tests.test_s40_standard": "component",
- "codex:tests.test_s40_conformance": "component"
+ "codex:tests.test_s40_conformance": "component",
+ "codex:tests.test_s37h2_pool_proof": "scenario",
+ "codex:tests.test_s37h2_plain_input_errors": "scenario"
 }

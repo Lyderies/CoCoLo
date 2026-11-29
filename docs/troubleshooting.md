@@ -82,8 +82,9 @@ look, such as `task.family`; the value is never printed. A `field` naming a whol
 `assignment`) means it is not an object or has a key the contract does not allow. The worked example in the
 orchestrate-agents skill's `references/contracts.md` shows valid forms.
 
-Without a `field`, the cause is something else: an unreadable or invalid input file, or a check that depends
-on this machine or project.
+With a `reason` and a `next_step` beside it, the refusal says in plain words what was wrong (for example "the
+retention time is in the future") and what to do next. Without a `field` or a `reason`, the cause is something else:
+an invalid input file, or a check that depends on this machine or project.
 
 ## The Codex rule is "stale" after a Python or package upgrade
 
