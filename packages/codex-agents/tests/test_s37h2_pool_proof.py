@@ -163,10 +163,45 @@ class BusyLaneTests(PoolHelpers):
             processes = [self.separate_dispatch(run[0], run[1], run[3]) for run in runs]
             running, refused = self.settle(runs, processes, 4)
         self.assertEqual(1, len(refused))
-        self.assertEqual([3, 3, 3, 3], sorted(asked.values()), 'every run was asked again until the lane had room')
+        # At least three asks each: the two injected busy answers, then one that got through. Real lane maintenance may add
+        # more legitimate busy retries, so the count is a floor, never exact.
+        self.assertEqual(4, len(asked))
+        self.assertTrue(all(count >= 3 for count in asked.values()), asked)
         for run, process in running:
             self.cancel(run)
             process.communicate(timeout=60)
+
+    @requirements('S37-POOL-1d', why_not_scenario=WHY)
+    def test_S37_POOL_1d_a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it(self):
+        from codex_agents import project_driver
+        from codex_agents.history_contracts import HistoryError
+        from codex_agents.result_persistence import ResultPersistenceLane
+        original, drivers, advance = ResultPersistenceLane.memory_hold, [], project_driver.RunDriver._advance
+
+        def busy(lane, operation, *arguments):
+            if operation == 'take_preparation':
+                raise HistoryError('history_writer_busy')
+            return original(lane, operation, *arguments)
+
+        def seen(driver, run):
+            if driver not in drivers:
+                drivers.append(driver)
+            return advance(driver, run)
+
+        runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'pool-child'}, {'sleep': 600},
+                                {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        # The run's own registered-idle bound is the deadline for asking again (no new clock).
+        with mock.patch.object(project_driver, 'REGISTERED_IDLE_SECONDS', 1.0), \
+                mock.patch.object(project_driver.RunDriver, '_advance', seen), \
+                mock.patch.object(ResultPersistenceLane, 'memory_hold', busy):
+            process = self.separate_dispatch(runs[0][0], runs[0][1], runs[0][3])
+            output, errors = process.communicate(timeout=60)
+            reply = json.loads(output)
+            self.assertEqual(2, process.returncode, (output + errors).decode(errors='replace'))
+            self.assertEqual('run_unavailable', reply.get('reason_code'), reply)
+            self.wait_for(lambda: drivers and not any(run.key[0] == runs[0][3] for d in drivers for run in d._runs.values()),
+                          seconds=30)
+        self.assertEqual([], self.children())
 
 
 # A fake client whose process ignores SIGTERM and SIGHUP, and which starts two members that ignore them too: one in its
