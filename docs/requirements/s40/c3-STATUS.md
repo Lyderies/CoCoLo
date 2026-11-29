@@ -1,0 +1,104 @@
+# S40 C3 status
+
+Implementation complete; final guarded verification recorded below. No commit: the primary owns git writes.
+All work is in `~/Code/temp/cocolo-s40` on the supplied S40 worktree. No installed project, live service,
+real provider, paid usage or podman operation was used. `COCOLO_SKIP_REAL_PODMAN=1` was set for module/suite runs.
+
+## Deliverables
+
+- `scripts/cocolo_conformance.py`: one behaviour check per STD-1..33, reference adapter, one-fault adapter,
+  plain per-STD report, nonzero failure exit, repeatable STD filtering and external adapter factory option.
+- `scripts/cocolo_conformance_reference.py`: process-free ledger setup seams; real stored bytes,
+  admission, recording, verifier lookup and operational QA writers.
+- `packages/codex-agents/tests/test_s40_conformance.py`: reference pass / seeded fail per STD,
+  all-fault CLI exit audit, full reference suite, model-family regression and external adapter/fail-closed checks.
+- `scripts/e2e_checks_conformance.py`: executable `l20_1_cocolo_conformance`, registered under **L20.1**
+  in `tests/e2e/requirements.json`, imported by the lifecycle runner. L19 is unchanged.
+- New module registered in test-layers (component), test-stages (integration), test-timings and the generated
+  requirement catalogue. All STD IDs already existed; no accepted requirement text was changed.
+- Commands, target adapter protocol and evidence boundaries: `docs/standard/CONFORMANCE-RUNNER.md`.
+- Primary rerun: `docs/requirements/s40/c3-native-rerun.sh` (clean environment, short TMPDIR,
+  every new/affected module, the reference fixture socket/process modules, suite, faults and lint).
+
+## Red first and verification
+
+- `c3-RED.log`: all original 35 suite tests red before the runner existed (FileNotFoundError, 0.005 s).
+- `c3-e2e-RED.log`: the new L20.1 reciprocal-link assertion red before lifecycle registration (0.111 s).
+- `c3-family-RED.log`: model-family field `sol_thread` escaped STD-16 (0.269 s), then failed validation
+  after the installed catalogue's family tokens were included (0.269 s green).
+- Initial green: 35 suite tests, 27.593 s. Final guarded run: 38 conformance tests and 34 root tests,
+  metadata errors / failed units / budget failures all empty; conformance fragments total about 29 s. CLI suite and fault evidence: see the
+  adjacent `c3-GREEN.log`, `c3-suite.log`, `c3-faults.log` and `c3-l20.log`. The complete
+  seeded `stop_flag` command exits 1 (`c3-seeded-stop_flag.log`).
+- `c3-late-RED.log` / `c3-detail-RED.log`: red regressions for late reply validation and a refused
+  unit-detail privacy probe; both green after transcript postflight validation and the correct `id` parameter.
+- The verifier probe was tightened to attempt a real `open_host_run` with the wrong digest through the
+  existing project dependency seam. STD-29 was rerun after this final fixture-only change (`c3-recording-GREEN.log`, 1.951 s),
+  followed by the full reference command, all-fault audit and actual L20.1 check.
+- Catalogue regeneration was run twice and was byte-identical. Root metadata generator, lifecycle-link and
+  strictness modules are included in final guarded verification. Full-repository ruff 0.16.3 passed.
+- No full suite was run. Socket/process modules in the native handoff were **not run by this builder**;
+  the primary must run them natively before review. No background test run is left in flight at handoff.
+
+## Assertions and evidence limits
+
+**No accepted assertion or spec/schema was changed or removed.** The existing root lifecycle-requirements
+module gained a new L20.1 assertion; all earlier assertions remain byte-for-byte. A newly written external
+adapter test's mock setup was corrected to patch only the runner's loader; its assertions were unchanged.
+STD-24 and STD-33 call the existing accepted test groups rather than copying their assertions. Nested groups
+must run all 7 drift tests / all 6 stored-read tests, pass, and have no skips.
+
+The reference ledger fixture substitutes only setup authority: synthetic key/signature verification,
+provider observations and git initialization. Subprocesses are forbidden even if a reused fixture grows a
+new dependency. The result, host admission/recording, original result matching, verifier binding, stored
+readers and operational QA remain shipped code. The recording test uses a cancelled result with a non-null
+bridge terminal, so removing that state actually exercises refusal. No native-authority, physical cleanup,
+transport/restart or local-routing executor claim is made.
+
+The plan's STD-17 wording asks for status/cancel on attempt/orchestration targets, but the accepted shipped
+v1 codec permits orchestration **status only** (`service_protocol._validate_fields`). The suite exercises
+all three valid forms and the five specified malformed requests; accepted wire assertions were preserved.
+**For the primary:** resolve that wording discrepancy in the plan if desired; this builder did not extend
+orchestration cancellation or alter the accepted spec. Native process/socket reruns and commit remain primary work.
+
+## STD -> executable check / seeded fault / mapped scenario
+
+The checks use real target observations. Every named fault below fails its corresponding check, and the CLI
+returns 1 for the seeded target. The audit returns 0 only when all 34 faults were detected. Scenario names
+come from the accepted plan; SC-03/09/14 remain partial analogues and the other six proposal cases remain deferred.
+
+| STD | Check in `scripts/cocolo_conformance.py` | Seeded fault(s) detected | Scenario(s) |
+|---|---|---|---|
+| STD-1 | `check_std_1` | `health_word` | SC-11 |
+| STD-2 | `check_std_2` | `revive` |  |
+| STD-3 | `check_std_3` | `stop_flag` | SC-11 |
+| STD-4 | `check_std_4` | `cancel_state` | SC-01 |
+| STD-5 | `check_std_5` | `summary_count` |  |
+| STD-6 | `check_std_6` | `stopped_success` | SC-04 |
+| STD-7 | `check_std_7` | `extra_field` |  |
+| STD-8 | `check_std_8` | `lenient_results` |  |
+| STD-9 | `check_std_9` | `optimistic_bridge` | SC-09 (partial analogue) |
+| STD-10 | `check_std_10` | `parse_closes` |  |
+| STD-11 | `check_std_11` | `no_handshake_gate` | SC-15 |
+| STD-12 | `check_std_12` | `missing_method` |  |
+| STD-13 | `check_std_13` | `no_seq_at` |  |
+| STD-14 | `check_std_14` | `event_gap` |  |
+| STD-15 | `check_std_15` | `open_wall`, `hierarchical_scopes` |  |
+| STD-16 | `check_std_16` | `provider_field` |  |
+| STD-17 | `check_std_17` | `accept_v2` | SC-15 |
+| STD-18 | `check_std_18` | `ready_refusal` |  |
+| STD-19 | `check_std_19` | `unavailable_without_reason` | SC-11 |
+| STD-20 | `check_std_20` | `cancel_extends` | SC-03 (partial analogue), SC-04, SC-05, SC-14 (partial analogue) |
+| STD-21 | `check_std_21` | `chatty_refusal` |  |
+| STD-22 | `check_std_22` | `extra_state` |  |
+| STD-23 | `check_std_23` | `version_ignored` | SC-15 |
+| STD-24 | `check_std_24` | `stale_schema` |  |
+| STD-25 | `check_std_25` | `resend_early` | SC-09 (partial analogue), SC-14 (partial analogue) |
+| STD-26 | `check_std_26` | `grant_ignored` | SC-06 |
+| STD-27 | `check_std_27` | `unlisted_command` |  |
+| STD-28 | `check_std_28` | `relay_extra_field` |  |
+| STD-29 | `check_std_29` | `edited_result_recorded` |  |
+| STD-30 | `check_std_30` | `labels_trusted` | SC-03 (partial analogue), SC-12 |
+| STD-31 | `check_std_31` | `release_on_deadline` | SC-01, SC-17 |
+| STD-32 | `check_std_32` | `money_leak` |  |
+| STD-33 | `check_std_33` | `stored_strict` |  |

@@ -1862,7 +1862,10 @@
   "statement": "Replacing the owner key refuses signatures made with the old key and accepts the new one's."
  },
  "L20.1": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_external_adapter_is_used_and_exceptions_fail_closed",
+   "codex:tests.test_s40_conformance.ConformanceTests.test_l20_1_conformance_passes_and_every_fault_exits_nonzero"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records."
  },
@@ -9159,6 +9162,7 @@
  },
  "STD-1": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_01",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_control_requests_and_replies_validate_against_the_host_contract",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_run_state_record_fails_and_unknown_keywords_are_refused",
@@ -9169,12 +9173,15 @@
   "statement": "Health vocabulary. Every `health` value an implementation reports (attempt replies, liveness snapshots, `health_counts` keys) is one of the codes in 3.1, and the code, this document and `run-states.schema.json` list the same codes."
  },
  "STD-10": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_10"
+  ],
   "source": "tests/requirements/s40.json#STD-10",
   "statement": "Core framing. A line that is not JSON gets `parse_error` and the same connection then answers a valid call; a JSON value that is not JSON-RPC 2.0 gets `invalid_request`; an over-long line gets `too_large`."
  },
  "STD-11": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_11",
    "codex:tests.test_s40_standard.Round2CoreTests.test_same_major_versions_are_accepted_and_another_major_is_refused"
   ],
   "source": "tests/requirements/s40.json#STD-11",
@@ -9182,6 +9189,7 @@
  },
  "STD-12": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_12",
    "codex:tests.test_s40_standard.CoreRecordTests.test_real_core_replies_validate_against_the_core_api_schema",
    "codex:tests.test_s40_standard.CoreRecordTests.test_schema_get_lists_exactly_the_published_vocabulary",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_core_records_fail"
@@ -9191,6 +9199,8 @@
  },
  "STD-13": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_replies_from_later_checks_are_validated_too",
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_13",
    "codex:tests.test_s40_standard.CoreRecordTests.test_real_core_replies_validate_against_the_core_api_schema",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_core_records_fail"
   ],
@@ -9199,6 +9209,7 @@
  },
  "STD-14": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_14",
    "codex:tests.test_s40_standard.CoreRecordTests.test_real_events_validate_against_the_event_envelope",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_core_records_fail"
   ],
@@ -9207,18 +9218,23 @@
  },
  "STD-15": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_15",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_scope_method_matrix_is_published_whole_and_is_not_hierarchical"
   ],
   "source": "tests/requirements/s40.json#STD-15",
   "statement": "Scopes and wall. A token of each scope may call exactly the methods `x-scope-methods` lists for that scope (`forbidden` otherwise; scopes are not levels), a method marked confirm first answers `confirm_required`, and every walled method gets `owner_terminal_only` even with an owner token."
  },
  "STD-16": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_model_family_names_are_loaded_from_the_catalogue",
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_16"
+  ],
   "source": "tests/requirements/s40.json#STD-16",
   "statement": "Provider neutrality. No method name, event kind, error code or top-level reply field names a provider (Codex, Claude or a model family); provider detail appears only under `extra`."
  },
  "STD-17": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_17",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_control_requests_and_replies_validate_against_the_host_contract",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail"
   ],
@@ -9227,6 +9243,7 @@
  },
  "STD-18": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_18",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_control_requests_and_replies_validate_against_the_host_contract",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail"
   ],
@@ -9234,12 +9251,15 @@
   "statement": "Host wire replies. Every reply of CoCoLo's project host validates against the `reply` definition, `ready` is true exactly when `reason_code` is null, a refused reply has `result` null, and `durable` is false."
  },
  "STD-19": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_19"
+  ],
   "source": "tests/requirements/s40.json#STD-19",
   "statement": "Attempt coherence. An attempt reply obeys the rules of 6.6 (health from the live snapshot, or `cleaned` / `unavailable` without one), as checked by the shipped response decoder."
  },
  "STD-2": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_02",
    "codex:tests.test_s40_standard.VocabularyTests.test_other_seeded_runs_never_leave_the_published_transitions",
    "codex:tests.test_s40_standard.VocabularyTests.test_spec_transition_tables_equal_the_schema_and_the_code"
   ],
@@ -9248,6 +9268,7 @@
  },
  "STD-20": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_20",
    "codex:tests.test_s40_standard.Round2BehaviourTests.test_a_repeated_cancel_keeps_its_stop_and_deadline_and_the_slot_waits_for_cleanup",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
@@ -9256,6 +9277,7 @@
  },
  "STD-21": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_21",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_refusal_frames_validate"
   ],
   "source": "tests/requirements/s40.json#STD-21",
@@ -9263,6 +9285,7 @@
  },
  "STD-22": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_22",
    "codex:tests.test_s40_standard.VocabularyTests.test_orchestration_contract_vocabulary_is_published"
   ],
   "source": "tests/requirements/s40.json#STD-22",
@@ -9270,6 +9293,7 @@
  },
  "STD-23": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_23",
    "codex:tests.test_s40_standard.Round2CoreTests.test_same_major_versions_are_accepted_and_another_major_is_refused",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_run_states_page_points_to_the_standard_and_agrees_with_it",
    "codex:tests.test_s40_standard.VocabularyTests.test_every_published_schema_carries_the_standard_version",
@@ -9280,6 +9304,7 @@
  },
  "STD-24": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_24",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_attempt_reply_field_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_initialize_result_field_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_result_reason_code_fails_the_check",
@@ -9301,6 +9326,7 @@
  },
  "STD-25": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_25",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_usage_recovery_state_fails_the_check",
    "codex:tests.test_s40_standard.Round2RecordTests.test_real_usage_recovery_views_validate",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_usage_recovery_axis_is_published_from_the_code"
@@ -9310,6 +9336,7 @@
  },
  "STD-26": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_26",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_consumer_lifecycle_names_shipped_commands_and_existing_schemas"
   ],
   "source": "tests/requirements/s40.json#STD-26",
@@ -9317,6 +9344,7 @@
  },
  "STD-27": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_27",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_consumer_lifecycle_names_shipped_commands_and_existing_schemas"
   ],
   "source": "tests/requirements/s40.json#STD-27",
@@ -9324,6 +9352,7 @@
  },
  "STD-28": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_28",
    "codex:tests.test_s40_standard.Round2RecordTests.test_real_run_control_relay_replies_validate",
    "codex:tests.test_s40_standard.Round2RecordTests.test_real_usage_recovery_views_validate"
   ],
@@ -9331,12 +9360,15 @@
   "statement": "Status and cancel relay. Every `learning-run-status` and `learning-cancel-run` reply validates against `run_control_reply`: a live attempt, a live summary, a usage-recovery view or a refusal, and nothing else."
  },
  "STD-29": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_29"
+  ],
   "source": "tests/requirements/s40.json#STD-29",
   "statement": "Recording and QA. `learning-record-host-result` accepts exactly the dispatched result with its bridge terminal state and refuses an edited result or a changed terminal state; a verifier is accepted only when opened with `verification_for_outcome` naming the worker's `host_outcome_digest`; operational QA is accepted only when both results meet the same criteria, all checks pass and neither has unverified claims."
  },
  "STD-3": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_03",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
   "source": "tests/requirements/s40.json#STD-3",
@@ -9344,6 +9376,7 @@
  },
  "STD-30": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_30",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
   "source": "tests/requirements/s40.json#STD-30",
@@ -9351,6 +9384,7 @@
  },
  "STD-31": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_31",
    "codex:tests.test_s40_standard.Round2BehaviourTests.test_a_repeated_cancel_keeps_its_stop_and_deadline_and_the_slot_waits_for_cleanup",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
@@ -9359,6 +9393,8 @@
  },
  "STD-32": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_privacy_probe_reads_a_real_unit_detail",
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_32",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
   "source": "tests/requirements/s40.json#STD-32",
@@ -9366,6 +9402,7 @@
  },
  "STD-33": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_33",
    "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_a_new_write_with_a_fractional_count_is_refused_with_invalid_usage",
    "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_operational_qa_reads_and_settles_the_stored_legacy_results",
    "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_project_history_admits_the_stored_legacy_result",
@@ -9378,6 +9415,7 @@
  },
  "STD-4": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_04",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_control_requests_and_replies_validate_against_the_host_contract",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail",
    "codex:tests.test_s40_standard.VocabularyTests.test_other_seeded_runs_never_leave_the_published_transitions",
@@ -9387,17 +9425,22 @@
   "statement": "Cancellation state. `cancellation_state` is computed from the three flags as in 6.6, the flags never turn off, and every change is listed in the 3.3 transition table."
  },
  "STD-5": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_05"
+  ],
   "source": "tests/requirements/s40.json#STD-5",
   "statement": "Orchestration summary. A summary lists every health code once, its counts add up to `tracked_attempts`, `health_counts.cleaned` equals `cleanup_confirmed`, and `durable` is false."
  },
  "STD-6": {
-  "checks": [],
+  "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_06"
+  ],
   "source": "tests/requirements/s40.json#STD-6",
   "statement": "Stopped results. A result fenced for a stopped run has the execution state given by its stop reason (3.2), `semantic_verdict` `not-applicable` and `admission_state` `unverified`."
  },
  "STD-7": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_07",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_results_validate_against_the_result_envelope",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_usage_boundary_values_agree_between_the_schema_and_the_runtime",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_results_fail",
@@ -9408,6 +9451,7 @@
  },
  "STD-8": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_08",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_each_result_consistency_rule_is_refused_with_its_published_code",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_result_validation_reason_codes_are_published_from_the_code"
   ],
@@ -9416,6 +9460,7 @@
  },
  "STD-9": {
   "checks": [
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_09",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_results_validate_against_the_result_envelope"
   ],
   "source": "tests/requirements/s40.json#STD-9",

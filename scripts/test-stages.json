@@ -604,5 +604,6 @@
  "codex:tests.test_s39a_project_evaluation": "integration",
  "codex:tests.test_s39b_project_lifecycle": "integration",
  "codex:tests.test_s39c_project_routing": "integration",
- "codex:tests.test_s40_standard": "integration"
+ "codex:tests.test_s40_standard": "integration",
+ "codex:tests.test_s40_conformance": "integration"
 }

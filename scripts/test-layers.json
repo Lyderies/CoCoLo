@@ -604,5 +604,6 @@
  "codex:tests.test_s39a_project_evaluation": "scenario",
  "codex:tests.test_s39b_project_lifecycle": "scenario",
  "codex:tests.test_s39c_project_routing": "scenario",
- "codex:tests.test_s40_standard": "component"
+ "codex:tests.test_s40_standard": "component",
+ "codex:tests.test_s40_conformance": "component"
 }

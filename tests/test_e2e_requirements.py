@@ -61,6 +61,11 @@ class E2ERequirementsTests(unittest.TestCase):
                 self.assertEqual([check], self.requirements[requirement]['checks'])
                 self.assertNotIn('deferred', self.requirements[requirement])
 
+    def test_s40_conformance_is_registered_under_l20(self):
+        self.assertEqual(['l20_1_cocolo_conformance'], self.requirements['L20.1']['checks'])
+        self.assertNotIn('deferred', self.requirements['L20.1'])
+        self.assertEqual(['L20.1'], declared_checks()['l20_1_cocolo_conformance'])
+
     def test_every_listed_requirement_check_exists_and_links_back(self):
         self.assertTrue(SCRIPT.is_file(), "scripts/e2e_lifecycle.py is missing")
         checks = declared_checks()

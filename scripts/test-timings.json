@@ -3454,5 +3454,6 @@
  "codex:tests.test_s39a_project_evaluation": 2.0,
  "codex:tests.test_s39b_project_lifecycle": 15.0,
  "codex:tests.test_s39c_project_routing": 12.0,
- "codex:tests.test_s40_standard": 12.0
+ "codex:tests.test_s40_standard": 12.0,
+ "codex:tests.test_s40_conformance": 29.0
 }

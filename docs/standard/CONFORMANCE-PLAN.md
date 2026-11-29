@@ -124,7 +124,7 @@ No method name, event kind, error code or top-level field in any reply contains 
 `provider_field`: a unit reply carries `codex_thread` at the top level.
 
 ### STD-17
-Encode real control requests (status and cancel, attempt and orchestration targets): each validates against
+Encode real control requests (attempt status, attempt cancel and orchestration status; the shipped v1 codec has no orchestration cancel): each validates against
 `request`. Then send to the host a request with a missing field, an extra field, `protocol_version` 2,
 operation `project.restart`, and a run handle without an attempt: each reply has `reason_code`
 `control_invalid_request` and the monitor shows no stop. Fault `accept_v2`: the host answers version 2.
