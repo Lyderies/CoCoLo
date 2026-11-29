@@ -8827,6 +8827,8 @@
  },
  "S39B-7": {
   "checks": [
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_baseline_route_binding_survives_pause_note_at_cutover",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_baseline_route_reaches_admission_after_orchestration_moves_learning",
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_empty_release_fast_route_reports_pause_without_ledger",
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_cli_route_reports_baseline_and_plain_note",
    "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_routing_does_not_consult_shared_release_authority",
