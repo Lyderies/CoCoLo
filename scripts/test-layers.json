@@ -425,6 +425,8 @@
  "root:test_setup_straight_billing_enter": "scenario",
  "root:test_setup_straight_billing_signature": "scenario",
  "root:test_setup_straight_billing_signature_b": "scenario",
+ "root:test_setup_straight_billing_signature_2": "scenario",
+ "root:test_setup_straight_billing_signature_3": "scenario",
  "root:test_setup_straight_billing_without": "scenario",
  "root:test_setup_wizard_direct": "scenario",
  "root:test_setup_wizard_direct_b": "scenario",

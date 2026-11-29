@@ -425,6 +425,8 @@
  "root:test_setup_straight_billing_enter": "integration",
  "root:test_setup_straight_billing_signature": "integration",
  "root:test_setup_straight_billing_signature_b": "integration",
+ "root:test_setup_straight_billing_signature_2": "integration",
+ "root:test_setup_straight_billing_signature_3": "integration",
  "root:test_setup_straight_billing_without": "integration",
  "root:test_setup_wizard_direct": "integration",
  "root:test_setup_wizard_direct_b": "integration",
