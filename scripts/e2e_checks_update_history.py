@@ -675,6 +675,18 @@ def child_invocations(world) -> int:
     return len(log.read_text().splitlines()) if log.exists() else 0
 
 
+def start_service_again(ask, end: float, pause: float = 2.0) -> bool:
+    """Ask a command that starts the project's service (and the collector) until the restarted service answers it ready
+    (exit 0, `ready` not false); False if it never does before `end`. `ask(host, *args, refuses=...)` is `World.host_cli`."""
+    while True:
+        code, reply, _text = ask("claude", "learning-open-orchestration", refuses=True)
+        if code == 0 and (reply or {}).get("ready") is not False:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(pause)
+
+
 def settle_and_replay(scene) -> None:
     """After the update: ask the abandonment command (waiting out `run_settling`), read what the ledger holds for the run, restart
     every process of the World, start the service again and read it all again (a replay must change nothing and start no child)."""
@@ -684,9 +696,7 @@ def settle_and_replay(scene) -> None:
     scene.footprint_closed = run_footprint(world, scene.stuck_run_id)
     scene.invocations_closed = child_invocations(world)
     world.stop_processes(reopen=True)
-    end = time.monotonic() + 90  # a command that starts the project's service (and the collector) again, asked until it answers
-    while world.host_cli("claude", "learning-open-orchestration", refuses=True)[0] != 0 and time.monotonic() < end:
-        time.sleep(2)
+    scene.restarted = start_service_again(world.host_cli, time.monotonic() + 90)
     time.sleep(8)  # the new service's first sweep of earlier leases runs on its start; give it room to (wrongly) act again
     scene.footprint_replayed = run_footprint(world, scene.stuck_run_id)
     scene.invocations_replayed = child_invocations(world)
@@ -696,6 +706,8 @@ def closed_once_without_a_launch(phase: Phase, scene, *, after: str = "closed") 
     """The run's settlement is ONE abandoned binding of its own run id, the run never took a launch claim or a capacity place,
     and a restart of the service neither duplicates the closure nor starts a child."""
     closed, replayed = scene.footprint_closed, scene.footprint_replayed
+    phase.expect(getattr(scene, "restarted", False) is True,
+                 "the restarted project service answered ready (the replay was really judged against a running service)")
     phase.expect(scene.stuck_run_id and len(closed["binding"]) == 1 and closed["binding"][0][0] == "abandoned",
                  "the run has exactly one binding and it is abandoned (one settlement of its own run)")
     phase.expect(all(closed.get(table, 0) == 0 for table in LAUNCH_TABLES),

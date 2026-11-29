@@ -236,7 +236,7 @@ class ClosedOnceJudgeTests(unittest.TestCase):
     def scene(self, **changes):
         closed = {"binding": [("abandoned", "claim_refused")], "launch_claims": 0, "active_run_capacity": 0,
                   "capacity_completions": 0, "capacity_executions": 0, "run_provenance": 1}
-        values = dict(stuck_run_id="r1", footprint_closed=closed, footprint_replayed=dict(closed),
+        values = dict(restarted=True, stuck_run_id="r1", footprint_closed=closed, footprint_replayed=dict(closed),
                       invocations_closed=2, invocations_replayed=2)
         values.update(changes)
         return SimpleNamespace(**values)
@@ -260,6 +260,21 @@ class ClosedOnceJudgeTests(unittest.TestCase):
         scene = self.scene()
         scene.footprint_replayed = {**scene.footprint_closed, "run_provenance": 2}
         self.assertFalse(judged(uh.closed_once_without_a_launch, scene))
+
+    def test_a_service_that_never_restarted_fails_even_with_unchanged_counts(self):
+        self.assertFalse(judged(uh.closed_once_without_a_launch, self.scene(restarted=False)))
+
+    def test_every_restart_attempt_refused_is_not_a_start(self):
+        calls = []
+
+        def refusing(host, *args, **kwargs):
+            calls.append(args)
+            return 2, {"error": "host run orchestration is unavailable", "ready": False}, ""
+        self.assertFalse(uh.start_service_again(refusing, uh.time.monotonic() + 0.05, pause=0.01))
+        self.assertGreater(len(calls), 1)
+
+    def test_a_ready_answer_is_a_start(self):
+        self.assertTrue(uh.start_service_again(lambda host, *a, **k: (0, {"ready": True}, ""), uh.time.monotonic() + 1))
 
     def test_a_child_started_by_the_restart_fails(self):
         self.assertFalse(judged(uh.closed_once_without_a_launch, self.scene(invocations_replayed=3)))
