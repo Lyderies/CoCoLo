@@ -1,0 +1,23 @@
+..................E....
+======================================================================
+ERROR: test_review_requires_durable_qa_and_records_verified_project_review (tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_durable_qa_and_records_verified_project_review)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 191, in test_review_requires_durable_qa_and_records_verified_project_review
+    answer = self.call('review', **arguments)
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 43, in call
+    return evaluation.project_evaluation(self.store, action, arguments,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                         clients=self.clients, now_ms=500)
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/evaluation.py", line 431, in project_evaluation
+    refuse()
+    ~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/evaluation.py", line 323, in refuse
+    raise HistoryError('history_conflict')
+codex_agents.history_contracts.HistoryError: history_conflict
+
+----------------------------------------------------------------------
+Ran 23 tests in 5.219s
+
+FAILED (errors=1)

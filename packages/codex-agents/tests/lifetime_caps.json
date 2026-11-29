@@ -2,18 +2,6 @@
  "note": "Every count-based limit in the runtime: file::function -> checks, how what it counts ends, and its past-the-limit test. Maintained by hand; see test_lifetime_cap_guard.py.",
  "schema": 1,
  "sites": {
-  "evaluation.py::project_evaluation_binding": {
-   "checks": 1,
-   "kind": "read_only",
-   "ends": "At most two matching assignments per active corpus source; ordinary host results read no learning snapshot. Matches are discarded on return or conflict.",
-   "test": "test_live_result_binding_requires_exact_assigned_configuration_and_fixture"
-  },
-  "evaluation.py::_project_evaluation_rows": {
-   "checks": 2,
-   "kind": "read_only",
-   "ends": "Per-request bounded snapshot of activated import and live project evidence; discarded after derivation. Refuses rather than truncates.",
-   "test": "test_snapshot_capacity_refuses_without_writes_and_releases_after_request"
-  },
   "account_api.py::__init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
@@ -905,10 +893,22 @@
    "kind": "bytes",
    "test": "test_launch_journal_file_marker_and_rotation_cross_byte_limits"
   },
+  "evaluation.py::_project_evaluation_rows": {
+   "checks": 2,
+   "kind": "read_only",
+   "ends": "Indexed identity/digest/reference lookups read only the requested evaluation dependency closure, newest-first per key. MAX_CASES per selected kind and MAX_SNAPSHOT_BYTES bound this request; unrelated lifetime records are never counted. Duplicate identities must agree. Buffers end on return/refusal.",
+   "test": "test_p1_calls_and_binding_ignore_outcomes_past_lifetime_cap"
+  },
   "evaluation.py::evaluate": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
    "kind": "precondition"
+  },
+  "evaluation.py::project_evaluation_binding": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "The record-type index restricts the json_each trial-id search to evaluation assignments in each active source (up to two matches per source); it can examine all assignments, never ordinary records. Only the matching candidate and case are then loaded by indexed keys. No lifetime outcome snapshot. Request buffers end on return/conflict.",
+   "test": "test_ordinary_result_binding_uses_assignment_index"
   },
   "event_shapes.py::_room": {
    "checks": 2,

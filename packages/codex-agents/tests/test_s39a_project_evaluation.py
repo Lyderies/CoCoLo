@@ -178,16 +178,23 @@ class ProjectEvaluationTests(unittest.TestCase):
 
     @requirements('S39A-3', 'S39A-4', why_not_scenario='Disposable owner and protocol fixtures; no installed services or provider execution.')
     def test_review_requires_durable_qa_and_records_verified_project_review(self):
-        from tests.test_project_learning_live import fixture_review
         fixture_record(self.store, self.assignment, 'evaluator', 2)
         trial = self.call('trial', **self.trial_args(self.assignment['trial_plan'][0]))['record']
         arguments = {'subject_digests': [content_digest(trial)]}
         with self.assertRaises(HistoryError):
             self.call('review', **arguments)
-        fixture_review(self.store, 1, {'accepted': True})
+        import json
+        outcome = json.loads(self.store._connection.execute(
+            'SELECT content FROM records WHERE content_digest=?',
+            (trial['outcome_digest'],)).fetchone()[0])
         with self.store._transaction():
-            self.store._connection.execute('UPDATE project_operational_qa SET outcome_digest=?',
-                                           (trial['outcome_digest'],))
+            self.store._connection.execute('DELETE FROM records WHERE record_id=?', (outcome['record_id'],))
+        outcome, _ = self.sealed_review_fixture(outcome)
+        with self.store._transaction():
+            self.store._connection.execute('DELETE FROM records WHERE record_id=?', (trial['record_id'],))
+        trial = self.call('trial', evaluation_assignment_digest=content_digest(self.assignment),
+                          trial_id=trial['trial_id'], outcome_digest=content_digest(outcome))['record']
+        arguments = {'subject_digests': [content_digest(trial)]}
         answer = self.call('review', **arguments)
         self.assertTrue(answer['stored'])
         self.assertEqual(arguments['subject_digests'], answer['record']['subject_digests'])
@@ -319,3 +326,242 @@ class ProjectEvaluationTests(unittest.TestCase):
         self.test_evaluate_candidate_records_decision_in_project()
         self.assertEqual('lifecycle', self.store._connection.execute(
             "SELECT source FROM records WHERE record_type='promotion'").fetchone()[0])
+
+    @requirements('S39A-1', 'S39A-3', why_not_scenario='Disposable migration rollback guard for every P1 record kind.')
+    def test_rollback_refuses_each_p1_record(self):
+        import json
+        self.test_evaluate_candidate_records_decision_in_project()
+        for activated in (False, True):
+            for kind in ('evaluation_assignment', 'evaluation_trial', 'evidence_review', 'comparison', 'promotion'):
+                with self.subTest(activated=activated, kind=kind):
+                    source = legacy.LearningStoreTests()
+                    source.setUp()
+                    try:
+                        if activated:
+                            source._admit_reviewed_cases(source.project_a_id, self.cases)
+                        target = project_store(source.state_root.parent / 'rollback-p1', source.project_a_id,
+                                               source.state.digest_key())
+                        try:
+                            source.ledger._allow_schema_upgrade = target._allow_schema_upgrade = True
+                            learning_migration.migrate_project(source.ledger, target, source.project_a_id,
+                                                               now_ms=time.time_ns() // 1_000_000)
+                            record = json.loads(stored(self.store, kind)[0])
+                            fixture_record(target, record, 'evaluator', 600)
+                            with self.assertRaisesRegex(learning_migration.MigrationError,
+                                                        'migration_reconciliation_required'):
+                                learning_migration.rollback_project(source.ledger, target, source.project_a_id)
+                            self.assertTrue(source.ledger.learning_moved(source.project_a_id))
+                            self.assertEqual(1, len(stored(target, kind)))
+                        finally:
+                            target.close()
+                    finally:
+                        source.tearDown()
+
+    @requirements('S39A-1', 'S39A-2', 'S39A-3', why_not_scenario='Past the real outcome cap, observing the actual request SQL plans.')
+    def test_p1_calls_and_binding_ignore_outcomes_past_lifetime_cap(self):
+        from codex_agents.learning_contracts import canonical_json
+        from codex_agents.learning_cycle_core import MAX_OUTCOMES
+        from tests.learning_support import verification_outcome
+        outcome = verification_outcome('unrelated')
+        with self.store._transaction():
+            for index in range(MAX_OUTCOMES + 1):
+                row = {**outcome, 'record_id': f'unrelated-{index}', 'run_id': f'unrelated-{index}'}
+                self.store._append_locked(row, canonical_json(row), 'verifier', 3)
+        statements = []
+        self.store._connection.set_trace_callback(statements.append)
+        try:
+            self.assertTrue(self.call('assignment', **self.assignment_args())['stored'])
+            plan = self.assignment['trial_plan'][0]
+            case = next(c for c in self.cases if c['record_id'] == plan['case_id'])
+            self.assertEqual(content_digest(case), evaluation.project_evaluation_binding(
+                self.store, plan['trial_id'], self.candidate[plan['cohort'] + '_configuration'],
+                fixture_digest=case['fixture_digest'], task_slice=case['task_slice'])['evaluation_case_digest'])
+            import json
+            trials = [self.call('trial', **self.trial_args(p))['record'] for p in self.assignment['trial_plan']]
+            material = dict(schema_version=1, record_type='evidence_review',
+                            subject_digests=sorted(content_digest(t) for t in trials),
+                            accepted=True, observed_at_ms=500)
+            review = {**material, 'record_id': 'evidence_review:' + content_digest(material)}
+            fixture_record(self.store, review, 'verifier', 501)
+            comparison = self.call('comparison', evaluation_assignment_digest=content_digest(self.assignment),
+                independent_review_digest=content_digest(review), grader_calibration_digest=None,
+                subjective_grading_required=False)['record']
+            self.assertEqual('evaluated', self.call('evaluate', candidate_digest=self.candidate['candidate_digest'],
+                comparison_digest=content_digest(comparison), observed_at_ms=600)['record']['action'])
+            reviewed, _ = self.sealed_review_fixture(verification_outcome('after-cap'))
+            self.assertTrue(self.call('review', subject_digests=[content_digest(reviewed)])['stored'])
+            self.assertEqual(1, len(stored(self.store, 'promotion')))
+            self.assertEqual('evaluated', json.loads(stored(self.store, 'promotion')[0])['action'])
+        finally:
+            self.store._connection.set_trace_callback(None)
+        reads = [sql for sql in statements if sql.startswith('SELECT record_id,content,content_digest,source,source_sequence')]
+        self.assertTrue(reads)
+        for sql in reads:
+            with self.subTest(sql=sql):
+                self.assertIn('LIMIT', sql)
+                plan = ' '.join(row[3] for row in self.store._connection.execute('EXPLAIN QUERY PLAN ' + sql))
+                self.assertNotIn('SCAN records', plan)
+                self.assertNotIn('SCAN project_learning_records', plan)
+                self.assertNotIn('USE TEMP B-TREE', plan)
+
+    @requirements('S39A-2', why_not_scenario='EXPLAIN of the actual ordinary-result query pins its record-type index.')
+    def test_ordinary_result_binding_uses_assignment_index(self):
+        statements = []
+        self.store._connection.set_trace_callback(statements.append)
+        evaluation.project_evaluation_binding(self.store, 'ordinary-result', {}, fixture_digest='a'*64,
+                                               task_slice=self.cases[0]['task_slice'])
+        self.store._connection.set_trace_callback(None)
+        queries = [s for s in statements if s.startswith('SELECT content FROM records')]
+        self.assertEqual(1, len(queries))
+        for sql in queries:
+            plan = ' '.join(r[3] for r in self.store._connection.execute('EXPLAIN QUERY PLAN ' + sql))
+            self.assertIn('records_evaluation_digest', plan)
+            self.assertNotIn('SCAN records', plan)
+
+    def sealed_review_fixture(self, outcome, *, accepted=True):
+        from codex_agents.learning_contracts import canonical_json, keyed_digest
+        from codex_agents.project_qa_commit import QA_COLUMNS, _QA_DOMAIN
+        from tests.test_project_learning_live import fixture_review
+        qa = dict(schema_version=1, record_type='operational_qa', host_outcome_digest='a'*64,
+                  verifier_host_outcome_digest='b'*64, evaluator_assignment_digest='c'*64,
+                  evaluator_result_digest='d'*64, verifier_assignment_digest='e'*64,
+                  verifier_result_digest='f'*64, deterministic_check_digests=['1'*64],
+                  security_check_digests=['2'*64], deterministic_pass=accepted, security_pass=True,
+                  required_criteria_total=1, required_criteria_passed=1, verifier_disagreement=False,
+                  accepted=accepted, observed_at_ms=3)
+        qa['record_id'] = 'operational_qa:' + content_digest(qa)
+        outcome = {**outcome, 'evidence_digests': [content_digest(qa)]}
+        fixture_record(self.store, outcome, 'verifier', 3)
+        fixture_review(self.store, 1, qa)
+        row = dict(self.store._connection.execute('SELECT * FROM project_operational_qa').fetchone())
+        row.update(qa=qa, worker_outcome_digest=qa['host_outcome_digest'],
+                   verifier_outcome_digest=qa['verifier_host_outcome_digest'],
+                   outcome_record_id=outcome['record_id'], outcome_digest=content_digest(outcome))
+        row['record_seal'] = keyed_digest(self.store._result_key, _QA_DOMAIN + canonical_json(
+            {k: row[k] for k in QA_COLUMNS['project_operational_qa'] if k != 'record_seal'}))
+        fields = QA_COLUMNS['project_operational_qa']
+        with self.store._transaction():
+            self.store._connection.execute('UPDATE project_operational_qa SET ' + ','.join(k+'=?' for k in fields),
+                tuple(canonical_json(qa) if k == 'qa' else row[k] for k in fields))
+        return outcome, qa
+
+    @requirements('S39A-3', 'S39A-4', why_not_scenario='Rejection/tamper probes on sealed QA fixtures; no runner authority claim.')
+    def test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa(self):
+        from tests.learning_support import verification_outcome
+        outcome, _ = self.sealed_review_fixture(verification_outcome('checked-review'), accepted=False)
+        with self.subTest(rejected=True), self.assertRaises(HistoryError):
+            self.call('review', subject_digests=[content_digest(outcome)])
+        with self.store._transaction():
+            self.store._connection.execute('DELETE FROM project_operational_qa')
+        outcome, _ = self.sealed_review_fixture(verification_outcome('checked-review-accepted'))
+        for column in ('qa_digest', 'record_seal'):
+            old = self.store._connection.execute('SELECT '+column+' FROM project_operational_qa').fetchone()[0]
+            with self.store._transaction():
+                self.store._connection.execute('UPDATE project_operational_qa SET '+column+'=?', ('0'*64,))
+            with self.subTest(column=column), self.assertRaises(HistoryError):
+                self.call('review', subject_digests=[content_digest(outcome)])
+            with self.store._transaction():
+                self.store._connection.execute('UPDATE project_operational_qa SET '+column+'=?', (old,))
+        self.assertTrue(self.call('review', subject_digests=[content_digest(outcome)])['stored'])
+
+    @requirements('S39A-4', why_not_scenario='CLI routing and refusal wording with a synthetic transport boundary.')
+    def test_evaluate_cli_route_and_p1_refusal_text(self):
+        args = SimpleNamespace(command='learning-evaluate-candidate', state_root=self.fixture.state_root,
+            project_root=self.fixture.project_a, candidate_digest='a'*64, comparison_digest='b'*64, observed_at_ms=600)
+        with mock.patch.object(cli, '_start_project_host'), mock.patch.object(cli, 'owner_learning_client',
+                return_value={'stored': True, 'record': {'action': 'evaluated'}}) as send:
+            self.assertTrue(cli._moved_learning_command(args)['ready'])
+            self.assertEqual('evaluate', send.call_args.kwargs['action'])
+        for reason in ('history_conflict', 'history_invalid_input', 'history_learning_capacity'):
+            with self.subTest(reason=reason), mock.patch.object(cli, '_start_project_host'), \
+                    mock.patch.object(cli, 'owner_learning_client', side_effect=HistoryError(reason)):
+                answer = cli._moved_learning_command(args)
+                self.assertEqual(reason, answer['reason_code'])
+                self.assertIn('refused', answer['error'])
+                self.assertNotIn('did not answer', answer['error'])
+
+    @requirements('S39A-2', why_not_scenario='SQLite backup copy and reopen of original and copied stores, with missing and forged indexes.')
+    def test_evaluation_indexes_survive_backup_and_are_rebuilt_on_reopen(self):
+        import os
+        import sqlite3
+        from codex_agents.project_history import ProjectHistory
+        target_dir = self.fixture.state_root.parent / 'evaluation-backup'
+        target_dir.mkdir(mode=0o700)
+        path = target_dir / 'history.sqlite3'
+        backup = sqlite3.connect(path)
+        try:
+            self.store._connection.backup(backup)
+        finally:
+            backup.close()
+        os.chmod(path, 0o600)
+        for directory in (target_dir, self.store._directory):
+            if directory == self.store._directory:
+                self.store.close()
+            connection = sqlite3.connect(directory / 'history.sqlite3')
+            try:
+                self.assertTrue(set(evaluation.EVALUATION_INDEXES) <= {
+                    r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='index'")})
+                for name in evaluation.EVALUATION_INDEXES:
+                    connection.execute('DROP INDEX ' + name)
+                connection.commit()
+            finally:
+                connection.close()
+            reopened = ProjectHistory(directory, self.project)
+            try:
+                self.assertTrue(set(evaluation.EVALUATION_INDEXES) <= {
+                    r[0] for r in reopened._connection.execute("SELECT name FROM sqlite_master WHERE type='index'")})
+                self.assertEqual(1, len(stored(reopened, 'candidate')))
+            finally:
+                reopened.close()
+        forged = sqlite3.connect(path)
+        try:
+            forged.execute('DROP INDEX records_evaluation_digest')
+            forged.execute('CREATE INDEX records_evaluation_digest ON records(project_id)')
+            forged.commit()
+        finally:
+            forged.close()
+        with self.assertRaisesRegex(HistoryError, 'history_incompatible'):
+            ProjectHistory(target_dir, self.project)
+
+    @requirements('S39A-3', why_not_scenario='Valid linked attested QA plus a sealed operational row pins exactly-one semantics.')
+    def test_review_requires_exactly_one_checked_source(self):
+        import hashlib
+        from codex_agents.learning_contracts import canonical_json, keyed_digest, validate_qa_evidence
+        from codex_agents.project_qa_commit import QA_COLUMNS, _QA_DOMAIN
+        from tests.learning_support import verification_outcome
+        outcome, qa = self.sealed_review_fixture(verification_outcome('ambiguous-review'))
+        attestations = []
+        for index in range(2):
+            material = {k: v for k, v in qa.items() if k != 'record_id'}
+            material.update(record_type='qa_evidence', evaluation_assignment_digest='3'*64,
+                            trial_id=f'review-trial-{index}', case_digest='4'*64,
+                            deterministic_checks=[{'check_id': 'deterministic', 'passed': True, 'evidence_digest': '5'*64}],
+                            security_checks=[{'check_id': 'security', 'passed': True, 'evidence_digest': '6'*64}])
+            for field in ('deterministic', 'security'):
+                material[field+'_check_digests'] = [content_digest(c) for c in material[field+'_checks']]
+            attested = validate_qa_evidence({**material, 'record_id': 'qa_evidence:' + content_digest(material)})
+            fixture_record(self.store, attested, 'verifier', 3)
+            attestations.append(attested)
+            with self.store._transaction():
+                self.store._connection.execute('INSERT INTO project_owner_attestations VALUES(?,?,?,?,?)',
+                    (self.project, attested['record_id'], b'signature', hashlib.sha256(b'signature').hexdigest(), 3))
+        outcome['evidence_digests'] = sorted([content_digest(qa), *(content_digest(a) for a in attestations)])
+        with self.store._transaction():
+            self.store._connection.execute('UPDATE records SET content=?,content_digest=? WHERE record_id=?',
+                (canonical_json(outcome), content_digest(outcome), outcome['record_id']))
+            row = dict(self.store._connection.execute('SELECT * FROM project_operational_qa').fetchone())
+            row.update(qa=qa, outcome_digest=content_digest(outcome))
+            seal = keyed_digest(self.store._result_key, _QA_DOMAIN + canonical_json(
+                {k: row[k] for k in QA_COLUMNS['project_operational_qa'] if k != 'record_seal'}))
+            self.store._connection.execute('UPDATE project_operational_qa SET outcome_digest=?,record_seal=?',
+                (content_digest(outcome), seal))
+        with self.assertRaises(HistoryError):
+            self.call('review', subject_digests=[content_digest(outcome)])
+        with self.store._transaction():
+            self.store._connection.execute('DELETE FROM project_operational_qa')
+        with self.assertRaises(HistoryError):
+            self.call('review', subject_digests=[content_digest(outcome)])
+        with self.store._transaction():
+            self.store._connection.execute('DELETE FROM project_owner_attestations WHERE subject_record_id=?',
+                (attestations[0]['record_id'],))
+        self.assertTrue(self.call('review', subject_digests=[content_digest(outcome)])['stored'])

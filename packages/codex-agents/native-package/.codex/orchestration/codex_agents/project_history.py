@@ -57,6 +57,7 @@ from .project_learning_qa import QA_SCHEMA as LEARNING_QA_SCHEMA, QA_COLUMNS as 
 from .project_learning_chunks import CHUNK_SCHEMA as LEARNING_CHUNK_SCHEMA, CHUNK_COLUMNS as LEARNING_CHUNK_COLUMNS
 from .project_learning_source import SOURCE_SCHEMA as LEARNING_SOURCE_SCHEMA, SOURCE_COLUMNS as LEARNING_SOURCE_COLUMNS
 from .project_learning_activation import ACTIVATION_SCHEMA, ACTIVATION_COLUMNS
+from .evaluation import EVALUATION_INDEXES
 from . import project_holds_schema, project_result_contexts
 from .project_holds_schema import PROJECT_HOLDS_COLUMNS, PROJECT_HOLDS_SCHEMA, attempt_identity
 from .learning_contracts import (
@@ -450,8 +451,9 @@ class ProjectHistory:
             # Initialization validates the exact optional index SQL; every successful
             # upgrade/reopen path then installs it with the normal writer fence.
             with self._transaction():
-                self._connection.execute(HOST_OPEN_ORCHESTRATION_INDEX.replace(
-                    'CREATE INDEX ', 'CREATE INDEX IF NOT EXISTS ', 1))
+                for statement in (HOST_OPEN_ORCHESTRATION_INDEX, *EVALUATION_INDEXES.values()):
+                    self._connection.execute(statement.replace(
+                        'CREATE INDEX ', 'CREATE INDEX IF NOT EXISTS ', 1))
             if self._result_key is not None:
                 self._initialize_results()
                 # D1 (RS-D draft 3 §6): orphan and partial context files go before anything is served.
@@ -553,9 +555,11 @@ class ProjectHistory:
         objects = connection.execute("SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL").fetchall()
         # Only this exact derived index is optional, never an arbitrary same-named
         # schema object. Legacy layout fixtures explicitly drop it.
+        optional_indexes = {**EVALUATION_INDEXES,
+                            'project_host_opens_orchestration': HOST_OPEN_ORCHESTRATION_INDEX}
         actual_schema = {_normalized_sql(row[2]) for row in objects
-                         if not (row[0] == 'index' and row[1] == 'project_host_opens_orchestration'
-                                 and _normalized_sql(row[2]) == _normalized_sql(HOST_OPEN_ORCHESTRATION_INDEX))}
+                         if not (row[0] == 'index' and row[1] in optional_indexes
+                                 and _normalized_sql(row[2]) == _normalized_sql(optional_indexes[row[1]]))}
         def schema_set(schema):
             return {_normalized_sql(statement) for statement in schema.split(";") if statement.strip()}
         if pending(connection):

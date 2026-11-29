@@ -1,0 +1,226 @@
+FAILED codex:tests.test_learning_chunk_membership (exit 1) -> /private/tmp/ptgp7um7dr/17.log
+
+======================================================================
+ERROR: test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill (tests.test_learning_chunk_membership.LearningChunkMembershipTests.test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill) (sql='UPDATE project_learning_records SET content=zeroblob(65537)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_chunk_membership.py", line 299, in test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill
+    self.write(sql, args)
+    ~~~~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_chunk_membership.py", line 45, in write
+    self.store._connection.execute(sql, args).close()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 278, in _fenced
+    result = operation()
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: malformed JSON
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.357s
+
+FAILED (errors=2)
+
+FAILED codex:tests.test_s14b_upgrade_indexes (exit 1) -> /private/tmp/ptgp7um7dr/1.log
+FAIL: test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step (tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s14b_upgrade_indexes.py", line 62, in test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step
+    self.cli._run('learning-register', '--upgrade-ledger')  # leaves the collector running
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptgp7um7dr/1/tmp60wqn8e5/state/ledger-before-upgrade/learning-schema6-1795911173297.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+----------------------------------------------------------------------
+Ran 10 tests in 13.308s
+
+FAILED (failures=4)
+
+FAILED codex:tests.test_b2_service_outcome (exit 1) -> /private/tmp/ptgp7um7dr/5.log
+F......................................................
+======================================================================
+FAIL: test_operation_set_unchanged (tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_b2_service_outcome.py", line 430, in test_operation_set_unchanged
+    self.assertEqual(self.OPERATIONS, history_api.HISTORY_OPERATIONS)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'history.learning_evaluation'
+
+----------------------------------------------------------------------
+Ran 55 tests in 22.321s
+
+FAILED (failures=1)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+RUN RECORD: /tmp/s39a-fix1/cocolo-test-record-jzpbl8mw/run.json
+{
+ "elapsed_seconds": 23.2,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 82.172,
+ "over_budget": [],
+ "budget_failures": [],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 2.9256665830034763,
+ "preflight_seconds": 9.977537208003923,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "B2-OUTCOME",
+  "S14b-6"
+ ],
+ "units": 19,
+ "tests": {
+  "codex": 356
+ },
+ "failed_units": [
+  "codex:tests.test_learning_chunk_membership",
+  "codex:tests.test_s14b_upgrade_indexes",
+  "codex:tests.test_b2_service_outcome"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_b2_service_outcome",
+   23.2
+  ],
+  [
+   "codex:tests.test_s14b_upgrade_indexes",
+   14.1
+  ],
+  [
+   "codex:tests.test_rsf_s6_classify",
+   8.1
+  ],
+  [
+   "codex:tests.test_rsf_s3_resumable",
+   5.6
+  ],
+  [
+   "codex:tests.test_account_store_recovery",
+   4.3
+  ],
+  [
+   "codex:tests.test_rsa_step3",
+   4.2
+  ],
+  [
+   "codex:tests.test_legacy_capacity_upgrade",
+   3.0
+  ],
+  [
+   "codex:tests.test_project_results",
+   3.0
+  ]
+ ],
+ "logs": "/private/tmp/ptgp7um7dr"
+}
+Unchecked requirements (98): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L19.1, L19.2, L19.3, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27
