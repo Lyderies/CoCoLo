@@ -539,7 +539,7 @@
  },
  "$id": "urn:cocolo:standard:0.1:host-control",
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "description": "The project host's control operations project.status and project.cancel (STD-17..STD-22).",
+ "description": "CoCoLo's own project host: project.status and project.cancel between CoCoLo's client and its host (STD-17..STD-22). Served by CoCoLo only; a consumer reaches it through learning-run-status and learning-cancel-run (consumer-lifecycle.schema.json).",
  "oneOf": [
   {
    "$ref": "#/$defs/request"
@@ -551,7 +551,7 @@
    "$ref": "#/$defs/refusal"
   }
  ],
- "title": "CoCoLo project host control contract",
+ "title": "CoCoLo project host control wire",
  "x-cocolo-standard-version": "0.1",
  "x-max-frame-bytes": 16384,
  "x-max-request-bytes": 65536,
@@ -584,6 +584,7 @@
    "rolled_over"
   ]
  },
+ "x-protocol-acceptance": "exact",
  "x-protocol-version": 1,
  "x-service-protocol-reason-codes": [
   "duplicate_fields",

@@ -204,5 +204,37 @@
  "title": "CoCoLo result envelope",
  "type": "object",
  "x-cocolo-standard-version": "0.1",
+ "x-result-diagnostic-only-reason-codes": [
+  "contract_validation_failed",
+  "inconsistent_axes"
+ ],
+ "x-result-validation-reason-codes": [
+  "assignment_mismatch",
+  "axes_admission_without_completion",
+  "axes_retry_lineage",
+  "axes_status_verdict_mismatch",
+  "axes_verdict_without_completion",
+  "child_set_admission",
+  "child_set_timeout",
+  "duplicate_criterion",
+  "evidence_details_not_text",
+  "evidence_empty_criterion",
+  "evidence_empty_reference",
+  "evidence_missing_fields",
+  "evidence_unknown_fields",
+  "evidence_unsupported_outcome",
+  "evidence_unsupported_type",
+  "failed_completed_evidence",
+  "invalid_evidence",
+  "invalid_shape",
+  "invalid_status",
+  "invalid_usage",
+  "missing_evidence",
+  "missing_required_evidence",
+  "missing_required_fields",
+  "structured_output_missing",
+  "unknown_criterion",
+  "unknown_fields"
+ ],
  "x-source": "packages/codex-agents/native-package/.codex/orchestration/schemas/result.schema.json"
 }
