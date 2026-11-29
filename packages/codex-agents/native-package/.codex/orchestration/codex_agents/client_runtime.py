@@ -21,7 +21,7 @@ from .collector_client import (COLLECTOR_RUNTIME_DIGEST, CollectorClient, collec
                                empty_ingestion_snapshot)
 from .account_api import ACCOUNT_REASON_CODES, AccountClient, AccountError, integer as account_integer, _ID as _ACCOUNT_ID
 from .account_claim_contracts import CLAIM_DENIAL_CODES
-from .preparation_reasons import PREPARATION_STAGE_REASONS
+from .preparation_reasons import PREPARATION_STAGE_REASONS, PREPARE_WAIT_SECONDS
 from .account_open_contracts import AccountOpenInput, OpenError
 from .collector_paths import CollectorPaths, StateError, _assert_no_symlink_components, _canonical_project_root, _check_owner_mode
 from .contracts import ContractError
@@ -2009,7 +2009,7 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
     # The project host prepares the admitted run, claims it and consumes its grant
     # before dispatch can name it. Waiting here never extends a run's own bounds.
     # A runtime without a run driver has prepared the run itself.
-    deadline = time.monotonic() + 600
+    deadline = time.monotonic() + PREPARE_WAIT_SECONDS
     while (Path(endpoint).parent / 'run.sock').exists():
         try:
             prepared = _run_driver(contexts, endpoint, 'run.prepare', run_handle, assignment['attempt'], digest,

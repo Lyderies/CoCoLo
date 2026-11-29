@@ -173,6 +173,10 @@ Merged int/p6-runahead 660eaeb0 into this branch first (fast-forward).
   `opened_at`); on expiry the run ends `run_unavailable` (existing plain reason), withdrawn as `registered_idle` and
   released. Test `..._a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it` (red: client hangs; green 8 s). The
   first test now asserts at least 3 asks per run, not an exact count.
+- Round 3 (confirm f6): the registered-idle deadline (3,600 s) was later than the client's 600 s wait. Both now come
+  from `preparation_reasons` (PREPARE_WAIT_SECONDS, BUSY_RETRY_MARGIN_SECONDS = 60); `project_driver.busy_retry_seconds()`
+  is the earlier of registered-idle and wait minus margin (540 s). Tests: the relationship, and a simulated-clock
+  always-busy run that must deliver `run_unavailable` (red before: no such deadline).
 - New requirement S37-POOL-1d, test `BusyLaneTests.test_S37_POOL_1d_...` (test_s37h2_pool_proof.py): the lane's
   `memory_hold` raises `history_writer_busy` for the first two `take_preparation` asks of each run (once while the
   client's prepare is answered, once from the driver's step); four submissions must still end 3 running and 1
