@@ -375,9 +375,10 @@
    "flow": "L12",
    "source": "DESIGN-0.3.3-claim-capture.md",
    "statement": "A dispatch refused at its claim on a project with long history closes by itself, and after an update from the release before, the next service closes any such run an earlier version left (0.3.3 C2, C3, C3f).",
-   "checks": [],
-   "deferred": true,
-   "reason": "Needs a dispatch refused at its claim on v0.3.2 with a long history (the old service leaves the lease), which the fake clients cannot cause through the CLI, then the next service closing it; not built in S4 (see docs/requirements/t7/S4-STATUS.md)."
+   "checks": [
+    "l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_closes_by_itself_on_this_build",
+    "l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_is_closed_by_the_next_service"
+   ]
   },
   {
    "id": "L13.1",
