@@ -247,3 +247,152 @@ class ConformanceTests(unittest.TestCase):
             report = mod.run_check(broken, target)
             self.assertFalse(report['passed'])
             self.assertNotIn('private canary', str(report))
+
+
+class ReviewCorrectionTests(unittest.TestCase):
+    __why_not_scenario__ = 'Portable in-process boundary and fixed, offline fault probes.'
+
+    @requirements('STD-19')
+    def test_incoherent_attempt_is_fail_and_check_exception_is_error(self):
+        mod = runner()
+        with mod.FaultyAdapter('unavailable_without_reason') as target:
+            report = mod.run_check(mod.check_std_19, target)
+        self.assertEqual('FAIL', report.get('outcome'))
+        self.assertEqual('attempt coherence', report['reason'])
+        def broken(_):
+            raise KeyError('private canary')
+        report = mod.run_check(broken, None, 'STD-19')
+        self.assertEqual('ERROR', report.get('outcome'))
+        self.assertNotIn('private canary', str(report))
+
+    @requirements('STD-30')
+    def test_cancel_extends_handles_refused_null_result(self):
+        mod = runner()
+        with mod.FaultyAdapter('cancel_extends') as target:
+            f = target.monitor()
+            f.allowed = frozenset({'project.status'})
+            for _ in range(2):
+                self.assertIsNone(f.call('project.cancel')[1]['result'])
+            report = mod.run_check(mod.check_std_30, target)
+        self.assertTrue(report['passed'], report)
+
+    @requirements('STD-17', 'STD-19', 'STD-25', 'STD-30', 'STD-32')
+    def test_lenient_decoder_is_detected_by_each_independent_check(self):
+        mod = runner()
+        for number in (17, 19, 25, 30, 32):
+            with self.subTest(std=number), mod.FaultyAdapter('lenient_decoder') as target:
+                report = mod.run_check(mod.CHECKS['STD-%d' % number], target)
+                self.assertEqual('FAIL', report.get('outcome'), report)
+                self.assertEqual('invalid host request effect', report['reason'])
+
+    @requirements('STD-17', 'STD-19', 'STD-25', 'STD-30', 'STD-32')
+    def test_checks_use_only_plain_data_surface(self):
+        mod = runner()
+        # Deliberately expose no runtime, codec, core facade or records path.
+        class WireMonitor:
+            def __init__(self, monitor):
+                self.binding, self.scope = dict(monitor.binding), dict(monitor.scope)
+                self._monitor = monitor
+            @property
+            def allowed(self):
+                return self._monitor.allowed
+            @allowed.setter
+            def allowed(self, value):
+                self._monitor.allowed = value
+            def wire(self, raw):
+                return self._monitor.wire(raw)
+            def step(self, *args, **options):
+                return self._monitor.step(*args, **options)
+            def pending(self):
+                return self._monitor.pending()
+        class WireTarget:
+            def __init__(self, target):
+                for name in ('trace', 'recovery_fixture', 'recovery_poll',
+                             'recovery_cancel', 'seed_privacy', 'privacy_observations', 'session', 'call'):
+                    setattr(self, name, getattr(target, name))
+                self.monitor = lambda: WireMonitor(target.monitor())
+        for number in (17, 19, 25, 30, 32):
+            with self.subTest(std=number), mod.CoCoLoAdapter() as reference:
+                target = WireTarget(reference)
+                report = mod.run_check(mod.CHECKS['STD-%d' % number], target)
+                self.assertTrue(report['passed'], report)
+
+    @requirements('STD-19')
+    def test_target_response_decoder_cannot_supply_the_verdict(self):
+        mod = runner()
+        from unittest.mock import patch
+        with mod.FaultyAdapter('unavailable_without_reason') as target:
+            with patch.object(target.rt['control_api'], 'decode_control_response', return_value=None):
+                report = mod.run_check(mod.check_std_19, target)
+        self.assertEqual('FAIL', report.get('outcome'), report)
+        self.assertEqual('attempt coherence', report['reason'])
+
+    @requirements('STD-17', 'STD-19')
+    def test_independent_wire_target_needs_no_cocolo_runtime(self):
+        mod = runner()
+        from unittest.mock import patch
+        import hashlib
+        import json
+        class Monitor:
+            scope = {'project_id': 'prj_' + 'a' * 32, 'primary_session_id': 'session-1',
+                     'runtime_digest': 'a' * 64, 'supervisor_instance_id': 'supervisor-1', 'supervisor_generation': 1}
+            binding = {'orchestration_handle': 'orc_' + 'a' * 48, 'run_handle': 'hrn_' + '1' * 48, 'attempt': 1}
+            def pending(self):
+                return 0
+            def wire(self, raw):
+                try:
+                    sent = mod.codecs().decode_request(raw)
+                except mod.codecs().CodecError:
+                    return dict(protocol_version=1, ready=False, reason_code='control_invalid_request',
+                                request_id=None, request_digest=None, scope=None, target=None,
+                                observed_at_ns=None, result=None)
+                result = dict(kind='attempt', health='unavailable', liveness=None, liveness_frozen=False,
+                              stop_requested=True, stop_reason='monitor_unavailable', terminal_observed=False,
+                              cleanup_confirmed=False, cancellation_state='stop_requested', durable=False)
+                if sent['target']['run_handle'] is None:
+                    counts = dict.fromkeys(mod.schema('run-states')['$defs']['health']['enum'], 0)
+                    counts['unavailable'] = 1
+                    result = dict(kind='orchestration', tracked_attempts=1, health_counts=counts,
+                                  stop_requested=1, terminal_observed=0, cleanup_confirmed=0, durable=False)
+                return dict(protocol_version=1, ready=True, reason_code=None, request_id=sent['request_id'],
+                            request_digest=hashlib.sha256(mod.codecs().canonical(sent)).hexdigest(),
+                            scope=self.scope, target=sent['target'], observed_at_ns=0, result=result)
+        class Target:
+            def monitor(self):
+                return Monitor()
+            def trace(self):
+                f = self.monitor()
+                sent = mod.host_request(f)
+                return [[f.wire(mod.codecs().encode_request(sent))['result']]]
+        with patch.object(mod.standard(), '_runtime', side_effect=AssertionError('target runtime forbidden')):
+            for number in (17, 19):
+                report = mod.run_check(mod.CHECKS['STD-%d' % number], Target())
+                self.assertTrue(report['passed'], report)
+                json.dumps(report)
+
+    @requirements('STD-29', 'STD-32')
+    def test_recording_and_privacy_stimuli_do_not_pollute_other_checks(self):
+        mod = runner()
+        for fault in ('stopped_success', 'extra_field'):
+            with self.subTest(fault=fault), mod.FaultyAdapter(fault) as target:
+                self.assertTrue(mod.run_check(mod.check_std_29, target)['passed'])
+        with mod.CoCoLoAdapter() as target:
+            target.core()
+            before = {name: (target.records / name).read_bytes() for name in ('units.jsonl', 'state.json')}
+            self.assertTrue(mod.run_check(mod.check_std_32, target)['passed'])
+            self.assertEqual(before, {name: (target.records / name).read_bytes() for name in before})
+
+    @requirements('L20.1')
+    def test_seeded_audit_does_not_count_errors_as_detected_faults(self):
+        mod = runner()
+        from unittest.mock import patch
+        own = {'std': 'STD-19', 'passed': False, 'outcome': 'FAIL', 'reason': 'attempt coherence'}
+        error = {'std': 'STD-30', 'passed': False, 'outcome': 'ERROR', 'reason': 'target/check exception: KeyError'}
+        for whole, reports in ((False, [dict(own, outcome='ERROR')]), (True, [own, error])):
+            output = io.StringIO()
+            with self.subTest(whole=whole), patch.object(mod, 'FAULTS', {'unavailable_without_reason': 'STD-19'}):
+                with patch.object(mod, 'run', return_value=reports), redirect_stdout(output):
+                    args = ['--verify-seeded-faults'] + (['--whole-suite'] if whole else [])
+                    self.assertEqual(1, mod.main(args))
+            self.assertIn('MISSED SEEDED-FAULT', output.getvalue())
+            self.assertIn('ERROR', output.getvalue())

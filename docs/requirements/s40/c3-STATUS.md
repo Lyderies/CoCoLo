@@ -1,5 +1,46 @@
 # S40 C3 status
 
+## Decision 744 — review correction round 1
+
+- MED-1: STD-19 uses the suite's response codec and `require(False, 'attempt coherence')` for invalid
+  attempt data. Reports carry `outcome: PASS/FAIL/ERROR`; only labelled FAIL counts as a detected seed.
+  The target exception class is printed for ERROR, never its content. The original 38 tests are unchanged.
+- MED-2: `cancel_extends` explicitly tolerates refused replies with null results. Its regression sends
+  repeated refused cancels and then runs STD-30. No adapter AttributeError is accepted as a violation.
+- MED-3: `scripts/cocolo_conformance_codecs.py` belongs to the suite, reads the published schemas, and
+  implements the section 6.6 cross-field/canonical digest rules without target imports. STD-17/19/25/30/32
+  use those codecs, plain dictionaries and opaque fixture handles. Only the reference adapter translates
+  to CoCoLo classes/private methods. Recovery observations are CLI views plus fake-endpoint send/discard
+  counters; privacy stimuli and error/event observation use data-only hooks. CONFORMANCE-RUNNER.md defines
+  the complete protocol. No target `rt`, codec, persistence path or private facade enters a check.
+- The new `lenient_decoder` seed accepts a malformed extra-field request. Each of those five checks rejects
+  it independently. A target-supplied always-successful response decoder also cannot bypass STD-19.
+  A separate non-CoCoLo wire target passes STD-17/19 with runtime loading forbidden.
+- LOW-1/2/3/4: recording setup now uses a fixed fenced reference result; privacy fixture records are
+  restored after observation; plain-data and independent-target probes cover the adapter boundary; the
+  documentation labels STD-24/33 self-attestation and the reference generator relationship of STD-12/22/27.
+  LOW-5's historical unrelated files were left untouched.
+- Red evidence: `c3-r1-RED.log` reproduces the exception/null-result/adapter-decoder regressions.
+  `c3-r1-lenient-baseline-RED.log` executes the original head against an accepting decoder: STD-17 detects
+  it, while STD-19/25/30/32 miss it. The added checks cover this missing boundary precondition.
+- Final verification: 46 conformance + 34 root tests PASS; `metadata_errors`, `failed_units` and
+  `budget_failures` all empty (`c3-r1-GREEN.log`, 37.4 s, one worker, conformance fragments 29.7 s).
+  Concurrent runs passed every test but exceeded the aggregate module budget (31.53 / 30.93 s);
+  the native command now uses `--jobs 1`. Reference-target request generation was optimized without
+  changing wire values: 11 forms/scopes match the independent suite codec byte-for-byte
+  (`c3-r1-wire-equivalence.log`). The final standalone command has 33/33 PASS (`c3-r1-suite.log`).
+- Both full-suite fault matrices passed: all original 34 seeds plus `lenient_decoder` fail their own STD
+  via require, and none of the 35 complete 33-check runs has an ERROR (`c3-r1-matrix-1.log`, 162 s;
+  `c3-r1-matrix-2.log`, 148 s). The five-check lenient regression and audit ERROR-refusal test are green.
+  The matrix used the equivalent pre-optimization request generation; exact wire equivalence above and
+  the final guarded own-seed audit verify the optimized path. No verdict source or check was cached.
+- Catalogue generation was byte-identical twice; full-repository ruff 0.16.3, shell syntax and diff checks
+  passed. The native rerun script includes both matrix halves and all five lenient-decoder CLI probes.
+- No accepted assertion, standard or schema changed. No git write, install, provider, real podman or live
+  service operation. Native socket/process reruns remain the primary's handoff work.
+
+## Original C3 implementation record
+
 Implementation complete; final guarded verification recorded below. No commit: the primary owns git writes.
 All work is in `~/Code/temp/cocolo-s40` on the supplied S40 worktree. No installed project, live service,
 real provider, paid usage or podman operation was used. `COCOLO_SKIP_REAL_PODMAN=1` was set for module/suite runs.

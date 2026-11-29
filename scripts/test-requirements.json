@@ -1864,7 +1864,8 @@
  "L20.1": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_external_adapter_is_used_and_exceptions_fail_closed",
-   "codex:tests.test_s40_conformance.ConformanceTests.test_l20_1_conformance_passes_and_every_fault_exits_nonzero"
+   "codex:tests.test_s40_conformance.ConformanceTests.test_l20_1_conformance_passes_and_every_fault_exits_nonzero",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_seeded_audit_does_not_count_errors_as_detected_faults"
   ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records."
@@ -9235,6 +9236,9 @@
  "STD-17": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_17",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_independent_wire_target_needs_no_cocolo_runtime",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_control_requests_and_replies_validate_against_the_host_contract",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail"
   ],
@@ -9252,7 +9256,12 @@
  },
  "STD-19": {
   "checks": [
-   "codex:tests.test_s40_conformance.ConformanceTests.test_std_19"
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_19",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_incoherent_attempt_is_fail_and_check_exception_is_error",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_independent_wire_target_needs_no_cocolo_runtime",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_target_response_decoder_cannot_supply_the_verdict"
   ],
   "source": "tests/requirements/s40.json#STD-19",
   "statement": "Attempt coherence. An attempt reply obeys the rules of 6.6 (health from the live snapshot, or `cleaned` / `unavailable` without one), as checked by the shipped response decoder."
@@ -9327,6 +9336,8 @@
  "STD-25": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_25",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_usage_recovery_state_fails_the_check",
    "codex:tests.test_s40_standard.Round2RecordTests.test_real_usage_recovery_views_validate",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_usage_recovery_axis_is_published_from_the_code"
@@ -9361,7 +9372,8 @@
  },
  "STD-29": {
   "checks": [
-   "codex:tests.test_s40_conformance.ConformanceTests.test_std_29"
+   "codex:tests.test_s40_conformance.ConformanceTests.test_std_29",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_recording_and_privacy_stimuli_do_not_pollute_other_checks"
   ],
   "source": "tests/requirements/s40.json#STD-29",
   "statement": "Recording and QA. `learning-record-host-result` accepts exactly the dispatched result with its bridge terminal state and refuses an edited result or a changed terminal state; a verifier is accepted only when opened with `verification_for_outcome` naming the worker's `host_outcome_digest`; operational QA is accepted only when both results meet the same criteria, all checks pass and neither has unverified claims."
@@ -9377,6 +9389,9 @@
  "STD-30": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_30",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_cancel_extends_handles_refused_null_result",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
   "source": "tests/requirements/s40.json#STD-30",
@@ -9395,6 +9410,9 @@
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_privacy_probe_reads_a_real_unit_detail",
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_32",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_recording_and_privacy_stimuli_do_not_pollute_other_checks",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
   "source": "tests/requirements/s40.json#STD-32",

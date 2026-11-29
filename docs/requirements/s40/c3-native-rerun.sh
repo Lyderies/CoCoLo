@@ -13,7 +13,7 @@ mkdir -p "$TMPDIR"
 export PYTHONPATH="$ROOT/scripts"
 cd "$ROOT"
 # Every new/affected module and the accepted schema/legacy-read evidence.
-"$PY" -B scripts/parallel_tests.py --module codex:tests.test_s40_conformance --module root:test_e2e_requirements --module root:test_e2e_strictness --module root:test_generate_test_metadata
+"$PY" -B scripts/parallel_tests.py --jobs 1 --module codex:tests.test_s40_conformance --module root:test_e2e_requirements --module root:test_e2e_strictness --module root:test_generate_test_metadata
 # Full socket/process modules used by reference fixtures; primary runs these natively.
 cd "$ROOT/packages/codex-agents"
 for module in tests.test_s40_standard tests.test_control_api tests.test_project_monitor tests.test_core_api_transport tests.test_core_api_hardening tests.test_core_api_talk_control tests.test_core_api_reads tests.test_core_api_events tests.test_core_api_goal tests.test_s38_usage_recovery tests.test_project_host_result tests.test_project_worker_result tests.test_project_operational_qa tests.test_project_qa_commit; do
@@ -22,6 +22,21 @@ done
 cd "$ROOT"
 "$PY" -B scripts/cocolo_conformance.py
 "$PY" -B scripts/cocolo_conformance.py --verify-seeded-faults
+# Each bounded half runs every check for every seed: own FAIL required, no ERROR anywhere.
+"$PY" -B scripts/cocolo_conformance.py --verify-seeded-faults --whole-suite --fault-half 1
+"$PY" -B scripts/cocolo_conformance.py --verify-seeded-faults --whole-suite --fault-half 2
+# The additional lenient target must be refused independently by all five checks.
+for std in STD-17 STD-19 STD-25 STD-30 STD-32; do
+    if output=$("$PY" -B scripts/cocolo_conformance.py --seeded-fault lenient_decoder --std "$std"); then
+        echo "ERROR: lenient decoder unexpectedly conformed to $std" >&2
+        exit 1
+    fi
+    printf '%s\n' "$output"
+    case "$output" in
+        "FAIL $std: invalid host request effect"*) ;;
+        *) echo "ERROR: lenient decoder did not produce its labelled FAIL" >&2; exit 1 ;;
+    esac
+done
 # Explicit seeded CLI failure; success here would break the handoff.
 if "$PY" -B scripts/cocolo_conformance.py --seeded-fault stop_flag; then
     echo 'ERROR: seeded stop_flag target unexpectedly conformed' >&2

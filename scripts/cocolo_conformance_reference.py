@@ -85,13 +85,16 @@ def recording_evidence(adapter):
     from codex_agents.orchestration_api import OrchestrationClient, OrchestrationScope, SCOPE_FIELDS
     from codex_agents.result_read_api import ResultReadClient
 
+    from tests.learning_support import assignment
+    from codex_agents.bridge import _fenced_result
+
     with ledger_seams(), ExitStack() as stack:
         worker = ProjectWorkerResultTests('runTest')
         stack.callback(worker.doCleanups)
         # Use a stopped dispatch so omission of its non-null terminal state is observable.
         from tests import test_project_worker_result as worker_module
         observation_type = worker_module.ResultObservation
-        with mock.patch.object(worker_module, 'result', return_value=adapter.result('cancelled')), \
+        with mock.patch.object(worker_module, 'result', return_value=_fenced_result(assignment(), 'cancelled', 'fixture')), \
                 mock.patch.object(worker_module, 'ResultObservation', side_effect=lambda claim, stamp, *args:
                                   observation_type(claim, stamp, True, False, 'cancelled')):
             worker.setUp()
