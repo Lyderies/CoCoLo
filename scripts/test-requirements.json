@@ -367,6 +367,7 @@
   "checks": [
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_live_run_claimed_while_the_boot_was_unreadable_is_never_freed_when_it_reads_again",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_reused_project_and_handle_never_inherits_the_old_claims_boot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_after_a_reboot_never_counts_again_as_uptime_passes_its_old_reading",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_of_the_same_boot_is_never_freed_by_a_boot_check",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot",
