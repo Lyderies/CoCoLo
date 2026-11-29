@@ -195,6 +195,12 @@ LEARNING_MOVED_KEY = "project_learning_moved_v1:"
 # history on in the project store, and cleared when that is done.
 LEARNING_ACTIVATION_PENDING_KEY = "project_learning_activation_pending_v1:"
 LEARNING_MOVED_ERROR = "project learning has moved to its project store"
+
+
+class LearningRoutingUnavailable(LedgerError):
+    """No project routing answer; callers may keep the installed baseline."""
+
+
 LEARNING_MOVED_TYPES = frozenset({
     "outcome", "feedback", "evaluation_case", "evaluation_assignment", "qa_evidence",
     "evidence_review", "evaluation_trial", "candidate", "comparison", "canary_report",
@@ -12342,7 +12348,7 @@ class LearningLedger:
         ]
         return candidates[0], promotions
 
-    def _project_learning_request(self, project_id, **payload):
+    def _project_learning_request(self, project_id, *, host_client=None, **payload):
         from .client_runtime import owner_learning_client
         from .history_contracts import HistoryError
         with self._held():
@@ -12351,9 +12357,23 @@ class LearningLedger:
         if row is None:
             raise LedgerError("project learning store is unavailable")
         try:
-            return owner_learning_client(self.state.root, Path(row[0]), 'routing', **payload)
-        except (HistoryError, OSError, StateError, ContractError):
-            raise LedgerError("project learning routing could not be checked") from None
+            return owner_learning_client(self.state.root, Path(row[0]), 'routing', host_client=host_client, **payload)
+        except HistoryError as error:
+            if error.reason_code in {'history_service_unavailable', 'service_refused_unavailable'}:
+                raise LearningRoutingUnavailable("the project's learning service did not answer") from None
+            messages = {
+                'history_conflict': ('canary case does not resolve to exactly one candidate'
+                    if payload['action'] == 'canary' else
+                    'model selection candidate is ambiguous across risk variants'),
+                'history_learning_capacity': "the project's learning service refused routing exceeding its request budget",
+                'history_not_authorized': "the project's learning service refused unauthorized routing",
+            }
+            raise LedgerError(messages.get(error.reason_code,
+                "the project's learning service refused routing: " + error.reason_code)) from None
+        except (OSError, StateError):
+            raise LearningRoutingUnavailable("the project's learning service did not answer") from None
+        except ContractError:
+            raise LedgerError("project learning routing request is invalid") from None
 
     def routing_candidates(
         self,
@@ -12361,6 +12381,7 @@ class LearningLedger:
         selection_slice: str,
         *,
         released_candidate_digests: frozenset[str],
+        host_client: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return promoted candidates activated by the versioned release registry."""
 
@@ -12370,7 +12391,8 @@ class LearningLedger:
             return []
 
         if self.learning_moved(project_id):
-            return self._project_learning_request(project_id, action='promoted', selection_slice=selection_slice,
+            return self._project_learning_request(project_id, host_client=host_client,
+                action='promoted', selection_slice=selection_slice,
                 released_candidate_digests=sorted(released_candidate_digests))['candidates']
         with self._held():
             candidate_rows = self._connection.execute(
@@ -12436,14 +12458,14 @@ class LearningLedger:
         return [candidate for _, candidate in sorted(active, key=lambda item: item[0])]
 
     def canary_routing_candidate(
-        self, project_id: str, case_id: str
+        self, project_id: str, case_id: str, *, host_client: str | None = None
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Resolve one reviewed canary case without accepting caller-supplied digests."""
 
         from .learning_engine import CandidateLifecycle, OwnerGrantAuthority
 
         if self.learning_moved(project_id):
-            result = self._project_learning_request(project_id, action='canary', case_id=case_id)
+            result = self._project_learning_request(project_id, host_client=host_client, action='canary', case_id=case_id)
             return result['case'], result['candidates'][0]
         with self._held():
             case_rows = self._connection.execute(

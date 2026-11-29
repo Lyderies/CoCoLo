@@ -1830,14 +1830,16 @@
  },
  "L19.1": {
   "checks": [
-   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_pipeline_request_bounds_refuse_plainly_without_writes"
   ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason."
  },
  "L19.2": {
   "checks": [
-   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_pipeline_records_each_step_in_dependency_order"
   ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded."
@@ -8848,7 +8850,9 @@
  "S39C-1": {
   "checks": [
    "codex:tests.test_s39c_project_routing.CalibrationTests.test_calibration_cli_uses_project_owner",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_calibration_conflicting_record_id_is_a_wire_conflict_without_writes",
    "codex:tests.test_s39c_project_routing.CalibrationTests.test_missing_or_wrong_calibration_authority_appends_nothing",
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_moved_calibration_cli_refuses_wrong_input_types_plainly",
    "codex:tests.test_s39c_project_routing.CalibrationTests.test_native_adapter_checks_actual_owner_calibration_signature",
    "codex:tests.test_s39c_project_routing.CalibrationTests.test_newly_stored_calibration_is_used_by_subjective_project_comparison",
    "codex:tests.test_s39c_project_routing.CalibrationTests.test_signed_calibration_wire_stores_exact_record_and_attestation",
@@ -8868,22 +8872,28 @@
  },
  "S39C-3": {
   "checks": [
+   "codex:tests.test_s39c_project_routing.CalibrationTests.test_routing_read_enrolls_as_the_calling_host",
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_ledger_moved_reader_calls_project_service_and_fails_closed",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_trusted_refs_use_project_authority_and_never_frozen_ledger",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_nonempty_release_registry_omitting_candidate_keeps_baseline",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_owner_invalidation_in_project_prevents_pre_move_promotion_routing",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_project_drift_and_unreleased_candidates_never_route",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_request_and_reply_are_closed_and_release_bound",
-   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_shared_refs_refuse_after_move_while_route_uses_project_evidence"
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_shared_refs_refuse_after_move_while_route_uses_project_evidence",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding"
   ],
   "source": "tests/requirements/s39c.json#S39C-3",
   "statement": "Moved routing reads bounded indexed project-store lifecycle and never routes rolled-back, drifted or invalidated candidates."
  },
  "S39C-4": {
   "checks": [
-   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion"
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_nonempty_release_registry_omitting_candidate_keeps_baseline",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding"
   ],
   "source": "tests/requirements/s39c.json#S39C-4",
   "statement": "Project-store routing replaces the S39B-7 pause while unchanged bindings and non-moved routes remain stable."
@@ -8892,7 +8902,9 @@
   "checks": [
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_reads_indexed_rows_and_one_attested_champion_qa",
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_wire_refuses_completed_lifecycle_and_is_read_only",
-   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_project_canary_routes_only_current_state_with_checked_champion"
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_ledger_canary_reads_current_project_then_refuses_completed_state",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_project_canary_routes_only_current_state_with_checked_champion",
+   "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback"
   ],
   "source": "tests/requirements/s39c.json#S39C-5",
   "statement": "Moved canary routing uses project-store reviewed cases, current canary state and checked champion QA."
@@ -8905,6 +8917,8 @@
    "codex:tests.test_s39c_project_routing.CalibrationTests.test_signed_calibration_wire_stores_exact_record_and_attestation",
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_wire_refuses_completed_lifecycle_and_is_read_only",
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_pipeline_records_each_step_in_dependency_order",
+   "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_pipeline_request_bounds_refuse_plainly_without_writes",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_ledger_moved_reader_calls_project_service_and_fails_closed",
    "codex:tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_request_and_reply_are_closed_and_release_bound"
   ],

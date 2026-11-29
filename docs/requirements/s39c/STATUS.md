@@ -50,7 +50,8 @@ Implementation:
   or a reviewed frozen case plus one current canary candidate. It grants no run.
 - Moved lifecycle routing and canary readers ask that project's authenticated owner
   service using its registered canonical root, never the frozen shared lifecycle.
-  Unavailable project reads refuse; no fallback to shared promotions is allowed.
+  Unavailable project routing reads keep the baseline with a plain advisory;
+  actual store refusals stay distinct. No shared promotion fallback is allowed.
   Task reconnaissance refs use the existing project routing-evidence service.
 - Promotion resolution merges activated import transitions before live transitions;
   reverted/drift_detected states and owner rejection suppress a candidate. Signed
@@ -152,3 +153,79 @@ Fix round 1 (supersedes the migration-pin proposal and preview above):
 - Catalogue regeneration is byte-identical; pinned Ruff and git diff --check pass.
   test_learning_migration.py remains byte-unchanged. Native rerun of the nine
   selected modules is required for the sandbox-blocked service/process checks.
+
+
+## Fix round 2 — decision 731 (head 86013a85)
+
+All existing test assertions and all requirement statements remain unchanged.
+No git writes, install, live-service operation or provider launch was performed.
+
+- MED1 / S39C-3,4: ordinary promoted routing starts the moved project's host,
+  then asks its store under the calling host's enrolled label. Only an unavailable
+  service/transport produces the installed baseline with empty learned digests and
+  the plain `learning_routing_note`. Conflict, request-budget and authorization
+  refusals keep separate plain reasons. The host, CLI and result readers share
+  this handling; canary requests still require a current project-store answer.
+  Recovery changes the bound candidate/configuration and therefore cannot silently
+  open a baseline route as a learned route. Red-first CLI and ledger evidence:
+  `fix-round-2-red-corrected.txt` (7 tests, 11 failed subtests + 1 error before code;
+  the error is the missing input-type guard reaching the collector).
+- MED2 / S39C-5: ledger success then completion refusal uses the real project
+  reader. Another regression freezes shared canary_approved rows while the project
+  rolls back, then exercises both ledger and learning-route-canary CLI, requiring
+  action=canary, the project refusal, and no shared-record SELECT. The missing
+  plain refusal was red first; the existing moved branch is additionally guarded
+  by these tests.
+- MED3: PLAN-0.4.0-v2.md S39c's old “RQ L18” means candidate pipeline L19.1-3
+  after decision 447. S40's old “L19” means conformance, now L20.1; L20.1 remains
+  deferred to S40. No current L19 item belongs to S40. L19.1-3 now name executable
+  checks in tests/e2e/requirements.json; their exact metadata edits are listed in
+  assertions.md. The checks run the installed scene's product imports with real
+  disposable project-owner stores/signatures and no skips. L19.1 proves an
+  accepted bounded request plus a beyond-budget request with its CLI plain reason;
+  L19.2 proves persisted dependency/lifecycle order; L19.3 proves the end state and
+  project routing. Registration itself was red first (three empty check lists).
+  `fix-round-2-lifecycle-checks.json` proves the exact check bodies on a relocated
+  native-package copy. This is not a full installed-service lifecycle claim;
+  primary must still run the L19 lifecycle scene natively before sign-off.
+- LOW1: routing enrollment follows the actual Codex/Claude host; both were red
+  as owner-cli-v1 first (`fix-round-2-host-red.txt`). Owner writes retain owner
+  authority. LOW2: moved calibration rejects incorrect labels/configuration
+  types plainly; the real conflicting-record wire test already passes, because
+  OwnerRecordRefused already inherits HistoryError and the service preserves
+  history_conflict. No redundant mapping change was needed.
+- LOW3: restore the five original literal UTF-8 strings in lifetime_caps.json;
+  decoded values and the additive routing bound remain unchanged. LOW4: refresh
+  route_identity's compatibility/outage note. LOW5: an added test uses a nonempty
+  release registry omitting the candidate and proves baseline plus empty digests.
+- Test-only S39b fixture plumbing now consumes the host_client keyword and mocks
+  project-host startup; every existing assertion is unchanged. See
+  fix-round-2-assertion-audit.json (AST audit, unchanged migration/B2 pins and
+  unchanged lifecycle requirement statements).
+
+Verification is recorded below when complete. Native rerun command list:
+`fix-round-2-native-rerun.sh`. The earlier inherited B2 pin proposal is unchanged.
+
+
+Fix round 2 verification complete:
+- Focused named modules: 239 tests, 237 pass, 2 service/socket failures; 22.356 s
+  plus 9.307 s preflight. Compatibility: 22 tests, 19 pass, 3 service/socket
+  failures; 16.806 s plus 9.751 s preflight. All five failing methods reproduce
+  on the original 86013a85 runtime reconstructed in a scratch package (5 failures,
+  23.596 s). Evidence: fix-round-2-focused/compat JSON records and failure logs,
+  fix-round-2-base-compat.txt. These failures are not waived or reported green.
+- Final S39c + lifecycle-registry named modules: 35/35 pass, 7.394 s plus 9.714 s
+  preflight; metadata_errors=[], budget_failures=[]; all S39C-1..6 and L19.1..3
+  pass in the named owner-store catalogue. See fix-round-2-final.json.run.json.
+- Moved-canary branch deletion IN MEMORY fails both ledger and CLI subtests plus
+  the live-then-completed ledger regression (fix-round-2-canary-mutation.txt).
+- All three exact lifecycle check bodies pass against a relocated package copy,
+  2.459 s total, including product-import-origin pins; the actual installed L19
+  scene is pending primary native verification. No installed-service claim.
+- Catalogue generated twice byte-identically; pinned repo-wide Ruff, shell syntax
+  and git diff --check pass. Existing assertion ASTs, accepted migration/B2 pins,
+  lifecycle requirement statements and decoded lifetime-cap values are unchanged.
+- No test remains running. No git writes. Primary native socket/process and L19
+  lifecycle verification is the remaining handoff step, via
+  fix-round-2-native-rerun.sh (inherited full native inventory remains in
+  native-rerun.sh). Evidence paths use ~ instead of the account's home path.

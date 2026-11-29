@@ -45,6 +45,7 @@ import e2e_checks_run_control  # noqa: E402,F401
 import e2e_checks_recovery  # noqa: E402,F401
 import e2e_checks_learning_guard  # noqa: E402,F401
 import e2e_checks_s32_runner  # noqa: E402,F401
+import e2e_checks_candidate_pipeline  # noqa: E402,F401
 import e2e_checks_core_api  # noqa: E402,F401
 import e2e_checks_core_records  # noqa: E402,F401
 import e2e_checks_update_safety  # noqa: E402,F401

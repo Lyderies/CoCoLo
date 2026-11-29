@@ -73,3 +73,36 @@ The added regression
 both boundaries independently: exact moved refusal with no project-service
 lookup, and promoted routing using project-service refs with no shared-reader
 call. `fix-round-1-red.txt` records both subtests failing before the fix.
+
+
+## Fix round 2 — decision 731
+
+No existing test assertion is changed or removed. The S39b fixture only consumes
+host_client separately from the wire payload and mocks project-host startup.
+New tests add the missing nonempty-but-omitting release, canary ledger/CLI,
+unavailable-baseline, distinct-refusal, host-label and calibration-type coverage.
+The calibration conflict wire regression is green on the original runtime.
+
+The user explicitly requested registration of real L19 checks. Applied metadata
+edits to tests/e2e/requirements.json, with all accepted statements unchanged:
+
+- L19.1 old checks=[]; deferred=true; reason="Not built yet: the check is added by
+  plan step S39a, which turns this requirement green (SW-15, decision 447)."
+  New checks=["l19_1_pipeline_accepts_within_bounds_and_refuses_beyond"]; remove
+  deferred and reason. The check proves successful P1 admission plus a bounded
+  read refusal and the CLI's plain request-budget reason, with no append.
+- L19.2 old checks=[]; deferred=true; reason="Not built yet: the check is added by
+  plan step S39b, which turns this requirement green (SW-15, decision 447)."
+  New checks=["l19_2_pipeline_records_steps_in_order"]; remove deferred and reason.
+  The check proves assignment, trials, comparison and ordered lifecycle records.
+- L19.3 old checks=[]; deferred=true; reason="Not built yet: the check is added by
+  plan step S39c, which turns this requirement green (SW-15, decision 447)."
+  New checks=["l19_3_project_pipeline_records_and_routes_end_state"]; remove
+  deferred and reason. The check runs the existing P1-P3 owner-store end-state
+  regression against the installed scene's product code with import-origin pins.
+
+scripts/e2e_checks_candidate_pipeline.py declares these checks and the lifecycle
+runner imports them. Each requires the exact named test to run, pass, and skip
+nothing. The relocated-copy execution is verified; the full installed lifecycle
+scene is pending the primary native run. L20.1 conformance remains S40-deferred.
+This supersedes the earlier paragraph treating L19's deferrals as historical.

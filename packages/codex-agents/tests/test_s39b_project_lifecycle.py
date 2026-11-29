@@ -597,6 +597,11 @@ class MovedRoutingTests(unittest.TestCase):
         self.project = self.fixture.project_a_id
         self.task = RoutingTests().task(risk='low')
         self.policy = cli.load_policy(cli.ORCHESTRATION_ROOT / 'config' / 'routing-policy.json')
+        # Routing starts the project service in production. This fixture keeps
+        # its in-process migrated owner seam and never starts installed services.
+        start = mock.patch.object(cli, '_start_project_host')
+        start.start()
+        self.addCleanup(start.stop)
         policy_reader = mock.patch.object(cli, 'load_effective_policy', return_value=self.policy)
         policy_reader.start()
         self.addCleanup(policy_reader.stop)
@@ -645,7 +650,7 @@ class MovedRoutingTests(unittest.TestCase):
         learning_migration.migrate_project(self.ledger, store, self.project, now_ms=time.time_ns() // 1_000_000)
         from codex_agents.project_learning_live import project_routing
         transport = mock.patch('codex_agents.client_runtime.owner_learning_client',
-            side_effect=lambda state, root, operation, **payload: project_routing(store, payload))
+            side_effect=lambda state, root, operation, host_client=None, **payload: project_routing(store, payload))
         transport.start()
         self.addCleanup(transport.stop)
         return store

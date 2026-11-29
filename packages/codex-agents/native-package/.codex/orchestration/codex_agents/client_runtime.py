@@ -1155,11 +1155,11 @@ def learning_cycle_client(state_root, project_root, *, host_client, full=False,
         return unavailable_cycle('learning_unavailable')
 
 
-def owner_learning_client(state_root, project_root, operation, **arguments):
-    """One owner learning write on this project's own service: 'feedback' or 'review_case'.
+def owner_learning_client(state_root, project_root, operation, *, host_client=None, **arguments):
+    """One owner learning write or enrolled host routing read on this project's service.
 
-    Enrolled under the owner's terminal label. Returns the service's answer; a
-    refused signature or an unreachable service raises HistoryError.
+    Writes enroll under the owner's terminal label; routing uses the calling
+    host. A refused signature or an unreachable service raises HistoryError.
     """
     try:
         state = CollectorPaths(state_root)
@@ -1167,7 +1167,8 @@ def owner_learning_client(state_root, project_root, operation, **arguments):
     except (DispatchError, StateError, OSError):
         raise HistoryError('history_service_unavailable') from None
     history = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=30)
-    enroll_clients(state, project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
+    enroll_clients(state, project_root, scope, (endpoint,),
+                   host_client=host_client if operation == 'routing' else OWNER_CLIENT)
     if operation == 'routing':
         return history.learning_routing(**arguments)
     if operation == 'evaluation':

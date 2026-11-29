@@ -174,6 +174,7 @@ from codex_agents.learning_store import (  # noqa: E402
     LearningState,
     LedgerCapacityError,
     LedgerError,
+    LearningRoutingUnavailable,
     StateError,
     authorize_collector_runtime,
     client_health_clear,
@@ -958,7 +959,11 @@ def _moved_learning_command(args):
 
     try:
         if args.command == 'learning-calibrate-grader':
-            record = calibrate_grader(_json_input(args.labels), configuration=_json_input(args.configuration),
+            labels = _json_input(args.labels)
+            configuration = _json_input(args.configuration)
+            if not isinstance(labels, list) or not isinstance(configuration, dict):
+                raise ContractError("grader inputs must be an array and an object")
+            record = calibrate_grader(labels, configuration=configuration,
                                       observed_at_ms=args.observed_at_ms)
             if args.signature is None:
                 project_id = CollectorClient(CollectorPaths(args.state_root).socket).project(args.project_root)
@@ -1987,6 +1992,31 @@ def _trusted_route_evidence(ledger, project_id, project_root, task):
     return trusted
 
 
+def _start_routing_project(ledger, project_id, project_root):
+    if ledger.learning_moved(project_id):
+        try:
+            _start_project_host(argparse.Namespace(state_root=ledger.state.root, project_root=project_root))
+        except (CollectorError, StateError, OSError):
+            # The read still gets a chance to answer; only its unavailable
+            # result permits the ordinary baseline route.
+            pass
+
+
+def _learned_route_candidates(ledger, project_id, project_root, selection_slice, released, route):
+    """Keep work routable when the moved project's service cannot answer."""
+    if not released:
+        return []
+    _start_routing_project(ledger, project_id, project_root)
+    try:
+        return ledger.routing_candidates(project_id, selection_slice,
+            released_candidate_digests=released, host_client=_host_client())
+    except LearningRoutingUnavailable:
+        route['learning_routing_note'] = (
+            'learned routing is unavailable for this project right now: its project service '
+            'did not answer; the default route was used')
+        return []
+
+
 def _trusted_host_route(
     ledger: LearningLedger,
     project_id: str,
@@ -2032,8 +2062,8 @@ def _trusted_host_route(
     selection_slice = model_selection_slice(task)
     released = _routing_releases(ledger, project_id)
     applied = []
-    for candidate in ledger.routing_candidates(
-        project_id, selection_slice, released_candidate_digests=released
+    for candidate in _learned_route_candidates(
+        ledger, project_id, project_root, selection_slice, released, primary_route
     ):
         primary_route = apply_candidate_to_route(
             primary_route,
@@ -2906,10 +2936,8 @@ def main() -> int:
                 applied = []
                 report = dict(base_route)
                 report["execution_configuration"] = dict(configuration)
-                for candidate in ledger.routing_candidates(
-                    project_id,
-                    selection_slice,
-                    released_candidate_digests=released,
+                for candidate in _learned_route_candidates(
+                    ledger, project_id, args.project_root, selection_slice, released, report,
                 ):
                     report = apply_candidate_to_route(
                         report, candidate, report["execution_configuration"], policy
@@ -2964,8 +2992,9 @@ def main() -> int:
             )
             ledger, project_id = _learning_ledger(args)
             try:
+                _start_routing_project(ledger, project_id, args.project_root)
                 case, candidate = ledger.canary_routing_candidate(
-                    project_id, args.case_id
+                    project_id, args.case_id, host_client=_host_client()
                 )
                 task = _json_input(args.task)
                 task_slice = routing_task_slice(task)
@@ -4010,10 +4039,8 @@ def main() -> int:
                     )
                 else:
                     released = _routing_releases(ledger, project_id)
-                    for candidate in ledger.routing_candidates(
-                        project_id,
-                        model_selection_slice(task),
-                        released_candidate_digests=released,
+                    for candidate in _learned_route_candidates(
+                        ledger, project_id, args.project_root, model_selection_slice(task), released, route,
                     ):
                         route = apply_candidate_to_route(
                             route, candidate, route["execution_configuration"], policy
