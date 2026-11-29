@@ -95,6 +95,9 @@ START_REASONS = frozenset({
 }) | ACCOUNT_REASON_CODES | CLAIM_DENIAL_CODES | PREPARATION_STAGE_REASONS
 # A run whose project service stopped or crashed: ended abandoned with an unknown outcome.
 # Its capacity is released once the next service saw nothing of it still running.
+# S37-POOL-1c: fixed wording while a stopped run's processes are not yet proven gone.
+CLEANUP_NOT_PROVEN_NOTE = ('a process started by this run may still be running; '
+                           'CoCoLo keeps its slot until it is gone')
 LOST_CAPACITY = {'run_lost': 'released', 'run_lost_held': 'held'}
 
 
@@ -1696,7 +1699,11 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
         reason = getattr(error, 'reason_code', 'control_unavailable')
         return {'ready': False, 'reason_code': reason if type(reason) is str else 'control_unavailable',
                 'error': 'run control refused'}
-    return {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
+    report = {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
+    if report.get('cancellation_state') == 'stop_requested':
+        # S37-POOL-1c: a stop is a request; until the run's tree is proven gone this says so, never "stopped".
+        report['cleanup_note'] = CLEANUP_NOT_PROVEN_NOTE
+    return report
 
 
 def _usage_recovery(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
