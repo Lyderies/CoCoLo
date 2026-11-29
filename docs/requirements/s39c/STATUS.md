@@ -229,3 +229,11 @@ Fix round 2 verification complete:
   lifecycle verification is the remaining handoff step, via
   fix-round-2-native-rerun.sh (inherited full native inventory remains in
   native-rerun.sh). Evidence paths use ~ instead of the account's home path.
+
+## Native L19 timeout diagnosis (2026-11-29)
+- The primary's 900 s `--flows L19` timeout is slowness, not a hang, and not S39c: a partial run also
+  runs the every-flow G1..G9 checks (~620-930 s at jobs 1); the three `setup_added` lines are G7's.
+- The three L19 checks alone pass natively on 820eb62c in 29.7 s (27.259 / 0.840 / 0.822 s).
+  Same G sequence on S39b aa5b5cfc (still in G3 at 200 s). No code changed. Evidence:
+  l19-native-diagnosis.txt. Run the gate with --jobs 4 and a timeout above ~300 s plus margin.
+
