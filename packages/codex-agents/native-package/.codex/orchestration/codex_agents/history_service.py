@@ -405,6 +405,9 @@ class HistoryService:
 
                 entry = self._store.record_host_open(expected, open_request, proof, **captured, before_commit=authorize_open)
                 result = {'record': parse_bounded_json(entry.content), 'metadata': _metadata(entry)}
+            elif request.operation == 'history.learning_routing':
+                from .project_learning_live import project_routing
+                result = project_routing(self._history(), request.payload)
             elif request.operation == 'history.learning_evaluation':
                 from pathlib import Path
                 from .evaluation import project_evaluation

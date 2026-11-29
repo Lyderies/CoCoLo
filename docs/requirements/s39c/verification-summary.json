@@ -1,0 +1,193 @@
+[
+  {
+    "run": "compat-records",
+    "modules": 20,
+    "tests": 363,
+    "elapsed_seconds": 25.88092550006695,
+    "metadata_errors": [],
+    "budget_failures": [],
+    "failed": [
+      {
+        "unit": "codex:tests.test_learning_migration#0",
+        "seconds": 8.249597707996145,
+        "summary": "failures=1"
+      },
+      {
+        "unit": "codex:tests.test_learning_store#1",
+        "seconds": 9.088634666055441,
+        "summary": "errors=3"
+      },
+      {
+        "unit": "codex:tests.test_learning_store#0",
+        "seconds": 11.086599458940327,
+        "summary": "errors=2"
+      },
+      {
+        "unit": "codex:tests.test_s14b_upgrade_indexes",
+        "seconds": 16.257786582922563,
+        "summary": "failures=4"
+      },
+      {
+        "unit": "codex:tests.test_learning_cli_keys_upgrade",
+        "seconds": 17.358444042038172,
+        "summary": "failures=5"
+      },
+      {
+        "unit": "codex:tests.test_learning_migration#1",
+        "seconds": 20.41201395902317,
+        "summary": "failures=2"
+      },
+      {
+        "unit": "codex:tests.test_learning_cli_records",
+        "seconds": 25.824279249995016,
+        "summary": "failures=2"
+      }
+    ],
+    "requirements": {
+      "L19.1": "not_run",
+      "L19.2": "not_run",
+      "L19.3": "not_run",
+      "S39A-1": "not_run",
+      "S39A-2": "not_run",
+      "S39A-3": "not_run",
+      "S39A-4": "not_run",
+      "S39B-1": "not_run",
+      "S39B-2": "not_run",
+      "S39B-3": "not_run",
+      "S39B-4": "not_run",
+      "S39B-5": "not_run",
+      "S39B-6": "not_run",
+      "S39B-7": "not_run",
+      "S39C-1": "not_run",
+      "S39C-2": "not_run",
+      "S39C-3": "not_run",
+      "S39C-4": "not_run",
+      "S39C-5": "not_run",
+      "S39C-6": "not_run"
+    }
+  },
+  {
+    "run": "compat-contract-routing",
+    "modules": 11,
+    "tests": 300,
+    "elapsed_seconds": 20.211036709020846,
+    "metadata_errors": [],
+    "budget_failures": [],
+    "failed": [
+      {
+        "unit": "codex:tests.test_history_api",
+        "seconds": 1.5794433749979362,
+        "summary": "failures=4"
+      },
+      {
+        "unit": "codex:tests.test_b2_service_outcome",
+        "seconds": 20.202182541019283,
+        "summary": "failures=1"
+      }
+    ],
+    "requirements": {
+      "L19.1": "passed",
+      "L19.2": "passed",
+      "L19.3": "passed",
+      "S39A-1": "not_run",
+      "S39A-2": "not_run",
+      "S39A-3": "not_run",
+      "S39A-4": "not_run",
+      "S39B-1": "not_run",
+      "S39B-2": "not_run",
+      "S39B-3": "not_run",
+      "S39B-4": "not_run",
+      "S39B-5": "not_run",
+      "S39B-6": "not_run",
+      "S39B-7": "not_run",
+      "S39C-1": "passed",
+      "S39C-2": "passed",
+      "S39C-3": "passed",
+      "S39C-4": "passed",
+      "S39C-5": "passed",
+      "S39C-6": "passed"
+    }
+  },
+  {
+    "run": "final-project",
+    "modules": 14,
+    "tests": 181,
+    "elapsed_seconds": 116.65677249990404,
+    "metadata_errors": [],
+    "budget_failures": [
+      {
+        "budget": 60.0,
+        "fragments": 1,
+        "layer": "scenario",
+        "module": "codex:tests.test_dispatch_client_runtime",
+        "seconds": 116.64730537496507,
+        "stage": "integration"
+      }
+    ],
+    "failed": [
+      {
+        "unit": "codex:tests.test_project_operational_qa",
+        "seconds": 12.940049457945861,
+        "summary": "failures=1"
+      },
+      {
+        "unit": "codex:tests.test_dispatch_client_runtime",
+        "seconds": 116.64730537496507,
+        "summary": "failures=5"
+      }
+    ],
+    "requirements": {
+      "L19.1": "passed",
+      "L19.2": "passed",
+      "L19.3": "passed",
+      "S39A-1": "passed",
+      "S39A-2": "passed",
+      "S39A-3": "passed",
+      "S39A-4": "passed",
+      "S39B-1": "passed",
+      "S39B-2": "passed",
+      "S39B-3": "passed",
+      "S39B-4": "passed",
+      "S39B-5": "passed",
+      "S39B-6": "passed",
+      "S39B-7": "passed",
+      "S39C-1": "passed",
+      "S39C-2": "passed",
+      "S39C-3": "passed",
+      "S39C-4": "passed",
+      "S39C-5": "passed",
+      "S39C-6": "passed"
+    }
+  },
+  {
+    "run": "verified-focused",
+    "modules": 5,
+    "tests": 86,
+    "elapsed_seconds": 11.201801458955742,
+    "metadata_errors": [],
+    "budget_failures": [],
+    "failed": [],
+    "requirements": {
+      "L19.1": "passed",
+      "L19.2": "passed",
+      "L19.3": "passed",
+      "S39A-1": "passed",
+      "S39A-2": "passed",
+      "S39A-3": "passed",
+      "S39A-4": "passed",
+      "S39B-1": "passed",
+      "S39B-2": "passed",
+      "S39B-3": "passed",
+      "S39B-4": "passed",
+      "S39B-5": "passed",
+      "S39B-6": "passed",
+      "S39B-7": "passed",
+      "S39C-1": "passed",
+      "S39C-2": "passed",
+      "S39C-3": "passed",
+      "S39C-4": "passed",
+      "S39C-5": "passed",
+      "S39C-6": "passed"
+    }
+  }
+]

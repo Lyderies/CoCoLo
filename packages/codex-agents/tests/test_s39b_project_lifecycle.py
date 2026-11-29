@@ -643,6 +643,11 @@ class MovedRoutingTests(unittest.TestCase):
         self.addCleanup(store.close)
         self.ledger._allow_schema_upgrade = store._allow_schema_upgrade = True
         learning_migration.migrate_project(self.ledger, store, self.project, now_ms=time.time_ns() // 1_000_000)
+        from codex_agents.project_learning_live import project_routing
+        transport = mock.patch('codex_agents.client_runtime.owner_learning_client',
+            side_effect=lambda state, root, operation, **payload: project_routing(store, payload))
+        transport.start()
+        self.addCleanup(transport.stop)
         return store
 
     @requirements('S39B-7', why_not_scenario=WHY)
@@ -660,16 +665,19 @@ class MovedRoutingTests(unittest.TestCase):
         route = self.route()
         self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
         self.assertEqual([], route['learning_candidate_digests'])
-        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+        self.assertNotIn('learning_routing_note', route)
 
     @requirements('S39B-7', why_not_scenario=WHY)
-    def test_moved_shared_promotion_routes_baseline_with_plain_note(self):
+    def test_moved_shared_promotion_routes_project_candidate_without_pause(self):
         self.move()
         route = self.route()
-        self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
-        self.assertEqual(self.baseline['selection'], route['selection'])
-        self.assertEqual([], route['learning_candidate_digests'])
-        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+        self.assertEqual(self.candidate['candidate_configuration'], route['execution_configuration'])
+        from codex_agents.learning_engine import apply_candidate_to_route
+        expected = apply_candidate_to_route(self.baseline, self.candidate,
+            self.baseline['execution_configuration'], self.policy)
+        self.assertEqual(expected['selection'], route['selection'])
+        self.assertEqual([self.candidate['candidate_digest']], route['learning_candidate_digests'])
+        self.assertNotIn('learning_routing_note', route)
 
     @requirements('S39B-7', why_not_scenario=WHY)
     def test_non_moved_shared_promotion_routes_exactly_as_before(self):
@@ -686,7 +694,7 @@ class MovedRoutingTests(unittest.TestCase):
             released_candidate_digests=frozenset({self.candidate['candidate_digest']})))
 
     @requirements('S39B-7', why_not_scenario=WHY)
-    def test_moved_cli_route_reports_baseline_and_plain_note(self):
+    def test_moved_cli_route_reports_project_candidate_without_pause(self):
         self.move()
         task_path = self.fixture.state_root.parent / 'routing-task.json'
         task_path.write_text(json.dumps(self.task))
@@ -703,12 +711,12 @@ class MovedRoutingTests(unittest.TestCase):
             status = cli.main()
         self.assertEqual(0, status)
         report = output.call_args.args[0]
-        self.assertEqual(self.baseline['execution_configuration'], report['execution_configuration'])
-        self.assertEqual([], report['learning_candidate_digests'])
-        self.assertEqual(self.NOTE, report.get('learning_routing_note'))
+        self.assertEqual(self.candidate['candidate_configuration'], report['execution_configuration'])
+        self.assertEqual([self.candidate['candidate_digest']], report['learning_candidate_digests'])
+        self.assertNotIn('learning_routing_note', report)
 
     @requirements('S39B-7', why_not_scenario=WHY)
-    def test_empty_release_fast_route_reports_pause_without_ledger(self):
+    def test_empty_release_fast_route_has_no_pause_without_ledger(self):
         self.move()
         self.release_reader.return_value = frozenset()
         with mock.patch.object(cli, '_project_moved', return_value=True), \
@@ -717,15 +725,15 @@ class MovedRoutingTests(unittest.TestCase):
                 state_root=self.fixture.state_root, provider_snapshot=None)[0]
         self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
         self.assertEqual([], route['learning_candidate_digests'])
-        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+        self.assertNotIn('learning_routing_note', route)
 
     @requirements('S39B-7', why_not_scenario=WHY)
-    def test_moved_routing_does_not_consult_shared_release_authority(self):
+    def test_moved_routing_requires_versioned_release_and_project_state(self):
         self.move()
-        self.release_reader.side_effect = AssertionError('shared release consulted after move')
         route = self.route()
-        self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
-        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+        self.release_reader.assert_called()
+        self.assertEqual(self.candidate['candidate_configuration'], route['execution_configuration'])
+        self.assertNotIn('learning_routing_note', route)
 
     def baseline_routes_across_move(self):
         self.release_reader.return_value = frozenset()
@@ -739,7 +747,7 @@ class MovedRoutingTests(unittest.TestCase):
             after = cli._store_free_route(self.fixture.project_a, self.task,
                 state_root=self.fixture.state_root, provider_snapshot=None)[0]
         self.assertNotIn('learning_routing_note', before)
-        self.assertEqual(self.NOTE, after.get('learning_routing_note'))
+        self.assertNotIn('learning_routing_note', after)
         self.assertEqual(before['execution_configuration'], after['execution_configuration'])
         self.assertEqual([], after['learning_candidate_digests'])
         return before, after

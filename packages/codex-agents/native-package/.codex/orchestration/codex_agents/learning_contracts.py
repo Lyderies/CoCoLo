@@ -1522,6 +1522,22 @@ GRADER_CONFIGURATION_FIELDS = {
 }
 
 
+def validate_calibration_submission(arguments: Any) -> dict[str, Any]:
+    """A closed owner-signed calibration request; does no key or persistence I/O."""
+    import base64
+    arguments = _closed(arguments, {'record', 'signature_b64'}, 'calibration submission')
+    validate_grader_calibration(arguments['record'])
+    try:
+        if type(arguments['signature_b64']) is not str:
+            raise ValueError()
+        signature = base64.b64decode(arguments['signature_b64'], validate=True)
+        if not 0 < len(signature) <= 16_384:
+            raise ValueError()
+    except (TypeError, ValueError):
+        raise ContractError('calibration signature is invalid') from None
+    return arguments
+
+
 def validate_grader_calibration(data: Any) -> dict[str, Any]:
     data = _closed(data, GRADER_CALIBRATION_FIELDS, "grader_calibration")
     _base(data, "grader_calibration")

@@ -1,0 +1,33 @@
+........F.F
+======================================================================
+FAIL: test_retired_ledger_refuses_learning_records_but_not_other_work (tests.test_learning_migration.LearningMigrationTests.test_retired_ledger_refuses_learning_records_but_not_other_work)
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: project routing evidence could not be checked
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_migration.py", line 102, in test_retired_ledger_refuses_learning_records_but_not_other_work
+    with self.assertRaisesRegex(LedgerError, LEARNING_MOVED_ERROR):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "project learning has moved to its project store" does not match "project routing evidence could not be checked"
+
+======================================================================
+FAIL: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_migration.py", line 315, in test_command_moves_reports_refuses_and_rolls_back
+    store_cycle = self._run("learning-run-cycle")
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "project learning has moved to its project store",
+  "ready": false
+}
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 19.683s
+
+FAILED (failures=2)

@@ -907,7 +907,7 @@ def _start_project_host(args):
 
 
 _MOVED_LEARNING_COMMANDS = frozenset({
-    "learning-run-cycle", "learning-analyze", "learning-record-feedback", "learning-review-case",
+    "learning-calibrate-grader", "learning-run-cycle", "learning-analyze", "learning-record-feedback", "learning-review-case",
     "learning-start-canary", "learning-complete-canary", "learning-promote", "learning-rollback", "learning-record-drift",
     "learning-mine-case", "learning-create-evaluation-assignment", "learning-record-trial",
     "learning-record-evidence-review", "learning-record-comparison", "learning-evaluate-candidate",
@@ -957,6 +957,16 @@ def _moved_learning_command(args):
         return {"ready": False, "reason_code": reason, "error": "the project's learning service did not answer"}
 
     try:
+        if args.command == 'learning-calibrate-grader':
+            record = calibrate_grader(_json_input(args.labels), configuration=_json_input(args.configuration),
+                                      observed_at_ms=args.observed_at_ms)
+            if args.signature is None:
+                project_id = CollectorClient(CollectorPaths(args.state_root).socket).project(args.project_root)
+                return dict(ready=True, requires_signature=True, record=record, signing_payload_b64=base64.b64encode(
+                    OwnerGrantAuthority.owner_record_payload(project_id, record)).decode('ascii'))
+            answer = owner_learning_client(args.state_root, args.project_root, 'evaluation', action='calibrate',
+                arguments=dict(record=record, signature_b64=base64.b64encode(args.signature.read_bytes()).decode('ascii')))
+            return {'ready': record['ready'], **answer}
         actions = {
             'learning-start-canary': 'start_canary', 'learning-complete-canary': 'complete_canary',
             'learning-promote': 'promote', 'learning-rollback': 'rollback', 'learning-record-drift': 'drift',
@@ -1892,26 +1902,13 @@ def _route_snapshot(state_root, project_root):
     return _service_snapshot(state_root, project_root)
 
 
-_LEARNING_ROUTING_PAUSED_NOTE = (
-    "learned routing is paused for this project until its project store routing is available"
-)
-
-
 def _routing_releases(ledger, project_id):
-    # S39c owns project-store routing. Even a signed shared release is stale
-    # authority after cutover; do not consult it for a moved project.
-    if ledger.learning_moved(project_id):
-        return frozenset()
+    # Releases are versioned policy; lifecycle authority comes from the project after cutover.
     return load_released_candidate_digests(
         RELEASES_PATH,
         verify_signature=lambda payload, signature: OwnerGrantAuthority.for_state(
             ledger.state).verify_release_signature(payload, signature),
     )
-
-
-def _note_paused_learning(route, moved):
-    if moved:
-        route["learning_routing_note"] = _LEARNING_ROUTING_PAUSED_NOTE
 
 
 def _store_free_route(project_root: Path, task: dict, client_version: str | None = None,
@@ -1958,7 +1955,6 @@ def _store_free_route(project_root: Path, task: dict, client_version: str | None
         BUNDLE_ROOT, route, client_capability=capability
     )
     route["learning_candidate_digests"] = []
-    _note_paused_learning(route, _names_state(state_root) and _project_moved(state_root, project_root))
     route["ready"] = True
     return route, capability
 
@@ -2031,7 +2027,6 @@ def _trusted_host_route(
         )
         applied.append(candidate["candidate_digest"])
     primary_route["learning_candidate_digests"] = applied
-    _note_paused_learning(primary_route, ledger.learning_moved(project_id))
     primary_route["ready"] = True
     if fallback_receipt is None:
         return primary_route, capability
@@ -2059,7 +2054,6 @@ def _trusted_host_route(
         BUNDLE_ROOT, route, client_capability=capability
     )
     route["learning_candidate_digests"] = []
-    _note_paused_learning(route, ledger.learning_moved(project_id))
     route["ready"] = True
     return route, capability
 
@@ -2906,7 +2900,6 @@ def main() -> int:
                     )
                     applied.append(candidate["candidate_digest"])
                 report["learning_candidate_digests"] = applied
-                _note_paused_learning(report, ledger.learning_moved(project_id))
                 report["ready"] = True
                 if args.fallback_from_run_handle is not None:
                     _require_host_owner(
@@ -2946,7 +2939,6 @@ def main() -> int:
                         )
                     )
                     report["learning_candidate_digests"] = []
-                    _note_paused_learning(report, ledger.learning_moved(project_id))
                     report["ready"] = True
             finally:
                 _close_ledger(ledger)

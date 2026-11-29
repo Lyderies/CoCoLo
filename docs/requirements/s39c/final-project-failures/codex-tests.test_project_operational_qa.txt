@@ -1,0 +1,19 @@
+................F.
+======================================================================
+FAIL: test_real_separate_client_and_writer_processes_keep_sqlite_out_of_client (tests.test_project_operational_qa.ProjectQASocketTests.test_real_separate_client_and_writer_processes_keep_sqlite_out_of_client)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_project_operational_qa.py", line 403, in test_real_separate_client_and_writer_processes_keep_sqlite_out_of_client
+    self.fail(server.stderr.read(3000))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Traceback (most recent call last):
+  File "<string>", line 9, in <module>
+    listener.bind(sys.argv[1]); listener.listen(1)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 12.205s
+
+FAILED (failures=1)

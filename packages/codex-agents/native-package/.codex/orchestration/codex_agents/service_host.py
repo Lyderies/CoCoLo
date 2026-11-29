@@ -73,7 +73,7 @@ MAX_SOCKET_PATH_BYTES = 100  # Below the smallest supported sun_path, including 
 _KINDS = ('control', 'project', 'driver')
 # What the owner's terminal label may ask of a project's service.
 OWNER_HISTORY_OPERATIONS = frozenset({'history.learning_cycle', 'history.learning_report',
-                                      'history.learning_feedback', 'history.learning_review_case', 'history.learning_evaluation',
+                                      'history.learning_feedback', 'history.learning_review_case', 'history.learning_evaluation', 'history.learning_routing',
                                       'history.orchestration_report', 'history.capacity_report', 'history.holds_report',
                                       'history.orchestration_counts', 'history.run_usage',
                                       'history.takeover_report'})
@@ -606,6 +606,18 @@ class ProjectServiceHost:
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request), 'host',
                                         frozenset({'history.admit_host_result', 'history.read_record'}),
                                         host_result_context=original)
+        if request.operation == 'history.learning_evaluation' and request.payload['action'] == 'calibrate':
+            record = request.payload['arguments']['record']
+            try:
+                valid = CollectorClient(self._state.socket, timeout=10).verify_owner_record(
+                    self._project_root, record,
+                    base64.b64decode(request.payload['arguments']['signature_b64'], validate=True))
+            except Exception:
+                return None
+            if valid is not True:
+                return None
+            return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
+                'host', frozenset({request.operation}), learning_grant_digest=content_digest(record))
         if request.operation == 'history.learning_evaluation' and request.payload['action'] in {'start_canary', 'promote'}:
             # The account owner checks its current public key; no key access in this service.
             grant = request.payload['arguments']['grant']
@@ -619,7 +631,7 @@ class ProjectServiceHost:
             return HistoryAuthorization(request.project_id, request.runtime_digest, history_request_digest(request),
                 'host', frozenset({request.operation}), learning_grant_digest=content_digest(grant))
         if request.operation in {'history.learning_cycle', 'history.learning_report', 'history.learning_review_case',
-                                 'history.learning_evaluation',
+                                 'history.learning_evaluation', 'history.learning_routing',
                                  'history.orchestration_report', 'history.capacity_report', 'history.holds_report',
                                  'history.orchestration_counts', 'history.run_usage',
                                  'history.takeover_report'}:

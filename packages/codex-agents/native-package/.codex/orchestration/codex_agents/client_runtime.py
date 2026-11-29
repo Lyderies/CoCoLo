@@ -1168,6 +1168,8 @@ def owner_learning_client(state_root, project_root, operation, **arguments):
         raise HistoryError('history_service_unavailable') from None
     history = HistoryClient(endpoint, scope.project_id, scope.runtime_digest, timeout=30)
     enroll_clients(state, project_root, scope, (endpoint,), host_client=OWNER_CLIENT)
+    if operation == 'routing':
+        return history.learning_routing(**arguments)
     if operation == 'evaluation':
         return history.learning_evaluation(**arguments)
     if operation == 'feedback':

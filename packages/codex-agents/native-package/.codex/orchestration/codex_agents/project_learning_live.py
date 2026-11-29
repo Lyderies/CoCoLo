@@ -442,3 +442,218 @@ class ProjectLearning:
         for job in self._jobs.values():
             job.cancelled.set()
         self._jobs = {}
+
+
+# P3 reads share P1's indexed dependency closure. Immutable transitions have
+# already passed the project owner gate; these reads need no account key.
+MAX_ROUTING_RELEASES = 256
+
+
+def record_calibration(history, arguments, *, now_ms, authority):
+    """Append only the exact calibration verified by the current account owner."""
+    import base64
+    import hashlib
+    from .evaluation import validate_project_evaluation
+    from .project_learning_owner import _append
+
+    history._require_owner()
+    validate_project_evaluation('calibrate', arguments)
+    record = arguments['record']
+    if authority is None or not authority.verify(record):
+        raise HistoryError('history_not_authorized')
+    signature = base64.b64decode(arguments['signature_b64'], validate=True)
+    signature_digest = hashlib.sha256(signature).hexdigest()
+    with history._transaction():
+        created = _append(history, record, canonical_json(record), 'owner', now_ms)
+        kept = history._connection.execute(
+            'SELECT signature_digest FROM project_owner_attestations WHERE project_id=? AND subject_record_id=?',
+            (history.project_id, record['record_id'])).fetchone()
+        if kept is None:
+            history._connection.execute('INSERT INTO project_owner_attestations VALUES(?,?,?,?,?)',
+                (history.project_id, record['record_id'], signature, signature_digest, now_ms))
+        elif kept[0] != signature_digest:
+            raise HistoryError('history_conflict')
+    return {'record': record, 'stored': created}
+
+
+def validate_routing_request(payload):
+    """Closed bounded read requests; release signatures are checked by the caller."""
+    from .history_contracts import _ID
+    if (type(payload) is not dict or type(payload.get('action')) is not str
+            or payload['action'] not in {'promoted', 'canary'}):
+        raise HistoryError('history_invalid_request')
+    if payload['action'] == 'canary':
+        if set(payload) != {'action', 'case_id'} or not matches(payload['case_id'], _ID):
+            raise HistoryError('history_invalid_request')
+        return
+    if set(payload) != {'action', 'selection_slice', 'released_candidate_digests'}:
+        raise HistoryError('history_invalid_request')
+    releases = payload['released_candidate_digests']
+    if (type(payload['selection_slice']) is not str or not 0 < len(payload['selection_slice']) <= 256
+            or type(releases) is not list or len(releases) > MAX_ROUTING_RELEASES
+            or any(not matches(digest, _DIGEST) for digest in releases)
+            or len(releases) != len(set(releases))):
+        raise HistoryError('history_invalid_request')
+
+
+def _selection_slice(candidate):
+    parts = candidate['task_slice'].split('-')
+    return '-'.join((parts[0], parts[1], *parts[3:])) if len(parts) == 7 else None
+
+
+def _routing_lifecycle(history, digest, rows=None):
+    from .evaluation import _project_evaluation_rows
+    from .learning_engine import CandidateLifecycle
+    if rows is None:
+        rows = _project_evaluation_rows(history, references=[('candidate', 'reference', digest),
+                                                            ('promotion', 'reference', digest)])
+    candidates = [entry[0] for entry in rows.values() if entry[0]['record_type'] == 'candidate'
+                  and entry[0]['candidate_digest'] == digest]
+    if not candidates:
+        return None, rows
+    if len(candidates) != 1:
+        raise HistoryError('history_conflict')
+    candidate = candidates[0]
+    rejected = {entry[0]['run_id'] for entry in rows.values() if entry[0]['record_type'] == 'feedback'
+                and entry[0]['label'] in {'rejected', 'corrected'}}
+    if any(entry[0]['run_id'] in rejected for entry in rows.values()
+           if entry[0]['record_type'] == 'outcome' and entry[1] in candidate['evidence_digests']):
+        return None, rows
+    try:
+        lifecycle = CandidateLifecycle.restore(candidate=candidate, champion_digest=candidate['base_digest'],
+            project_id=history.project_id, authority=None, digest_key=history._result_key,
+            promotions=[entry[0] for entry in sorted(rows.values(), key=lambda entry: entry[3])
+                        if entry[0]['record_type'] == 'promotion' and entry[0]['candidate_digest'] == digest])
+    except (ContractError, TypeError, ValueError):
+        raise HistoryError('history_incompatible') from None
+    return lifecycle, rows
+
+
+def project_routing_candidates(history, selection_slice, *, released_candidate_digests):
+    """Released candidates only; imported transitions precede live rollback/drift."""
+    history._require_owner()
+    validate_routing_request(dict(action='promoted', selection_slice=selection_slice,
+                                 released_candidate_digests=sorted(released_candidate_digests)))
+    from .evaluation import _project_evaluation_rows
+    # One aggregate request budget, even when the versioned registry names many releases.
+    rows = _project_evaluation_rows(history, references=[(kind, 'reference', digest)
+        for digest in sorted(released_candidate_digests) for kind in ('candidate', 'promotion')])
+    active = []
+    for digest in sorted(released_candidate_digests):
+        lifecycle, _ = _routing_lifecycle(history, digest, rows)
+        if lifecycle is None:
+            continue
+        candidate = lifecycle.candidate
+        if (candidate['scope'] == 'general' and _selection_slice(candidate) == selection_slice
+                and lifecycle.status == 'promoted' and lifecycle.resolve_digest('') == digest):
+            active.append(candidate)
+    if len(active) > 1:
+        raise HistoryError('history_conflict')
+    return active
+
+
+def _routing_checked_qa(history, outcome, rows):
+    """Exactly one checked source: sealed project QA or an owner-attested record."""
+    from .evaluation import _checked_evaluation_qa
+    linked = [entry[0] for entry in rows.values() if entry[0]['record_type'] == 'qa_evidence'
+              and entry[1] in outcome['evidence_digests']]
+    attested = 0
+    cutover = activation(history)
+    for qa in linked:
+        try:
+            validate_learning_record(qa)
+        except (ContractError, TypeError, ValueError):
+            return False
+        if qa['accepted'] is not True:
+            continue
+        found = history._connection.execute(
+            'SELECT 1 FROM project_owner_attestations WHERE project_id=? AND subject_record_id=?',
+            (history.project_id, qa['record_id'])).fetchone()
+        if found is None and cutover is not None and cutover['import_id'] is not None:
+            found = history._connection.execute(
+                'SELECT 1 FROM project_learning_attestations WHERE project_id=? AND import_id=? AND subject_record_id=?',
+                (history.project_id, cutover['import_id'], qa['record_id'])).fetchone()
+        attested += int(found is not None)
+    return (len(linked) <= 1 and attested + int(_checked_evaluation_qa(history, outcome)) == 1)
+
+
+def project_canary_routing_candidate(history, case_id):
+    """A current bounded canary and its checked, pre-grant champion replay."""
+    from .evaluation import _project_evaluation_rows
+    history._require_owner()
+    rows = _project_evaluation_rows(history, references=[('evaluation_case', 'record_id', case_id)], follow=False)
+    if len(rows) != 1:
+        raise HistoryError('history_conflict')
+    case = next(iter(rows.values()))[0]
+    if case['corpus_state'] != 'canary' or not case['reviewed'] or not case['frozen']:
+        raise HistoryError('history_conflict')
+    case_digest = content_digest(case)
+    candidates = _project_evaluation_rows(history,
+        references=[('candidate', 'slice', case['task_slice'])], follow=False)
+    # A single count/byte budget covers all candidates, transitions and this
+    # case's outcomes. No per-candidate snapshot multiplies the read budget.
+    rows = _project_evaluation_rows(history, action='review', references=[
+        ('candidate', 'slice', case['task_slice']), ('outcome', 'slice', case_digest),
+        *(('promotion', 'reference', entry[0]['candidate_digest']) for entry in candidates.values())])
+    invalidated = {row[0]['run_id'] for row in rows.values() if row[0]['record_type'] == 'feedback'
+                   and row[0]['label'] in {'rejected', 'corrected'}}
+    active = []
+    for entry in candidates.values():
+        lifecycle, _ = _routing_lifecycle(history, entry[0]['candidate_digest'], rows)
+        if (lifecycle is None or lifecycle.candidate['scope'] != 'general'
+                or lifecycle.status != 'canary_approved'
+                or lifecycle.resolve_digest(case_digest) != lifecycle.candidate['candidate_digest']):
+            continue
+        start = next(row[3] for row in rows.values() if row[0]['record_type'] == 'promotion'
+                     and row[0]['candidate_digest'] == entry[0]['candidate_digest']
+                     and row[0]['action'] == 'canary_started')
+        champion = lifecycle.candidate['champion_configuration']
+        for outcome, _, _, sequence in rows.values():
+            if outcome['record_type'] != 'outcome':
+                continue
+            if (sequence < start and outcome['status'] == 'accepted'
+                    and outcome['evaluation_case_digest'] == case_digest
+                    and outcome['evaluation_candidate_digest'] == lifecycle.champion_digest
+                    and outcome['run_id'] not in invalidated
+                    and {field: outcome[field] for field in champion} == champion
+                    and _routing_checked_qa(history, outcome, rows)):
+                active.append(lifecycle.candidate)
+                break
+    if len(active) != 1:
+        raise HistoryError('history_conflict')
+    return case, active[0]
+
+
+def project_routing(history, payload):
+    validate_routing_request(payload)
+    if payload['action'] == 'canary':
+        case, candidate = project_canary_routing_candidate(history, payload['case_id'])
+        return {'case': case, 'candidates': [candidate]}
+    return {'case': None, 'candidates': project_routing_candidates(history, payload['selection_slice'],
+            released_candidate_digests=frozenset(payload['released_candidate_digests']))}
+
+
+def validate_routing_result(payload, result):
+    """Bind each wire result to the exact bounded request, including case and release."""
+    from .learning_contracts import validate_candidate, validate_evaluation_case
+    try:
+        if (type(result) is not dict or set(result) != {'case', 'candidates'}
+                or type(result['candidates']) is not list or len(result['candidates']) > 1):
+            raise ValueError()
+        for candidate in result['candidates']:
+            validate_candidate(candidate)
+            if candidate['scope'] != 'general':
+                raise ValueError()
+        if payload['action'] == 'promoted':
+            if result['case'] is not None or any(
+                    candidate['candidate_digest'] not in payload['released_candidate_digests']
+                    or _selection_slice(candidate) != payload['selection_slice'] for candidate in result['candidates']):
+                raise ValueError()
+        else:
+            case = validate_evaluation_case(result['case'])
+            if (case['record_id'] != payload['case_id'] or case['corpus_state'] != 'canary'
+                    or not case['reviewed'] or not case['frozen'] or len(result['candidates']) != 1
+                    or result['candidates'][0]['task_slice'] != case['task_slice']):
+                raise ValueError()
+    except (ContractError, TypeError, KeyError, ValueError):
+        raise HistoryError('history_invalid_response') from None

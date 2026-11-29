@@ -172,6 +172,7 @@ REPLY_FIELDS = {'history.takeover_report': {'optional': [], 'required': ['record
                                           'expires_at_ms',
                                           'known']},
  'history.learning_cycle': {'optional': [], 'required': ['reason_code', 'report_bytes', 'state', 'summary']},
+ 'history.learning_routing': {'optional': [], 'required': ['candidates', 'case']},
  'history.learning_evaluation': {'optional': ['canary_report'], 'required': ['record', 'stored']},
  'history.learning_feedback': {'optional': [], 'required': ['detail', 'refused', 'stored']},
  'history.learning_report': {'optional': [], 'required': ['chunk', 'next_offset', 'report_bytes']},

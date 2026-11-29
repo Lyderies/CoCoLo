@@ -27,7 +27,7 @@
   },
   {
    "id": "S39B-7",
-   "statement": "Until S39c supplies project-store routing, a project whose learning has moved never routes any shared-ledger promotion, whether promoted before or after the move; it routes the baseline/default and plainly reports \"learned routing is paused for this project until its project store routing is available\". Non-moved project routing is unchanged, with providers remaining pluggable."
+   "statement": "S39B-7 interim pause is superseded by S39c / decision 728: moved projects route released candidates using project-store lifecycle, never frozen shared state, without the pause note; unchanged baselines and non-moved routing remain stable."
   }
  ]
 }

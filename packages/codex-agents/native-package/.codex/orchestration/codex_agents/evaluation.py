@@ -127,6 +127,7 @@ def evaluate(records: list[dict[str, Any]], policy: dict[str, Any]) -> dict[str,
 # P1 owner operations. These are called only by the project's persistence owner;
 # no client-supplied record is admitted and no provider is launched here.
 EVALUATION_ARGUMENTS = {
+    'calibrate': {'record', 'signature_b64'},
     'evaluate': {'candidate_digest', 'comparison_digest', 'observed_at_ms'},
     'assignment': {'candidate_digest', 'case_ids', 'client_version', 'observed_at_ms'},
     'trial': {'evaluation_assignment_digest', 'trial_id', 'outcome_digest'},
@@ -147,6 +148,13 @@ def validate_project_evaluation(action, arguments):
         raise HistoryError('history_invalid_request')
     if set(arguments) != EVALUATION_ARGUMENTS[action]:
         raise HistoryError('history_invalid_request')
+    if action == 'calibrate':
+        from .learning_contracts import validate_calibration_submission
+        try:
+            validate_calibration_submission(arguments)
+        except (ContractError, TypeError, ValueError):
+            raise HistoryError('history_invalid_request') from None
+        return
     for name, value in arguments.items():
         if name in {'case_ids', 'subject_digests'}:
             pattern = _ID if name == 'case_ids' else _DIGEST
@@ -176,12 +184,16 @@ EVALUATION_REFERENCE = """CASE WHEN record_type IN ('candidate','promotion','eva
  WHEN 'evaluation_trial' THEN json_extract(CAST(content AS TEXT),'$.evaluation_assignment_digest')
  WHEN 'feedback' THEN json_extract(CAST(content AS TEXT),'$.run_id') END END"""
 EVALUATION_RUN = "CASE WHEN json_valid(CAST(content AS TEXT)) THEN json_extract(CAST(content AS TEXT),'$.run_id') END"
+EVALUATION_SLICE = """CASE WHEN json_valid(CAST(content AS TEXT)) THEN CASE record_type
+ WHEN 'candidate' THEN json_extract(CAST(content AS TEXT),'$.task_slice')
+ WHEN 'outcome' THEN json_extract(CAST(content AS TEXT),'$.evaluation_case_digest') END END"""
 EVALUATION_INDEXES = {
     f'{table}_evaluation_{suffix}':
         f'CREATE INDEX {table}_evaluation_{suffix} ON {table}'
         f"(project_id,{scope}record_type,{expression},source_sequence)"
     for table, scope in (('records', ''), ('project_learning_records', 'import_id,'))
-    for suffix, expression in (('digest', 'content_digest'), ('reference', EVALUATION_REFERENCE), ('run', EVALUATION_RUN))
+    for suffix, expression in (('digest', 'content_digest'), ('reference', EVALUATION_REFERENCE), ('run', EVALUATION_RUN),
+                               ('slice', EVALUATION_SLICE))
 }
 
 
@@ -224,9 +236,9 @@ def _project_evaluation_rows(history, action=None, arguments=None, *, references
                 (1, 'records', '', ())):
             if origin == 0 and imported is None:
                 continue
-            expression = {'reference': EVALUATION_REFERENCE, 'run': EVALUATION_RUN}.get(field, field)
+            expression = {'reference': EVALUATION_REFERENCE, 'run': EVALUATION_RUN, 'slice': EVALUATION_SLICE}.get(field, field)
             index = '' if field == 'record_id' else (
-                f' INDEXED BY {table}_evaluation_' + ({'reference': 'reference', 'run': 'run'}.get(field, 'digest')))
+                f' INDEXED BY {table}_evaluation_' + ({'reference': 'reference', 'run': 'run', 'slice': 'slice'}.get(field, 'digest')))
             cursor = history._connection.execute(
                 f'SELECT record_id,content,content_digest,source,source_sequence FROM {table}{index} '
                 'WHERE project_id=?' + scope + f' AND record_type=? AND {expression}=? '
@@ -334,6 +346,9 @@ def project_evaluation(history, action, arguments, *, clients, now_ms, policy=No
     from .project_learning_owner import LIFECYCLE_ARGUMENTS, project_lifecycle
     if action in LIFECYCLE_ARGUMENTS:
         return project_lifecycle(history, action, arguments, now_ms=now_ms, authority=authority)
+    if action == 'calibrate':
+        from .project_learning_live import record_calibration
+        return record_calibration(history, arguments, now_ms=now_ms, authority=authority)
     rows = _project_evaluation_rows(history, action, arguments)
 
     def refuse():
