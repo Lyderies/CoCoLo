@@ -203,6 +203,43 @@ class BusyLaneTests(PoolHelpers):
                           seconds=30)
         self.assertEqual([], self.children())
 
+    @requirements('S37-POOL-1d', why_not_scenario=WHY)
+    def test_S37_POOL_1d_the_busy_retry_ends_before_the_client_stops_waiting(self):
+        from codex_agents import client_runtime, preparation_reasons, project_driver
+        self.assertIs(client_runtime.PREPARE_WAIT_SECONDS, preparation_reasons.PREPARE_WAIT_SECONDS)
+        self.assertLessEqual(project_driver.busy_retry_seconds(),
+                             preparation_reasons.PREPARE_WAIT_SECONDS - preparation_reasons.BUSY_RETRY_MARGIN_SECONDS)
+        self.assertGreater(preparation_reasons.BUSY_RETRY_MARGIN_SECONDS, 0)
+
+    @requirements('S37-POOL-1d', why_not_scenario=WHY)
+    def test_S37_POOL_1d_a_lane_busy_for_the_whole_wait_delivers_run_unavailable_to_the_client(self):
+        from codex_agents import project_driver
+        from codex_agents.history_contracts import HistoryError
+        from codex_agents.result_persistence import ResultPersistenceLane
+        original, advance, aged = ResultPersistenceLane.memory_hold, project_driver.RunDriver._advance, set()
+
+        def busy(lane, operation, *arguments):
+            if operation == 'take_preparation':
+                raise HistoryError('history_writer_busy')
+            return original(lane, operation, *arguments)
+
+        def later(driver, run):
+            # Simulated clock: the run was opened as long ago as the production deadline says (no sleeping).
+            if run.key not in aged:
+                aged.add(run.key)
+                run.opened_at -= project_driver.busy_retry_seconds()
+            return advance(driver, run)
+
+        runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'pool-child'}, {'sleep': 600},
+                                {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        with mock.patch.object(project_driver.RunDriver, '_advance', later), \
+                mock.patch.object(ResultPersistenceLane, 'memory_hold', busy):
+            process = self.separate_dispatch(runs[0][0], runs[0][1], runs[0][3])
+            output, errors = process.communicate(timeout=60)
+        reply = json.loads(output)
+        self.assertEqual('run_unavailable', reply.get('reason_code'), reply)
+        self.assertEqual([], self.children())
+
 
 # A fake client whose process ignores SIGTERM and SIGHUP, and which starts two members that ignore them too: one in its
 # own group, one that left it (its own session). Their pids are written beside the tools for the test.

@@ -19,3 +19,8 @@ PREPARATION_STAGE_REASONS = frozenset({
         'decode', 'scope', 'assignment', 'route', 'roots', 'role_prompt', 'worker_input', 'read_paths',
         'client', 'workspace', 'worker_result', 'client_recheck', 'body', 'decode_check')),
 })
+
+# S37-POOL-1d: how long a dispatch waits for its run to be prepared, and how much earlier than that the driver ends a run
+# whose preparation the writer lane never had room for, so the client always receives the plain terminal reason.
+PREPARE_WAIT_SECONDS = 600
+BUSY_RETRY_MARGIN_SECONDS = 60
