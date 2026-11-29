@@ -7,6 +7,7 @@ Worktree `~/Code/temp/cocolo-s37h2`, branch `feat/s37h2-pool-proof`, base `8a0d2
 | S37-POOL-1a | `test_S37_POOL_1a_a_cancel_ends_that_runs_group_and_no_other`: victim's group is read from the launch journal (child pid recorded per run handle), must equal the group the fake child reported; right after the cancel both other groups are alive | green guard on the unchanged product (the gap was only in the old test) |
 | S37-POOL-1b | `test_S37_POOL_1b_{four,five,six}_submissions_three_complete`: children held by a gate file, then released; three dispatches exit 0 with outcome `result`, the rest `preparation_full`, no `dispatch_invalid_response` | green guard |
 | S37-POOL-1c | `StubbornChildTests`: a child ignoring SIGTERM and SIGHUP, with one member in its group and one that left it (own session); an acknowledged cancel leaves none of them and the group is gone. Second test: the owned stop signal is made to fail (`PermissionError`), the executor's own kill still ends the group | green guard, see below |
+| S37-POOL-1d | `BusyLaneTests`: `ResultPersistenceLane.memory_hold` raises `history_writer_busy` for the first two `take_preparation` asks of every run; 4 submissions still give 3 running and 1 `preparation_full` (project_driver `_start_preparation` asks again instead of refusing) | red (clients end `dispatch_unavailable`, no 3 children) -> green; flake F6 in docs/p6-integration/FLAKES.md |
 | S37-N2-1 | `tests/test_s37h2_plain_input_errors.py` (4 tests) | red (no `reason`) -> green after the product change |
 
 ## S37-POOL-1c (round 3, decision 711)

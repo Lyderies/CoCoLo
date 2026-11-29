@@ -137,6 +137,38 @@ class PoolProofTests(PoolHelpers):
         self.complete(6)
 
 
+class BusyLaneTests(PoolHelpers):
+    """S37-POOL-1d: the writer lane's queue is bounded (EARLIER_SLOTS). When it is full at the step that takes a run's
+    preparation, the run is asked again, never answered as a final refusal. Under load the 5th/6th submission used to
+    read `history_writer_busy`, which the client reports as `dispatch_unavailable` (FLAKES.md F6)."""
+
+    @requirements('S37-POOL-1d', why_not_scenario=WHY)
+    def test_S37_POOL_1d_a_busy_writer_lane_never_turns_a_full_pool_into_dispatch_unavailable(self):
+        from codex_agents.history_contracts import HistoryError
+        from codex_agents.result_persistence import ResultPersistenceLane
+        original, asked = ResultPersistenceLane.memory_hold, {}
+
+        def busy(lane, operation, *arguments):
+            if operation == 'take_preparation':
+                # The fixed step: the lane is full the first two times each run's take is asked (once while the client's
+                # own prepare is answered, once from the driver's next step).
+                asked[arguments[:2]] = asked.get(arguments[:2], 0) + 1
+                if asked[arguments[:2]] <= 2:
+                    raise HistoryError('history_writer_busy')
+            return original(lane, operation, *arguments)
+
+        runs = self.prepare(4, [{'type': 'thread.started', 'thread_id': 'pool-child'}, {'sleep': 600},
+                                {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        with mock.patch.object(ResultPersistenceLane, 'memory_hold', busy):
+            processes = [self.separate_dispatch(run[0], run[1], run[3]) for run in runs]
+            running, refused = self.settle(runs, processes, 4)
+        self.assertEqual(1, len(refused))
+        self.assertEqual([3, 3, 3, 3], sorted(asked.values()), 'every run was asked again until the lane had room')
+        for run, process in running:
+            self.cancel(run)
+            process.communicate(timeout=60)
+
+
 # A fake client whose process ignores SIGTERM and SIGHUP, and which starts two members that ignore them too: one in its
 # own group, one that left it (its own session). Their pids are written beside the tools for the test.
 STUBBORN = '''\

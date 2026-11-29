@@ -980,7 +980,15 @@ class RunDriver:
         run.preparation = PreparationContext(preparation_payload(run.prospective, self._root, self._bundle,
             {'PATH': os.defpath}, expected_export_commit=run.commit, worker_result=worker_result))
         if self._memory is not None:
-            self._memory.prepare(run)
+            try:
+                self._memory.prepare(run)
+            except HistoryError as error:
+                if error.reason_code != 'history_writer_busy':
+                    raise
+                # S37-POOL-1d: the writer lane's bounded queue was full at this step. That is no answer about the run:
+                # it is asked again on the driver's next step (as the registration is), never refused to the client,
+                # which reports an unknown refusal as `dispatch_unavailable` instead of the pool's own answer.
+                run.state = 'recording_registration'
             return
         try:
             run.prepared = self._preparation.submit(run.preparation)
