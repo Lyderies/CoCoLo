@@ -363,6 +363,21 @@
   "source": "REQUIREMENTS-b2-outcome.md#B2-OUTCOME",
   "statement": "**B2-OUTCOME \u2014 The project service records a finished child's outcome itself.**\nA committed terminal whose orchestration is still open (active or paused), whose reservation is live, whose context is\n`committed` and whose run belongs to the writer's own runtime and host class is recorded by the service on its own\nwriter, right after the result is safely stored and again by a bounded, fair sweep after a restart. The outcome is a\npure function of the store: the service's and the primary's records are byte-identical. One final predicate\n(`ServiceRecordAuthority`, a required typed check) runs as the first statement of the admission transaction at the\nservice entry and at the primary's, so admission, close, interruption, the 24 h idle end and expiry meet at one\nboundary; after any of those nothing new is recorded and \"unrecorded\" is final (owner decision 92.1 A). The primary's\nlater call on a recorded run is a read-only retrieval that writes nothing, works after a normal close, and never\nchanges who recorded it; its refusals are named and write nothing. Who recorded (`service` or `primary`) lives in a\nsmall separate table keyed by the receipt id with no foreign key (schema step 19 -> 20, owner decision 92.3 A);\nreceipts, records and the enrolled operation set are unchanged; the service entry has no socket entry; the service\nwrites no QA and never sets `accepted`.\nSource: DESIGN-0.4.0-B2-outcome.md draft 2 with the s2 corrections, rows B2-1 to B2-18; owner decision 92; docs/requirements/b2.md."
  },
+ "CR-1": {
+  "checks": [
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_live_run_claimed_while_the_boot_was_unreadable_is_never_freed_when_it_reads_again",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_reused_project_and_handle_never_inherits_the_old_claims_boot",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_after_a_reboot_never_counts_again_as_uptime_passes_its_old_reading",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_of_the_same_boot_is_never_freed_by_a_boot_check",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_unreadable_boot_keeps_the_uptime_inference",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_capacity_check_inside_the_read_only_scope_writes_nothing",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_release_is_written_once_with_both_boots_and_both_clock_readings"
+  ],
+  "source": "tests/requirements/s47.json#CR-1",
+  "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot)."
+ },
  "E1-1": {
   "checks": [
    "root:test_login_start.InstallTests.test_E1_1_a_failed_reinstall_does_not_load_an_old_entry_that_was_not_loaded",
@@ -9207,6 +9222,13 @@
   ],
   "source": "tests/requirements/s14f.json#S9-WAIT",
   "statement": "Exclusive maintenance waits at most MAINTENANCE_READER_WAIT_S for health-copy readers; a stalled worker fails the attempt with a plain LedgerError, leaves the store unchanged and the reader registered, and a later attempt succeeds once the worker ends."
+ },
+ "SK-2": {
+  "checks": [
+   "codex:tests.test_result_lifetime_b.ResultLifetimeTests.test_SK_2_a_reply_lost_on_the_wire_after_the_child_finished_leaves_a_result_that_is_recorded"
+  ],
+  "source": "tests/requirements/s47.json#SK-2",
+  "statement": "With DR-3 and the lost-run settlement, a lost dispatch reply's result is recorded instead of lost: when the dispatch connection drops after the service took the submit, the child still ends, a later dispatch of the same run reads the published result without a second child, the host records it once and the run's account slot is released."
  },
  "STD-1": {
   "checks": [

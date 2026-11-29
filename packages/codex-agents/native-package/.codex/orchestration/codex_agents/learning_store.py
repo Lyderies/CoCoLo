@@ -8104,6 +8104,48 @@ class LearningLedger:
         return policy
 
     @staticmethod
+    def _boot_identity():
+        from .active_run_capacity import boot_identity
+        return boot_identity()
+
+    def _note_boot_locked(self, now, monotonic):
+        """CR-1: a claim's uptime reading belongs to the boot it was taken in. Each claim records that boot as one
+        machine-local key (`capacity_claim_boot_v1:<project>:<handle>:<boot>`, never in a backup; absent = unknown).
+        When the boot now readable differs from a claim's recorded KNOWN boot, that claim is released `crashed`
+        once, with both boots and its reading in the evidence, so no later uptime can count it again. A claim whose
+        boot is unknown (older ledger, restore, unreadable boot when claimed) is never released by this rule and
+        keeps the older inference. Writes: call it in a write transaction, never inside a read-only scope."""
+        from .active_run_capacity import BOOT_KEY_PREFIX, BOOT_UNKNOWN
+        boot = self._boot_identity()
+        if boot is None or not self._connection.in_transaction:
+            return 0
+        end = BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)
+        recorded = {}
+        for row in self._connection.execute(
+                "SELECT feature_key FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+                (BOOT_KEY_PREFIX, end)).fetchall():
+            project, handle, known = row[0][len(BOOT_KEY_PREFIX):].rsplit(":", 2)
+            recorded[(project, handle)] = (row[0], known)
+        if not recorded:
+            return 0
+        released, held = 0, set()
+        for slot in self._connection.execute(
+                "SELECT project_id,handle_digest,clock_reference_ns FROM active_run_capacity "
+                "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
+            key = (slot["project_id"], slot["handle_digest"])
+            held.add(key)
+            if key in recorded and recorded[key][1] not in (boot, BOOT_UNKNOWN):
+                self._release_slot_locked(
+                    key[0], key[1], "crashed", now, monotonic,
+                    proof={"boot_changed": {"from": recorded[key][1], "to": boot},
+                           "claim_clock_reference_ns": slot["clock_reference_ns"]})
+                released += 1
+        for key, (name, _) in recorded.items():  # a released or removed claim's boot key is no longer needed
+            if key not in held:
+                self._connection.execute("DELETE FROM additive_migrations WHERE feature_key=?", (name,))
+        return released
+
+    @staticmethod
     def _capacity_clock_reference():
         try:
             reference = time.monotonic_ns()
@@ -8121,7 +8163,14 @@ class LearningLedger:
             "execution_deadline_ns": deadline, "claimed_at_ms": claimed_at, "deadline_at_ms": wall_deadline,
         }))
 
+    def _forget_claim_boot_locked(self, project, handle):
+        from .active_run_capacity import BOOT_KEY_PREFIX
+        low = f"{BOOT_KEY_PREFIX}{project}:{handle}:"
+        self._connection.execute("DELETE FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+                                 (low, low[:-1] + chr(ord(low[-1]) + 1)))
+
     def _reserve_active_capacity_locked(self, project, handle, run, bridge, provider, account, policy, timestamp, deadline, reference):
+        from .active_run_capacity import BOOT_KEY_PREFIX, BOOT_UNKNOWN
         if not self._connection.in_transaction:
             raise ClaimError("claim_unavailable")
         deadline_ns = reference + (deadline - timestamp) * 1_000_000
@@ -8135,6 +8184,11 @@ class LearningLedger:
         clock_owner = self._capacity_clock_owner(
             OwnedExecutionKey(project, handle, run, bridge), reference, deadline_ns, timestamp, deadline,
         )
+        # CR-1: the boot this reading belongs to, replacing any key an earlier claim of this project and handle left
+        # (same transaction); unreadable is written as an explicit `unknown`, which the boot rule never releases.
+        self._forget_claim_boot_locked(project, handle)
+        self._connection.execute("INSERT INTO additive_migrations VALUES(?)",
+                                 (f"{BOOT_KEY_PREFIX}{project}:{handle}:{self._boot_identity() or BOOT_UNKNOWN}",))
         self._connection.execute(
             "INSERT INTO active_run_capacity(project_id,handle_digest,run_id,bridge_run_id,kind,provider,"
             "account_fingerprint,runtime_digest,policy_digest,claimed_at_ms,deadline_at_ms,"
@@ -9116,6 +9170,7 @@ class LearningLedger:
                     raise ClaimError("claim_unavailable")
                 if context.storage_required:
                     self._check_claim_storage(context, run_id, timestamp, deadline, work_limits)
+                self._note_boot_locked(self._clock_ms(), self._capacity_clock_reference())  # CR-1, before any read-only scope
                 def capacity():
                     return self._check_active_capacity_locked(inputs["provider"], admitted["account_fingerprint"])
                 policy = (capacity() if work_limits is None else
@@ -9206,6 +9261,7 @@ class LearningLedger:
                 (project_id, run_id),
             ).fetchone() is not None:
                 raise LedgerError("host run was already dispatched")
+            self._note_boot_locked(self._clock_ms(), self._capacity_clock_reference())  # CR-1
             try:
                 policy = self._check_active_capacity_locked(route["provider"], admission["account_fingerprint"])
             except ClaimError as error:
@@ -13227,6 +13283,7 @@ class LearningLedger:
         if proof is not None:
             evidence["proof"] = proof
         decision = content_digest(evidence)
+        self._forget_claim_boot_locked(project_id, handle_digest)  # CR-1, whatever the boot's readability
         # F5: the evidence is kept next to its digest, so the decision can be checked again later.
         self._connection.execute(
             "UPDATE run_holds SET release_kind=?,receipt=?,evidence=? WHERE kind='run_slot' AND project_id=? "
@@ -13529,7 +13586,7 @@ class LearningLedger:
         were closed (round 2 G3)."""
         from .active_run_capacity import LOST_RUN_REASON, crashed_claim
 
-        released = 0
+        released = self._note_boot_locked(now, monotonic)  # CR-1
         crashed, parameters = crashed_claim("a", now, monotonic)
         slots = self._connection.execute(
             "SELECT a.project_id,a.handle_digest,a.run_id,a.bridge_run_id,a.kind,a.claimed_at_ms,EXISTS(SELECT 1 FROM host_run_bindings h "
