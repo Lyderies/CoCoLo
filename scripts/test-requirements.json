@@ -365,10 +365,14 @@
  },
  "CR-1": {
   "checks": [
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_ledger_with_no_boot_record_is_read_and_records_the_boot_without_releasing",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_live_run_claimed_while_the_boot_was_unreadable_is_never_freed_when_it_reads_again",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_after_a_reboot_never_counts_again_as_uptime_passes_its_old_reading",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_of_the_same_boot_is_never_freed_by_a_boot_check",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_unreadable_boot_keeps_the_uptime_inference",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_capacity_check_inside_the_read_only_scope_writes_nothing",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_release_is_written_once_with_both_boots_and_both_clock_readings"
   ],
   "source": "tests/requirements/s47.json#CR-1",

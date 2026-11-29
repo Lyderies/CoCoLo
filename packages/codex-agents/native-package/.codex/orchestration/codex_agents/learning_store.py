@@ -8071,7 +8071,6 @@ class LearningLedger:
         now = self._clock_ms()
         if type(now) is not int:
             raise ClaimError("claim_unavailable")
-        self._note_boot_locked(now, self._capacity_clock_reference())  # CR-1
         crashed, crashed_parameters = crashed_claim("", now, self._capacity_clock_reference())
         active = self._connection.execute(
             "SELECT 1 FROM active_run_capacity INDEXED BY active_capacity_machine "
@@ -8110,33 +8109,40 @@ class LearningLedger:
         return boot_identity()
 
     def _note_boot_locked(self, now, monotonic):
-        """CR-1: bind every claim's uptime reading to its boot. The boot last seen is kept as one machine-local
-        key (never in a backup). When it changes, each run slot claimed before (every held one, since a claim
-        notes the boot first, in its own transaction) is released `crashed` once, with both boots and the claim's
-        reading in its evidence, so a later uptime past that reading can never count it again. No record yet
-        (an older ledger, a restore) or an unreadable boot frees nothing: the older inference stays."""
+        """CR-1: a claim's uptime reading belongs to the boot it was taken in. Each claim records that boot as one
+        machine-local key (`capacity_claim_boot_v1:<project>:<handle>:<boot>`, never in a backup; absent = unknown).
+        When the boot now readable differs from a claim's recorded KNOWN boot, that claim is released `crashed`
+        once, with both boots and its reading in the evidence, so no later uptime can count it again. A claim whose
+        boot is unknown (older ledger, restore, unreadable boot when claimed) is never released by this rule and
+        keeps the older inference. Writes: call it in a write transaction, never inside a read-only scope."""
         from .active_run_capacity import BOOT_KEY_PREFIX
         boot = self._boot_identity()
         if boot is None or not self._connection.in_transaction:
             return 0
-        seen = [row[0][len(BOOT_KEY_PREFIX):] for row in self._connection.execute(
-            "SELECT feature_key FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
-            (BOOT_KEY_PREFIX, BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)))]
-        if seen == [boot]:
+        end = BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)
+        recorded = {}
+        for row in self._connection.execute(
+                "SELECT feature_key FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+                (BOOT_KEY_PREFIX, end)).fetchall():
+            project, handle, known = row[0][len(BOOT_KEY_PREFIX):].rsplit(":", 2)
+            recorded[(project, handle)] = (row[0], known)
+        if not recorded:
             return 0
-        released = 0
-        if seen:
-            for slot in self._connection.execute(
-                    "SELECT project_id,handle_digest,clock_reference_ns FROM active_run_capacity "
-                    "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
+        released, held = 0, set()
+        for slot in self._connection.execute(
+                "SELECT project_id,handle_digest,clock_reference_ns FROM active_run_capacity "
+                "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
+            key = (slot["project_id"], slot["handle_digest"])
+            held.add(key)
+            if key in recorded and recorded[key][1] != boot:
                 self._release_slot_locked(
-                    slot["project_id"], slot["handle_digest"], "crashed", now, monotonic,
-                    proof={"boot_changed": {"from": seen[0], "to": boot},
+                    key[0], key[1], "crashed", now, monotonic,
+                    proof={"boot_changed": {"from": recorded[key][1], "to": boot},
                            "claim_clock_reference_ns": slot["clock_reference_ns"]})
                 released += 1
-        self._connection.execute("DELETE FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
-                                 (BOOT_KEY_PREFIX, BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)))
-        self._connection.execute("INSERT INTO additive_migrations VALUES(?)", (BOOT_KEY_PREFIX + boot,))
+        for key, (name, _) in recorded.items():  # a released or removed claim's boot key is no longer needed
+            if key not in held:
+                self._connection.execute("DELETE FROM additive_migrations WHERE feature_key=?", (name,))
         return released
 
     @staticmethod
@@ -8171,6 +8177,11 @@ class LearningLedger:
         clock_owner = self._capacity_clock_owner(
             OwnedExecutionKey(project, handle, run, bridge), reference, deadline_ns, timestamp, deadline,
         )
+        boot = self._boot_identity()  # CR-1: the boot this reading belongs to (unreadable: none, i.e. unknown)
+        if boot is not None:
+            from .active_run_capacity import BOOT_KEY_PREFIX
+            self._connection.execute("INSERT OR IGNORE INTO additive_migrations VALUES(?)",
+                                     (f"{BOOT_KEY_PREFIX}{project}:{handle}:{boot}",))
         self._connection.execute(
             "INSERT INTO active_run_capacity(project_id,handle_digest,run_id,bridge_run_id,kind,provider,"
             "account_fingerprint,runtime_digest,policy_digest,claimed_at_ms,deadline_at_ms,"
@@ -9152,6 +9163,7 @@ class LearningLedger:
                     raise ClaimError("claim_unavailable")
                 if context.storage_required:
                     self._check_claim_storage(context, run_id, timestamp, deadline, work_limits)
+                self._note_boot_locked(self._clock_ms(), self._capacity_clock_reference())  # CR-1, before any read-only scope
                 def capacity():
                     return self._check_active_capacity_locked(inputs["provider"], admitted["account_fingerprint"])
                 policy = (capacity() if work_limits is None else
@@ -9242,6 +9254,7 @@ class LearningLedger:
                 (project_id, run_id),
             ).fetchone() is not None:
                 raise LedgerError("host run was already dispatched")
+            self._note_boot_locked(self._clock_ms(), self._capacity_clock_reference())  # CR-1
             try:
                 policy = self._check_active_capacity_locked(route["provider"], admission["account_fingerprint"])
             except ClaimError as error:
