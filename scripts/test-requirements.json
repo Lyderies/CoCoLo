@@ -8825,6 +8825,18 @@
   "source": "tests/requirements/s39b.json#S39B-6",
   "statement": "The owner CLI and existing project evaluation wire route all P2 actions to the project owner, fail closed on authorization/evidence/capacity failures, and perform no I/O at import."
  },
+ "S39B-7": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_empty_release_fast_route_reports_pause_without_ledger",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_cli_route_reports_baseline_and_plain_note",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_routing_does_not_consult_shared_release_authority",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_moved_shared_promotion_routes_baseline_with_plain_note",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_non_moved_shared_promotion_routes_exactly_as_before",
+   "codex:tests.test_s39b_project_lifecycle.MovedRoutingTests.test_pre_move_shared_promotion_rolled_back_in_project_is_not_routed"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-7",
+  "statement": "Until S39c supplies project-store routing, a project whose learning has moved never routes any shared-ledger promotion, whether promoted before or after the move; it routes the baseline/default and plainly reports \"learned routing is paused for this project until its project store routing is available\". Non-moved project routing is unchanged, with providers remaining pluggable."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

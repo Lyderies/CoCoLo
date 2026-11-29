@@ -8,10 +8,12 @@ Accepted before tests, 2026-11-29. Work only in cocolo-s39b; no git writes.
 - S39B-4: Drift uses a bounded indexed slice of later durable rejecting comparison evidence, records detection in the project store, and fails back to the previous champion.
 - S39B-5: Migration rollback protects every P2 record type, including canary reports and owner grants, in empty and activated-import cutovers.
 - S39B-6: The owner CLI and existing project evaluation wire route all P2 actions to the project owner, fail closed on authorization/evidence/capacity failures, and perform no I/O at import.
+- S39B-7: Until S39c supplies project-store routing, a project whose learning has moved never routes any shared-ledger promotion, whether promoted before or after the move; it routes the baseline/default and plainly reports "learned routing is paused for this project until its project store routing is available". Non-moved project routing is unchanged, with providers remaining pluggable.
 
-**Current round-1 result: H1/H2/M1/M2 fixed; H3 STOP / not ready to merge.**
-The moved-routing authority question below needs the primary. Existing assertions
-are immutable; the inherited pin proposal remains unapplied in assertions.md.
+**Current round-2 result: H3 / S39B-7 implemented and focused checks green; primary native rerun pending.**
+S39c owns the project-store routing read. S39B-7 pauses learned routing after
+cutover. Existing assertions remain immutable; the inherited owner-only B2 pin
+proposal is still unapplied in assertions.md.
 
 ## Implemented
 
@@ -127,7 +129,7 @@ both plans, every DESIGN-0.4.0-*.md and the owner decisions found no design for
 resolving moved-project promotions in routing (DESIGN RS-D addresses stored run
 inputs, not candidate lifecycle authority).
 
-**H3 STOP / open question for primary:** Does S39b add a bounded project-owner
+**Round-1 H3 question (resolved by decision 722, implemented in round 2):** Does S39b add a bounded project-owner
 routing read (including release evidence), or does S39c own that read with
 `trusted_routing_evidence_refs`? Which authority supplies the release check for
 an imported pre-move promotion? P2's high-level requirement does not settle that
@@ -226,3 +228,71 @@ modules used by the new billing reader. The primary should apply only its known
 installs, live-service actions, full-suite run or real Podman calls were made.
 No test process is left running. The worktree remains on feat/s39b-learning-p2
 at 9fa9e507 with this round uncommitted.
+
+
+## Fix round 2 accepted requirement (decision 722)
+
+S39c owns `trusted_routing_evidence_refs` and the project-store routing read.
+S39B-7 supplies the interim fail-closed guard described above. H3 is resolved
+by this decision; implementation and red/green evidence follow.
+
+### Round-2 implementation and final evidence
+
+`LearningLedger.routing_candidates` now returns no shared candidates for a moved
+project, checking cutover while holding the ledger before any candidate/promotion
+read. The guard has no promotion-time or provider exception. CLI/host release
+lookup also skips the shared registry after cutover, so even signed shared
+releases cannot revive frozen promotions or prevent baseline routing. Provider
+selection still uses the installed policy and availability rules.
+
+`learning-route`, trusted host routes and their receipt-authorized fallbacks
+carry `learning_routing_note` with the exact sentence in S39B-7. The empty-release
+store-free route includes it when the collector confirms cutover. Non-moved
+routing and its reply remain unchanged. Result recording uses the same guarded
+release lookup. No project-store routing read is added; that remains S39c.
+No stored shape, schema, operation, reason code or import-time I/O is added.
+
+- Requested (a): `MovedRoutingTests.test_pre_move_shared_promotion_rolled_back_in_project_is_not_routed`
+  verifies a shared promotion routes before a real migration, then performs the
+  actual project-owner rollback against the activated import. Both the direct
+  shared candidate reader and the host route must ignore the stale promotion.
+- Requested (b): `test_moved_shared_promotion_routes_baseline_with_plain_note`
+  checks exact baseline execution configuration, baseline selection and note.
+- Requested (c): `test_non_moved_shared_promotion_routes_exactly_as_before`
+  compares the entire reply with the existing candidate-application behavior.
+- `fix-round-2-red.txt` records (a)/(b) failing on the round-1 runtime and (c)
+  passing, before implementation. `fix-round-2-green.txt` records all six new
+  tests passing (1.286 s), including actual CLI main, the empty-release fast
+  route, and refusal to consult shared release authority after cutover.
+
+Fixtures use synthetic durable promotion transitions and the existing synthetic
+cohort eligibility seam, not claims of real provider execution or grants. Routing,
+migration/import activation and project rollback themselves are real code paths.
+Only policy input, release registry and collector/provider ownership are isolated.
+
+Final focused runner: **6 modules, 152 tests PASS, 11.204 s test wall time**
+(2.973 s discovery, 9.955 s preflight). All **30 S39b tests** pass and S39B-7 is
+`passed`; `metadata_errors: []`, `budget_failures: []`, all workers exit zero.
+See `fix-round-2-focused.json.run.json` and `.txt`.
+
+Compatibility runner: **4 modules / 5 units, 133 tests, 20.340 s**, 125 passed,
+5 socket-bind errors (`Operation not permitted`) in `test_learning_store`, and
+3 existing CLI/service failures in `test_learning_cli_host` / `_records`.
+The exact same CLI failures are already retained in `compat-1-failures/1.log`
+and `compat-2-failures/1.log`; they are not claimed green. Dispatch preflight's
+23 checks pass. `metadata_errors: []`, `budget_failures: []`. Full new traces
+are retained in `fix-round-2-native-needed/`; see the compatibility run record.
+No test process remains running; no full suite was run.
+
+Catalogue regeneration was twice byte-identical; GEN and repo-wide pinned Ruff
+pass, as do diff whitespace and native script syntax checks. The assertion AST
+audit confirms **all 24 pre-existing methods retain all 81 assertions unchanged**.
+The owner-only B2 pin in assertions.md remains UNAPPLIED; no additional pin edit
+is proposed. No git write, install, live-service action or real Podman call was
+made. This round remains uncommitted for the primary.
+
+`native-rerun.sh` now has **90 named modules plus the live reply producer**,
+including the routing/risk/judgment suites, bridge, dispatch preflight, live-root,
+exhaustion and usage-recheck routes, as well as all inherited ledger/CLI/socket
+modules. Primary: apply only the known owner B2 pin, run this native script,
+then review/commit. H3 needs no further authority decision under decision 722.

@@ -12357,6 +12357,11 @@ class LearningLedger:
             return []
 
         with self._held():
+            # S39B-7 / decision 722: this copy cannot observe a project-store
+            # rollback or drift. S39c owns the project routing read; until then
+            # no shared promotion may select a route after cutover.
+            if self._learning_moved_locked(project_id):
+                return []
             candidate_rows = self._connection.execute(
                 "SELECT content,source_sequence FROM records WHERE project_id=? "
                 "AND record_type='candidate' ORDER BY source_sequence",
