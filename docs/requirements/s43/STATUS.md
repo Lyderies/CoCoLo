@@ -1,8 +1,14 @@
 # S43 T7 completion, local part (L12.2, L12.6b, L12.7)
 
 Branch feat/s43-t7-local (from 361cd993). Test python: cocolo-tfvenv, TMPDIR short, COCOLO_SKIP_REAL_PODMAN=1.
-Result: NONE of the three is green on HEAD yet. L12.7 has a real check (red on HEAD for a PRODUCT reason, found here);
-L12.2 and L12.6b stay deferred (reasons below). No accepted assertion changed.
+Result: L12.7 is GREEN on HEAD and registered. L12.2 and L12.6b stay deferred (reasons below). No accepted assertion changed.
+
+FOLLOW-UP (decision 764): the earlier `service_still_finishing` was a HARNESS artifact. The v0.3.2 service ran through the harness interpreter
+(SHIM -> boot.py), so the update's I3 launch proof rejected it. Now the service is replaced, BEFORE the refused claim, by the same entry started as
+the installer starts it (`replace_service_as_released`: isolation flags, two arguments, the project's installed project_host.py, since v0.3.2 has no
+launch copy). Then the update proves and stops the old service, the next service fences the lease (C3/C3f) and the run is `already_closed`.
+Green: 129 s (`--execute`, one scene). The judge's final binding assertion counts abandoned bindings (+1) because a finished run's binding stays pending.
+The section below describes the superseded first result.
 
 ## L12.7 (built; stays deferred until the product is fixed)
 Check `l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_is_closed_by_the_next_service` in
