@@ -191,6 +191,45 @@ class RequirementTests(unittest.TestCase):
         self.assertIn("more than 512 admission records and a ledger over 128 MiB", rows["L12.6a"]["statement"])
 
 
+class RefusedClaimJudgeTests(unittest.TestCase):
+    """L12.7 (red first, S43): the judge reads a refused claim the earlier release left and what the next service did."""
+
+    def scene(self, **changes):
+        stuck = SimpleNamespace(steps={"open": (0, {"run_handle": "h"}), "result_preflight": (0, {}),
+                                       "dispatch": (2, {"reason_code": "admission_capture_limit"})})
+        values = dict(tag=uh.CLAIM_TAG, old_version=uh.tag_version(uh.CLAIM_TAG), stuck=stuck, stuck_handle="h",
+                      event_copies=uh.CLAIM_EVENTS, stuck_states_before=["pending", "pending", "pending"],
+                      stuck_before=(2, {"reason_code": "history_conflict"}),
+                      update=SimpleNamespace(timed_out=False, code=0),
+                      stuck_after=(0, {"classification": "already_closed"}),
+                      stuck_states_after=["pending", "pending", "abandoned"])
+        values.update(changes)
+        return SimpleNamespace(**values)
+
+    def stimulus(self, scene) -> bool:
+        return judged(uh.claim_refused_on_earlier_release, scene)
+
+    def test_the_stimulus_is_a_refused_claim_the_earlier_release_cannot_settle(self):
+        self.assertTrue(self.stimulus(self.scene()))
+
+    def test_a_claim_that_was_not_refused_is_not_the_stimulus(self):
+        scene = self.scene()
+        scene.stuck.steps["dispatch"] = (0, {})
+        self.assertFalse(self.stimulus(scene))
+
+    def test_a_run_the_earlier_release_already_closed_is_not_the_stimulus(self):
+        self.assertFalse(self.stimulus(self.scene(stuck_states_before=["pending", "pending", "abandoned"],
+                                                  stuck_before=(0, {"classification": "already_closed"}))))
+
+    def test_an_update_that_leaves_the_run_pending_fails(self):
+        self.assertFalse(judged(uh.refused_claim_closed_by_the_next_service,
+                                self.scene(update=SimpleNamespace(timed_out=False, code=1))))
+
+    def test_a_run_still_in_conflict_after_the_update_fails(self):
+        scene = self.scene(stuck_after=(2, {"reason_code": "history_conflict"}), stuck_states_after=["pending"] * 3)
+        self.assertFalse(judged(uh.refused_claim_closed_by_the_next_service, scene))
+
+
 class ReleaseTests(unittest.TestCase):
     def test_each_earlier_release_is_in_the_repository_and_is_not_this_build(self):
         for tag in uh.TAGS:

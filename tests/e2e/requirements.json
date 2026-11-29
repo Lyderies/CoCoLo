@@ -377,7 +377,7 @@
    "statement": "A dispatch refused at its claim on a project with long history closes by itself, and after an update from the release before, the next service closes any such run an earlier version left (0.3.3 C2, C3, C3f).",
    "checks": [],
    "deferred": true,
-   "reason": "Needs a dispatch refused at its claim on v0.3.2 with a long history (the old service leaves the lease), which the fake clients cannot cause through the CLI, then the next service closing it; not built in S4 (see docs/requirements/t7/S4-STATUS.md)."
+   "reason": "The check is built (l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_is_closed_by_the_next_service, run with COCOLO_E2E_PENDING=l12_7 and --execute): v0.3.2 with 145 admission copies of each kind and 200,000 events admits an open and refuses the dispatch at its claim (admission_capture_limit), the abandonment command answers history_conflict. It is NOT registered because it is red on HEAD for a product reason: the update from that project stops at step 4 with service_still_finishing, since the old service holds a lease job and is never proven idle (takeover_owner.py, idle_proven), so the stuck run needs a manual stop. Needs a product fix (S43 STATUS, docs/requirements/s43/STATUS.md)."
   },
   {
    "id": "L13.1",
