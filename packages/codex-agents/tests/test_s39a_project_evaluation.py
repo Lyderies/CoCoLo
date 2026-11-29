@@ -611,3 +611,33 @@ class ProjectEvaluationTests(unittest.TestCase):
             self.call('review', subject_digests=[content_digest(outcome)])
         self.assertEqual(before, (self.store._connection.total_changes, ledger._connection.total_changes))
         self.assertEqual([], stored(self.store, 'evidence_review'))
+
+    @requirements('CAND2-3', why_not_scenario='A sole linked QA record and owner attestation in a disposable project store exercise the positive ledger-parity case without operational QA or services.')
+    def test_one_linked_qa_with_its_attestation_is_accepted_on_project_store(self):
+        import hashlib
+        import json
+        from codex_agents.learning_contracts import canonical_json, validate_qa_evidence
+        from tests.learning_support import verification_outcome
+        outcome, qa = self.sealed_review_fixture(verification_outcome('single-attested-qa'))
+        material = {k: v for k, v in qa.items() if k != 'record_id'}
+        material.update(record_type='qa_evidence', evaluation_assignment_digest='3'*64,
+            trial_id='single-qa-trial', case_digest='4'*64,
+            deterministic_checks=[{'check_id': 'deterministic', 'passed': True, 'evidence_digest': '5'*64}],
+            security_checks=[{'check_id': 'security', 'passed': True, 'evidence_digest': '6'*64}])
+        for field in ('deterministic', 'security'):
+            material[field+'_check_digests'] = [content_digest(c) for c in material[field+'_checks']]
+        evidence = validate_qa_evidence({**material, 'record_id': 'qa_evidence:' + content_digest(material)})
+        fixture_record(self.store, evidence, 'verifier', 3)
+        outcome['evidence_digests'] = [content_digest(evidence)]
+        with self.store._transaction():
+            self.store._connection.execute('DELETE FROM project_operational_qa')
+            self.store._connection.execute('UPDATE records SET content=?,content_digest=? WHERE record_id=?',
+                (canonical_json(outcome), content_digest(outcome), outcome['record_id']))
+            self.store._connection.execute('INSERT INTO project_owner_attestations VALUES(?,?,?,?,?)',
+                (self.project, evidence['record_id'], b'signature', hashlib.sha256(b'signature').hexdigest(), 3))
+        answer = self.call('review', subject_digests=[content_digest(outcome)])
+        self.assertTrue(answer['stored'])
+        self.assertTrue(answer['record']['accepted'])
+        self.assertEqual([content_digest(outcome)], answer['record']['subject_digests'])
+        self.assertEqual([answer['record']], [json.loads(record) for record in stored(self.store, 'evidence_review')])
+        self.assertFalse(self.call('review', subject_digests=[content_digest(outcome)])['stored'])

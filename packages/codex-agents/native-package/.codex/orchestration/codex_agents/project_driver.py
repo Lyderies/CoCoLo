@@ -168,6 +168,8 @@ class UsageRecovery:
 
     STATES = frozenset({'registered', 'waiting_for_usage', 'usage_exhausted', 'resending',
                         'running', 'failed', 'cancelled'})
+    INTERRUPTED_MESSAGE = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
+                           'this run has stopped and was not sent again.')
 
     def __init__(self, request_id, task, *, owner):
         self.request_id, self.task, self.owner = request_id, deepcopy(task), owner
@@ -249,8 +251,7 @@ class UsageRecovery:
         if self.state != 'resending':
             return
         self.state = 'failed'
-        self.message = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
-                        'this run has stopped and was not sent again.')
+        self.message = self.INTERRUPTED_MESSAGE
 
     def resent(self, reply, *, now_ms):
         if self.state == 'cancelled':
@@ -1560,7 +1561,11 @@ class RunDriver:
                          value['route'], value['parent_grant'], None).snapshot()
         known = self._usage.get(request['run_handle'])
         if known is not None:
-            finished = (known['recovery'].state in {'failed', 'cancelled'} and known.get('future') is None
+            # Decision 700: an ambiguous resend used its chance. Its failed state
+            # is not a give-up that an identical open may turn into a fresh send.
+            finished = (known['recovery'].state in {'failed', 'cancelled'}
+                        and known['recovery'].message != UsageRecovery.INTERRUPTED_MESSAGE
+                        and known.get('future') is None
                         and known.get('active') not in getattr(self, '_runs', {}))
             # Reset metadata is not part of request identity; a new request may show
             # a newer reset, still checked against account data before any resend.

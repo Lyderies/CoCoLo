@@ -1,49 +1,53 @@
 # Candidate learning/usage follow-ups
 
-CAND2-1 (S38 L2, decision 700): While the project's service is stopped and its usage-recovery journal exists, learning-run-status and learning-cancel-run print exactly "CoCoLo's service is stopped; the waiting request resumes when it starts" and do not start the service.
+CAND2-1 (S38 L2, decisions 700/777): While the project's service is stopped and its private journal holds the requested handle in waiting_for_usage, usage_exhausted or resending, learning-run-status and learning-cancel-run print exactly "CoCoLo's service is stopped; the waiting request resumes when it starts" and do not start the service. Finished entries and other handles retain the ordinary refusal. A starting host says it is starting; an unavailable collector retains the ordinary answer.
 
-CAND2-2 (S38 L3, decision 700): An identical re-run after give-up or cancel starts fresh counters and replies with the fixed line "An earlier recovery for this request ended; this is a new request." without echoing input content.
+CAND2-2 (S38 L3, decisions 700/777): An identical re-run after give-up or cancel starts fresh counters and replies with the fixed line "An earlier recovery for this request ended; this is a new request." without echoing input content. An interrupted resend whose outcome is unknown uses its chance and cannot be reopened fresh.
 
-CAND2-3 (S39a LOW, decision 709): An outcome linked to two QA evidence records, only one attested, is refused on the project store just as the shared ledger refuses it: exactly one linked QA record is required and that record must be attested.
+CAND2-3 (S39a LOW, decisions 709/777): An outcome linked to two QA evidence records, only one attested, is refused on the project store just as the shared ledger refuses it: exactly one linked QA record is required and that record must be attested. A sole linked QA record with its attestation is accepted on the project store.
 
-State: IMPLEMENTED, uncommitted as instructed. Native acceptance and the owner assertion proposal remain pending. No git writes, installed services, release bookkeeping, provider choices, schemas, operation sets, reply field sets or vocabulary pins were changed.
 
-## Behavior
+State: fix round 1 IMPLEMENTED against 4360000f, decision 777. No git writes; the primary owns commits and native acceptance. No accepted assertions changed. No schema, record shape, operation set, reason code or reply field set changed.
 
-- L2 checks the released project-host lock and the registry-bound project's private journal. Status/cancel print the exact fixed line and return 2; neither starts a service or edits the journal. Missing/unsafe metadata or an unavailable registry keeps the ordinary control refusal. Journal content is never read or echoed by this explanation.
-- L3 replaces a failed/cancelled recovery only after its send and active run have finished. The new recovery starts resets=0, fresh_resends=0 and mid_run=False. Its first reply names the past recovery with fixed wording, retained when the client renders a local reset time. A refreshed reset timestamp is metadata, not a changed logical request; it still cannot authorize a resend before the account verifies it. Owner and request binding remain checked. Waiting/resending/running requests and pending cleanup are preserved.
-- S39a counts every linked QA evidence record before requiring attestation of the single source. A second unattested record now refuses with history_conflict and no write; checked operational QA retains its existing exactly-one-source rule.
+## Fix round 1 behavior
+
+- CAND2-1 / MED1: after private owner/mode checks, a bounded read-only journal read must match the registry project, requested run handle, host class and orchestration handle. Only waiting_for_usage, usage_exhausted and resending qualify. Finished-only, unrelated and missing entries retain the existing refusal. No journal bytes change and no service starts.
+- CAND2-1 / LOWs: host liveness is probed under a shared hint lock. An exclusively held hint lock reports that the service is starting, including the interval before host.lock is taken. Collector failure retains the existing control answer.
+- CAND2-2 / LOW: decision 700 says a failed resend uses a chance. The existing persisted interrupted-resend message now prevents identical re-open from replacing that uncertain failed recovery with fresh counters. Both an already failed journal and an in-flight journal recovered after restart retain the failed state and used chance. Ordinary give-up/cancel still starts fresh, as the existing tests require.
+- CAND2-3 / MED2: a separate positive test creates exactly one linked qa_evidence record with its attestation and no operational QA. Project review stores exactly one accepted evidence_review; repeat review is idempotent. The existing two-QA/one-attestation refusal test is unchanged.
 
 ## Red-first evidence
 
-Requirements above and tests/requirements/cand2.json were written before tests or implementation.
+The requirement clarifications above and tests/requirements/cand2.json were updated before the new tests or runtime changes.
 
-- CAND2-1: CandidateFollowupTests.test_stopped_service_status_and_cancel_print_exact_line_without_starting: RED for both commands (JSON refusal instead of the exact line), then GREEN. Real private journal/released lock, unchanged journal bytes, both startup entry points asserted unused.
-- CAND2-2: CandidateFollowupTests.test_identical_rerun_after_giveup_or_cancel_is_fresh_and_names_past_recovery: RED for both terminal states (old counters/state retained), then GREEN. Covers real journal reload, owner refusal, fixed wording and active-request idempotency. test_cutoff_rerun_resets_fresh_resend_budget_with_updated_reset_metadata was separately RED for both terminal states (history_not_authorized), then GREEN; it proves the cutoff resend budget resets too. test_rerun_never_replaces_live_recovery_or_pending_cleanup is also GREEN.
-- CAND2-3: ProjectEvaluationTests.test_two_linked_qa_with_only_one_attested_refuses_like_shared_ledger: RED (shared ledger refused but project accepted), then GREEN. Identical two-QA/one-attestation graphs, exact shared refusal, project history_conflict and no writes.
-- Initial red run: 3 tests, 5 failed subcases, 0.111 s. Initial focused green: 3 tests, 0.106 s. Supplemental cutoff red: 1 test, 2 error subcases, 0.001 s. Final S38 module: 41 tests OK, 0.236 s.
+- CandidateCorrectionTests.test_finished_only_or_another_waiting_handle_keeps_existing_refusal: RED for 10 subcases, then GREEN (both status/cancel; failed, cancelled, running, another waiting handle, and finished requested handle plus another waiting handle).
+- CandidateCorrectionTests.test_starting_host_says_starting_without_claiming_stopped: RED for both commands, then GREEN with a real exclusively held hint lock.
+- CandidateCorrectionTests.test_uncertain_resend_cannot_be_reopened_fresh_after_reload: RED for both reload paths (fresh waiting state/reset counters), then GREEN with identical persisted failed snapshots before/after re-open and reload.
+- CandidateCorrectionTests.test_requested_waiting_handle_gets_stopped_line and test_collector_also_down_keeps_existing_refusal: initially GREEN, retained as positive/fallback guards.
+- ProjectEvaluationTests.test_one_linked_qa_with_its_attestation_is_accepted_on_project_store: initially GREEN; restores the requested positive coverage without runtime QA changes.
+- Red run: 6 tests in 0.202 s; 14 failing subcases. The first direct invocation lacked the repository scripts on PYTHONPATH and failed import; the corrected invocation above reached the behavioral failures.
+- Direct green: both S38/S39a modules, 71 tests in 5.407 s, OK. Existing learning_support launcher ResourceWarnings are unrelated.
 
-## Final named verification
+## Assertion preservation
 
-Durable test Python, -B, COCOLO_SKIP_REAL_PODMAN=1; no socket/process module or full suite was run in the builder sandbox.
+No accepted assertion was edited or removed. The original CAND2 stopped-line test retains every assertion; its empty journal fixture is now a valid waiting entry for its requested handle. The pre-existing decision-776 assertion update remains unchanged (see assertions.md).
 
-Final command from the repository root (with the durable interpreter in CAND2_PY):
+## Verification and native handoff
+
+Durable test Python, -B, clean environment, COCOLO_SKIP_REAL_PODMAN=1. No socket/process module or full suite runs in this builder sandbox.
+
+Named runner command from the repository root (CAND2_PY names the durable interpreter):
 
 ```sh
-COCOLO_SKIP_REAL_PODMAN=1 "$CAND2_PY" -B scripts/parallel_tests.py --jobs 2 \
+env -i PATH="$PATH" HOME="$HOME" TMPDIR=/private/tmp COCOLO_SKIP_REAL_PODMAN=1 \
+  "$CAND2_PY" -B scripts/parallel_tests.py --jobs 2 \
   --module codex:tests.test_s38_usage_recovery \
   --module codex:tests.test_s39a_project_evaluation \
   --module root:test_generate_test_metadata
 ```
 
-Result: 70 tests across 3 units (65 Codex, 5 root); S38 and root metadata GREEN. S39a: 23 pass, one ERROR in the unchanged accepted test_review_requires_exactly_one_checked_source, which still requires acceptance of the newly refused case. Runner-reported elapsed 7.7 s, metadata_errors=[], over_budget=[], budget_failures=[]; requirement_failures=[S39A-3] only. This is not an all-green handoff. assertions.md records the unapplied owner proposal. Existing budget-debt warnings name unmeasured modules outside this run.
+Result: 76 tests across 3 units, all GREEN (71 Codex, 5 root), runner-reported elapsed 9.1 s; metadata_errors=[], requirement_failures=[], failed_units=[], over_budget=[], budget_failures=[]. Existing budget-debt warnings concern unmeasured modules outside this run. No run remains in flight.
 
-Requirement registry generated twice after the final test addition, byte-identical. No new/renamed test module was introduced; the existing layer/stage/timing registrations remain valid. Root ruff check, diff whitespace check and shell syntax check pass. All three original test-module contents were checked against HEAD and remain verbatim prefixes: appended tests only.
+The requirement registry was generated twice, byte-identical. No new/renamed module or requirement ID was introduced; existing layer/stage/timing registrations remain valid. Root pinned ruff, diff whitespace and native-rerun shell syntax checks pass.
 
-## Primary handoff
-
-Set CAND2_PY to the durable test interpreter and run `sh docs/requirements/cand2/native-rerun.sh` outside the builder sandbox, after edits finish and without overlapping a full run. The executable script has 135 unique registered named modules: the S38 and S39a modules and affected boundaries, every module in the prior vocabulary audit, current op-set/reply-shape/vocabulary symbol matches and the stored-vocabulary pins. It uses clean environments, a short private TMPDIR, no real Podman, four-module batches and a separate soak invocation for test_reply_shape_live. It continues after a failed batch so all pins get a result, then returns failure if any batch failed. Existing runner class splitting keeps long modules in their registered groups.
-
-StoppedUsageRecoveryLiveTests.test_status_and_cancel_of_stopped_service_print_plain_line_without_restart is appended to the existing S38 live module and registered under CAND2-1. It stops only its disposable host, exercises the actual CLI/registry/journal path and asserts both exact output and no restart/provider execution. It is NOT RUN here; primary native verification is required by builder decision 649.
-
-No run remains in flight. The primary owns commits and native reruns. Owner action: decide/apply the assertion proposal in assertions.md; no accepted assertion has been edited.
+Primary: with CAND2_PY set to the durable interpreter, run `sh docs/requirements/cand2/native-rerun.sh` outside the sandbox after edits finish, without overlapping a full run. Its existing named module list already includes every changed module plus the S38 native tests and affected boundaries, so no module-list edit is needed. Native acceptance is required by builder decision 649. No installed or account/project services were touched.
