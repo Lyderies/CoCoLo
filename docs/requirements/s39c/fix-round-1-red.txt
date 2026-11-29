@@ -1,0 +1,38 @@
+FE
+======================================================================
+ERROR: test_shared_refs_refuse_after_move_while_route_uses_project_evidence (tests.test_s39c_project_routing.ProjectRoutingTests.test_shared_refs_refuse_after_move_while_route_uses_project_evidence) (reader='project')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 252, in test_shared_refs_refuse_after_move_while_route_uses_project_evidence
+    answer = cli._trusted_host_route(self.p2.ledger, self.store.project_id,
+             ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        self.p2.fixture.project_a, task, provider_snapshot=None)[0]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/cli.py", line 1990, in _trusted_host_route
+    trusted = ledger.trusted_routing_evidence_refs(project_id, task)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+codex_agents.contracts.LedgerError: project learning has moved to its project store
+
+======================================================================
+FAIL: test_shared_refs_refuse_after_move_while_route_uses_project_evidence (tests.test_s39c_project_routing.ProjectRoutingTests.test_shared_refs_refuse_after_move_while_route_uses_project_evidence) (reader='shared')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 245, in test_shared_refs_refuse_after_move_while_route_uses_project_evidence
+    self.assertEqual(LEARNING_MOVED_ERROR, str(refused.exception))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'project learning has moved to its project store' != 'project routing evidence could not be checked'
+- project learning has moved to its project store
++ project routing evidence could not be checked
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.253s
+
+FAILED (failures=1, errors=1)

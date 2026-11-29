@@ -233,17 +233,44 @@ class ProjectRoutingTests(unittest.TestCase):
                     released_candidate_digests=frozenset({self.p2.candidate['candidate_digest']}))
 
     @requirements('S39C-3', why_not_scenario=WHY)
+    def test_shared_refs_refuse_after_move_while_route_uses_project_evidence(self):
+        from tests.test_bridge import cli
+        from codex_agents.learning_store import LedgerError, LEARNING_MOVED_ERROR
+        from codex_agents.contracts import validate_task
+        task = {**self.p2.task, 'routing_evidence_refs':['outcome:'+'e'*64]}
+        trusted = frozenset(task['routing_evidence_refs'])
+        with self.subTest(reader='shared'), mock.patch(
+                'codex_agents.client_runtime.routing_evidence_client') as reader:
+            with self.assertRaises(LedgerError) as refused:
+                self.p2.ledger.trusted_routing_evidence_refs(self.store.project_id, task)
+            self.assertEqual(LEARNING_MOVED_ERROR, str(refused.exception))
+            reader.assert_not_called()
+        with self.subTest(reader='project'), \
+                mock.patch.object(self.p2.ledger, 'trusted_routing_evidence_refs',
+                                  side_effect=LedgerError(LEARNING_MOVED_ERROR)) as shared, \
+                mock.patch.object(cli, 'routing_evidence_client', return_value=trusted) as reader, \
+                mock.patch.object(cli, '_available_route', wraps=cli._available_route) as route:
+            answer = cli._trusted_host_route(self.p2.ledger, self.store.project_id,
+                self.p2.fixture.project_a, task, provider_snapshot=None)[0]
+            self.assertEqual([self.p2.candidate['candidate_digest']], answer['learning_candidate_digests'])
+            self.assertEqual(trusted, route.call_args.kwargs['trusted_routing_evidence_refs'])
+            reader.assert_called_once_with(self.p2.fixture.state_root, self.p2.fixture.project_a,
+                                           validate_task(task), host_client=cli._host_client())
+            shared.assert_not_called()
+
+    @requirements('S39C-3', why_not_scenario=WHY)
     def test_moved_trusted_refs_use_project_authority_and_never_frozen_ledger(self):
+        from tests.test_bridge import cli
         from codex_agents.learning_store import LedgerError
         task = {**self.p2.task, 'routing_evidence_refs':['outcome:'+'e'*64]}
-        with mock.patch('codex_agents.client_runtime.routing_evidence_client',
+        with mock.patch.object(cli, 'routing_evidence_client',
                 return_value=frozenset(task['routing_evidence_refs'])) as reader:
             self.assertEqual(frozenset(task['routing_evidence_refs']),
-                self.p2.ledger.trusted_routing_evidence_refs(self.store.project_id, task))
+                cli._trusted_route_evidence(self.p2.ledger, self.store.project_id, self.p2.fixture.project_a, task))
         self.assertEqual(self.p2.fixture.project_a, reader.call_args.args[1])
-        with mock.patch('codex_agents.client_runtime.routing_evidence_client', return_value=None):
+        with mock.patch.object(cli, 'routing_evidence_client', return_value=None):
             with self.assertRaisesRegex(LedgerError, 'could not be checked'):
-                self.p2.ledger.trusted_routing_evidence_refs(self.store.project_id, task)
+                cli._trusted_route_evidence(self.p2.ledger, self.store.project_id, self.p2.fixture.project_a, task)
 
     @requirements('S39C-3', why_not_scenario=WHY)
     def test_owner_invalidation_in_project_prevents_pre_move_promotion_routing(self):
