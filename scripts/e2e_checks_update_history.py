@@ -568,17 +568,51 @@ def classify_abandoned(world, handle: str, *, wait: float = 40) -> tuple[int, di
         time.sleep(1)
 
 
+def replace_service_as_released(world, old_pid: int, command: str, state_root: Path):
+    """`World.replace_service_as_installed` for a release that has no recorded launch copy (v0.3.2): the service runs from
+    the project's own installed entry, started as the release's installer starts it (isolation flags, the two arguments)."""
+    import signal
+    arguments = e2e_support.service_arguments(command, str(state_root), str(world.project))
+    entry = world.project / ".codex" / "orchestration" / "project_host.py"
+    os.kill(old_pid, signal.SIGTERM)
+    end = time.monotonic() + 35
+    while True:
+        try:
+            os.kill(old_pid, 0)
+        except ProcessLookupError:
+            break
+        if time.monotonic() > end:
+            raise e2e_support.HarnessError("the stand-in service did not stop")
+        time.sleep(0.05)
+    real = world.real_service(entry, *arguments)
+    end = time.monotonic() + 30
+    while not world._service_answers(state_root):
+        if real.poll() is not None or time.monotonic() > end:
+            raise e2e_support.HarnessError("the real-launched service never served")
+        time.sleep(0.1)
+    return real
+
+
 def leave_a_refused_claim(scene) -> None:
     """On the earlier release, with the long history just built: open a run (admitted), have its dispatch refused at
     the claim, and ask the abandonment command what it says (the earlier release cannot settle it)."""
     grow_old_history(scene, copies=CLAIM_COPIES, events=CLAIM_EVENTS)
     world = scene.world
+    # E2EREAL-1: the earlier release's project service is replaced by the same entry started as the installer starts one
+    # (not through the harness interpreter), so the update's launch proof (I1-I3) judges the real argument line.
+    from e2e_checks_update_safety import listing
+    from e2e_checks_shared import state_dir
+    world.host_cli("claude", "learning-open-orchestration")  # starts the project's service (and leaves one open orchestration)
+    ((service_pid, command),) = listing(world, "project_host.py", world.project)
+    scene.service = replace_service_as_released(world, service_pid, command, state_dir(world))
     stuck = SimpleNamespace(world=world, steps={}, files={}, digests={}, failed=None)
     plain = world.host_cli
 
     def expecting_the_refusal(host, *args, **kwargs):  # G1: this dispatch is REQUIRED to be refused at its claim
         if args and args[0] == "dispatch":
             kwargs["refuses"] = "admission_capture_limit"
+        elif args and args[0] == "learning-close-orchestration":  # the earlier release cannot close an orchestration holding that run
+            kwargs["refuses"] = True
         return plain(host, *args, **kwargs)
 
     world.host_cli = expecting_the_refusal
@@ -623,8 +657,9 @@ def refused_claim_closed_by_the_next_service(phase: Phase, scene) -> None:
     code, reply = scene.stuck_after
     phase.expect(code == 0 and (reply or {}).get("classification") == "already_closed",
                  "the next service closed the run: the abandonment command answers already_closed")
-    phase.expect(scene.stuck_states_after.count("pending") == 0 and "abandoned" in scene.stuck_states_after,
-                 "the refused run's binding is abandoned and no run stays pending")
+    phase.expect(scene.stuck_states_after.count("abandoned") == scene.stuck_states_before.count("abandoned") + 1
+                 and len(scene.stuck_states_after) >= len(scene.stuck_states_before),
+                 "the refused run's binding is now abandoned (a finished run's binding stays pending)")
     lifecycle_preflights(phase, scene)
     lifecycle_worker_recorded(phase, scene)
     lifecycle_verified_and_closed(phase, scene)
@@ -635,16 +670,7 @@ def claim_scene():
     return scene
 
 
-# Red on HEAD for a product reason (docs/requirements/s43/STATUS.md): the check is declared only when the runner's
-# environment names it (COCOLO_E2E_PENDING=l12_7), so no registry lists a check that fails until the product is fixed.
-PENDING = os.environ.get("COCOLO_E2E_PENDING", "").split(",")
-
-
-def declared_when_pending(name: str):
-    return check("L12.7", group="upd_claim") if name in PENDING else (lambda function: function)
-
-
-@declared_when_pending("l12_7")
+@check("L12.7", group="upd_claim")
 def l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_is_closed_by_the_next_service(phase: Phase) -> None:
     refused_claim_closed_by_the_next_service(phase, claim_scene())
 
