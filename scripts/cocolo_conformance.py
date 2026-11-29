@@ -885,7 +885,7 @@ def invalid_host_requests(f):
 
 
 def reject_malformed(a):
-    # Shared wire precondition: the target's decoder cannot redefine valid input.
+    # STD-17: malformed requests must be refused without requesting a stop.
     f = a.monitor()
     for raw in invalid_host_requests(f):
         try:
@@ -930,7 +930,6 @@ def check_std_18(a):
 
 
 def check_std_19(a):
-    reject_malformed(a)
     f = a.monitor()
     request = host_request(f)
     base = f.wire(codecs().encode_request(request))
@@ -997,7 +996,6 @@ def check_std_24(a):
 
 
 def check_std_25(a):
-    reject_malformed(a)
     transitions = schema('consumer-lifecycle')['x-transitions']['usage_recovery_state']
     seen = set()
     for mode in ('success', 'refused', 'failed', 'interrupted', 'cancel', 'cutoff'):
@@ -1072,7 +1070,6 @@ def check_std_29(a):
 
 
 def check_std_30(a):
-    reject_malformed(a)
     f = a.monitor()
     def call(**options):
         sent = host_request(f, 'project.cancel', **options)
@@ -1133,7 +1130,6 @@ def check_std_31(a):
 
 
 def check_std_32(a):
-    reject_malformed(a)
     secret = {key: 12 for key in ('cost', 'usd_spent', 'billingStatus', 'api_token', 'transcript')}
     secret['summary'] = 'the bill was 40 and cost $12.50'
     a.seed_privacy(secret)

@@ -9238,7 +9238,7 @@
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_17",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_independent_wire_target_needs_no_cocolo_runtime",
-   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_attributed_only_to_std_17",
    "codex:tests.test_s40_standard.RealRecordTests.test_real_control_requests_and_replies_validate_against_the_host_contract",
    "codex:tests.test_s40_standard.SeededFaultTests.test_seeded_wrong_host_records_fail"
   ],
@@ -9260,7 +9260,7 @@
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_incoherent_attempt_is_fail_and_check_exception_is_error",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_independent_wire_target_needs_no_cocolo_runtime",
-   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_attributed_only_to_std_17",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_target_response_decoder_cannot_supply_the_verdict"
   ],
   "source": "tests/requirements/s40.json#STD-19",
@@ -9337,7 +9337,7 @@
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_25",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
-   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_attributed_only_to_std_17",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_usage_recovery_state_fails_the_check",
    "codex:tests.test_s40_standard.Round2RecordTests.test_real_usage_recovery_views_validate",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_usage_recovery_axis_is_published_from_the_code"
@@ -9391,7 +9391,7 @@
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_30",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_cancel_extends_handles_refused_null_result",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
-   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_attributed_only_to_std_17",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
   "source": "tests/requirements/s40.json#STD-30",
@@ -9411,7 +9411,7 @@
    "codex:tests.test_s40_conformance.ConformanceTests.test_privacy_probe_reads_a_real_unit_detail",
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_32",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_checks_use_only_plain_data_surface",
-   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_detected_by_each_independent_check",
+   "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_lenient_decoder_is_attributed_only_to_std_17",
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_recording_and_privacy_stimuli_do_not_pollute_other_checks",
    "codex:tests.test_s40_standard.Round2VocabularyTests.test_the_conformance_plan_states_the_round_2_checks"
   ],
