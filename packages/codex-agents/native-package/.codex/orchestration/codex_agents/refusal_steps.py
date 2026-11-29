@@ -8,6 +8,7 @@ from __future__ import annotations
 DEFAULT = "Run learning-status to see what is held, then try again."
 
 EXACT = {
+    'history_canary_paid_usage': 'A canary never spends paid usage: replay only checked stored outcomes with known zero cost.',
     'route_stale': "The installed route has changed: route again, then open the run with that route.",
     'waiting_for_usage': "CoCoLo will resend after the displayed usage reset; use learning-cancel-run to cancel the waiting request.",
     'usage_exhausted': "Partial work was discarded; CoCoLo will resend fresh once after cleanup and the usage reset, or you can cancel.",

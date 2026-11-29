@@ -1,0 +1,313 @@
+FAILED codex:tests.test_diagnostic_delivery (exit 1) -> /private/tmp/pt775g9a0g/18.log
+E
+======================================================================
+ERROR: test_bridge_reason_survives_history_retry_restart_and_report_formats (tests.test_diagnostic_delivery.DiagnosticDeliveryTests.test_bridge_reason_survives_history_retry_restart_and_report_formats)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_diagnostic_delivery.py", line 32, in test_bridge_reason_survives_history_retry_restart_and_report_formats
+    self.assertEqual("missing_evidence", output["bridge_report"]["result_validation_reason_code"])
+                                         ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+KeyError: 'result_validation_reason_code'
+
+----------------------------------------------------------------------
+Ran 1 test in 1.078s
+
+FAILED (errors=1)
+
+FAILED codex:tests.test_learning_cli_host (exit 1) -> /private/tmp/pt775g9a0g/1.log
+..F..
+======================================================================
+FAIL: test_installed_host_result_derives_provenance_and_runs_learning_cycle (tests.test_learning_cli_host.LearningCliTests.test_installed_host_result_derives_provenance_and_runs_learning_cycle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_host.py", line 114, in test_installed_host_result_derives_provenance_and_runs_learning_cycle
+    self.assertTrue(rejection["learning_ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 5 tests in 12.999s
+
+FAILED (failures=1)
+
+FAILED codex:tests.test_learning_cli (exit 1) -> /private/tmp/pt775g9a0g/4.log
+  },
+  "unresolved_launches": null
+}
+
+
+======================================================================
+FAIL: test_status_reports_unregistered_project_without_identifiers (tests.test_learning_cli.LearningCliTests.test_status_reports_unregistered_project_without_identifiers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli.py", line 189, in test_status_reports_unregistered_project_without_identifiers
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        "unregistered", report["ingestion"]["registered_project_state"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: 'unregistered' != 'unavailable'
+- unregistered
++ unavailable
+
+
+----------------------------------------------------------------------
+Ran 9 tests in 21.188s
+
+FAILED (failures=4, errors=2)
+
+FAILED codex:tests.test_b2_service_outcome (exit 1) -> /private/tmp/pt775g9a0g/12.log
+F......................................................
+======================================================================
+FAIL: test_operation_set_unchanged (tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_b2_service_outcome.py", line 430, in test_operation_set_unchanged
+    self.assertEqual(self.OPERATIONS, history_api.HISTORY_OPERATIONS)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'history.learning_evaluation'
+
+----------------------------------------------------------------------
+Ran 55 tests in 31.562s
+
+FAILED (failures=1)
+
+FAILED codex:tests.test_e2a_wake_wire (exit 1) -> /private/tmp/pt775g9a0g/7.log
+FAIL: test_E2a_6_epochs_are_durable_duplicates_are_no_ops_and_stale_is_refused (tests.test_e2a_wake_wire.WakeWireTests.test_E2a_6_epochs_are_durable_duplicates_are_no_ops_and_stale_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_e2a_wake_wire.py", line 453, in test_E2a_6_epochs_are_durable_duplicates_are_no_ops_and_stale_is_refused
+    self.start()
+    ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_e2a_wake_wire.py", line 331, in start
+    self.assertEqual('active', self.cli('learning-open-orchestration', '--request-id', 'wake-open')['status'])
+                               ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_e2a_wake_wire.py", line 327, in cli
+    self.assertEqual(expected, done.returncode, (done.stdout + done.stderr).decode(errors='replace'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "wake-open"
+}
+
+
+----------------------------------------------------------------------
+Ran 31 tests in 33.216s
+
+FAILED (failures=6, errors=6)
+
+[60s] 24/25 units done, 5 failed; running: codex:tests.test_dispatch_client_runtime 60s
+[120s] 24/25 units done, 5 failed; running: codex:tests.test_dispatch_client_runtime 120s
+FAILED codex:tests.test_dispatch_client_runtime (exit 1) -> /private/tmp/pt775g9a0g/5.log
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 147, in test_missing_runtime_never_falls_back_to_client_persistence
+    child = self.start()
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_dispatch_client_runtime.py", line 53, in start
+    child = self.fixture.start(self.fixture.fixture.scope, self.fixture.fixture.request,
+        self.fixture.fixture.directory, 'rpc', with_provenance=True, client_dispatch=True,
+        hold_result_publish=hold_result_publish, hold_result_read=hold_result_read, await_release=await_release,
+        product_runtime=True, actual_preparation=actual_preparation)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 520, in start
+    child = super().start(*args, **options)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 196, in start
+    scope, request = self.open_prepared(child, original)
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 636, in open_prepared
+    opened = self.account(command, child['context'])
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_execution_processes.py", line 583, in account
+    self.assertLess(time.monotonic(), end)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 880056.573035083 not less than 880056.570899916
+
+----------------------------------------------------------------------
+Ran 5 tests in 121.003s
+
+FAILED (failures=5)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+OVER BUDGET: codex:tests.test_dispatch_client_runtime integration/scenario 122.271s > 60.000s (1 fragments)
+RUN RECORD: ~/Code/temp/cocolo-s39b/docs/requirements/s39b/compat-1-timings.json.run.json
+{
+ "elapsed_seconds": 122.3,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 335.697,
+ "over_budget": [
+  {
+   "module": "codex:tests.test_dispatch_client_runtime",
+   "seconds": 122.27052762499079,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  }
+ ],
+ "budget_failures": [
+  {
+   "module": "codex:tests.test_dispatch_client_runtime",
+   "seconds": 122.27052762499079,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  }
+ ],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 12.716875041951425,
+ "preflight_seconds": 26.87552916596178,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "B2-OUTCOME",
+  "E2a-5",
+  "E2a-6",
+  "E2a-7",
+  "E2a-8",
+  "E2a-9"
+ ],
+ "units": 25,
+ "tests": {
+  "codex": 362
+ },
+ "failed_units": [
+  "codex:tests.test_diagnostic_delivery",
+  "codex:tests.test_learning_cli_host",
+  "codex:tests.test_learning_cli",
+  "codex:tests.test_b2_service_outcome",
+  "codex:tests.test_e2a_wake_wire",
+  "codex:tests.test_dispatch_client_runtime"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_dispatch_client_runtime",
+   122.3
+  ],
+  [
+   "codex:tests.test_e2a_wake_wire",
+   34.1
+  ],
+  [
+   "codex:tests.test_b2_service_outcome",
+   32.7
+  ],
+  [
+   "codex:tests.test_large_project_backups#0",
+   24.0
+  ],
+  [
+   "codex:tests.test_learning_cli",
+   22.0
+  ],
+  [
+   "codex:tests.test_b2_service_outcome_hosts",
+   18.4
+  ],
+  [
+   "codex:tests.test_large_project_backups#1",
+   14.0
+  ],
+  [
+   "codex:tests.test_learning_cli_host",
+   13.9
+  ]
+ ],
+ "logs": "/private/tmp/pt775g9a0g"
+}
+Unchecked requirements (98): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L19.1, L19.2, L19.3, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

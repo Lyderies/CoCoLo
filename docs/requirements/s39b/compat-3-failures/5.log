@@ -1,0 +1,19 @@
+...............F
+======================================================================
+FAIL: test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa (tests.test_project_qa_commit.ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_qa_commit.py", line 591, in test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa
+    self.fail(server.stderr.read(3000))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Traceback (most recent call last):
+  File "<string>", line 8, in <module>
+    listener.settimeout(15);listener.bind(sys.argv[1]);listener.listen(2)
+                            ~~~~~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+
+----------------------------------------------------------------------
+Ran 16 tests in 58.257s
+
+FAILED (failures=1)

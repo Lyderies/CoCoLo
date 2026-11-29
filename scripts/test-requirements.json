@@ -8757,6 +8757,64 @@
   "source": "tests/requirements/s39a.json#S39A-4",
   "statement": "The owner CLI routes moved-project evaluation, trial, evidence review and comparison to the enrolled project service and fails closed on missing or invalid evidence without launching providers or paid usage."
  },
+ "S39B-1": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_and_promotion_record_in_project_shared_refuses",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_missing_authority_and_failed_atomic_commit_cannot_activate_canary",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_native_adapter_and_collector_verify_exact_project_grant",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_promotion_refuses_canary_outcome_invalidated_after_report",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_promotion_refuses_missing_or_unchecked_canary_evidence"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-1",
+  "statement": "Separate owner-authorized canary and promotion transitions run on project stores, consume durable project evidence and record their results there; the shared ledger still refuses moved learning."
+ },
+ "S39B-2": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_requires_checked_qa_and_complete_review",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_paid_or_unknown_canary_refused_plainly_without_writes"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-2",
+  "statement": "Canary completion replays only bounded durable paired outcomes with checked QA and known zero cost; any paid or unknown-cost evidence is refused with a plain reason and no writes or provider launch."
+ },
+ "S39B-3": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_rollback_restores_previous_promoted_configuration"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-3",
+  "statement": "Rollback records exact failback to the previous promoted configuration and refuses invalid lifecycle states."
+ },
+ "S39B-4": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_drift_reads_indexed_evidence_past_lifetime_cap_and_fails_back"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-4",
+  "statement": "Drift uses a bounded indexed slice of later durable rejecting comparison evidence, records detection in the project store, and fails back to the previous champion."
+ },
+ "S39B-5": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_migration_rollback_protects_each_p2_type"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-5",
+  "statement": "Migration rollback protects every P2 record type, including canary reports and owner grants, in empty and activated-import cutovers."
+ },
+ "S39B-6": {
+  "checks": [
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_requires_checked_qa_and_complete_review",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_routes_all_p2_commands",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_missing_authority_and_failed_atomic_commit_cannot_activate_canary",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_native_adapter_and_collector_verify_exact_project_grant",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_promotion_refuses_canary_outcome_invalidated_after_report",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_promotion_refuses_missing_or_unchecked_canary_evidence",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_request_capacity_releases_and_refuses_without_writes",
+   "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_wire_requires_exact_authorized_grant_and_emits_promotion_reply"
+  ],
+  "source": "tests/requirements/s39b.json#S39B-6",
+  "statement": "The owner CLI and existing project evaluation wire route all P2 actions to the project owner, fail closed on authorization/evidence/capacity failures, and perform no I/O at import."
+ },
  "S44A-1": {
   "checks": [
    "codex:tests.test_s44a_usage_install.InstalledUsageReportTests.test_s44a_1_a_root_below_the_project_is_not_the_project",

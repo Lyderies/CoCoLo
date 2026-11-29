@@ -140,6 +140,9 @@ def validate_project_evaluation(action, arguments):
     """Closed reference-only requests, shared by the owner and wire decoder."""
     from .history_contracts import HistoryError, _DIGEST, _ID, matches, valid_integer
 
+    from .project_learning_owner import LIFECYCLE_ARGUMENTS, validate_project_lifecycle
+    if type(action) is str and action in LIFECYCLE_ARGUMENTS:
+        return validate_project_lifecycle(action, arguments)
     if type(action) is not str or action not in EVALUATION_ARGUMENTS or type(arguments) is not dict:
         raise HistoryError('history_invalid_request')
     if set(arguments) != EVALUATION_ARGUMENTS[action]:
@@ -259,6 +262,11 @@ def _project_evaluation_rows(history, action=None, arguments=None, *, references
                         pending.append(('evaluation_trial', 'reference', digest))
                     elif kind == 'evaluation_trial':
                         pending.append(('outcome', 'content_digest', record['outcome_digest']))
+                    elif kind == 'canary_report':
+                        # A later owner rejection must still block promotion of this report.
+                        pending.extend(('outcome', 'content_digest', pair[field])
+                                       for pair in record['case_outcomes']
+                                       for field in ('champion_outcome_digest', 'candidate_outcome_digest'))
                     elif kind == 'outcome':
                         pending.append(('feedback', 'reference', record['run_id']))
                         if action == 'review':
@@ -301,7 +309,7 @@ def _checked_evaluation_qa(history, outcome):
         return False
 
 
-def project_evaluation(history, action, arguments, *, clients, now_ms, policy=None):
+def project_evaluation(history, action, arguments, *, clients, now_ms, policy=None, authority=None):
     """Derive and commit one P1 result from this project's durable evidence.
 
     The owner thread holds the store throughout validation and append. Imported
@@ -318,6 +326,9 @@ def project_evaluation(history, action, arguments, *, clients, now_ms, policy=No
 
     history._require_owner()
     validate_project_evaluation(action, arguments)
+    from .project_learning_owner import LIFECYCLE_ARGUMENTS, project_lifecycle
+    if action in LIFECYCLE_ARGUMENTS:
+        return project_lifecycle(history, action, arguments, now_ms=now_ms, authority=authority)
     rows = _project_evaluation_rows(history, action, arguments)
 
     def refuse():

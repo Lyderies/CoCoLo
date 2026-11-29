@@ -3451,5 +3451,6 @@
  "codex:tests.test_orch_16_goal_caps": 18.68,
  "codex:tests.test_orch_16_goal_outbox": 10.51,
  "codex:tests.test_s36b_goal_log_bounds": 15.04,
- "codex:tests.test_s39a_project_evaluation": 2.0
+ "codex:tests.test_s39a_project_evaluation": 2.0,
+ "codex:tests.test_s39b_project_lifecycle": 15.0
 }

@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "<stdin>", line 11, in <module>
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 47, in <module>
+    from .collector_runtime import (
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 24, in <module>
+    from .collector_client import COLLECTOR_RUNTIME_DIGEST, PACKAGE_VERSION, CollectorClient
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 65, in <module>
+    COLLECTOR_RUNTIME_DIGEST = _collector_runtime_digest()
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 41, in _collector_runtime_digest
+    {relative: (orchestration_root / relative).read_bytes() for relative in RUNTIME_FILES}
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 777, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+  File "<stdin>", line 4, in refused
+AssertionError: module import attempted persistence access

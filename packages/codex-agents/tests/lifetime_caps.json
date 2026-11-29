@@ -2480,6 +2480,12 @@
    "kind": "bytes",
    "test": "test_derived_learning_record_feedback_and_membership_cross_byte_limits"
   },
+  "project_learning_owner.py::validate_project_lifecycle": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "At most MAX_CASES unique canary references in one closed request. This does not count project lifetime records. Indexed dependency reads share the existing evaluation request count/byte budgets; buffers end on return or refusal.",
+   "test": "test_request_capacity_releases_and_refuses_without_writes"
+  },
   "project_learning_qa.py::_entry": {
    "checks": 1,
    "ends": "A QA entry carrying 65537 real content bytes crosses MAX_RECORD_BYTES and refuses; strict canonical/type controls remain. Per-entry captures end on refusal.",

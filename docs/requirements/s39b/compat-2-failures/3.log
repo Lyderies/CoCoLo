@@ -1,0 +1,308 @@
+...FF.F..FF
+======================================================================
+FAIL: test_a_project_backup_is_streamed_so_its_size_never_meets_a_memory_bound (tests.test_learning_cli_keys_upgrade.LearningCliTests.test_a_project_backup_is_streamed_so_its_size_never_meets_a_memory_bound)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_keys_upgrade.py", line 225, in test_a_project_backup_is_streamed_so_its_size_never_meets_a_memory_bound
+    upgraded = self._register_here("--upgrade-ledger")
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 438, in _register_here
+    self.assertEqual(expected, code, stdout.getvalue())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/pt7vp5gxst/3/tmpbpnzddws/state/ledger-before-upgrade/learning-schema6-1795913066522.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_an_upgrade_that_cannot_fit_refuses_before_writing_any_backup (tests.test_learning_cli_keys_upgrade.LearningCliTests.test_an_upgrade_that_cannot_fit_refuses_before_writing_any_backup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_keys_upgrade.py", line 284, in test_an_upgrade_that_cannot_fit_refuses_before_writing_any_backup
+    upgraded = self._register_here("--upgrade-ledger")
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 438, in _register_here
+    self.assertEqual(expected, code, stdout.getvalue())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/pt7vp5gxst/3/tmpyhs3cb8q/state/ledger-before-upgrade/learning-schema6-1795913080531.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_registration_upgrades_an_earlier_versions_ledger_only_when_approved (tests.test_learning_cli_keys_upgrade.LearningCliTests.test_registration_upgrades_an_earlier_versions_ledger_only_when_approved)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_keys_upgrade.py", line 189, in test_registration_upgrades_an_earlier_versions_ledger_only_when_approved
+    upgraded = self._run("learning-register", "--upgrade-ledger")
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/pt7vp5gxst/3/tmp53ck5i39/state/ledger-before-upgrade/learning-schema6-1795913109026.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_replacing_the_owner_key_through_the_cli (tests.test_learning_cli_keys_upgrade.LearningCliTests.test_replacing_the_owner_key_through_the_cli)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_keys_upgrade.py", line 33, in test_replacing_the_owner_key_through_the_cli
+    before = self._run("learning-status")["owner_key"]
+             ~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : {
+  "account_capacity": null,
+  "account_health": {
+    "attention": [],
+    "lanes": null,
+    "reason_code": "account_health_unavailable",
+    "reasons": [
+      "account_health_unavailable",
+      "account_slots_unavailable"
+    ],
+    "slots": null,
+    "state": "unknown"
+  },
+  "account_holds": null,
+  "active": false,
+  "bytecode": null,
+  "client_failures": {
+    "collector_start_failed": {
+      "count": 1,
+      "updated_at_ms": 1795913131854
+    }
+  },
+  "container_holds": null,
+  "earlier_version_runs": null,
+  "error": "Collector status is unavailable.",
+  "health_monitor": null,
+  "hint": "If this ran inside the Codex sandbox: run host-command --project-root <exact-root> and repeat this command with its argv_prefix; if codex_rule is not installed, ask the owner to run ./setup.sh (Codex commands step).",
+  "ingestion": {
+    "accepted_hook_event_count": 0,
+    "coverage": {
+      "child_lifecycle": true,
+      "child_usage": false,
+      "root_lifecycle": true,
+      "root_usage": false,
+      "tool_lifecycle": true
+    },
+    "freshness": {
+      "age_ms": null,
+      "message": "Hook delivery is unknown while the collector is unavailable.",
+      "state": "unavailable"
+    },
+    "hook_event_counts": {
+      "session_ended": 0,
+      "session_started": 0,
+      "subagent_started": 0,
+      "subagent_stop_observed": 0,
+      "tool_output_observed": 0,
+      "tool_started": 0,
+      "turn_interrupted": 0,
+      "turn_started": 0,
+      "turn_stop_observed": 0
+    },
+    "ingestion_state": "unavailable",
+    "last_accepted_hook_event_at_ms": null,
+    "last_rejected_hook_event_at_ms": null,
+    "managed_lifecycle": {
+      "host_runs_abandoned": 0,
+      "host_runs_opened": 0,
+      "host_runs_pending": 0,
+      "host_runs_terminal": 0,
+      "host_usage_complete": 0,
+      "host_usage_unknown": 0,
+      "native_agent_bindings": 0,
+      "operational_qa_failed": 0,
+      "operational_qa_passed": 0,
+      "orchestrations_active": null,
+      "orchestrations_closed": null,
+      "orchestrations_paused": null,
+      "orchestrations_unknown_reason": "this project's service is not running, so its orchestrations cannot be counted now: start it (learning-start-project-service) and ask again"
+    },
+    "registered_project_state": "unavailable",
+    "rejected_hook_event_count": 0
+  },
+  "learning_migration": "unavailable",
+  "learning_migration_failure": null,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "owner_key": {
+    "last_replaced_at_ms": null,
+    "replacements": null,
+    "state": "unavailable"
+  },
+  "project_capacity": null,
+  "project_holds": null,
+  "provider_attestations": {
+    "claude": {
+      "state": "unavailable"
+    },
+    "codex": {
+      "state": "unavailable"
+    }
+  },
+  "ready": false,
+  "reason_code": "status_collector_transport_unavailable",
+  "recovery": null,
+  "recovery_pending": null,
+  "result_custody": null,
+  "result_retirement_repairs": null,
+  "run_usage": {
+    "child_runs": null,
+    "note": "This project's service is not running or did not answer, so recent run usage is unknown (not zero). learning-usage-report reads it from the stored records.",
+    "primary_session": null,
+    "report_command": "learning-usage-report",
+    "state": "unavailable",
+    "truncated": null,
+    "window_days": 7
+  },
+  "unresolved_launches": null
+}
+
+
+======================================================================
+FAIL: test_status_and_key_replacement_carry_no_private_value_anywhere (tests.test_learning_cli_keys_upgrade.LearningCliTests.test_status_and_key_replacement_carry_no_private_value_anywhere)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_keys_upgrade.py", line 98, in test_status_and_key_replacement_carry_no_private_value_anywhere
+    reports = {"status before": output("learning-status"),
+                                ~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_keys_upgrade.py", line 95, in output
+    self.assertEqual(0, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : {
+  "account_capacity": null,
+  "account_health": {
+    "attention": [],
+    "lanes": null,
+    "reason_code": "account_health_unavailable",
+    "reasons": [
+      "account_health_unavailable",
+      "account_slots_unavailable"
+    ],
+    "slots": null,
+    "state": "unknown"
+  },
+  "account_holds": null,
+  "active": false,
+  "bytecode": null,
+  "client_failures": {
+    "collector_start_failed": {
+      "count": 1,
+      "updated_at_ms": 1795913144780
+    }
+  },
+  "container_holds": null,
+  "earlier_version_runs": null,
+  "error": "Collector status is unavailable.",
+  "health_monitor": null,
+  "hint": "If this ran inside the Codex sandbox: run host-command --project-root <exact-root> and repeat this command with its argv_prefix; if codex_rule is not installed, ask the owner to run ./setup.sh (Codex commands step).",
+  "ingestion": {
+    "accepted_hook_event_count": 0,
+    "coverage": {
+      "child_lifecycle": true,
+      "child_usage": false,
+      "root_lifecycle": true,
+      "root_usage": false,
+      "tool_lifecycle": true
+    },
+    "freshness": {
+      "age_ms": null,
+      "message": "Hook delivery is unknown while the collector is unavailable.",
+      "state": "unavailable"
+    },
+    "hook_event_counts": {
+      "session_ended": 0,
+      "session_started": 0,
+      "subagent_started": 0,
+      "subagent_stop_observed": 0,
+      "tool_output_observed": 0,
+      "tool_started": 0,
+      "turn_interrupted": 0,
+      "turn_started": 0,
+      "turn_stop_observed": 0
+    },
+    "ingestion_state": "unavailable",
+    "last_accepted_hook_event_at_ms": null,
+    "last_rejected_hook_event_at_ms": null,
+    "managed_lifecycle": {
+      "host_runs_abandoned": 0,
+      "host_runs_opened": 0,
+      "host_runs_pending": 0,
+      "host_runs_terminal": 0,
+      "host_usage_complete": 0,
+      "host_usage_unknown": 0,
+      "native_agent_bindings": 0,
+      "operational_qa_failed": 0,
+      "operational_qa_passed": 0,
+      "orchestrations_active": null,
+      "orchestrations_closed": null,
+      "orchestrations_paused": null,
+      "orchestrations_unknown_reason": "this project's service is not running, so its orchestrations cannot be counted now: start it (learning-start-project-service) and ask again"
+    },
+    "registered_project_state": "unavailable",
+    "rejected_hook_event_count": 0
+  },
+  "learning_migration": "unavailable",
+  "learning_migration_failure": null,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "owner_key": {
+    "last_replaced_at_ms": null,
+    "replacements": null,
+    "state": "unavailable"
+  },
+  "project_capacity": null,
+  "project_holds": null,
+  "provider_attestations": {
+    "claude": {
+      "state": "unavailable"
+    },
+    "codex": {
+      "state": "unavailable"
+    }
+  },
+  "ready": false,
+  "reason_code": "status_collector_transport_unavailable",
+  "recovery": null,
+  "recovery_pending": null,
+  "result_custody": null,
+  "result_retirement_repairs": null,
+  "run_usage": {
+    "child_runs": null,
+    "note": "This project's service is not running or did not answer, so recent run usage is unknown (not zero). learning-usage-report reads it from the stored records.",
+    "primary_session": null,
+    "report_command": "learning-usage-report",
+    "state": "unavailable",
+    "truncated": null,
+    "window_days": 7
+  },
+  "unresolved_launches": null
+}
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 89.355s
+
+FAILED (failures=5)
