@@ -214,9 +214,10 @@ class StubbornChildTests(PoolHelpers):
         self.assertFalse(self.alive(child['pgid']), 'the child process group is left after a failed owned signal')
 
     @requirements('S37-POOL-1c', why_not_scenario=WHY)
-    def test_S37_POOL_1c_a_cancel_before_tracking_adopts_a_new_session_member_still_ends_it(self):
-        """No wait before the cancel, and tracking slowed so it has not adopted the member: the cancel itself must freeze the
-        run's tree, walk its descendants by parent across sessions, and kill every one it proved descends from the run."""
+    def test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told(self):
+        """Decision 711: an immediate cancel (tracking slowed, so it has not adopted a new-session member) kills the run's
+        process group but is not guaranteed to stop the escaped member. The safe outcome is asserted: the run's slot is
+        never released and no reply says it is stopped; the status carries the plain note."""
         runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'stubborn'}, {'sleep': 600},
                                 {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         with mock.patch.object(bridge, 'TRACK_INTERVAL_SECONDS', 30.0):
@@ -224,17 +225,20 @@ class StubbornChildTests(PoolHelpers):
             self.wait_for(lambda: len(self.children()) == 1 and (self.tools / 'members.json').exists(), seconds=60)
             child = self.children()[0]
             members = json.loads((self.tools / 'members.json').read_text().replace('(', '[').replace(')', ']'))
-            for pid in members:  # A member the product failed to end must not outlive the test.
+            for pid in members:  # The escaped member is ended by its recorded pid when the test ends.
                 self.addCleanup(lambda pid=pid: gone(pid) or os.kill(pid, signal.SIGKILL))
-            self.cancel(runs[0])
+            cancelled = self.cancel(runs[0])
             output, errors = process.communicate(timeout=60)
         self.assertEqual('cancelled', json.loads(output)['bridge_report']['terminal_state'], (output + errors).decode(errors='replace'))
-        pids = {'child': child['pid'], 'same_group_member': members[0], 'left_group_member': members[1]}
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and not all(gone(pid) for pid in pids.values()):
-            time.sleep(0.1)
-        self.assertEqual({}, {name: pid for name, pid in pids.items() if not gone(pid)},
-                         'an acknowledged cancel left work of the run running')
+        # The run's own group is ended; the member that left it may still run, and nothing claims otherwise.
+        self.wait_for(lambda: not self.alive(child['pgid']), seconds=30)
+        self.assertNotEqual('cleanup_confirmed', cancelled.get('cancellation_state'), cancelled)
+        self.assertEqual(client_runtime.CLEANUP_NOT_PROVEN_NOTE, cancelled.get('cleanup_note'), cancelled)
+        if not gone(members[1]):
+            time.sleep(3)
+            released = [entry for entry in self.stopped_runs if 'released' in entry]
+            self.assertEqual([], released, 'a slot was released while a process of the run may still be running')
+
 
 
 class CleanupNoteTests(unittest.TestCase):

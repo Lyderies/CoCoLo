@@ -19,7 +19,7 @@ import weakref
 from .account_claim_contracts import _BRIDGE, _DIGEST, _HANDLE, _PROJECT, _RUN, matches
 from .execution_activity import ActivityBuffer, ActivityUnavailable
 from .liveness_clock import LIVENESS_STOP_REASONS
-from .process_tree import RUN_TAG, RUN_TAG_VARIABLE, ProcessTree, freeze_run_tree, kill_frozen, process_record
+from .process_tree import RUN_TAG, RUN_TAG_VARIABLE, ProcessTree, process_record
 
 _POPEN = subprocess.Popen
 MAX_OWNED_EXECUTIONS = 64
@@ -339,24 +339,12 @@ class OwnedExecutionRegistry:
                 or type(process) is not _POPEN or process.returncode is not None):
             return
         entry.stop_signal_attempted = True
-        # S37-POOL-1c: freeze the run's whole tree first (group, then every descendant by parent pid, across
-        # sessions), so a member that left the group cannot be orphaned by the group's death before tracking
-        # adopted it; then the group is killed as before and each frozen process is killed and checked.
-        # Nothing here claims cleanup: the tree's own evidence (ProcessTree) still decides that.
-        try:
-            frozen, _complete = freeze_run_tree(process.pid)
-        except Exception:
-            frozen = {}
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except OSError:
             pass  # No cleanup claim; the executor/watchdog still owns recovery.
         else:
             entry.stop_signal_sent = True
-        try:
-            kill_frozen(frozen)
-        except Exception:
-            pass
 
     def supervisor_stop(self, handle, reason):
         with self._lock:
