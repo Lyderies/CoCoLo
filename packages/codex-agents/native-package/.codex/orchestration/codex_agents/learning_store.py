@@ -8071,6 +8071,7 @@ class LearningLedger:
         now = self._clock_ms()
         if type(now) is not int:
             raise ClaimError("claim_unavailable")
+        self._note_boot_locked(now, self._capacity_clock_reference())  # CR-1
         crashed, crashed_parameters = crashed_claim("", now, self._capacity_clock_reference())
         active = self._connection.execute(
             "SELECT 1 FROM active_run_capacity INDEXED BY active_capacity_machine "
@@ -8102,6 +8103,41 @@ class LearningLedger:
         if len(account_active)+len(account_probes) >= policy.account:
             raise ClaimError("claim_busy")
         return policy
+
+    @staticmethod
+    def _boot_identity():
+        from .active_run_capacity import boot_identity
+        return boot_identity()
+
+    def _note_boot_locked(self, now, monotonic):
+        """CR-1: bind every claim's uptime reading to its boot. The boot last seen is kept as one machine-local
+        key (never in a backup). When it changes, each run slot claimed before (every held one, since a claim
+        notes the boot first, in its own transaction) is released `crashed` once, with both boots and the claim's
+        reading in its evidence, so a later uptime past that reading can never count it again. No record yet
+        (an older ledger, a restore) or an unreadable boot frees nothing: the older inference stays."""
+        from .active_run_capacity import BOOT_KEY_PREFIX
+        boot = self._boot_identity()
+        if boot is None or not self._connection.in_transaction:
+            return 0
+        seen = [row[0][len(BOOT_KEY_PREFIX):] for row in self._connection.execute(
+            "SELECT feature_key FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+            (BOOT_KEY_PREFIX, BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)))]
+        if seen == [boot]:
+            return 0
+        released = 0
+        if seen:
+            for slot in self._connection.execute(
+                    "SELECT project_id,handle_digest,clock_reference_ns FROM active_run_capacity "
+                    "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
+                self._release_slot_locked(
+                    slot["project_id"], slot["handle_digest"], "crashed", now, monotonic,
+                    proof={"boot_changed": {"from": seen[0], "to": boot},
+                           "claim_clock_reference_ns": slot["clock_reference_ns"]})
+                released += 1
+        self._connection.execute("DELETE FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+                                 (BOOT_KEY_PREFIX, BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)))
+        self._connection.execute("INSERT INTO additive_migrations VALUES(?)", (BOOT_KEY_PREFIX + boot,))
+        return released
 
     @staticmethod
     def _capacity_clock_reference():
@@ -13529,7 +13565,7 @@ class LearningLedger:
         were closed (round 2 G3)."""
         from .active_run_capacity import LOST_RUN_REASON, crashed_claim
 
-        released = 0
+        released = self._note_boot_locked(now, monotonic)  # CR-1
         crashed, parameters = crashed_claim("a", now, monotonic)
         slots = self._connection.execute(
             "SELECT a.project_id,a.handle_digest,a.run_id,a.bridge_run_id,a.kind,a.claimed_at_ms,EXISTS(SELECT 1 FROM host_run_bindings h "

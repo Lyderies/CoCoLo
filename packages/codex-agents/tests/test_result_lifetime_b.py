@@ -6,6 +6,7 @@ Part of the 0.8.76 split of test_result_lifetime.py by test (decision 517; decis
 import json
 import unittest
 
+from test_framework import requirements
 from tests.test_bridge import null_filled, result
 
 from tests.test_result_lifetime import (
@@ -47,6 +48,41 @@ class ResultLifetimeTests(ResultLifetimeTestsBase):
         self.assertEqual(first['result'], later['result'])
         self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=30)
         self.assertEqual(['committed'], self.result_states())
+
+    @requirements('SK-2', why_not_scenario='Single lost-reply case on the real host and driver; the surrounding lifecycle is covered by the sibling DR-3 and R8 checks.')
+    def test_SK_2_a_reply_lost_on_the_wire_after_the_child_finished_leaves_a_result_that_is_recorded(self):
+        """O10 SK-2 (with DR-3 and the lost-run settlement): the first dispatch's reply is really lost (the
+        connection drops after the service took the submit), the child runs to its end with nobody waiting, and a
+        later dispatch of the same run reads the published result, the host records it once, and the run's account
+        slot is released: the result is neither lost nor run twice."""
+        from unittest import mock
+        from codex_agents import dispatch_api
+        from codex_agents.service_transport import ServiceTransportError
+        context, route_path, orchestration, run_handle = self.open_run()
+        self.frames('codex', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
+        real, dropped = dispatch_api.exchange_frame, []
+
+        def lossy(endpoint, frame, **options):
+            reply = real(endpoint, frame, **options)  # the service took the request and answered...
+            if not dropped:
+                dropped.append(reply)
+                raise ServiceTransportError('transport_unavailable')  # ...but the reply never reached the client
+            return reply
+
+        with mock.patch.object(dispatch_api, 'exchange_frame', lossy):
+            code, lost = self.attempt('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
+        self.assertEqual(1, len(dropped))
+        self.assertNotEqual(0, code)  # the first dispatch got nothing back
+        self.assertNotIn('result', lost)
+        self.wait_for(lambda: len([i for i in self.invocations('codex') if 'exec' in i['argv']]) == 1, seconds=30)
+        later = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
+        self.record(context, route_path, run_handle, later)
+        self.assertEqual(1, len([i for i in self.invocations('codex') if 'exec' in i['argv']]))
+        self.wait_for(lambda: ('driver', 'retiring', 'released') in self.stopped_runs, seconds=30)
+        self.assertEqual(['committed'], self.result_states())
+        self.wait_for(lambda: self.collector_ledger._connection.execute(
+            'SELECT COUNT(*) FROM active_run_capacity WHERE released_at_ms IS NULL').fetchone()[0] == 0, seconds=30)
 
     def test_RC_3_a_run_refused_for_result_space_ends_its_account_binding_at_once(self):
         """O10 RC-3 (B0-1): the refused run's binding is abandoned and its slot released now, not after 24 h."""
