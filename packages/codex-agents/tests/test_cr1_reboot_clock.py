@@ -135,7 +135,6 @@ class RebootClockTests(unittest.TestCase):
         with self.booted("boot-aaaaaaaa"):
             self.case.claim()
         row = self.rows()[0]
-        now = row["deadline_at_ms"] - 1
         with self.booted("boot-bbbbbbbb"), self.ledger._account_transaction():
             self.ledger._connection.transaction_read_call(
                 SQLReadLimits(100_000, 1000, 2 * 1_048_576),
