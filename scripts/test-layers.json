@@ -421,6 +421,8 @@
  "root:test_setup_update_suw": "scenario",
  "root:test_setup_update_suw_stopped": "scenario",
  "root:test_setup_straight_billing": "scenario",
+ "root:test_setup_straight_billing_2": "scenario",
+ "root:test_setup_straight_billing_3": "scenario",
  "root:test_setup_straight_billing_menu": "scenario",
  "root:test_setup_straight_billing_answers": "scenario",
  "root:test_setup_straight_billing_enter": "scenario",

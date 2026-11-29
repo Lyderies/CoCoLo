@@ -421,6 +421,8 @@
  "root:test_setup_update_suw": "integration",
  "root:test_setup_update_suw_stopped": "integration",
  "root:test_setup_straight_billing": "integration",
+ "root:test_setup_straight_billing_2": "integration",
+ "root:test_setup_straight_billing_3": "integration",
  "root:test_setup_straight_billing_menu": "integration",
  "root:test_setup_straight_billing_answers": "integration",
  "root:test_setup_straight_billing_enter": "integration",

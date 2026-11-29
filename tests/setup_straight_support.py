@@ -107,3 +107,33 @@ class SetupStraightSupport(SetupUpdateSupport):
                     self.assertIn("no passphrase needed", screen)
                     self.assertIn("billing_sign_again", screen)
                 self._reap()
+
+    def check_billing_update_cases(self, wanted):
+        """The body of the update-billing test, run for the named cases only (split in three, decision 782)."""
+        project = self.installed()
+        identity = self.ATTESTED.replace('"claude": {"state": "present"}', '"claude": {"state": "identity_missing"}')
+        malformed = '{"ready": true, "collector_runtime_version": "0.0.0", "provider_attestations": []}'
+        not_ready = self.ATTESTED.replace('{"ready": true', '{"ready": false', 1)
+        cases = [("attested", {"FAKE_STATUS_REPLY": self.ATTESTED, "FAKE_OBSERVE": self.OBSERVED}, 0),
+                 ("missing", {"FAKE_STATUS_REPLY": self.MISSING, "FAKE_OBSERVE": self.OBSERVED}, 1),
+                 ("identity missing", {"FAKE_STATUS_REPLY": identity, "FAKE_OBSERVE": self.OBSERVED}, 1),
+                 ("status malformed", {"FAKE_STATUS_REPLY": malformed, "FAKE_OBSERVE": self.OBSERVED}, 1),
+                 ("status not ready", {"FAKE_STATUS_REPLY": not_ready, "FAKE_STATUS_REPLY_FROM": "2",
+                                       "FAKE_OBSERVE": self.OBSERVED}, 1),
+                 ("observe refused", {"FAKE_STATUS_REPLY": self.ATTESTED}, 1)]
+        for name, env, runs in [c for c in cases if c[0] in wanted]:
+            with self.subTest(name):
+                self.attest_count = self.base / "attest.count"
+                self.attest_count.unlink(missing_ok=True)
+                (self.base / "status.count").unlink(missing_ok=True)
+                code, screen = self.update(project, env)
+                self.assertEqual(0, code, screen[-1500:])
+                self.assertEqual(runs, self.attested())
+                self.assertEqual(runs == 0, "already attested" in screen)
+                self._reap()
+        # Only the enabled provider (Claude; Codex is off) is observed, for this project, by this clone's CLI.
+        observes = [line for line in (self.base / "register.log").read_text().splitlines() if "provider-observe" in line]
+        self.assertTrue(observes)
+        for line in observes:
+            self.assertIn("--provider claude", line)
+            self.assertIn(f"--project-root {project}", line)
