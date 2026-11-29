@@ -896,9 +896,9 @@
    "flow": "L20",
    "source": "PLAN-0.4.0-v2.md SW-15",
    "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records.",
-   "checks": [],
-   "deferred": true,
-   "reason": "Not built yet: the check is added by plan step S40, which turns this requirement green (SW-15, decision 447)."
+   "checks": [
+    "l20_1_cocolo_conformance"
+   ]
   }
  ]
 }

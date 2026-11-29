@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_replies_from_later_checks_are_validated_too (tests.test_s40_conformance.ConformanceTests.test_replies_from_later_checks_are_validated_too)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s40/packages/codex-agents/tests/test_s40_conformance.py", line 199, in test_replies_from_later_checks_are_validated_too
+    self.assertFalse(next(row for row in reports if row['std'] == 'STD-13')['passed'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 1 test in 0.264s
+
+FAILED (failures=1)

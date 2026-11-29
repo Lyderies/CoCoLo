@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_model_family_names_are_loaded_from_the_catalogue (tests.test_s40_conformance.ConformanceTests.test_model_family_names_are_loaded_from_the_catalogue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s40/packages/codex-agents/tests/test_s40_conformance.py", line 194, in test_model_family_names_are_loaded_from_the_catalogue
+    self.assertFalse(mod.run_check(mod.CHECKS['STD-16'], target)['passed'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 1 test in 0.269s
+
+FAILED (failures=1)
