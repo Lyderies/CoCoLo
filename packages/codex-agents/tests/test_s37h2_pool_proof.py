@@ -151,6 +151,8 @@ if "exec" in sys.argv and "--help" not in sys.argv and "--version" not in sys.ar
                              start_new_session=True).pid]
     with open(os.path.join(sys.argv[1], "members.json"), "w") as handle:
         handle.write(repr(pids))
+    with open(os.path.join(sys.argv[1], "all-members.txt"), "a") as handle:
+        handle.write(" ".join(map(str, pids)) + "\\n")
 '''
 
 
@@ -234,11 +236,31 @@ class StubbornChildTests(PoolHelpers):
         self.wait_for(lambda: not self.alive(child['pgid']), seconds=30)
         self.assertNotEqual('cleanup_confirmed', cancelled.get('cancellation_state'), cancelled)
         self.assertEqual(client_runtime.CLEANUP_NOT_PROVEN_NOTE, cancelled.get('cleanup_note'), cancelled)
-        if not gone(members[1]):
-            time.sleep(3)
-            released = [entry for entry in self.stopped_runs if 'released' in entry]
-            self.assertEqual([], released, 'a slot was released while a process of the run may still be running')
+        self.assertFalse(gone(members[1]), 'the escaped member must still be running for this check')
+        # The REAL capacity count admission uses: the cancelled run's slot is still counted, so of three new submissions
+        # only two launch and one is refused preparation_full. A released slot would let all three launch.
+        self.addCleanup(self.end_all_members)
+        later = [self.open_run() for _ in range(3)]
+        processes = [self.separate_dispatch(run[0], run[1], run[3]) for run in later]
+        try:
+            self.wait_for(lambda: len(self.children()) == 3 and sum(p.poll() is not None for p in processes) == 1, seconds=40)
+        except AssertionError:
+            self.fail((len(self.children()), [(p.poll(), p.stdout.read1(300) if p.poll() is not None else None) for p in processes]))
+        time.sleep(3)  # A third launch, if the slot were free, would show by now.
+        self.assertEqual(3, len(self.children()), 'a slot was released while a process of the run may still be running')
+        refused = [p for p in processes if p.poll() is not None]
+        reply = json.loads(refused[0].communicate(timeout=30)[0])
+        self.assertEqual('preparation_full', reply.get('reason_code'), reply)
+        for run, running in zip(later, processes):
+            if running.poll() is None:
+                self.cancel(run)
+                running.communicate(timeout=60)
 
+    def end_all_members(self):
+        path = self.tools / 'all-members.txt'
+        for pid in (int(word) for word in path.read_text().split()) if path.exists() else ():
+            if not gone(pid):
+                os.kill(pid, signal.SIGKILL)
 
 
 class CleanupNoteTests(unittest.TestCase):
