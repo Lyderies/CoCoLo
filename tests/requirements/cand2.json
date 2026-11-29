@@ -1,0 +1,8 @@
+{
+ "authority": "docs/requirements/cand2/STATUS.md",
+ "requirements": [
+  {"id": "CAND2-1", "statement": "Status and cancel print the stopped-service line only for the requested waiting journal entry; a starting host says starting, and collector-down retains the ordinary refusal, without starting a service."},
+  {"id": "CAND2-2", "statement": "An identical re-run after give-up or cancel starts fresh counters and names the earlier recovery without echoing inputs; an uncertain interrupted resend cannot reopen fresh."},
+  {"id": "CAND2-3", "statement": "The project store refuses two linked QA evidence records even when one is attested, and accepts exactly one linked QA record with its attestation, matching ledger parity."}
+ ]
+}

@@ -286,6 +286,7 @@ RUNTIME_FILES = (
     "codex_agents/terminal_delivery.py",
     "codex_agents/test_receipt.py",
     "codex_agents/update_takeover.py",
+    "codex_agents/usage_recovery_messages.py",
     "codex_agents/user_settings.py",
     "codex_agents/validation.py",
     "codex_agents/wake_contracts.py",

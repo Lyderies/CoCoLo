@@ -930,3 +930,291 @@ class UnconfirmedCancelTests(unittest.TestCase):
         self.assertTrue(reply['error'].isprintable())
         control.return_value.cancel.assert_not_called()
         self.assertGreaterEqual(asked.count('run.usage_cancel'), 2)  # retried before reporting
+
+
+class CandidateFollowupTests(unittest.TestCase):
+    @requirements('CAND2-1', why_not_scenario='Real private journal and released host lock; collector identity and CLI trust checks are mocked without sockets or service starts.')
+    def test_stopped_service_status_and_cancel_print_exact_line_without_starting(self):
+        import contextlib
+        import io
+        import os
+        from pathlib import Path
+        import sys
+        import tempfile
+        from codex_agents import client_runtime, project_host_client
+        from tests.test_bridge import cli
+        line = "CoCoLo's service is stopped; the waiting request resumes when it starts"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            state_root, project = root / 'state', root / 'project'
+            state_root.mkdir(mode=0o700)
+            project.mkdir()
+            (state_root / 'digest.key').write_bytes(b'k' * 32)
+            os.chmod(state_root / 'digest.key', 0o600)
+            state = client_runtime.CollectorPaths(state_root)
+            runtime = client_runtime.runtime_directory(state, project)
+            runtime.mkdir(parents=True, mode=0o700)
+            (runtime / 'host.lock').touch(mode=0o600)
+            directory = state_root / 'projects' / 'project-1'
+            directory.mkdir(parents=True, mode=0o700)
+            journal = directory / 'usage-recovery.json'
+            entry = _waiting_entry('hrn_' + 'a' * 48, 1000)
+            entry['recovery'].owner = cli._host_client()
+            from codex_agents.learning_contracts import canonical_json
+            journal.write_bytes(canonical_json({'version': 1, 'project_id': 'project-1', 'requests': {
+                'hrn_' + 'a' * 48: {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals']}}}))
+            os.chmod(journal, 0o600)
+            before = journal.read_bytes()
+            for command in ('learning-run-status', 'learning-cancel-run'):
+                output = io.StringIO()
+                with self.subTest(command=command), \
+                        mock.patch.object(sys, 'argv', ['cli', command, '--state-root', str(state_root),
+                            '--project-root', str(project), '--orchestration-handle', 'orc_' + 'b' * 48,
+                            '--run-handle', 'hrn_' + 'a' * 48]), \
+                        mock.patch.object(cli, '_require_protected_runtime'), \
+                        mock.patch.object(cli, '_require_own_roots'), \
+                        mock.patch.object(cli, '_start_project_host') as start, \
+                        mock.patch.object(project_host_client, 'ensure_project_host') as ensure, \
+                        mock.patch.object(client_runtime, '_usage_recovery', return_value=None), \
+                        mock.patch.object(client_runtime, 'CollectorClient') as collector, \
+                        mock.patch.object(client_runtime, 'read_runtime_hint', side_effect=ValueError()), \
+                        mock.patch.object(client_runtime, '_lost_run', return_value=None), \
+                        contextlib.redirect_stdout(output):
+                    collector.return_value.project.return_value = 'project-1'
+                    self.assertEqual(2, cli.main())
+                    self.assertEqual(line + '\n', output.getvalue())
+                    start.assert_not_called()
+                    ensure.assert_not_called()
+                    self.assertEqual(before, journal.read_bytes())
+
+    @requirements('CAND2-2', why_not_scenario='The real queue, journal reload and client rendering use synthetic scope validation and no sockets or provider work.')
+    def test_identical_rerun_after_giveup_or_cancel_is_fresh_and_names_past_recovery(self):
+        from pathlib import Path
+        import tempfile
+        from types import SimpleNamespace
+        from codex_agents import client_runtime
+        note = 'An earlier recovery for this request ended; this is a new request.'
+        value = {'purpose': 'usage_wait', 'orchestration_handle': 'orchestration',
+                 'assignment': {}, 'task': {'id': 'PRIVATE INPUT'}, 'route': {},
+                 'parent_grant': {}, 'reset_at_ms': 1000}
+        request = {'run_handle': 'request', 'inputs_digest': 'digest'}
+        for terminal in ('failed', 'cancelled'):
+            with self.subTest(terminal=terminal), tempfile.TemporaryDirectory() as temporary:
+                driver = object.__new__(project_driver.RunDriver)
+                driver._scope = SimpleNamespace(project_id='project')
+                driver._usage_path = Path(temporary) / 'usage-recovery.json'
+                driver._usage, driver._runs = {}, {}
+                with mock.patch.object(project_driver, 'OpenScopeContext'), \
+                        mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'):
+                    driver._queue_usage(request, value, 'owner')
+                    old = driver._usage['request']['recovery']
+                    old.refused(reset_at_ms=1000)
+                    old.resume(now_ms=1000, actor='cocolo', resend=lambda task: {
+                        'ready': False, 'reason_code': 'provider_exhausted', 'reset_at_ms': 2000})
+                    old.resume(now_ms=2000, actor='cocolo', resend=lambda task: {
+                        'ready': False, 'reason_code': 'provider_exhausted', 'reset_at_ms': 3000})
+                    if terminal == 'cancelled':
+                        old.cancel(actor='owner')
+                    driver._persist_usage()
+                    driver._load_usage()
+                    with self.assertRaisesRegex(project_driver.HistoryError, 'history_not_authorized'):
+                        driver._queue_usage(request, value, 'foreign')
+                    driver._queue_usage(request, value, 'owner')
+                    fresh = driver._usage['request']['recovery']
+                    self.assertEqual(('waiting_for_usage', 0, 0, False),
+                        (fresh.state, fresh.resets, fresh.fresh_resends, fresh.mid_run))
+                    reply = client_runtime.usage_message(driver._usage_view('request'), now_ms=0)
+                    self.assertEqual(note + ' Waiting for usage; it resets at ' ,
+                                     reply['message'][:len(note + ' Waiting for usage; it resets at ')])
+                    self.assertNotIn('PRIVATE INPUT', reply['message'])
+                    first = fresh.snapshot()
+                    driver._queue_usage(request, value, 'owner')
+                    self.assertEqual(first, driver._usage['request']['recovery'].snapshot())
+                    driver._load_usage()
+                    self.assertEqual(first, driver._usage['request']['recovery'].snapshot())
+
+    @requirements('CAND2-2', why_not_scenario='Synthetic queue entries preserve ongoing recovery and cleanup authority without sockets or provider work.')
+    def test_rerun_never_replaces_live_recovery_or_pending_cleanup(self):
+        value = {'purpose': 'usage_wait', 'orchestration_handle': 'orchestration',
+                 'assignment': {}, 'task': {'id': 'task'}, 'route': {},
+                 'parent_grant': {}, 'reset_at_ms': 1000}
+        request = {'run_handle': 'request', 'inputs_digest': 'digest'}
+        for state, pending in [('waiting_for_usage', None), ('usage_exhausted', None),
+                               ('resending', None), ('running', None), ('cancelled', 'future'),
+                               ('failed', 'future'), ('cancelled', 'active'), ('failed', 'active')]:
+            with self.subTest(state=state, pending=pending):
+                driver = object.__new__(project_driver.RunDriver)
+                driver._scope = mock.Mock()
+                driver._runs = {('old-run', 1): object()} if pending == 'active' else {}
+                recovery = project_driver.UsageRecovery('request', value['task'], owner='owner')
+                recovery.state, recovery.resets = state, 1
+                entry = {'recovery': recovery, 'originals': value,
+                         'future': mock.Mock() if pending == 'future' else None,
+                         'active': ('old-run', 1) if pending == 'active' else None}
+                driver._usage = {'request': entry}
+                with mock.patch.object(project_driver, 'OpenScopeContext'), \
+                        mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'):
+                    driver._queue_usage(request, value, 'owner')
+                self.assertIs(entry, driver._usage['request'])
+                self.assertEqual((state, 1), (recovery.state, recovery.resets))
+
+    @requirements('CAND2-2', why_not_scenario='The queue resets cutoff counters and accepts a newly measured reset on an otherwise identical finished request, using synthetic scope checks.')
+    def test_cutoff_rerun_resets_fresh_resend_budget_with_updated_reset_metadata(self):
+        value = {'purpose': 'usage_wait', 'orchestration_handle': 'orchestration',
+                 'assignment': {}, 'task': {'id': 'task'}, 'route': {},
+                 'parent_grant': {}, 'reset_at_ms': 1000}
+        request = {'run_handle': 'request', 'inputs_digest': 'digest'}
+        for terminal in ('failed', 'cancelled'):
+            with self.subTest(terminal=terminal):
+                driver = object.__new__(project_driver.RunDriver)
+                driver._scope, driver._runs = mock.Mock(), {}
+                old = project_driver.UsageRecovery('request', value['task'], owner='owner')
+                old.exhausted(reset_at_ms=1000, discard=lambda _: None, partial=None)
+                old.resume(now_ms=1000, actor='cocolo', resend=lambda task: {'ready': True})
+                old.exhausted(reset_at_ms=2000, discard=lambda _: None, partial=None)
+                if terminal == 'cancelled':
+                    old.cancel(actor='owner')
+                self.assertEqual((terminal, 1, 1, True),
+                                 (old.state, old.resets, old.fresh_resends, old.mid_run))
+                driver._usage = {'request': {'recovery': old, 'originals': deepcopy(value), 'future': None}}
+                with mock.patch.object(project_driver, 'OpenScopeContext'), \
+                        mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'):
+                    with self.assertRaisesRegex(project_driver.HistoryError, 'history_not_authorized'):
+                        driver._queue_usage(request, {**value, 'task': {'id': 'changed'}}, 'owner')
+                    driver._queue_usage(request, {**value, 'reset_at_ms': 5000}, 'owner')
+                fresh = driver._usage['request']['recovery']
+                self.assertEqual(('waiting_for_usage', 5000, 0, 0, False),
+                                 (fresh.state, fresh.reset_at_ms, fresh.resets, fresh.fresh_resends, fresh.mid_run))
+                self.assertEqual('caller', driver._usage['request']['reset_source'])
+
+
+class CandidateCorrectionTests(unittest.TestCase):
+    def control_case(self, command, entries, *, starting=False, collector_down=False):
+        import contextlib
+        import fcntl
+        import io
+        import os
+        from pathlib import Path
+        import sys
+        import tempfile
+        from codex_agents import client_runtime, project_host_client
+        from codex_agents.learning_contracts import canonical_json
+        from tests.test_bridge import cli
+        with tempfile.TemporaryDirectory() as temporary, contextlib.ExitStack() as stack:
+            root = Path(temporary).resolve()
+            state_root, project = root / 'state', root / 'project'
+            state_root.mkdir(mode=0o700)
+            project.mkdir()
+            (state_root / 'digest.key').write_bytes(b'k' * 32)
+            os.chmod(state_root / 'digest.key', 0o600)
+            state = client_runtime.CollectorPaths(state_root)
+            runtime = client_runtime.runtime_directory(state, project)
+            runtime.mkdir(parents=True, mode=0o700)
+            (runtime / 'host.lock').touch(mode=0o600)
+            (runtime / 'hint.lock').touch(mode=0o600)
+            if starting:
+                lock = stack.enter_context((runtime / 'hint.lock').open('rb'))
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            directory = state_root / 'projects' / 'project-1'
+            directory.mkdir(parents=True, mode=0o700)
+            journal = directory / 'usage-recovery.json'
+            requests = {}
+            for handle, status in entries:
+                entry = _waiting_entry(handle, 1000)
+                entry['recovery'].state = status
+                entry['recovery'].owner = cli._host_client()
+                requests[handle] = {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals']}
+            journal.write_bytes(canonical_json({'version': 1, 'project_id': 'project-1', 'requests': requests}))
+            os.chmod(journal, 0o600)
+            before = journal.read_bytes()
+            output = io.StringIO()
+            with mock.patch.object(sys, 'argv', ['cli', command, '--state-root', str(state_root),
+                    '--project-root', str(project), '--orchestration-handle', 'orc_' + 'b' * 48,
+                    '--run-handle', 'hrn_' + 'a' * 48]), \
+                    mock.patch.object(cli, '_require_protected_runtime'), \
+                    mock.patch.object(cli, '_require_own_roots'), \
+                    mock.patch.object(cli, '_start_project_host') as start, \
+                    mock.patch.object(project_host_client, 'ensure_project_host') as ensure, \
+                    mock.patch.object(client_runtime, '_usage_recovery', return_value=None), \
+                    mock.patch.object(client_runtime, 'CollectorClient') as collector, \
+                    mock.patch.object(client_runtime, 'read_runtime_hint', side_effect=ValueError()), \
+                    mock.patch.object(client_runtime, '_lost_run', return_value=None), \
+                    contextlib.redirect_stdout(output):
+                collector.return_value.project.return_value = 'project-1'
+                if collector_down:
+                    collector.return_value.project.side_effect = OSError('collector down')
+                self.assertEqual(2, cli.main())
+                start.assert_not_called()
+                ensure.assert_not_called()
+                self.assertEqual(before, journal.read_bytes())
+            return output.getvalue()
+
+    @requirements('CAND2-1', why_not_scenario='CLI over real private journals and released locks, with transport mocked; no services or sockets.')
+    def test_finished_only_or_another_waiting_handle_keeps_existing_refusal(self):
+        import json
+        handle, other = 'hrn_' + 'a' * 48, 'hrn_' + 'c' * 48
+        for command in ('learning-run-status', 'learning-cancel-run'):
+            for entries in ([(handle, 'failed')], [(handle, 'cancelled')], [(handle, 'running')],
+                            [(other, 'waiting_for_usage')], [(handle, 'failed'), (other, 'waiting_for_usage')]):
+                with self.subTest(command=command, entries=entries):
+                    output = self.control_case(command, entries)
+                    self.assertNotIn('resumes', output)
+                    self.assertEqual('run control refused', json.loads(output)['error'])
+
+    @requirements('CAND2-1', why_not_scenario='Real read-only journal metadata for each pending state; transport mocked without service starts.')
+    def test_requested_waiting_handle_gets_stopped_line(self):
+        for command in ('learning-run-status', 'learning-cancel-run'):
+            for state in ('waiting_for_usage', 'usage_exhausted', 'resending'):
+                with self.subTest(command=command, state=state):
+                    self.assertEqual("CoCoLo's service is stopped; the waiting request resumes when it starts\n",
+                        self.control_case(command, [('hrn_' + 'a' * 48, state)]))
+
+    @requirements('CAND2-1', why_not_scenario='A real exclusively held hint lock simulates the startup interval before the host takes host.lock; no process or socket.')
+    def test_starting_host_says_starting_without_claiming_stopped(self):
+        for command in ('learning-run-status', 'learning-cancel-run'):
+            with self.subTest(command=command):
+                output = self.control_case(command, [('hrn_' + 'a' * 48, 'waiting_for_usage')], starting=True)
+                self.assertIn('service is starting', output)
+                self.assertNotIn('stopped', output)
+                self.assertNotIn('resumes', output)
+
+    @requirements('CAND2-1', why_not_scenario='Collector transport failure with a real waiting journal and released lock pins the existing fallback answer.')
+    def test_collector_also_down_keeps_existing_refusal(self):
+        import json
+        for command in ('learning-run-status', 'learning-cancel-run'):
+            with self.subTest(command=command):
+                output = self.control_case(command, [('hrn_' + 'a' * 48, 'waiting_for_usage')], collector_down=True)
+                self.assertNotIn('resumes', output)
+                self.assertEqual('run control refused', json.loads(output)['error'])
+
+    @requirements('CAND2-2', 'S38-6', why_not_scenario='Real queue persistence and reload after an ambiguous resend, with scope checks mocked; no sends or sockets.')
+    def test_uncertain_resend_cannot_be_reopened_fresh_after_reload(self):
+        from pathlib import Path
+        import tempfile
+        from types import SimpleNamespace
+        value = {'purpose': 'usage_wait', 'orchestration_handle': 'orchestration',
+                 'assignment': {}, 'task': {'id': 'task'}, 'route': {},
+                 'parent_grant': {}, 'reset_at_ms': 1000}
+        request = {'run_handle': 'request', 'inputs_digest': 'digest'}
+        for failed_before_reload in (True, False):
+            with self.subTest(failed_before_reload=failed_before_reload), tempfile.TemporaryDirectory() as temporary:
+                driver = object.__new__(project_driver.RunDriver)
+                driver._scope = SimpleNamespace(project_id='project')
+                driver._usage_path = Path(temporary) / 'usage-recovery.json'
+                driver._usage, driver._runs = {}, {}
+                with mock.patch.object(project_driver, 'OpenScopeContext'), \
+                        mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'):
+                    driver._queue_usage(request, value, 'owner')
+                    recovery = driver._usage['request']['recovery']
+                    recovery.begin_resend(now_ms=1000, actor='cocolo')
+                    if failed_before_reload:
+                        recovery.interrupted()
+                    driver._persist_usage()
+                    driver._load_usage()
+                    before = driver._usage['request']['recovery'].snapshot()
+                    self.assertEqual(('failed', 1), (before['state'], before['resets']))
+                    driver._queue_usage(request, value, 'owner')
+                    self.assertEqual(before, driver._usage['request']['recovery'].snapshot())
+                    self.assertNotIn('new request', driver._usage_view('request')['message'])
+                    driver._load_usage()
+                    self.assertEqual(before, driver._usage['request']['recovery'].snapshot())
