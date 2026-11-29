@@ -202,11 +202,17 @@ class ContractError(ValueError):
     `field`, when set, is what the CLI prints. It is built only from names in this
     code and list indexes, never from a key or value in the input; the message may
     hold either and is not printed.
+
+    `reason` and `next_step`, when set, are fixed, user-friendly sentences written in this
+    code (never built from input); the CLI prints them beside the unchanged error text.
     """
 
-    def __init__(self, *args: object, field: str | None = None) -> None:
+    def __init__(self, *args: object, field: str | None = None, reason: str | None = None,
+                 next_step: str | None = None) -> None:
         super().__init__(*args)
         self.field = field
+        self.reason = reason
+        self.next_step = next_step
 
 
 class ResultContractError(ContractError):

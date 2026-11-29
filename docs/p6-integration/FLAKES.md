@@ -142,6 +142,51 @@ Merged int/p6-runahead 660eaeb0 into this branch first (fast-forward).
 - 10x evidence under load: GL13Handoff (2 tests) 10/10 and the forced-interleaving reproduction 10/10 (33 s). The
   205k test 25/25 under load (before: 6/25 red). Module runs: see the proof table.
 
+## F6 codex:tests.test_s37h_project_pool and codex:tests.test_s37h2_pool_proof POOL-1b (5 and 6 submissions): `dispatch_unavailable` instead of `preparation_full`
+
+- Reported: about 1 in 4 under load; also with the S37h2 product change reverted, so it predates it. Worktree
+  ~/Code/temp/cocolo-poolflake (fix/pool-load-flake from 2e9a3425).
+- Root cause (PRODUCT, writer-lane queue): `project_driver._start_preparation` takes the run's preparation through
+  `DriverMemory.prepare` -> `ResultPersistenceLane.memory_hold('take_preparation')`. That lane queue is bounded
+  (EARLIER_SLOTS = 4, shared by every memory request) and raises `HistoryError('history_writer_busy')` when full. The
+  call was not guarded: from the client's `run.prepare` the error went to `_answer`, which refused the prepare with
+  `{'state': 'refused', 'reason_code': 'history_writer_busy'}`; from the driver's own step it was caught by the generic
+  `except Exception` and the run failed `run_failed`. The client (`dispatch_codex_client`) only reports reason
+  codes in START_REASONS, and `history_writer_busy` is not one, so `DispatchError(..., known=START_REASONS)` collapses
+  it to `dispatch_unavailable`. Six submissions ask at once; with a fast writer the queue drains between asks, so
+  the 4th+ reach `preparation.submit` and get `preparation_full`. With a slow writer (fsync-heavy load) the later
+  asks find the 4 slots full. A busy queue says nothing about the run, so it must be asked again, as the registration
+  already is (`_submit_registration`, R6-15).
+- Captured decision path (wrapper that logs every `DispatchError` with its stack, run under the load below, test
+  `test_S37_POOL_1_six_children` + 1b five): `cli.py:3478 dispatch_codex_client` -> `client_runtime.py:2025
+  raise DispatchError(prepared.get('reason_code'), known=START_REASONS)` with reason `history_writer_busy ->
+  dispatch_unavailable`; test output `'preparation_full' != 'dispatch_unavailable'`, 1 red in 11 runs (4 copies
+  at once, `flake_load.py --cpu 12 --io 24`). A CPU-only load (18 to 60 busy loops, about 70 runs) never produced
+  it: the writer thread was not slow enough. Other CPU-load failures seen are NOT this defect: a 90 s
+  `communicate` timeout for running children after the gate was released (60-CPU load only), logged but not
+  analysed here.
+- Fix (PRODUCT): in `_start_preparation`, a `history_writer_busy` from `DriverMemory.prepare` leaves the run in
+  `recording_registration`, so the driver's next step repeats `_after_registration` -> `_begin` ->
+  `_start_preparation`; the client's prepare keeps waiting (state reads `preparing`). Any other `HistoryError`
+  still propagates as before, so a service that is really unavailable still answers `dispatch_unavailable`.
+- Round 2 (review f6): the retry is bounded by the run's own registered-idle deadline (REGISTERED_IDLE_SECONDS from
+  `opened_at`); on expiry the run ends `run_unavailable` (existing plain reason), withdrawn as `registered_idle` and
+  released. Test `..._a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it` (red: client hangs; green 8 s). The
+  first test now asserts at least 3 asks per run, not an exact count.
+- Round 3 (confirm f6): the registered-idle deadline (3,600 s) was later than the client's 600 s wait. Both now come
+  from `preparation_reasons` (PREPARE_WAIT_SECONDS, BUSY_RETRY_MARGIN_SECONDS = 60); `project_driver.busy_retry_seconds()`
+  is the earlier of registered-idle and wait minus margin (540 s). Tests: the relationship, and a simulated-clock
+  always-busy run that must deliver `run_unavailable` (red before: no such deadline).
+- New requirement S37-POOL-1d, test `BusyLaneTests.test_S37_POOL_1d_...` (test_s37h2_pool_proof.py): the lane's
+  `memory_hold` raises `history_writer_busy` for the first two `take_preparation` asks of each run (once while the
+  client's prepare is answered, once from the driver's step); four submissions must still end 3 running and 1
+  `preparation_full`, and every run was asked 3 times. Red before the fix (the four clients end
+  `dispatch_unavailable`, no third child starts, `wait_for` fails after 90 s); green after (9 s).
+- Proof under load (`flake_load.py --cpu 12 --io 32 --seconds 290`, 4 copies at once, each run =
+  test_s37h_project_pool (3 tests) + POOL-1b five and six): 16/16 green in two rounds; the pool modules via
+  `parallel_tests.py --module codex:tests.test_s37h2_pool_proof --module codex:tests.test_s37h_project_pool`:
+  `failed_units: []`, `metadata_errors: []`. test_memory_holds, _lane, _crash and test_s15_memory_matrix: 36 OK.
+
 ## Runner check (scripts/parallel_tests.py)
 
 - Every unit gets its own TMPDIR (`<base>/<counter>`), HYPOTHESIS_STORAGE_DIRECTORY and COCOLO_E2E_REGISTRY, and its

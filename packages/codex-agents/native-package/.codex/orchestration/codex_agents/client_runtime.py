@@ -21,7 +21,7 @@ from .collector_client import (COLLECTOR_RUNTIME_DIGEST, CollectorClient, collec
                                empty_ingestion_snapshot)
 from .account_api import ACCOUNT_REASON_CODES, AccountClient, AccountError, integer as account_integer, _ID as _ACCOUNT_ID
 from .account_claim_contracts import CLAIM_DENIAL_CODES
-from .preparation_reasons import PREPARATION_STAGE_REASONS
+from .preparation_reasons import PREPARATION_STAGE_REASONS, PREPARE_WAIT_SECONDS
 from .account_open_contracts import AccountOpenInput, OpenError
 from .collector_paths import CollectorPaths, StateError, _assert_no_symlink_components, _canonical_project_root, _check_owner_mode
 from .contracts import ContractError
@@ -95,6 +95,9 @@ START_REASONS = frozenset({
 }) | ACCOUNT_REASON_CODES | CLAIM_DENIAL_CODES | PREPARATION_STAGE_REASONS
 # A run whose project service stopped or crashed: ended abandoned with an unknown outcome.
 # Its capacity is released once the next service saw nothing of it still running.
+# S37-POOL-1c: fixed wording while a stopped run's processes are not yet proven gone.
+CLEANUP_NOT_PROVEN_NOTE = ('a process started by this run may still be running; '
+                           'CoCoLo keeps its slot until it is gone')
 LOST_CAPACITY = {'run_lost': 'released', 'run_lost_held': 'held'}
 
 
@@ -1701,7 +1704,11 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
         reason = getattr(error, 'reason_code', 'control_unavailable')
         return {'ready': False, 'reason_code': reason if type(reason) is str else 'control_unavailable',
                 'error': 'run control refused'}
-    return {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
+    report = {'ready': True, 'observed_at_ns': view.observed_at_ns, **view.result}
+    if report.get('cancellation_state') == 'stop_requested':
+        # S37-POOL-1c: a stop is a request; until the run's tree is proven gone this says so, never "stopped".
+        report['cleanup_note'] = CLEANUP_NOT_PROVEN_NOTE
+    return report
 
 
 def _usage_recovery(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
@@ -2007,7 +2014,7 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
     # The project host prepares the admitted run, claims it and consumes its grant
     # before dispatch can name it. Waiting here never extends a run's own bounds.
     # A runtime without a run driver has prepared the run itself.
-    deadline = time.monotonic() + 600
+    deadline = time.monotonic() + PREPARE_WAIT_SECONDS
     while (Path(endpoint).parent / 'run.sock').exists():
         try:
             prepared = _run_driver(contexts, endpoint, 'run.prepare', run_handle, assignment['attempt'], digest,

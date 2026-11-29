@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/s37h2.md",
+ "requirements": [
+  {
+   "id": "S37-POOL-1a",
+   "statement": "A cancel ends the cancelled run's own process group, bound by the child pid the launch journal recorded for that run, and every other run's provider group is still alive right after.",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1a"
+  },
+  {
+   "id": "S37-POOL-1b",
+   "statement": "With 4, 5 and 6 submissions in one project the three that launch complete successfully while the rest end preparation_full, and no dispatch ends dispatch_invalid_response.",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1b"
+  },
+  {
+   "id": "S37-POOL-1c",
+   "statement": "CoCoLo kills the run's process group on cancel (even when the child ignores SIGTERM and SIGHUP, and a failed owned signal is followed by the executor's own kill), and ends members its tracking has already adopted. A member that escapes (new session) before tracking adopts it is NOT guaranteed to stop: the run's slot stays held (never released) and the cancel/status reply says plainly `cleanup_note`: a process started by this run may still be running; CoCoLo keeps its slot until it is gone. It never claims stopped. CoCoLo signals only pids it has proven are its own at signal time; full containment is the settled M3 design (DESIGN-0.4.0-M3.md F6, tree check: Linux cgroup/PID namespace, macOS sandbox).",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1c"
+  },
+  {
+   "id": "S37-POOL-1d",
+   "statement": "A full project pool answers its own refusal (preparation_full) however slow the project's writer lane is: when the lane's bounded queue is full at the step that takes a run's preparation, the run is asked again on the driver's next step and is never refused to the client with history_writer_busy (which a dispatch reports as dispatch_unavailable). A service that is genuinely unavailable still answers dispatch_unavailable. The asking again ends at the run's registered-idle deadline: a lane that never has room ends the run with the plain run_unavailable, withdrawn and released, holding no slot. The deadline is the earlier of the registered-idle deadline and the client's own wait (preparation_reasons.PREPARE_WAIT_SECONDS, shared with the client) minus a fixed margin (BUSY_RETRY_MARGIN_SECONDS), so the client receives run_unavailable and never its own dispatch_unavailable timeout.",
+   "source": "tests/requirements/s37h2.json#S37-POOL-1d"
+  },
+  {
+   "id": "S37-N2-1",
+   "statement": "A bare input validation failed text gives a plain reason and a next step in fixed wording, ContractError carries reason and next_step, and existing codes and exit statuses are unchanged.",
+   "source": "tests/requirements/s37h2.json#S37-N2-1"
+  }
+ ]
+}

@@ -8300,6 +8300,16 @@
   "source": "tests/requirements/s36f.json#S36F-WIRE-AUTH",
   "statement": "ingest_goal acts only for the project whose goal delivery key (issued by the collector per active project, verified in memory, with a proof written in the collector's owner-only goal proof folder) signed exactly this request; the project is derived from that key and a request naming another root is refused; no other credential (host, account, owner, wake), a key reader without a proof, an unsigned request or a replay is accepted; a goal_decision is stored only as an owner answer."
  },
+ "S37-N2-1": {
+  "checks": [
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_a_future_retention_time_says_why_and_what_to_do",
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_a_refusal_without_fixed_wording_stays_as_before",
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_an_invalid_maximum_age_says_why_and_what_to_do",
+   "codex:tests.test_s37h2_plain_input_errors.PlainInputErrorTests.test_S37_N2_1_an_unreadable_input_file_says_why_and_what_to_do"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-N2-1",
+  "statement": "A bare input validation failed text gives a plain reason and a next step in fixed wording, ContractError carries reason and next_step, and existing codes and exit statuses are unchanged."
+ },
  "S37-POOL-1": {
   "checks": [
    "codex:tests.test_s37h_project_pool.ProjectPoolTests.test_S37_POOL_1_five_children_of_one_project",
@@ -8308,6 +8318,43 @@
   ],
   "source": "tests/requirements/s37h.json#S37-POOL-1",
   "statement": "With 4, 5 and 6 runs of one project dispatched together, three children launch and the rest are refused with preparation_full (never dispatch_invalid_response); a cancel stops that child's process group only, every dispatch of a cancelled child ends cancelled, and no child process is left."
+ },
+ "S37-POOL-1a": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1a_a_cancel_ends_that_runs_group_and_no_other"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1a",
+  "statement": "A cancel ends the cancelled run's own process group, bound by the child pid the launch journal recorded for that run, and every other run's provider group is still alive right after."
+ },
+ "S37-POOL-1b": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1b_five_submissions_three_complete",
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1b_four_submissions_three_complete",
+   "codex:tests.test_s37h2_pool_proof.PoolProofTests.test_S37_POOL_1b_six_submissions_three_complete"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1b",
+  "statement": "With 4, 5 and 6 submissions in one project the three that launch complete successfully while the rest end preparation_full, and no dispatch ends dispatch_invalid_response."
+ },
+ "S37-POOL-1c": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_confirmed_cleanup_has_no_note",
+   "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_requested_stop_says_a_process_may_still_run",
+   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_failed_owned_stop_signal_is_followed_by_the_executors_own_kill",
+   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_acknowledged_cancel_ends_a_child_that_ignores_term",
+   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1c",
+  "statement": "CoCoLo kills the run's process group on cancel (even when the child ignores SIGTERM and SIGHUP, and a failed owned signal is followed by the executor's own kill), and ends members its tracking has already adopted. A member that escapes (new session) before tracking adopts it is NOT guaranteed to stop: the run's slot stays held (never released) and the cancel/status reply says plainly `cleanup_note`: a process started by this run may still be running; CoCoLo keeps its slot until it is gone. It never claims stopped. CoCoLo signals only pids it has proven are its own at signal time; full containment is the settled M3 design (DESIGN-0.4.0-M3.md F6, tree check: Linux cgroup/PID namespace, macOS sandbox)."
+ },
+ "S37-POOL-1d": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_busy_writer_lane_never_turns_a_full_pool_into_dispatch_unavailable",
+   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_lane_busy_for_the_whole_wait_delivers_run_unavailable_to_the_client",
+   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_lane_that_stays_busy_ends_the_run_plainly_and_releases_it",
+   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_the_busy_retry_ends_before_the_client_stops_waiting"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1d",
+  "statement": "A full project pool answers its own refusal (preparation_full) however slow the project's writer lane is: when the lane's bounded queue is full at the step that takes a run's preparation, the run is asked again on the driver's next step and is never refused to the client with history_writer_busy (which a dispatch reports as dispatch_unavailable). A service that is genuinely unavailable still answers dispatch_unavailable. The asking again ends at the run's registered-idle deadline: a lane that never has room ends the run with the plain run_unavailable, withdrawn and released, holding no slot. The deadline is the earlier of the registered-idle deadline and the client's own wait (preparation_reasons.PREPARE_WAIT_SECONDS, shared with the client) minus a fixed margin (BUSY_RETRY_MARGIN_SECONDS), so the client receives run_unavailable and never its own dispatch_unavailable timeout."
  },
  "S37-R4a": {
   "checks": [
