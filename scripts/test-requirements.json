@@ -8335,6 +8335,13 @@
   "source": "tests/requirements/s37h2.json#S37-POOL-1c",
   "statement": "CoCoLo kills the run's process group on cancel (even when the child ignores SIGTERM and SIGHUP, and a failed owned signal is followed by the executor's own kill), and ends members its tracking has already adopted. A member that escapes (new session) before tracking adopts it is NOT guaranteed to stop: the run's slot stays held (never released) and the cancel/status reply says plainly `cleanup_note`: a process started by this run may still be running; CoCoLo keeps its slot until it is gone. It never claims stopped. CoCoLo signals only pids it has proven are its own at signal time; full containment is the settled M3 design (DESIGN-0.4.0-M3.md F6, tree check: Linux cgroup/PID namespace, macOS sandbox)."
  },
+ "S37-POOL-1d": {
+  "checks": [
+   "codex:tests.test_s37h2_pool_proof.BusyLaneTests.test_S37_POOL_1d_a_busy_writer_lane_never_turns_a_full_pool_into_dispatch_unavailable"
+  ],
+  "source": "tests/requirements/s37h2.json#S37-POOL-1d",
+  "statement": "A full project pool answers its own refusal (preparation_full) however slow the project's writer lane is: when the lane's bounded queue is full at the step that takes a run's preparation, the run is asked again on the driver's next step and is never refused to the client with history_writer_busy (which a dispatch reports as dispatch_unavailable). A service that is genuinely unavailable still answers dispatch_unavailable."
+ },
  "S37-R4a": {
   "checks": [
    "codex:tests.test_s37bcd.RouteStaleTests.test_preinstall_route_cannot_hide_behind_provider_refresh",
