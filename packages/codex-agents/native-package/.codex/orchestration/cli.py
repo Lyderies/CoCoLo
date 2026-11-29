@@ -3707,6 +3707,10 @@ def main() -> int:
             report = run_control_client(args.state_root, args.project_root,
                 'project.status' if args.command == 'learning-run-status' else 'project.cancel',
                 args.orchestration_handle, args.run_handle, args.attempt, host_client=_host_client())
+            from codex_agents.usage_recovery_messages import STOPPED_USAGE_MESSAGE
+            if report.get('reason_code') == 'control_unavailable' and report.get('error') == STOPPED_USAGE_MESSAGE:
+                print(STOPPED_USAGE_MESSAGE)
+                return 2
             if args.command == 'learning-run-status' and report.get('reason_code') == 'run_lost':
                 from codex_agents.client_runtime import takeover_report_client
                 takeover = takeover_report_client(args.state_root, args.project_root, host_client=_host_client(),

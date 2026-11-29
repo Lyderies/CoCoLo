@@ -49,6 +49,7 @@ from .service_enrollment import (
 from .service_protocol import ServiceTarget
 from .service_transport import exchange_frame, install_enrollment
 from . import user_settings
+from .usage_recovery_messages import NEW_USAGE_REQUEST_NOTE, STOPPED_USAGE_MESSAGE
 
 
 ACCOUNT_START_SECONDS = 10.0
@@ -1687,6 +1688,9 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
                                operation=operation, orchestration_handle=orchestration_handle)
     if recovery is not None:
         return recovery
+    stopped = _stopped_usage_recovery(state_root, project_root)
+    if stopped is not None:
+        return stopped
     try:
         state = CollectorPaths(state_root)
         scope, endpoint, result_endpoint = read_runtime_hint(state, project_root)
@@ -1709,6 +1713,32 @@ def run_control_client(state_root, project_root, operation, orchestration_handle
         # S37-POOL-1c: a stop is a request; until the run's tree is proven gone this says so, never "stopped".
         report['cleanup_note'] = CLEANUP_NOT_PROVEN_NOTE
     return report
+
+
+def _stopped_usage_recovery(state_root, project_root):
+    """Read-only L2 explanation: a released host lock and this project's private journal.
+
+    The registry supplies project identity; journal content grants no authority and is
+    never read or changed here. An uncertain probe keeps the ordinary control refusal.
+    """
+    from .project_host_client import _host_alive
+    try:
+        state = CollectorPaths(state_root)
+        root = _canonical_project_root(Path(project_root))
+        directory = runtime_directory(state, root)
+        _assert_no_symlink_components(directory)
+        _check_owner_mode(directory, directory=True)
+        _check_owner_mode(directory / 'host.lock', directory=False)
+        if _host_alive(directory) is not False:
+            return None
+        project_id = CollectorClient(state.socket, timeout=2).project(root)
+        journal = state.root / 'projects' / project_id / 'usage-recovery.json'
+        _assert_no_symlink_components(journal)
+        _check_owner_mode(journal.parent, directory=True)
+        _check_owner_mode(journal, directory=False)
+    except Exception:
+        return None
+    return {'ready': False, 'reason_code': 'control_unavailable', 'error': STOPPED_USAGE_MESSAGE}
 
 
 def _usage_recovery(state_root, project_root, run_handle, host_client, *, operation=None, orchestration_handle=None):
@@ -1759,6 +1789,8 @@ def usage_message(reply, *, now_ms=None):
         left = (f'about {minutes} minute' + ('s' if minutes != 1 else '') if minutes < 90
                 else f'about {round(minutes / 60)} hours')
         line = f"Waiting for usage; it resets at {time.strftime('%H:%M', when)} {day} (local time), in {left}."
+    if reply.get('message', '').startswith(NEW_USAGE_REQUEST_NOTE + ' '):
+        line = NEW_USAGE_REQUEST_NOTE + ' ' + line
     return {**reply, 'message': line}
 
 
