@@ -363,6 +363,23 @@
   "source": "REQUIREMENTS-b2-outcome.md#B2-OUTCOME",
   "statement": "**B2-OUTCOME \u2014 The project service records a finished child's outcome itself.**\nA committed terminal whose orchestration is still open (active or paused), whose reservation is live, whose context is\n`committed` and whose run belongs to the writer's own runtime and host class is recorded by the service on its own\nwriter, right after the result is safely stored and again by a bounded, fair sweep after a restart. The outcome is a\npure function of the store: the service's and the primary's records are byte-identical. One final predicate\n(`ServiceRecordAuthority`, a required typed check) runs as the first statement of the admission transaction at the\nservice entry and at the primary's, so admission, close, interruption, the 24 h idle end and expiry meet at one\nboundary; after any of those nothing new is recorded and \"unrecorded\" is final (owner decision 92.1 A). The primary's\nlater call on a recorded run is a read-only retrieval that writes nothing, works after a normal close, and never\nchanges who recorded it; its refusals are named and write nothing. Who recorded (`service` or `primary`) lives in a\nsmall separate table keyed by the receipt id with no foreign key (schema step 19 -> 20, owner decision 92.3 A);\nreceipts, records and the enrolled operation set are unchanged; the service entry has no socket entry; the service\nwrites no QA and never sets `accepted`.\nSource: DESIGN-0.4.0-B2-outcome.md draft 2 with the s2 corrections, rows B2-1 to B2-18; owner decision 92; docs/requirements/b2.md."
  },
+ "CAND1-ALERT-1": {
+  "checks": [
+   "codex:tests.test_cand1_stop_alert.RetriedStopAlertTests.test_CAND1_ALERT_1_the_alert_ends_when_a_retried_stop_is_confirmed",
+   "codex:tests.test_cand1_stop_alert.RetriedStopAlertTests.test_CAND1_ALERT_1_the_alert_stays_while_a_failed_stop_is_retried",
+   "codex:tests.test_cand1_stop_alert.RetriedStopAlertTests.test_CAND1_ALERT_1_the_first_stop_attempt_and_a_confirmed_stop_show_no_alert"
+  ],
+  "source": "tests/requirements/cand1.json#CAND1-ALERT-1",
+  "statement": "The owner alert that a run container could not be stopped stays in the project's status attention list for as long as the stop is being retried: while the retried stop is under way (the journal says stopping, after an earlier failed attempt) the alert is still shown, saying it is being tried again, and it ends only when the stop is confirmed (the container is gone). The counts by state are unchanged."
+ },
+ "CAND1-QA-1": {
+  "checks": [
+   "codex:tests.test_cand1_close_qa_scope.CloseQaScopeTests.test_CAND1_QA_1_a_close_after_update_reads_qa_under_the_recorded_scope",
+   "codex:tests.test_cand1_close_qa_scope.CloseQaScopeTests.test_CAND1_QA_1_a_close_without_an_update_still_reads_under_the_current_scope"
+  ],
+  "source": "tests/requirements/cand1.json#CAND1-QA-1",
+  "statement": "The advisory QA read after the close (or status) of an orchestration opened before an update uses the scope the orchestration was recorded in (the runtime it was opened under), not the current runtime's scope, so its qa field is present when the run's pair was not accepted."
+ },
  "CR-1": {
   "checks": [
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_claim_with_no_boot_recorded_is_never_released_by_the_boot_rule",

@@ -901,32 +901,38 @@ def container_holds(directory, *, now_ms=None):
         if value is None or value['version'] != 2 or value['state'] not in counts:
             continue
         counts[value['state']] += 1
-        if value['state'] != 'stop_failed':
+        # CAND1-ALERT-1: a retried stop writes `stopping` before each attempt, but the earlier failure's answer stays on
+        # the entry: the alert holds through the retry and ends only when the stop is confirmed (`gone`).
+        retrying = value['state'] == 'stopping' and value['stop_detail'] is not None
+        if value['state'] != 'stop_failed' and not retrying:
             continue
         try:
             changed_ms = os.lstat(path).st_mtime_ns // 1_000_000
         except OSError:
             changed_ms = now_ms
         failed.append({'container': value['container_name'], 'reason': value['stop_reason'],
-                       'detail': value['stop_detail'], 'attempts': value['stop_attempts'],
+                       'detail': value['stop_detail'], 'attempts': value['stop_attempts'], 'retrying': retrying,
                        'age_ms': max(0, now_ms - changed_ms)})
     failed.sort(key=lambda item: (-item['age_ms'], item['container']))
-    report['stop_failed'] = failed[:MAX_UNRESOLVED_LISTED]
+    alerts = failed[:MAX_UNRESOLVED_LISTED]
+    # The listed stop_failed shape is unchanged: a retry in progress is an alert, not yet a failed state.
+    report['stop_failed'] = [{k: v for k, v in item.items() if k != 'retrying'} for item in alerts if not item['retrying']]
     words = (('started', 'running'), ('intent', 'being started'), ('stopping', 'stopping'),
              ('gone', 'stopped, their slot not yet settled'), ('stop_failed', 'could not be stopped (slot held)'))
     parts = [f'{counts[state]} {text}' for state, text in words if counts[state]]
     if parts:
         report['summary'] = 'Run containers: ' + ', '.join(parts) + '.'
-    for item in report['stop_failed']:
+    for item in alerts:
         why = STOP_REASON_WORDS.get(item['reason'], 'it was stopped')
         attempts = item['attempts']
         report['attention'].append(
             f"Run container {item['container']} could not be stopped after {attempts} attempt"
             f"{'s' if attempts != 1 else ''} (stopped because {why}): {item['detail'] or 'no answer'}. "
-            f"Its run slot stays held while the project's service keeps trying; to end it yourself: "
+            f"Its run slot stays held while the project's service keeps trying"
+            f"{' (trying again now)' if item['retrying'] else ''}; to end it yourself: "
             f"podman rm --force {item['container']}")
-    if len(failed) > len(report['stop_failed']):
-        report['attention'].append(f'{len(failed) - len(report["stop_failed"])} more run container(s) could not '
+    if len(failed) > len(alerts):
+        report['attention'].append(f'{len(failed) - len(alerts)} more run container(s) could not '
                                    'be stopped; their slots stay held.')
     recovery = _read_recovery(directory / RECOVERY_REPORT)
     report['recovery'] = recovery
