@@ -1,12 +1,24 @@
 # CoCoLo standard
 
-Version: 0.1 (draft for CoCoLo 0.4.0, plan step S40, milestone M6 parts C1 and C2; round 2)
+Version: 0.1 (draft for CoCoLo 0.4.0, plan step S40, milestone M6 parts C1 and C2; round 3)
 
 This standard describes the public contracts of CoCoLo: the words it uses for a run's state, the result a
 helper hands back, the core API a client talks to, and the host contract: the shipped lifecycle a project such
 as local-routing runs as a client of CoCoLo. A program that reports on CoCoLo runs, talks to its core, or
 drives CoCoLo as a client conforms when it passes the checks in section 8. Those checks are listed per
 requirement in [CONFORMANCE-PLAN.md](CONFORMANCE-PLAN.md).
+
+## Round 3 changes (decision 739, answering the second Codex spec review)
+
+Where each finding is closed: [REVIEW-r2-RESPONSE.md](REVIEW-r2-RESPONSE.md).
+
+- **Stored results stay readable (HIGH, STD-33).** New writers MUST send whole-number usage counts; readers
+  MUST accept a legacy fractional count (for example `latency_ms` 0.5) in a result an older version already
+  stored. The strict check runs only where a new result is admitted or written; every stored-read path re-checks
+  the retained bytes with the legacy rule (4).
+- **Drift (MED, STD-24).** The core's `initialize`, `schema.get` and event objects are now compared with the
+  keys the shipped code really returns; STD-24 names exactly which objects the generator compares.
+- **Scenarios (LOW).** SC-03, SC-09 and SC-14 are labelled partial analogues, each saying what it omits.
 
 ## Round 2 changes (decision 737, answering the Codex spec review)
 
@@ -363,7 +375,12 @@ shipped `schemas/result.schema.json`. No other top-level field is allowed.
 | `usage` | no | `input_tokens`, `cached_tokens`, `output_tokens`, `reasoning_tokens`, `tool_calls`, `latency_ms`: each a non-negative integer or null; `cost`: a non-negative number or null (the helper's own figure; never shown, see 5.3) |
 
 The schema and the runtime agree on usage numbers (round 2): a fractional or boolean count is refused by both
-(`invalid_usage`). One known difference stays: an integer too large for a float (over about 1.8e308) is
+(`invalid_usage`). That is the rule for a new result: a writer MUST send integers for counts and `latency_ms`.
+A reader MUST accept a legacy fractional count in a stored record (round 3, STD-33): versions before round 2
+admitted any non-negative number, and a result they kept is still read and settled after an upgrade. Only the
+integer rule is relaxed there; a negative, boolean, text or non-finite value is refused on every read. In the
+shipped code, `contracts.validate_result(..., stored=True)` and `result_contracts.checked_result_body(...,
+stored=True)` are the stored-read forms; the default is the strict new-write form. One known difference stays: an integer too large for a float (over about 1.8e308) is
 refused by the runtime and not by the schema; no provider reports such a number.
 
 Beyond the schema, a result MUST satisfy the shipped consistency rules (`R/contracts.py` `validate_result`). Each
@@ -978,8 +995,14 @@ refuses another with `control_invalid_request` and no effect; docs/run-states.md
 
 **STD-24** One source. The published schemas equal what `scripts/cocolo_standard.py` builds from the code;
 every code in the code is in this document and the schemas, and the reverse; every string-code constant of a
-public runtime module is published or excluded by name; every closed object's fields equal the runtime's
-field inventory and real keys; an added code or field in a copy of the runtime makes `--check` fail.
+public runtime module is published or excluded by name. These closed objects' fields equal the runtime's field
+inventory or the keys the shipped code really returns: the host wire `request`, `target`, `scope`, `reply`,
+`liveness`, `attempt_result` and `orchestration_result`; the consumer `usage_recovery_view`; the core
+`initialize_result`, `schema_get_result` (and each method entry) and `event`; and the result fields of the
+shipped preflight template. An added code, or an added field in one of those objects, in a copy of the runtime
+makes `--check` fail. The other closed objects (the core request, success and error envelopes, the host `refusal`,
+the consumer `refused` reply and the consumer views built from the host-wire definitions) are checked by validating real records, not by
+`--check`.
 
 **STD-25** Usage recovery. Every usage-recovery state an implementation reports is one of 3.6, every change is
 in the 3.6 transition table, `reason_code` is `waiting_for_usage` or `usage_exhausted` exactly in those states
@@ -1011,6 +1034,11 @@ refused (`monitor_capacity_exceeded`), whatever the clock says or however often 
 
 **STD-32** No money, secrets or transcripts. No core reply, error or event carries a key matching the money or
 secret patterns of 5.3, a money amount in text (replaced with `[amount removed]`), or transcript text.
+
+**STD-33** Stored results stay readable. A new result with a fractional usage count (other than `cost`) is
+refused with `invalid_usage`; a result an older version already stored with such a count is still read and
+settled on every stored-read path (admission of the stored body, operational QA scope and commit, verifier
+preparation, the project host's worker read and the original open scope); other usage rules hold on every read.
 
 ## 9. Open questions for later versions
 

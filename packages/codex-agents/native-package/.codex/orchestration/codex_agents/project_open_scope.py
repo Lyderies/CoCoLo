@@ -93,7 +93,8 @@ def original_open_scope(history, context, *, before_reply):
         body = history.read_result(context.worker.binding)
         terminal = history.record(worker['terminal_record_id'])
         from .learning_contracts import parse_bounded_json
-        checked_result_body(body, context.worker.assignment, parse_bounded_json(terminal.content))
+        checked_result_body(body, context.worker.assignment, parse_bounded_json(terminal.content),
+                            stored=True)  # retained bytes (decision 739)
     before_reply()
     if current_open_scope(history, context) != proof:
         raise HistoryError('history_conflict')

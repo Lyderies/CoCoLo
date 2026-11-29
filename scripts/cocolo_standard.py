@@ -307,7 +307,7 @@ def result_envelope_schema(rt, vocab=None, drift=None):
     return schema
 
 
-def core_api_schema(rt, vocab):
+def core_api_schema(rt, vocab, drift=None):
     core = rt['core_api']
     methods = sorted(core.ALL_METHODS - {'initialize'})
     rid = {'type': ['string', 'integer']}
@@ -356,7 +356,47 @@ def core_api_schema(rt, vocab):
     schema['x-needs-confirm'] = sorted(core.NEEDS_CONFIRM)
     schema['x-event-fields'] = {kind: sorted(fields) for kind, fields in core.EVENT_FIELDS.items()}
     schema['$ref'] = '#/$defs/reply'
+    if drift is not None:
+        _core_drift(drift, schema['$defs'], core)
     return schema
+
+
+def _core_drift(drift, defs, core):
+    """The core's closed result objects: published fields equal the keys the shipped code really returns.
+
+    Each is produced by running the real method on an inert stand-in (no socket, file or token read):
+    CoreService._initialize, the schema.get handler from CoreService._build_handlers (the dispatcher adds
+    seq_at to every success result) and CoreService._public_event (the wire form of every event).
+    """
+    import types
+    observed = {}
+    service = core.CoreService
+    try:
+        session = types.SimpleNamespace(scope=None, initialized=False)
+        observed['initialize_result'] = set(service._initialize(types.SimpleNamespace(_seq=0), session,
+                                                                {'protocol': core.PROTOCOL_VERSION}))
+    except Exception as error:  # a runtime whose initialize cannot be run here is drift too
+        drift.append('initialize result could not be built: %s' % type(error).__name__)
+    try:
+        handler = service._build_handlers(types.SimpleNamespace())['schema.get']
+        reply = handler(types.SimpleNamespace(), {}, None)
+        observed['schema_get_result'] = set(reply) | {'seq_at'}
+        entries = {frozenset(entry) for entry in reply['methods'].values()}
+        published = set(defs['schema_get_result']['properties']['methods']['additionalProperties']['properties'])
+        for entry in sorted(entries, key=sorted):
+            for field in sorted(set(entry) ^ published):
+                drift.append('schema_get_result.methods.%s differs between the schema and the real keys' % field)
+    except Exception as error:
+        drift.append('schema.get result could not be built: %s' % type(error).__name__)
+    try:
+        event = {'seq': 1, 'ts': 0.0, 'kind': sorted(core.EVENT_FIELDS)[0], 'data': {}, 'v': 1,
+                 'unit_id': 'unit', 'session': 'session'}
+        observed['event'] = set(service._public_event(service, event))
+    except Exception as error:
+        drift.append('event could not be built: %s' % type(error).__name__)
+    for name, have in sorted(observed.items()):
+        for field in sorted(have ^ set(defs[name]['properties'])):
+            drift.append('%s.%s differs between the schema and the real keys' % (name, field))
 
 
 def host_control_schema(rt, vocab, drift=None):
@@ -608,7 +648,7 @@ def build(rt=None):
     drift = []
     schemas = {'run-states.schema.json': run_states_schema(rt, vocab, transitions),
                'result-envelope.schema.json': result_envelope_schema(rt, vocab, drift),
-               'core-api.schema.json': core_api_schema(rt, vocab),
+               'core-api.schema.json': core_api_schema(rt, vocab, drift),
                'host-control.schema.json': host_control_schema(rt, vocab, drift),
                'consumer-lifecycle.schema.json': consumer_lifecycle_schema(rt, vocab, drift)}
     return schemas, ['drift: ' + line for line in drift]
