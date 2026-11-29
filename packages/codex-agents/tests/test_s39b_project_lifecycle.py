@@ -577,3 +577,152 @@ class ProductionBillingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MovedRoutingTests(unittest.TestCase):
+    """Synthetic durable promotions; actual routing, migration and project rollback."""
+
+    NOTE = ('learned routing is paused for this project until its '
+            'project store routing is available')
+
+    def setUp(self):
+        from tests.test_learning_store import LearningStoreTests
+        from tests.test_routing import RoutingTests
+        from codex_agents.contracts import routing_task_slice, model_selection_slice
+        from codex_agents.learning_engine import generate_candidate
+        self.fixture = LearningStoreTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.tearDown)
+        self.ledger = self.fixture.ledger
+        self.project = self.fixture.project_a_id
+        self.task = RoutingTests().task(risk='low')
+        self.policy = cli.load_policy(cli.ORCHESTRATION_ROOT / 'config' / 'routing-policy.json')
+        policy_reader = mock.patch.object(cli, 'load_effective_policy', return_value=self.policy)
+        policy_reader.start()
+        self.addCleanup(policy_reader.stop)
+        self.selection_slice = model_selection_slice(self.task)
+        self.releases = mock.patch.object(cli, 'load_released_candidate_digests', return_value=frozenset())
+        self.release_reader = self.releases.start()
+        self.addCleanup(self.releases.stop)
+        self.baseline = self.route()
+        champion = self.baseline['execution_configuration']
+        before = {k: champion[k] for k in ('model', 'effort')}
+        after = {**before, 'effort': 'high'}
+        template = generate_candidate(
+            digest_key=self.fixture.state.digest_key(), scope='general',
+            task_slice=routing_task_slice(self.task), target='model_effort', effect='optimize',
+            base_digest=content_digest(champion), champion_configuration=champion,
+            change_manifest=[dict(path_code='routing.model_effort', before_digest=content_digest(before),
+                                  after_digest=content_digest(after), before_value=before, after_value=after)],
+            evidence_digests=['c'*64])
+        self.candidate = self.fixture._candidate_cohort(self.project, proposed=template)
+        self.ledger.append(self.project, self.candidate, producer='evaluator', now_ms=200)
+        # The cohort's synthetic QA is an eligibility seam, not transferable QA.
+        with self.ledger._connection:
+            self.ledger._connection.execute('DELETE FROM operational_qa WHERE project_id=?', (self.project,))
+        lifecycle = CandidateLifecycle(
+            candidate=self.candidate, champion_digest=self.candidate['base_digest'],
+            project_id=self.project, authority=OwnerGrantAuthority.for_state(self.fixture.state),
+            digest_key=self.fixture.state.digest_key())
+        # Synthetic internal transition seam: routing custody, not canary qualification.
+        for index, action in enumerate(('evaluated', 'canary_started', 'canary_passed', 'promoted')):
+            record = lifecycle._audit(action=action, now_ms=300+index, grant_id=self.candidate['record_id']
+                                      if action in {'canary_started', 'promoted'} else None,
+                                      evidence_digest='c'*64, case_digests=['b'*64])
+            with self.ledger._held(), self.ledger._connection:
+                self.ledger._append_checked_locked(self.project, record, producer='lifecycle', timestamp=300+index)
+        self.release_reader.return_value = frozenset({self.candidate['candidate_digest']})
+
+    def route(self):
+        return cli._trusted_host_route(self.ledger, self.project, self.fixture.project_a,
+                                       self.task, provider_snapshot=None)[0]
+
+    def move(self):
+        store = project_store(self.fixture.state_root.parent / 'routing-project', self.project,
+                              self.fixture.state.digest_key())
+        self.addCleanup(store.close)
+        self.ledger._allow_schema_upgrade = store._allow_schema_upgrade = True
+        learning_migration.migrate_project(self.ledger, store, self.project, now_ms=time.time_ns() // 1_000_000)
+        return store
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_pre_move_shared_promotion_rolled_back_in_project_is_not_routed(self):
+        self.assertEqual([self.candidate['candidate_digest']], self.route()['learning_candidate_digests'])
+        store = self.move()
+        rolled_back = project_learning_owner.project_lifecycle(
+            store, 'rollback', dict(candidate_digest=self.candidate['candidate_digest'],
+                                    evidence_digest='c'*64, observed_at_ms=600),
+            authority=OwnerGrantAuthority.for_state(self.fixture.state), now_ms=600)
+        self.assertEqual('reverted', rolled_back['record']['action'])
+        self.assertEqual([], self.ledger.routing_candidates(
+            self.project, self.selection_slice,
+            released_candidate_digests=frozenset({self.candidate['candidate_digest']})))
+        route = self.route()
+        self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
+        self.assertEqual([], route['learning_candidate_digests'])
+        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_moved_shared_promotion_routes_baseline_with_plain_note(self):
+        self.move()
+        route = self.route()
+        self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
+        self.assertEqual(self.baseline['selection'], route['selection'])
+        self.assertEqual([], route['learning_candidate_digests'])
+        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_non_moved_shared_promotion_routes_exactly_as_before(self):
+        from codex_agents.learning_engine import apply_candidate_to_route
+        policy = cli.load_effective_policy(self.fixture.project_a,
+            cli.ORCHESTRATION_ROOT / 'config' / 'routing-policy.json',
+            cli.ORCHESTRATION_ROOT / 'config' / 'discovery-policy.json')
+        expected = apply_candidate_to_route(self.baseline, self.candidate,
+                                            self.baseline['execution_configuration'], policy)
+        expected['learning_candidate_digests'] = [self.candidate['candidate_digest']]
+        self.assertEqual(expected, self.route())
+        self.assertEqual([self.candidate], self.ledger.routing_candidates(
+            self.project, self.selection_slice,
+            released_candidate_digests=frozenset({self.candidate['candidate_digest']})))
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_moved_cli_route_reports_baseline_and_plain_note(self):
+        self.move()
+        task_path = self.fixture.state_root.parent / 'routing-task.json'
+        task_path.write_text(json.dumps(self.task))
+        # Only replace collector ownership and its provider snapshot; run main's
+        # actual ledger route, release lookup, candidate application and reply.
+        with mock.patch.object(cli, '_store_free_route', return_value=None), \
+                mock.patch.object(cli, '_ledger_route_recheck', return_value=None), \
+                mock.patch.object(cli, '_learning_ledger', return_value=(self.ledger, self.project)), \
+                mock.patch.object(cli, '_close_ledger'), \
+                mock.patch.object(self.ledger, 'provider_state_snapshot', return_value=None), \
+                mock.patch.object(cli, '_print') as output, \
+                mock.patch('sys.argv', ['cli.py', 'learning-route', '--project-root', str(self.fixture.project_a),
+                                       '--state-root', str(self.fixture.state_root), '--task', str(task_path)]):
+            status = cli.main()
+        self.assertEqual(0, status)
+        report = output.call_args.args[0]
+        self.assertEqual(self.baseline['execution_configuration'], report['execution_configuration'])
+        self.assertEqual([], report['learning_candidate_digests'])
+        self.assertEqual(self.NOTE, report.get('learning_routing_note'))
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_empty_release_fast_route_reports_pause_without_ledger(self):
+        self.move()
+        self.release_reader.return_value = frozenset()
+        with mock.patch.object(cli, '_project_moved', return_value=True), \
+                mock.patch.object(cli, '_learning_ledger', side_effect=AssertionError('ledger opened')):
+            route = cli._store_free_route(self.fixture.project_a, self.task,
+                state_root=self.fixture.state_root, provider_snapshot=None)[0]
+        self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
+        self.assertEqual([], route['learning_candidate_digests'])
+        self.assertEqual(self.NOTE, route.get('learning_routing_note'))
+
+    @requirements('S39B-7', why_not_scenario=WHY)
+    def test_moved_routing_does_not_consult_shared_release_authority(self):
+        self.move()
+        self.release_reader.side_effect = AssertionError('shared release consulted after move')
+        route = self.route()
+        self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])
+        self.assertEqual(self.NOTE, route.get('learning_routing_note'))

@@ -57,3 +57,13 @@ M2 extends S39a's new, not-yet-released operation with `canary_report` only for
 completion. It is registered as optional in reply_shapes.py and required/bound
 by history_api's action-specific validator. P1 replies stay `record, stored`.
 The prior-release fixture lacks this S39a operation and remains untouched.
+
+
+## Fix round 2 (decision 722, S39B-7)
+
+No existing assertion changed or removed, and no additional pin edit is proposed.
+`fix-round-2-assertion-audit.txt` compares all pre-existing test methods with HEAD.
+Only `MovedRoutingTests` is added. The inherited B2 proposal above stays UNAPPLIED.
+The moved route adds the plain `learning_routing_note` field; non-moved replies
+are checked for exact equality with the previous candidate-application behavior.
+No stored record, schema, operation or reason-code catalogue changes.

@@ -1893,6 +1893,28 @@ def _route_snapshot(state_root, project_root):
     return _service_snapshot(state_root, project_root)
 
 
+_LEARNING_ROUTING_PAUSED_NOTE = (
+    "learned routing is paused for this project until its project store routing is available"
+)
+
+
+def _routing_releases(ledger, project_id):
+    # S39c owns project-store routing. Even a signed shared release is stale
+    # authority after cutover; do not consult it for a moved project.
+    if ledger.learning_moved(project_id):
+        return frozenset()
+    return load_released_candidate_digests(
+        RELEASES_PATH,
+        verify_signature=lambda payload, signature: OwnerGrantAuthority.for_state(
+            ledger.state).verify_release_signature(payload, signature),
+    )
+
+
+def _note_paused_learning(route, moved):
+    if moved:
+        route["learning_routing_note"] = _LEARNING_ROUTING_PAUSED_NOTE
+
+
 def _store_free_route(project_root: Path, task: dict, client_version: str | None = None,
                       state_root: Path | None = None, *, provider_snapshot=_FRESH_SNAPSHOT):
     """The route when it needs nothing from the ledger, else None.
@@ -1937,6 +1959,7 @@ def _store_free_route(project_root: Path, task: dict, client_version: str | None
         BUNDLE_ROOT, route, client_capability=capability
     )
     route["learning_candidate_digests"] = []
+    _note_paused_learning(route, _names_state(state_root) and _project_moved(state_root, project_root))
     route["ready"] = True
     return route, capability
 
@@ -1996,10 +2019,7 @@ def _trusted_host_route(
         BUNDLE_ROOT, primary_route, client_capability=capability
     )
     selection_slice = model_selection_slice(task)
-    released = load_released_candidate_digests(
-        RELEASES_PATH,
-        verify_signature=lambda payload, signature: OwnerGrantAuthority.for_state(ledger.state).verify_release_signature(payload, signature),
-    )
+    released = _routing_releases(ledger, project_id)
     applied = []
     for candidate in ledger.routing_candidates(
         project_id, selection_slice, released_candidate_digests=released
@@ -2012,6 +2032,7 @@ def _trusted_host_route(
         )
         applied.append(candidate["candidate_digest"])
     primary_route["learning_candidate_digests"] = applied
+    _note_paused_learning(primary_route, ledger.learning_moved(project_id))
     primary_route["ready"] = True
     if fallback_receipt is None:
         return primary_route, capability
@@ -2039,6 +2060,7 @@ def _trusted_host_route(
         BUNDLE_ROOT, route, client_capability=capability
     )
     route["learning_candidate_digests"] = []
+    _note_paused_learning(route, ledger.learning_moved(project_id))
     route["ready"] = True
     return route, capability
 
@@ -2871,10 +2893,7 @@ def main() -> int:
                 configuration = installed_execution_configuration(
                     BUNDLE_ROOT, base_route, client_capability=clients[client_version]
                 )
-                released = load_released_candidate_digests(
-                    RELEASES_PATH,
-                    verify_signature=lambda payload, signature: OwnerGrantAuthority.for_state(ledger.state).verify_release_signature(payload, signature),
-                )
+                released = _routing_releases(ledger, project_id)
                 applied = []
                 report = dict(base_route)
                 report["execution_configuration"] = dict(configuration)
@@ -2888,6 +2907,7 @@ def main() -> int:
                     )
                     applied.append(candidate["candidate_digest"])
                 report["learning_candidate_digests"] = applied
+                _note_paused_learning(report, ledger.learning_moved(project_id))
                 report["ready"] = True
                 if args.fallback_from_run_handle is not None:
                     _require_host_owner(
@@ -2927,6 +2947,7 @@ def main() -> int:
                         )
                     )
                     report["learning_candidate_digests"] = []
+                    _note_paused_learning(report, ledger.learning_moved(project_id))
                     report["ready"] = True
             finally:
                 _close_ledger(ledger)
@@ -3981,10 +4002,7 @@ def main() -> int:
                         execution_configuration=selected,
                     )
                 else:
-                    released = load_released_candidate_digests(
-                        RELEASES_PATH,
-                        verify_signature=lambda payload, signature: OwnerGrantAuthority.for_state(ledger.state).verify_release_signature(payload, signature),
-                    )
+                    released = _routing_releases(ledger, project_id)
                     for candidate in ledger.routing_candidates(
                         project_id,
                         model_selection_slice(task),
