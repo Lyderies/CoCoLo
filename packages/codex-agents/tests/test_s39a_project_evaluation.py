@@ -564,4 +564,50 @@ class ProjectEvaluationTests(unittest.TestCase):
         with self.store._transaction():
             self.store._connection.execute('DELETE FROM project_owner_attestations WHERE subject_record_id=?',
                 (attestations[0]['record_id'],))
-        self.assertTrue(self.call('review', subject_digests=[content_digest(outcome)])['stored'])
+        with self.assertRaisesRegex(HistoryError, '^history_conflict$'):
+            self.call('review', subject_digests=[content_digest(outcome)])
+        self.assertEqual([], stored(self.store, 'evidence_review'))
+
+    @requirements('CAND2-3', why_not_scenario='Identical synthetic QA graphs in disposable project and shared stores pin the ledger refusal rule without services or providers.')
+    def test_two_linked_qa_with_only_one_attested_refuses_like_shared_ledger(self):
+        import hashlib
+        from codex_agents.learning_contracts import canonical_json, validate_qa_evidence
+        from tests.learning_support import verification_outcome
+        outcome, qa = self.sealed_review_fixture(verification_outcome('ledger-parity'))
+        evidence = []
+        for index in range(2):
+            material = {k: v for k, v in qa.items() if k != 'record_id'}
+            material.update(record_type='qa_evidence', evaluation_assignment_digest='3'*64,
+                trial_id=f'parity-trial-{index}', case_digest='4'*64,
+                deterministic_checks=[{'check_id': 'deterministic', 'passed': True, 'evidence_digest': '5'*64}],
+                security_checks=[{'check_id': 'security', 'passed': True, 'evidence_digest': '6'*64}])
+            for field in ('deterministic', 'security'):
+                material[field+'_check_digests'] = [content_digest(c) for c in material[field+'_checks']]
+            record = validate_qa_evidence({**material, 'record_id': 'qa_evidence:' + content_digest(material)})
+            fixture_record(self.store, record, 'verifier', 3)
+            evidence.append(record)
+        outcome['evidence_digests'] = sorted(content_digest(record) for record in evidence)
+        with self.store._transaction():
+            self.store._connection.execute('DELETE FROM project_operational_qa')
+            self.store._connection.execute('UPDATE records SET content=?,content_digest=? WHERE record_id=?',
+                (canonical_json(outcome), content_digest(outcome), outcome['record_id']))
+            self.store._connection.execute('INSERT INTO project_owner_attestations VALUES(?,?,?,?,?)',
+                (self.project, evidence[0]['record_id'], b'signature', hashlib.sha256(b'signature').hexdigest(), 3))
+        # Synthetic owner rows isolate the shared rule: count all linked QA before checking attestation.
+        ledger = self.fixture.ledger
+        with ledger._connection:
+            for sequence, record in enumerate([*evidence, outcome], 1):
+                ledger._connection.execute(
+                    'INSERT INTO records(project_id,record_id,record_type,source,source_sequence,observed_at_ms,'
+                    'ingested_at_ms,expires_at_ms,content,content_digest,late,probe_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                    (self.project, record['record_id'], record['record_type'], 'verifier', sequence, 3,
+                     3, None, canonical_json(record), content_digest(record), 0, None))
+            ledger._connection.execute('INSERT INTO owner_attestations VALUES(?,?,?,?)',
+                (self.project, evidence[0]['record_id'], b'signature', 3))
+        before = (self.store._connection.total_changes, ledger._connection.total_changes)
+        with self.assertRaisesRegex(LedgerError, 'evidence review subject lacks attested QA'):
+            ledger.commit_evidence_review(self.project, subject_digests=[content_digest(outcome)], now_ms=500)
+        with self.assertRaisesRegex(HistoryError, 'history_conflict'):
+            self.call('review', subject_digests=[content_digest(outcome)])
+        self.assertEqual(before, (self.store._connection.total_changes, ledger._connection.total_changes))
+        self.assertEqual([], stored(self.store, 'evidence_review'))

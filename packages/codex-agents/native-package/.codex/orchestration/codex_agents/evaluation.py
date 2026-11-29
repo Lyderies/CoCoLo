@@ -456,10 +456,13 @@ def project_evaluation(history, action, arguments, *, clients, now_ms, policy=No
                     outcome = one('outcome', outcome['outcome_digest'])[0]
                 if outcome['run_id'] in invalidated:
                     refuse()
-                attested = [entry for entry in kind('qa_evidence')
-                            if entry[1] in outcome['evidence_digests'] and has_attestation(entry[0]['record_id'])]
+                linked_qa = [entry for entry in kind('qa_evidence')
+                             if entry[1] in outcome['evidence_digests']]
                 operational = _checked_evaluation_qa(history, outcome)
-                if len(attested) + int(operational) != 1:
+                # Match the shared ledger: count every linked QA, then attest the
+                # sole source. An unattested second record is still ambiguous.
+                if (len(linked_qa) + int(operational) != 1
+                        or (linked_qa and not has_attestation(linked_qa[0][0]['record_id']))):
                     refuse()
             material = dict(schema_version=1, record_type='evidence_review',
                             subject_digests=sorted(arguments['subject_digests']), accepted=True, observed_at_ms=now_ms)
