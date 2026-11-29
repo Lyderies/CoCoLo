@@ -266,6 +266,8 @@ def build_scene(tag: str, name: str, *, grow=None, chain=None):
     if grow is not None:
         grow(scene)
     update_from(world, scene)
+    if getattr(scene, "stuck_handle", ""):  # L12.7: what the next service did with the run the earlier release left
+        settle_and_replay(scene)
     scene.setup = scene.update  # the L5 judges read `scene.setup` as the run that made the project ready
     world.claude_frames(e2e_support.claude_probe_frames())
     world.cli("provider-observe", "--provider", "codex")
@@ -285,9 +287,6 @@ def build_scene(tag: str, name: str, *, grow=None, chain=None):
             codes = sorted(set(re.findall(r'"(?:reason_code|code)": ?"([a-z_0-9]+)"', output)))
             print("step_refused", step.get("step"), step.get("code"), codes, repr(output[:700]), file=sys.stderr)
     scene.final = counts_by_kind(world)  # after the project opened and dispatched on the updated build
-    if getattr(scene, "stuck_handle", ""):  # L12.7: what the next service did with the run the earlier release left
-        scene.stuck_after = classify_abandoned(world, scene.stuck_handle)
-        scene.stuck_states_after = binding_states(world)
     scene.final_recent_admission = recent_admission(world)
     return scene
 
@@ -543,7 +542,7 @@ def grow_old_history(scene, *, copies: int | None = None, events: int | None = N
 # 145 are admitted at the open and refused at the claim (`admission_capture_limit`), 148 are refused earlier, at the
 # billing probe. The window is narrow, so the check judges the stimulus itself (`claim_refused_on_earlier_release`).
 CLAIM_COPIES = 145
-CLAIM_EVENTS = 200_000       # a long event history too (the owner's project held 195,121 records)
+CLAIM_EVENTS = 120_000       # a long event history too (the owner's project held 195,121 records); measured on v0.3.2: 85,000 events let the old release settle the refused run itself, 100,000 do not
 CLAIM_TAG = "v0.3.2"         # the release before 0.3.3, whose service never fences a claim it refused (C3)
 
 
@@ -558,12 +557,13 @@ def binding_states(world) -> list[str]:
 
 def classify_abandoned(world, handle: str, *, wait: float = 40) -> tuple[int, dict | None]:
     """`learning-classify-host-run-abandoned` for the run, asked again while the service says it is still closing an
-    earlier run (`run_settling`), for at most `wait` seconds; the last (exit code, reply)."""
+    earlier run (`run_settling`) or is not up yet (`unavailable`), for at most `wait` seconds; the last (exit code, reply)."""
     end = time.monotonic() + wait
     while True:
         code, reply, _text = world.host_cli("claude", "learning-classify-host-run-abandoned", "--run-handle", handle,
                                             "--reason", "recovery_unavailable", refuses=True)
-        if (reply or {}).get("reason_code") != "run_settling" or time.monotonic() > end:
+        waiting = (reply or {}).get("reason_code") == "run_settling" or "unavailable" in str((reply or {}).get("error"))
+        if not waiting or time.monotonic() > end:
             return code, reply
         time.sleep(1)
 
@@ -593,6 +593,25 @@ def replace_service_as_released(world, old_pid: int, command: str, state_root: P
     return real
 
 
+def drive_refused_claim(world, stuck) -> None:
+    """The L5 run on `world` with its dispatch REQUIRED to be refused at the claim (G1) and the close of the orchestration that
+    holds the refused run allowed to refuse."""
+    plain = world.host_cli
+
+    def expecting_the_refusal(host, *args, **kwargs):
+        if args and args[0] == "dispatch":
+            kwargs["refuses"] = "admission_capture_limit"
+        elif args and args[0] == "learning-close-orchestration":
+            kwargs["refuses"] = True
+        return plain(host, *args, **kwargs)
+
+    world.host_cli = expecting_the_refusal
+    try:
+        drive_lifecycle(stuck, "claude", earlier_release=True)
+    finally:
+        del world.host_cli
+
+
 def leave_a_refused_claim(scene) -> None:
     """On the earlier release, with the long history just built: open a run (admitted), have its dispatch refused at
     the claim, and ask the abandonment command what it says (the earlier release cannot settle it)."""
@@ -605,29 +624,132 @@ def leave_a_refused_claim(scene) -> None:
     world.host_cli("claude", "learning-open-orchestration")  # starts the project's service (and leaves one open orchestration)
     ((service_pid, command),) = listing(world, "project_host.py", world.project)
     scene.service = replace_service_as_released(world, service_pid, command, state_dir(world))
+    known = set(binding_run_ids(world))
     stuck = SimpleNamespace(world=world, steps={}, files={}, digests={}, failed=None)
-    plain = world.host_cli
-
-    def expecting_the_refusal(host, *args, **kwargs):  # G1: this dispatch is REQUIRED to be refused at its claim
-        if args and args[0] == "dispatch":
-            kwargs["refuses"] = "admission_capture_limit"
-        elif args and args[0] == "learning-close-orchestration":  # the earlier release cannot close an orchestration holding that run
-            kwargs["refuses"] = True
-        return plain(host, *args, **kwargs)
-
-    world.host_cli = expecting_the_refusal
-    try:
-        drive_lifecycle(stuck, "claude", earlier_release=True)
-    finally:
-        del world.host_cli
+    drive_refused_claim(world, stuck)
     scene.stuck = stuck
     scene.stuck_handle = (stuck.steps.get("open", (None, None))[1] or {}).get("run_handle", "")
+    new = [run for run in binding_run_ids(world) if run not in known]
+    scene.stuck_run_id = new[0] if len(new) == 1 else ""
     scene.stuck_before = classify_abandoned(world, scene.stuck_handle, wait=0) if scene.stuck_handle else (None, None)
     scene.stuck_states_before = binding_states(world)
     answer = scene.stuck_before[1] or {}  # reason codes only (never a handle)
     print("stuck_before", json.dumps({"states": scene.stuck_states_before, "code": scene.stuck_before[0],
                                       "reason_code": answer.get("reason_code"),
                                       "classification": answer.get("classification")}, sort_keys=True), file=sys.stderr)
+
+
+LAUNCH_TABLES = ("launch_claims", "active_run_capacity", "capacity_completions", "capacity_executions")
+HEAD_COPIES = 2032   # measured on this build: 2030 copies of each kind let the whole run through, 2033 refuse the billing probe; 2032 is
+                     # admitted at the open and refused at the claim (admission_capture_limit). Judged by the stimulus itself.
+
+
+def run_footprint(world, run_id: str) -> dict:
+    """Everything the ledger holds for one run, read-only: the row count of every table that has a `run_id`, and the
+    run's binding (state, abandoned reason). Identity is the run id the binding was made with; nothing is read from a record."""
+    connection = sqlite3.connect(f"file:{ledger_path(world)}?mode=ro", uri=True)
+    try:
+        found = {}
+        for (table,) in connection.execute("select name from sqlite_master where type='table' order by name").fetchall():
+            if any(row[1] == "run_id" for row in connection.execute(f"pragma table_info({table})")):
+                found[table] = connection.execute(f"select count(*) from {table} where run_id=?", (run_id,)).fetchone()[0]
+        binding = connection.execute("select binding_state, abandoned_reason from host_run_bindings where run_id=?",
+                                     (run_id,)).fetchall()
+        found["binding"] = sorted(tuple(row) for row in binding)
+        return found
+    finally:
+        connection.close()
+
+
+def binding_run_ids(world) -> list[str]:
+    connection = sqlite3.connect(f"file:{ledger_path(world)}?mode=ro", uri=True)
+    try:
+        return [row[0] for row in connection.execute("select run_id from host_run_bindings order by rowid")]
+    finally:
+        connection.close()
+
+
+def child_invocations(world) -> int:
+    """How many times the fake Claude client was started in this World (its own invocation log)."""
+    log = world.home / ".local" / "bin" / "claude-invocations.jsonl"
+    return len(log.read_text().splitlines()) if log.exists() else 0
+
+
+def settle_and_replay(scene) -> None:
+    """After the update: ask the abandonment command (waiting out `run_settling`), read what the ledger holds for the run, restart
+    every process of the World, start the service again and read it all again (a replay must change nothing and start no child)."""
+    world = scene.world
+    scene.stuck_after = classify_abandoned(world, scene.stuck_handle)
+    scene.stuck_states_after = binding_states(world)
+    scene.footprint_closed = run_footprint(world, scene.stuck_run_id)
+    scene.invocations_closed = child_invocations(world)
+    world.stop_processes(reopen=True)
+    end = time.monotonic() + 90  # a command that starts the project's service (and the collector) again, asked until it answers
+    while world.host_cli("claude", "learning-open-orchestration", refuses=True)[0] != 0 and time.monotonic() < end:
+        time.sleep(2)
+    time.sleep(8)  # the new service's first sweep of earlier leases runs on its start; give it room to (wrongly) act again
+    scene.footprint_replayed = run_footprint(world, scene.stuck_run_id)
+    scene.invocations_replayed = child_invocations(world)
+
+
+def closed_once_without_a_launch(phase: Phase, scene, *, after: str = "closed") -> None:
+    """The run's settlement is ONE abandoned binding of its own run id, the run never took a launch claim or a capacity place,
+    and a restart of the service neither duplicates the closure nor starts a child."""
+    closed, replayed = scene.footprint_closed, scene.footprint_replayed
+    phase.expect(scene.stuck_run_id and len(closed["binding"]) == 1 and closed["binding"][0][0] == "abandoned",
+                 "the run has exactly one binding and it is abandoned (one settlement of its own run)")
+    phase.expect(all(closed.get(table, 0) == 0 for table in LAUNCH_TABLES),
+                 "the run never took a launch claim or a capacity place")
+    phase.expect(replayed == closed, "a restart changed nothing the ledger holds for the run (no second closure)")
+    phase.expect(scene.invocations_replayed == scene.invocations_closed,
+                 "a restart started no child (the client's invocation count is unchanged)")
+
+
+def head_refused_claim_scene():
+    """The stimulus on THIS build: a project on a long history whose dispatch is refused at its claim (no update)."""
+    name = "claim_head"
+    if name in _SCENES:
+        return _SCENES[name]
+    from e2e_core import CLAUDE_MODEL as model
+    world = e2e_support.World().__enter__()
+    scene = SimpleNamespace(world=world, tag=None, steps={}, files={}, digests={}, failed=None)
+    _SCENES[name] = scene
+    trusted_interpreter_checks(world)
+    scene.setup = world.setup(world.answers(providers={"codex": "on", "claude": "on", "claude_models": model, "bridge": "off"}))
+    world.claude_frames(e2e_support.claude_probe_frames())
+    world.cli("provider-observe", "--provider", "codex")
+    world.cli("provider-observe", "--provider", "claude")
+    world.host_cli("claude", *PROBE)
+    drive_lifecycle(SimpleNamespace(world=world, steps={}, files={}, digests={}, failed=None), "claude", earlier_release=True)
+    grow_old_history(scene, copies=HEAD_COPIES, events=CLAIM_EVENTS)
+    world.claude_frames(e2e_support.claude_probe_frames())
+    known = set(binding_run_ids(world))
+    scene.invocations_before = child_invocations(world)
+    stuck = SimpleNamespace(world=world, steps={}, files={}, digests={}, failed=None)
+    drive_refused_claim(world, stuck)
+    scene.stuck = stuck
+    scene.stuck_handle = (stuck.steps.get("open", (None, None))[1] or {}).get("run_handle", "")
+    new = [run for run in binding_run_ids(world) if run not in known]
+    scene.stuck_run_id = new[0] if len(new) == 1 else ""
+    scene.stuck_states_before = binding_states(world)  # right after the refusal, before anything asks the run
+    scene.footprint_early = run_footprint(world, scene.stuck_run_id) if scene.stuck_run_id else {"binding": []}
+    settle_and_replay(scene)
+    return scene
+
+
+def refused_claim_closes_by_itself(phase: Phase, scene) -> None:
+    """L12.7 on this build: the dispatch was refused at its claim on a long history and the project's service closed the run
+    BY ITSELF (the binding was already abandoned when first read, before any command asked), exactly once, with no child."""
+    stuck = scene.stuck
+    phase.expect(stuck.steps.get("open", (None, None))[0] == 0 and scene.stuck_handle, "the open was admitted")
+    code, reply = stuck.steps.get("dispatch", (0, None))
+    phase.expect(code != 0 and (reply or {}).get("reason_code") == "admission_capture_limit",
+                 "the dispatch was refused at its claim, admission_capture_limit")
+    phase.expect(scene.event_copies >= CLAIM_EVENTS, "the project had a long event history")
+    phase.expect(len(scene.footprint_early["binding"]) == 1 and scene.footprint_early["binding"][0][0] == "abandoned",
+                 "the run was closed (abandoned) by the service itself before any command asked about it")
+    phase.expect(scene.invocations_closed == scene.invocations_before, "the refused claim started no child")
+    closed_once_without_a_launch(phase, scene)
 
 
 def claim_refused_on_earlier_release(phase: Phase, scene) -> None:
@@ -660,9 +782,15 @@ def refused_claim_closed_by_the_next_service(phase: Phase, scene) -> None:
     phase.expect(scene.stuck_states_after.count("abandoned") == scene.stuck_states_before.count("abandoned") + 1
                  and len(scene.stuck_states_after) >= len(scene.stuck_states_before),
                  "the refused run's binding is now abandoned (a finished run's binding stays pending)")
+    closed_once_without_a_launch(phase, scene)
     lifecycle_preflights(phase, scene)
     lifecycle_worker_recorded(phase, scene)
     lifecycle_verified_and_closed(phase, scene)
+
+
+@check("L12.7", group="claim_head")
+def l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_closes_by_itself_on_this_build(phase: Phase) -> None:
+    refused_claim_closes_by_itself(phase, head_refused_claim_scene())
 
 
 def claim_scene():

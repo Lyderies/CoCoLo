@@ -7,7 +7,19 @@ FOLLOW-UP (decision 764): the earlier `service_still_finishing` was a HARNESS ar
 (SHIM -> boot.py), so the update's I3 launch proof rejected it. Now the service is replaced, BEFORE the refused claim, by the same entry started as
 the installer starts it (`replace_service_as_released`: isolation flags, two arguments, the project's installed project_host.py, since v0.3.2 has no
 launch copy). Then the update proves and stops the old service, the next service fences the lease (C3/C3f) and the run is `already_closed`.
-Green: 129 s (`--execute`, one scene). The judge's final binding assertion counts abandoned bindings (+1) because a finished run's binding stays pending.
+Green: 129 s (`--execute`, one scene).
+
+ROUND 2 (decision 766, review NOT READY): (1) a second L12.7 check on THIS build, `l12_7_..._closes_by_itself_on_this_build` (group claim_head): a project
+set up by HEAD, 2,032 copies of each admission kind (2,030 let the run through, 2,033 refuse the probe) and 120,000 events; the first dispatch is refused at
+its claim and the service closed the run before any command asked (binding abandoned when first read). 83 s. (2) both checks now judge the run's own id:
+exactly one binding, abandoned; no row in launch_claims / active_run_capacity / capacity_completions / capacity_executions; after every World process is
+stopped and the service started again (8 s sweep room) the whole per-run footprint is equal and the fake client's invocation count is unchanged.
+(3) History bisected on v0.3.2: 85,000 events settle the run by itself (green stimulus, not red), 100,000 are red; 120,000 used (about 260 MiB, smaller than
+L12.6a's 200,000). Budget: the 60 s `scenario` budget is for unit-test modules (scripts/test_framework.py BUDGETS, test-layers.json); lifecycle checks run
+through scripts/e2e_lifecycle.py scene groups (L12.1 about 70 s, L12.6a 100-130 s, upd_all 340 s guess) and the groups upd_claim 130 / claim_head 100 are
+registered in GROUP_SECONDS (e2e_core.py); each is one World building an earlier-release project and the post-update full L5 run, so no exception row exists or is needed.
+The abandonment command answers `host run orchestration is unavailable` after a full process restart (it does not start the service), so the replay is judged on the
+ledger and the client log, not on that command. The judge's final binding assertion counts abandoned bindings (+1) because a finished run's binding stays pending.
 The section below describes the superseded first result.
 
 ## L12.7 (built; stays deferred until the product is fixed)
