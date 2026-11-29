@@ -539,10 +539,15 @@ def build_outcome(
     observed_at_ms: int | None = None,
     evaluation_candidate_digest: str | None = None,
     evaluation_case_digest: str | None = None,
+    stored_result: bool = False,
 ) -> dict[str, Any]:
-    """Join a validated result to hard-gate evidence without persisting result text."""
+    """Join a validated result to hard-gate evidence without persisting result text.
 
-    checked_result = validate_result(result, assignment=assignment)
+    `stored_result=True` only when `result` is bytes this project already retained
+    (contracts.validate_result `stored`, decision 739).
+    """
+
+    checked_result = validate_result(result, assignment=assignment, stored=stored_result)
     axes = result_axes(
         checked_result,
         attempt=assignment.get("attempt", 1),
@@ -674,11 +679,15 @@ def build_host_result_records(
     client_capability: dict[str, Any],
     evaluation_candidate_digest: str | None = None,
     evaluation_case_digest: str | None = None,
+    stored_result: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
-    """Derive diagnostic result records from admitted host events and installed config."""
+    """Derive diagnostic result records from admitted host events and installed config.
+
+    `stored_result=True` only when `result` was re-read from retained bytes (decision 739).
+    """
 
     observation = validate_host_observation(observation)
-    checked_result = validate_result(result, assignment=assignment)
+    checked_result = validate_result(result, assignment=assignment, stored=stored_result)
     host_axes = result_axes(
         checked_result,
         attempt=assignment.get("attempt", 1),
@@ -739,6 +748,7 @@ def build_host_result_records(
         observed_at_ms=host_evidence["observed_at_ms"],
         evaluation_candidate_digest=evaluation_candidate_digest,
         evaluation_case_digest=evaluation_case_digest,
+        stored_result=stored_result,
     )
     if host_axes["execution_state"] == "completed":
         outcome["status"] = "unverified"
@@ -2816,15 +2826,19 @@ def build_operational_qa_records(
     check_report: dict[str, Any],
     verifier_assignment: dict[str, Any],
     verifier_result: dict[str, Any],
+    stored_results: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Derive routine automatic QA without granting release authority."""
+    """Derive routine automatic QA without granting release authority.
+
+    `stored_results=True` only when both results were re-read from retained bytes (decision 739).
+    """
 
     host = validate_outcome(host_outcome, stored=True)
     verifier_host = validate_outcome(verifier_host_outcome, stored=True)
     evaluator = validate_assignment_shape(evaluator_assignment)
-    evaluator_output = validate_result(evaluator_result, assignment=evaluator)
+    evaluator_output = validate_result(evaluator_result, assignment=evaluator, stored=stored_results)
     verifier = validate_assignment_shape(verifier_assignment)
-    verifier_output = validate_result(verifier_result, assignment=verifier)
+    verifier_output = validate_result(verifier_result, assignment=verifier, stored=stored_results)
     if not isinstance(check_report, dict) or set(check_report) != {
         "deterministic_checks", "security_checks", "observed_at_ms"
     }:

@@ -162,7 +162,9 @@ host wire refuses `protocol_version` 2 with `control_invalid_request` and no mon
 Fault `version_ignored`: the core accepts `initialize` with `9.0`.
 
 ### STD-24
-`python3 -B scripts/cocolo_standard.py --check` exits 0 on the tree. Fault `stale_schema`: a copy of the schemas
+`python3 -B scripts/cocolo_standard.py --check` exits 0 on the tree. Source mutation of a copy of the runtime
+(an added result reason code, attempt reply field, unclassified code list, usage-recovery state, `initialize`
+field, `schema.get` field or event field) makes it fail. Fault `stale_schema`: a copy of the schemas
 folder with one added code makes `--check` report that file (already a test in S40; C3 calls it from the suite
 run so the suite report includes it).
 
@@ -218,6 +220,14 @@ summary "the bill was 40 and cost $12.50"; read them through `units.list`, `unit
 reply and an emitted event: no such key at any depth, the amounts read `[amount removed]`.
 Fault `money_leak`: the adapter's reply keeps `cost`.
 
+### STD-33
+Store a worker and a verifier result with `usage.latency_ms` 0.5 as a pre-round-2 writer did; then, with the
+shipped code, admit the stored body, read the QA scope, commit operational QA, prepare the verifier and read
+the worker result through the project host and the original open scope: each succeeds. A new result with 0.5 is
+refused with `invalid_usage` (validator and bridge fence); a stored result with -1, true, "1" or infinity is
+refused. Fault `stored_strict`: the adapter re-checks stored bytes with the new-write rule. (Already proved in
+S40 by `StoredLegacyUsageTests`; C3 calls it.)
+
 ## local-routing's proposed scenarios
 
 Source: local-routing `research/cocolo-033-soak-0829-20261117/lr1-corrected/portable/scenarios.json`, format
@@ -232,18 +242,18 @@ is checked by the named STD; it does not import local-routing's fixtures or clai
 |---|---|---|---|---|
 | `SC-01` | accepted | STD-31, STD-4 | A completed (end observed) attempt keeps its monitor slot until clean-up is observed; then it is freed. | Monitor slot bookkeeping only; not physical process-tree cleanup or account claim release. |
 | `SC-02` | deferred | none | Durable unresolved state across a service restart needs a real service process (the scenario layer); CoCoLo's side is the `run_lost` / `run_lost_held` refusal of STD-28, whose shape only is checked in 0.1. | Shape of the refusal only; no restart is exercised. |
-| `SC-03` | accepted | STD-30, STD-20 | A second registration of the same attempt with another binding is `control_binding_conflict`; an identical one cannot rearm its timer. | In-process monitor; no concurrent race of account opens. |
+| `SC-03` | accepted | STD-30, STD-20 | Partial analogue. A second registration of the same attempt with another binding is `control_binding_conflict`; an identical one cannot rearm its timer. | Omits the scenario's own invariant, refusal of an identical durable duplicate (a second durable record of the same attempt); binding and timer checks stand in for it. In-process monitor; no concurrent race of account opens. |
 | `SC-04` | accepted | STD-6, STD-20 | A cancelled run's fenced result is `cancelled`, `not-applicable`, `unverified`. | Fenced result built by `bridge._fenced_result`; no real child or unload. |
 | `SC-05` | accepted | STD-20 | A repeated cancel starts no second stop and keeps the deadline; clean-up stays unconfirmed until observed. | Monitor stop bookkeeping; no physical signal count. |
 | `SC-06` | accepted | STD-26 | An assignment wider than its parent grant is refused. | Contract validation only; no dispatch or attempt creation. |
 | `SC-07` | deferred | none | CoCoLo 0.1 has no waiting acquisition queue for local leases; admission refuses instead. A waiting usage recovery that is cancelled is never resent (STD-25), which is the nearest CoCoLo behaviour. | Not a lease-queue check. |
 | `SC-08` | deferred | none | Heavy-lease serialisation is local-routing's executor contract (6.7). | Out of 0.1. |
-| `SC-09` | accepted | STD-25, STD-9 | An interrupted resend fails and is never sent again; a fresh resend happens at most once; the original result is never rewritten as success. | Recovery state machine only; no ledger replay. |
+| `SC-09` | accepted | STD-25, STD-9 | Partial analogue. An interrupted resend fails and is never sent again; a fresh resend happens at most once; the original result is never rewritten as success. | Omits replay without a send (re-reading a recorded attempt must not send it again); only the recovery state machine is checked, no ledger replay. |
 | `SC-10` | deferred | none | Foreign workload residency in a shared model daemon is local-routing's executor (6.7). | Out of 0.1. |
 | `SC-11` | accepted | STD-1, STD-19, STD-3 | `unavailable` is not an outcome and not `cleaned`: with no live snapshot and a failed clock the attempt reads `unavailable` with `monitor_unavailable`. | Monitor view only; no residency observations. |
 | `SC-12` | accepted | STD-30 | A request bound to another supervisor generation, scope or attempt is refused and changes nothing. | Control wire labels only; no recovery-proof records. |
 | `SC-13` | deferred | none | Atomic durable terminal projection is a ledger transaction property; ledger contracts are not in 0.1. | Out of 0.1. |
-| `SC-14` | accepted | STD-20, STD-25 | No delay rearms a deadline (repeat cancel, identical re-register); a resend never starts before its reset time. | Clock-driven state only; no scheduler. |
+| `SC-14` | accepted | STD-20, STD-25 | Partial analogue. No delay rearms a deadline (repeat cancel, identical re-register); a resend never starts before its reset time. | Omits refusal to start work whose deadline has already passed; only clock-driven rearm and resend timing are checked, no scheduler. |
 | `SC-15` | accepted | STD-11, STD-17, STD-23 | Another major core version and any other host wire version are refused before any effect, with no fallback. | Version checks on the in-process core and host decoder. |
 | `SC-16` | deferred | none | Local accounting against a project slot and a hardware grant is the future executor interface (6.7). | Owner planning case; out of 0.1. |
 | `SC-17` | accepted | STD-31 | CoCoLo side: a passed deadline or a lost reply never frees an uncleaned attempt's slot. The local hardware eligibility part stays deferred (6.7). | Monitor slot only; physical reconciliation is not checked. |

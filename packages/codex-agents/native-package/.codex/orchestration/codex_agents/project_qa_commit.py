@@ -193,7 +193,8 @@ def commit_operational_qa(history, context, worker_digest, verifier_digest, rece
         qa, outcome = build_operational_qa_records(digest_key=key, host_outcome=outcomes['worker'],
             verifier_host_outcome=outcomes['verifier'], evaluator_assignment=inputs['worker']['assignment'],
             evaluator_result=results['worker'], verifier_assignment=inputs['verifier']['assignment'],
-            verifier_result=results['verifier'], check_report=receipt['report'])
+            verifier_result=results['verifier'], check_report=receipt['report'],
+            stored_results=True)  # both re-read from retained bytes (decision 739)
         checked_operational_qa(qa)
     except (ContractError, HistoryError):
         raise HistoryError('history_conflict') from None

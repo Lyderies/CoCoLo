@@ -63,7 +63,8 @@ def operational_qa_inputs(history, context, host_outcome_digest, verifier_host_o
         binding = AttemptBinding(**reference[name]['binding'])
         body = history.read_result(binding)
         terminal = history.record(reference[name]['terminal_record_id'])
-        checked_result_body(body, captured[name]['assignment'], parse_bounded_json(terminal.content))
+        checked_result_body(body, captured[name]['assignment'], parse_bounded_json(terminal.content),
+                            stored=True)  # retained bytes (decision 739)
         results[name] = parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
     before_reply()  # Fresh native permission after both artifact reads, outside SQL.
     current = current_qa_scope(history, context, host_outcome_digest, verifier_host_outcome_digest)

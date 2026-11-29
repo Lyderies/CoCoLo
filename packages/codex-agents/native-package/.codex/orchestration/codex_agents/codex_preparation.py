@@ -228,7 +228,7 @@ def _worker_input(prospective, endpoint, supplied=None):
             or terminal['result_digest'] != reference['result_digest']):
         raise PreparationError('preparation_unavailable')
     body = ResultReadClient(Path(endpoint), timeout=10).read_result(worker.binding, reference['result_digest'])
-    checked_result_body(body, worker.assignment, terminal)
+    checked_result_body(body, worker.assignment, terminal, stored=True)  # retained bytes (decision 739)
     return parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
 
 

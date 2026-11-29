@@ -955,7 +955,14 @@ def result_preflight(assignment: Any) -> dict[str, Any]:
     }
 
 
-def validate_result(data: Any, *, assignment: Any) -> dict[str, Any]:
+def validate_result(data: Any, *, assignment: Any, stored: bool = False) -> dict[str, Any]:
+    """Validate one result envelope.
+
+    `stored=True` is for re-reading bytes a CoCoLo writer already kept (retained, re-read,
+    imported or restored results): there a legacy fractional usage count is still read,
+    because versions before S40 round 2 admitted any non-negative number. A new result is
+    validated with the default and must carry whole-number counts (decision 739).
+    """
     if not isinstance(data, dict):
         raise ResultContractError("invalid_shape", "result must be an object")
     required = {
@@ -1199,8 +1206,9 @@ def validate_result(data: Any, *, assignment: Any) -> dict[str, Any]:
                     f"usage.{field} must be null or a non-negative number",
                 )
             # S40 round 2 (decision 737): counts and milliseconds are whole numbers, as
-            # schemas/result.schema.json says; only `cost` may be fractional.
-            if field != "cost" and type(value) is not int:
+            # schemas/result.schema.json says; only `cost` may be fractional. Stored reads
+            # keep legacy fractional values readable (decision 739, shrinking vocabularies).
+            if field != "cost" and type(value) is not int and not stored:
                 raise ResultContractError(
                     "invalid_usage",
                     f"usage.{field} must be null or a non-negative integer",

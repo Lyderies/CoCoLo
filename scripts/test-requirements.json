@@ -9281,7 +9281,9 @@
  "STD-24": {
   "checks": [
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_attempt_reply_field_fails_the_check",
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_initialize_result_field_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_result_reason_code_fails_the_check",
+   "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_schema_get_or_event_field_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_unclassified_code_list_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_added_usage_recovery_state_fails_the_check",
    "codex:tests.test_s40_standard.Round2DriftTests.test_an_unchanged_copy_of_the_runtime_passes",
@@ -9295,7 +9297,7 @@
    "codex:tests.test_s40_standard.VocabularyTests.test_spec_numbers_its_requirements_and_the_plan_covers_each"
   ],
   "source": "tests/requirements/s40.json#STD-24",
-  "statement": "One source. The published schemas equal what `scripts/cocolo_standard.py` builds from the code; every code in the code is in this document and the schemas, and the reverse; every string-code constant of a public runtime module is published or excluded by name; every closed object's fields equal the runtime's field inventory and real keys; an added code or field in a copy of the runtime makes `--check` fail."
+  "statement": "One source. The published schemas equal what `scripts/cocolo_standard.py` builds from the code; every code in the code is in this document and the schemas, and the reverse; every string-code constant of a public runtime module is published or excluded by name. These closed objects' fields equal the runtime's field inventory or the keys the shipped code really returns: the host wire `request`, `target`, `scope`, `reply`, `liveness`, `attempt_result` and `orchestration_result`; the consumer `usage_recovery_view`; the core `initialize_result`, `schema_get_result` (and each method entry) and `event`; and the result fields of the shipped preflight template. An added code, or an added field in one of those objects, in a copy of the runtime makes `--check` fail. The other closed objects (the core request, success and error envelopes, the host `refusal`, the consumer `refused` reply and the consumer views built from the host-wire definitions) are checked by validating real records, not by `--check`."
  },
  "STD-25": {
   "checks": [
@@ -9361,6 +9363,18 @@
   ],
   "source": "tests/requirements/s40.json#STD-32",
   "statement": "No money, secrets or transcripts. No core reply, error or event carries a key matching the money or secret patterns of 5.3, a money amount in text (replaced with `[amount removed]`), or transcript text."
+ },
+ "STD-33": {
+  "checks": [
+   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_a_new_write_with_a_fractional_count_is_refused_with_invalid_usage",
+   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_operational_qa_reads_and_settles_the_stored_legacy_results",
+   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_project_history_admits_the_stored_legacy_result",
+   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_the_original_open_scope_reads_the_stored_legacy_worker_result",
+   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_the_project_driver_reads_the_stored_legacy_worker_result",
+   "codex:tests.test_s40_standard.StoredLegacyUsageTests.test_verifier_preparation_reads_the_stored_legacy_worker_result"
+  ],
+  "source": "tests/requirements/s40.json#STD-33",
+  "statement": "Stored results stay readable. A new result with a fractional usage count (other than `cost`) is refused with `invalid_usage`; a result an older version already stored with such a count is still read and settled on every stored-read path (admission of the stored body, operational QA scope and commit, verifier preparation, the project host's worker read and the original open scope); other usage rules hold on every read."
  },
  "STD-4": {
   "checks": [

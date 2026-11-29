@@ -287,8 +287,11 @@ def assignment_bytes(assignment: object, binding: AttemptBinding) -> bytes:
     return encoded
 
 
-def checked_result_body(body: object, assignment: dict, terminal: dict) -> bytes:
+def checked_result_body(body: object, assignment: dict, terminal: dict, *, stored: bool = False) -> bytes:
     """Check supplied canonical bytes without repair or durable rejected text.
+
+    `stored=True` re-checks bytes this project already retained (see contracts.validate_result);
+    a new body being written keeps the default and the strict usage rule.
 
     A trusted service must separately prove the original assignment and actual
     bridge/fence/terminal facts. Validation does not create that authority.
@@ -298,7 +301,7 @@ def checked_result_body(body: object, assignment: dict, terminal: dict) -> bytes
         if type(body) is not bytes or not 0 < len(body) <= MAX_RESULT_BODY_BYTES:
             raise HistoryError("history_invalid_input")
         result = parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
-        validate_result(result, assignment=assignment)
+        validate_result(result, assignment=assignment, stored=stored)
         axes = result_axes(result, attempt=assignment.get("attempt", 1),
                            retry_of_assignment_id=assignment.get("retry_of_assignment_id"))
         invalid = (

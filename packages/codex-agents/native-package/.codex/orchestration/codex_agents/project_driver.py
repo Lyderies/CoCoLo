@@ -1013,7 +1013,7 @@ class RunDriver:
             reference = current['reference']
             terminal = history.read_record(reference['terminal_record_id'])['record']
             body = ResultReadClient(endpoint, timeout=10).read_result(worker.binding, reference['result_digest'])
-            checked_result_body(body, worker.assignment, terminal)
+            checked_result_body(body, worker.assignment, terminal, stored=True)  # retained bytes (decision 739)
             return worker, parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
         finally:
             self._call.role = self._call.host_client = self._call.context = None

@@ -4121,7 +4121,7 @@ class ProjectHistory:
         # here, not by the read); it is decided again inside the transaction below.
         final_check.check(self, binding, "K1", reservation=reservation)
         body = self.read_result(binding)
-        checked_result_body(body, assignment, terminal)
+        checked_result_body(body, assignment, terminal, stored=True)  # retained bytes (decision 739)
         checked_result = parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
         observation = {"run_id": binding.run_id, "client_version": "bridge-v1",
                        "result_attempts": [{"status": "accepted", "reason_code": None, "receipt_id": None}]}
@@ -4144,6 +4144,7 @@ class ProjectHistory:
                            "observed_at_ms": terminal["observed_at_ms"], "no_progress_events": 0,
                            "usage_source": "client_observed" if usage_entry is not None else "host_observed"},
             execution_configuration=configuration, digest_key=self._result_key, client_capability=client_capability,
+            stored_result=True,  # the body above was re-read from retained bytes (decision 739)
         )
         receipt = {**expected, "event_record_id": event["record_id"], "event_content_digest": content_digest(event),
                    "outcome_record_id": outcome["record_id"], "host_outcome_digest": content_digest(outcome)}
