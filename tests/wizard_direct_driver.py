@@ -369,10 +369,8 @@ class DirectDriverMixin:
         self._undo = [trusted.stop, lambda: os.chdir(here), *shared, environment.stop]
         self.thread = None
         self.addCleanup(self._reap)  # Registered at once: a start that fails later is still undone.
-        # Simulated, not evidence of isolation: the two lines setup.sh's launcher would log before the
-        # wizard (its version check and its exec). The real launcher runs in KEPT_TERMINAL_RUNS.
-        self._log_launch(["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c",
-                          "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"])
+        # Simulated, not evidence of isolation: the line setup.sh's launcher would log before the
+        # wizard (its exec; the version check is the wizard's own since S37-W13). The real launcher runs in KEPT_TERMINAL_RUNS.
         self._log_launch(["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
                           str(ROOT / "scripts" / "setup-wizard.py")])
         self.screen = self.transcript = ""
