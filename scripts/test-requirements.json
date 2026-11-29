@@ -365,27 +365,33 @@
  },
  "CAND2-1": {
   "checks": [
+   "codex:tests.test_s38_usage_recovery.CandidateCorrectionTests.test_collector_also_down_keeps_existing_refusal",
+   "codex:tests.test_s38_usage_recovery.CandidateCorrectionTests.test_finished_only_or_another_waiting_handle_keeps_existing_refusal",
+   "codex:tests.test_s38_usage_recovery.CandidateCorrectionTests.test_requested_waiting_handle_gets_stopped_line",
+   "codex:tests.test_s38_usage_recovery.CandidateCorrectionTests.test_starting_host_says_starting_without_claiming_stopped",
    "codex:tests.test_s38_usage_recovery.CandidateFollowupTests.test_stopped_service_status_and_cancel_print_exact_line_without_starting",
    "codex:tests.test_s38_usage_recovery_live.StoppedUsageRecoveryLiveTests.test_status_and_cancel_of_stopped_service_print_plain_line_without_restart"
   ],
   "source": "tests/requirements/cand2.json#CAND2-1",
-  "statement": "While the project's service is stopped and a usage-recovery journal exists, status and cancel print the fixed stopped-service line without starting the service."
+  "statement": "Status and cancel print the stopped-service line only for the requested waiting journal entry; a starting host says starting, and collector-down retains the ordinary refusal, without starting a service."
  },
  "CAND2-2": {
   "checks": [
+   "codex:tests.test_s38_usage_recovery.CandidateCorrectionTests.test_uncertain_resend_cannot_be_reopened_fresh_after_reload",
    "codex:tests.test_s38_usage_recovery.CandidateFollowupTests.test_cutoff_rerun_resets_fresh_resend_budget_with_updated_reset_metadata",
    "codex:tests.test_s38_usage_recovery.CandidateFollowupTests.test_identical_rerun_after_giveup_or_cancel_is_fresh_and_names_past_recovery",
    "codex:tests.test_s38_usage_recovery.CandidateFollowupTests.test_rerun_never_replaces_live_recovery_or_pending_cleanup"
   ],
   "source": "tests/requirements/cand2.json#CAND2-2",
-  "statement": "An identical re-run after give-up or cancel starts fresh counters and names the earlier recovery with fixed wording without echoing inputs."
+  "statement": "An identical re-run after give-up or cancel starts fresh counters and names the earlier recovery without echoing inputs; an uncertain interrupted resend cannot reopen fresh."
  },
  "CAND2-3": {
   "checks": [
+   "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_one_linked_qa_with_its_attestation_is_accepted_on_project_store",
    "codex:tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_two_linked_qa_with_only_one_attested_refuses_like_shared_ledger"
   ],
   "source": "tests/requirements/cand2.json#CAND2-3",
-  "statement": "The project store refuses an outcome linked to two QA evidence records when only one is attested, matching the shared ledger's exactly-one linked QA rule."
+  "statement": "The project store refuses two linked QA evidence records even when one is attested, and accepts exactly one linked QA record with its attestation, matching ledger parity."
  },
  "CR-1": {
   "checks": [
@@ -8784,6 +8790,7 @@
  },
  "S38-6": {
   "checks": [
+   "codex:tests.test_s38_usage_recovery.CandidateCorrectionTests.test_uncertain_resend_cannot_be_reopened_fresh_after_reload",
    "codex:tests.test_s38_usage_recovery.HostDrivenOnlyTests.test_a_fresh_route_the_host_cannot_run_ends_plainly_before_any_open",
    "codex:tests.test_s38_usage_recovery.ResendNeverStuckTests.test_a_resend_that_cannot_start_waits_again_within_the_two_chances_then_stops_plainly",
    "codex:tests.test_s38_usage_recovery.ResendNeverStuckTests.test_a_resend_that_fails_after_its_open_stops_plainly_stops_its_replacement_and_frees_its_slot",
