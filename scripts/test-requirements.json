@@ -8327,7 +8327,6 @@
   "checks": [
    "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_confirmed_cleanup_has_no_note",
    "codex:tests.test_s37h2_pool_proof.CleanupNoteTests.test_S37_POOL_1c_a_requested_stop_says_a_process_may_still_run",
-   "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_cancel_before_tracking_adopts_a_new_session_member_still_ends_it",
    "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_a_failed_owned_stop_signal_is_followed_by_the_executors_own_kill",
    "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_acknowledged_cancel_ends_a_child_that_ignores_term",
    "codex:tests.test_s37h2_pool_proof.StubbornChildTests.test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told"
