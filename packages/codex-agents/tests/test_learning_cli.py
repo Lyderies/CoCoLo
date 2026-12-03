@@ -214,7 +214,15 @@ class LearningCliTests(LearningCliBase):
                 subprocess.Popen(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 for _ in range(2)
             ]
-            completed = [process.communicate(timeout=10) for process in processes]
+            completed = []
+            try:
+                # 60 s: two concurrent CLI starts on a loaded CI runner exceeded the old 10 s (CI run 7, R7-1).
+                completed = [process.communicate(timeout=60) for process in processes]
+            except subprocess.TimeoutExpired:
+                for process in processes:
+                    process.kill()
+                details = [process.communicate()[1] for process in processes]
+                self.fail(f"learning-analyze did not finish within 60 s; stderr: {details!r}")
             for process, (stdout, stderr) in zip(processes, completed, strict=True):
                 self.assertEqual(0, process.returncode, stderr or stdout)
             self.assertTrue(self._run("learning-status")["active"])
