@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import effects, inproc, login_start, steps
@@ -88,6 +89,7 @@ class Wizard:
     def __init__(self, term, *, start: str, python: str, owner_path: str, bash_version: str,
                  update: bool = False, answers: dict | None = None) -> None:
         self.t = term
+        inproc.sink = self.record_operation
         # S1: `./setup.sh --update PROJECT` (or the menu's "Update this project"): every step with no menu,
         # each question answered as DESIGN-0.4.0-S1-update.md says; only attest.py asks, for the passphrase.
         # `--answers FILE` (S1-U3) runs the same way, its checked answers deciding where they are given.
@@ -299,6 +301,15 @@ class Wizard:
 
     def run_installer(self, label: str, *args: str, draw=None) -> int:
         return self.run(label, self.python_argv(str(INSTALLER), *args), draw=draw)
+
+    def record_operation(self, record: dict) -> None:
+        """ONE-4/ONE-10: one step-log line per in-process operation (name, argument text without secrets, outcome,
+        monotonic seconds); a "started" line with no later outcome line means the operation may have changed things."""
+        if record["outcome"] == "started":
+            line = f"{record['op']} {record['argv']}: started"
+        else:
+            line = f"{record['op']} {record['argv']}: {record['outcome']} ({record['seconds']}s)"
+        self.t.step_log.append(time.strftime("%H:%M:%S") + "  " + line)
 
     def run_owner_cli(self, label: str, *args: str, draw=None) -> int:
         """This clone's own orchestrator CLI, inside this process (ONE-4); the project's copy never runs (W1.6)."""
