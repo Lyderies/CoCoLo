@@ -63,6 +63,14 @@ class Screen:
         self.last_out, self.last_rc = str(out), done.returncode
         return done.returncode
 
+    def run_inproc(self, label, execute, *, logdir, quiet=False, reason=None, draw=None):
+        # ONE-4: the installer and clone-CLI operations now start inside the engine (no time limit of their own);
+        # each start is noted like run_cmd's, so S13H-S9e/S9h still see every persisting start. Nothing runs.
+        self.timeouts.append(None)
+        self.records_seen.append(self.record is not None and os.path.lexists(self.record))
+        self.last_out, self.last_rc = None, 0
+        return 0
+
     def proofs(self):
         return [call for call in self.calls if 'verify-bytecode' in call[1]]
 

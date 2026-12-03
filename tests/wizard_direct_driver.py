@@ -35,6 +35,14 @@ _EOF = object()
 INVENTORY_PROGRAM = ("import json, sys; sys.path.insert(0, sys.argv[1]); "
                      "from codex_agents.host_commands import installed_bytecode_files as inventory; "
                      "print(json.dumps(sorted(inventory(sys.argv[2]))))")
+# setup.sh's owner_tool loader (flow.OWNER_TOOL before ONE-4): attest.py loaded by path, its owner_tool run. Since ONE-4 an
+# owner tool's observer argv is `attest.py TOOL ...`, which is not a runnable process (attest.py's own main is the
+# hand-off); the foreign-interpreter replay (SETUP-FOREIGN-PY) runs the tool through this loader instead.
+OWNER_TOOL_LOADER = ("import importlib.util, sys\n"
+                     "spec = importlib.util.spec_from_file_location(\"agent_orchestration_attest\", sys.argv[1])\n"
+                     "module = importlib.util.module_from_spec(spec)\n"
+                     "spec.loader.exec_module(module)\n"
+                     "sys.exit(module.owner_tool(sys.argv[2:]))")
 
 
 def foreign_interpreter() -> bool:
@@ -309,6 +317,8 @@ class DirectDriverMixin:
         assert args[:5] == ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"], args
         rest = args[5:]
         if foreign_interpreter() and rest[:2] != [str(ROOT / "scripts" / "setup-wizard.py"), "--helper"]:
+            if rest[:1] == [str(flow.ATTEST)] and rest[1:2] and not rest[1].startswith("--"):  # an owner tool (ONE-4 argv)
+                return self._process([TRUSTED_PY, *args[:5], "-c", OWNER_TOOL_LOADER, *rest], dict(os.environ))
             return self._process([TRUSTED_PY, *args], dict(os.environ))  # CI: the trusted interpreter builds and reads the cache
         if rest[:1] == [str(flow.INSTALLER)]:
             return self._in_process(effects.installer().main, rest[1:])
