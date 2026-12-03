@@ -1,5 +1,5 @@
 METADATA: codex:tests.test_s35_health_spiral: incompatible stage/layer unit/component
-RUN RECORD: <macos-temp>/T/cocolo-test-record-nnrlvzm6/run.json
+RUN RECORD: <tmp>/T/cocolo-test-record-nnrlvzm6/run.json
 {
  "schema": 1,
  "run_id": "0b0d417366424a488f2417216ae34586",

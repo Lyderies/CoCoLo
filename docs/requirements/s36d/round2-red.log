@@ -52,7 +52,7 @@ Traceback (most recent call last):
   File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 771, in open
     return io.open(self, mode, buffering, encoding, errors, newline)
            ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-FileNotFoundError: [Errno 2] No such file or directory: '<macos-temp>/T/goaltest-ra5ln58e/ConnectionError/GoalRefused/SystemExit/records/goal/ledger-outbox.jsonl'
+FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/T/goaltest-ra5ln58e/ConnectionError/GoalRefused/SystemExit/records/goal/ledger-outbox.jsonl'
 
 ======================================================================
 ERROR: test_failure_report_is_in_result_commit_even_if_postcommit_crashes (tests.test_s36d_goal_engine.RoundTwo.test_failure_report_is_in_result_commit_even_if_postcommit_crashes)

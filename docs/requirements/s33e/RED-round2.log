@@ -78,11 +78,11 @@ Traceback (most recent call last):
   File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 289, in test_symlink_catalogue_module_reads_real_package_catalogue
     self.assertEqual(release, namespace['read_catalogue']())
                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
-  File "<macos-temp>/T/tmppxwipdk6/alias/scripts/setup_wizard/terminal_release.py", line 90, in read_catalogue
+  File "<tmp>/T/tmppxwipdk6/alias/scripts/setup_wizard/terminal_release.py", line 90, in read_catalogue
   File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 771, in open
     return io.open(self, mode, buffering, encoding, errors, newline)
            ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-FileNotFoundError: [Errno 2] No such file or directory: '<macos-temp>/T/tmppxwipdk6/alias/packages/terminal/catalogue.json'
+FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/T/tmppxwipdk6/alias/packages/terminal/catalogue.json'
 
 ======================================================================
 FAIL: test_symlink_entry_loads_real_package_code (tests.test_s33e_wizard.Round2Tests.test_symlink_entry_loads_real_package_code)
@@ -93,8 +93,8 @@ Traceback (most recent call last):
   File "<frozen runpy>", line 294, in run_path
   File "<frozen runpy>", line 98, in _run_module_code
   File "<frozen runpy>", line 88, in _run_code
-  File "<macos-temp>/T/tmpjf5wcpbe/cocolo-terminal.py", line 10, in <module>
-  File "<macos-temp>/T/tmpjf5wcpbe/setup_wizard/__init__.py", line 1, in <module>
+  File "<tmp>/T/tmpjf5wcpbe/cocolo-terminal.py", line 10, in <module>
+  File "<tmp>/T/tmpjf5wcpbe/setup_wizard/__init__.py", line 1, in <module>
 AssertionError: loaded code from symlink folder
 
 ----------------------------------------------------------------------

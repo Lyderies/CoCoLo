@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_git_bundle_excludes_untracked_owner_files_from_install_and_manifest (tests.test_installer.InstallerTests.test_git_bundle_excludes_untracked_owner_files_from_install_and_manifest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/packages/codex-agents/tests/test_installer.py", line 83, in test_git_bundle_excludes_untracked_owner_files_from_install_and_manifest
+    self.assertFalse((target / ".codex/private-notes.json").exists())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 1 test in 1.973s
+
+FAILED (failures=1)
