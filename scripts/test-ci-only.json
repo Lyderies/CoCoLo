@@ -23,6 +23,20 @@
   "root:test_install_claude_upgrade_d_2": "e2e stage: the real installer run as a program, 29 s; CI e2e job (pr-e2e, full)",
   "root:test_install_claude_upgrade_e": "e2e stage: the real installer run as a program, 32 s; CI e2e job (pr-e2e, full)",
   "root:test_install_d": "e2e stage: the real installer run as a program, 43 s; CI e2e job (pr-e2e, full)",
-  "root:test_setup_sh": "e2e stage: the real setup.sh wizard in a terminal, 244 s over 5 fragments of 60-82 s; CI e2e job (pr-e2e, full)"
+  "root:test_setup_sh": "e2e stage: the real setup.sh wizard in a terminal, 244 s over 5 fragments of 60-82 s; CI e2e job (pr-e2e, full)",
+  "root:test_setup_wizard_direct": "setup wizard pty flow, 54 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_b": "setup wizard pty flow, 39 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_c": "setup wizard pty flow, 29 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_d": "setup wizard pty flow, 27 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_e": "setup wizard pty flow, 37 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_f": "setup wizard pty flow, 40 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_g": "setup wizard pty flow, 37 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_h": "setup wizard pty flow, 19 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_i": "setup wizard pty flow, 25 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_j": "setup wizard pty flow, 26 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_k": "setup wizard pty flow, 20 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_l": "setup wizard pty flow, 19 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_direct_m": "setup wizard pty flow, 20 s (coordinator decision 2026-12-03); CI integration shards",
+  "root:test_setup_wizard_progress": "setup wizard pty flow, 32 s (coordinator decision 2026-12-03); CI integration shards"
  }
 }
