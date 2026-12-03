@@ -23,6 +23,14 @@ isolated: ``python3 -I -B -S -X pycache_prefix=/dev/null scripts/install.py``.
 
 from __future__ import annotations
 
+# PY-MIN: the plain minimum-version refusal comes before the bootstrap loads anything newer than this file's syntax.
+if __name__ == '__main__':
+    import sys as _v_sys
+    if _v_sys.version_info < (3, 14):
+        _v_sys.stderr.write("CoCoLo needs Python 3.14 or newer; this computer has %d.%d.%d. "
+                            "Install Python 3.14, then run setup again.\n" % tuple(_v_sys.version_info[:3]))
+        raise SystemExit(1)
+
 # S13H-2: entry-only activation; importing an owner tool performs no cache I/O.
 if __name__ == '__main__':
     import os as _bc_os

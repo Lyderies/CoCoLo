@@ -12,6 +12,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, repository's existing immutable pin
         with:
           persist-credentials: false
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: "3.14"
       - name: Read reviewed source pins
         id: source
         run: |
