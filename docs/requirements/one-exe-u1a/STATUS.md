@@ -45,3 +45,5 @@ Fix round 1 RUN: all named modules green, no step-log assertion changed; ratchet
 - test_the_start_counter_counts_each_launch_once_whatever_call_flags_or_path_made_it and the unknown-start check in
   test_the_true_start_count_follows_every_descendant_launch: RED against the round-1 shim (ImportError: unknown_starts missing; the
   round-1 shim also rewrote only exact isolation flags) -> GREEN with the round-2 shim. With the round-2 shim alone these two pass on round-1 product code, because the instrumentation is test infrastructure.
+
+L1 strict lifecycle e2e on the rebased branch: ran 829 s, all checks passed (report kept outside the repo).
