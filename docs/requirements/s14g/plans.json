@@ -201,15 +201,17 @@
   },
   {
    "file": "learning_store.py",
-   "line": 12775,
+   "line": 13177,
    "lines": [
-    12775
+    13177
    ],
-   "sql": "SELECT DISTINCT a.project_id FROM active_run_capacity a WHERE (a.released_at_ms IS NULL OR EXISTS(SELECT 1 FROM run_holds r WHERE r.project_id=a.project_id AND r.kind='run_slot' AND r.identity=a.handle_digest AND r.release_kind IN ('lost','crashed'))) AND (a.kind='legacy_unknown' OR claimed_at_ms>=:legacy OR (deadline_at_ms IS NOT NULL AND NOT (deadline_at_ms+:grace<:now AND (execution_deadline_ns+:grace_ns<=:mono OR clock_reference_ns>:mono)))) ORDER BY a.project_id",
+   "sql": "SELECT DISTINCT a.project_id FROM active_run_capacity a WHERE (a.released_at_ms IS NULL OR EXISTS(SELECT 1 FROM run_holds r WHERE r.project_id=a.project_id AND r.kind='run_slot' AND r.identity=a.handle_digest AND r.release_kind IN ('lost','crashed'))) AND (a.kind='legacy_unknown' OR claimed_at_ms>=:legacy OR (deadline_at_ms IS NOT NULL AND NOT (deadline_at_ms+:grace<:now AND (execution_deadline_ns+:grace_ns<=:mono OR clock_reference_ns>:mono))) AND NOT (:boot IS NOT NULL AND a.kind='claimed' AND EXISTS(SELECT 1 FROM additive_migrations boot_key WHERE boot_key.feature_key>='capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||':' AND boot_key.feature_key<'capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||';' AND boot_key.feature_key<>'capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||':unknown' AND boot_key.feature_key<>'capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||':'||:boot))) ORDER BY a.project_id",
    "plan": [
     "SCAN a USING INDEX sqlite_autoindex_active_run_capacity_1",
     "CORRELATED SCALAR SUBQUERY 1",
-    "SEARCH r USING INDEX sqlite_autoindex_run_holds_1 (project_id=? AND kind=? AND identity=?)"
+    "SEARCH r USING INDEX sqlite_autoindex_run_holds_1 (project_id=? AND kind=? AND identity=?)",
+    "CORRELATED SCALAR SUBQUERY 2",
+    "SEARCH boot_key USING COVERING INDEX sqlite_autoindex_additive_migrations_1 (feature_key>? AND feature_key<?)"
    ]
   },
   {

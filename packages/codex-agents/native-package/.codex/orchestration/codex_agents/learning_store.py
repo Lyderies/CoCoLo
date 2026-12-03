@@ -13170,7 +13170,6 @@ class LearningLedger:
             # its child may outlive its counted life.
             # D1 (review 040-s1-h1c-2): or still counted by the two-clock rule, whatever its age.
             mono = time.monotonic_ns()
-            from .active_run_capacity import boot_changed_sql
             boot = self._boot_identity()  # CR-1: a claim of an earlier known boot no longer counts past its day
             runs = self._connection.execute(
                 # O0b RS-A: a slot released lost or crashed still counts here exactly as before its release
@@ -13179,10 +13178,17 @@ class LearningLedger:
                 "OR EXISTS(SELECT 1 FROM run_holds r WHERE r.project_id=a.project_id AND r.kind='run_slot' "
                 "AND r.identity=a.handle_digest AND r.release_kind IN ('lost','crashed'))) "
                 "AND (a.kind='legacy_unknown' OR claimed_at_ms>=:legacy OR (deadline_at_ms IS NOT NULL AND NOT (deadline_at_ms+:grace<:now "
-                "AND (execution_deadline_ns+:grace_ns<=:mono OR clock_reference_ns>:mono)))"
-                + (f" AND NOT {boot_changed_sql('a', ':boot')}" if boot is not None else "") + ") ORDER BY a.project_id",
+                "AND (execution_deadline_ns+:grace_ns<=:mono OR clock_reference_ns>:mono))) "
+                # CR-1: an earlier KNOWN boot (the claim's boot key under the key's primary-key range) ends the clock count;
+                # :boot is NULL when the boot is unreadable, which keeps the clock inference. One literal statement.
+                "AND NOT (:boot IS NOT NULL AND a.kind='claimed' AND EXISTS(SELECT 1 FROM additive_migrations boot_key "
+                "WHERE boot_key.feature_key>='capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||':' "
+                "AND boot_key.feature_key<'capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||';' "
+                "AND boot_key.feature_key<>'capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||':unknown' "
+                "AND boot_key.feature_key<>'capacity_claim_boot_v1:'||a.project_id||':'||a.handle_digest||':'||:boot))"
+                ") ORDER BY a.project_id",
                 {"legacy": now_ms - LEGACY_RUN_MAX_MS, "now": now_ms, "mono": mono, "grace": CRASHED_CLAIM_GRACE_MS,
-                 "grace_ns": CRASHED_CLAIM_GRACE_MS * 1_000_000, **({"boot": boot} if boot is not None else {})}).fetchall()
+                 "grace_ns": CRASHED_CLAIM_GRACE_MS * 1_000_000, "boot": boot}).fetchall()
             probes = self._connection.execute(
                 "SELECT DISTINCT project_id FROM account_billing_probe_requests WHERE state='admitted' "
                 "ORDER BY project_id").fetchall()

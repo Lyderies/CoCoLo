@@ -113,3 +113,11 @@ in 60 s even with a 3 s idle time and 0.5 s back-off). The earlier claim "the mi
 close expires) and C2 (hooked unattended close keeps to retention) are separate single-result tests with a mocked closed_for; the wording
 qualification rests on them and on project_history._unattended_close, and a real two-result store test needs a two-run store fixture that does not
 exist. Needs a primary decision (build that fixture, or accept C1/C2).
+
+## Full run 1 fixes (0.8.78)
+1 S14G: machine_idle's boot clause is now one literal SQL statement (`:boot IS NOT NULL AND ...`, boot passed as NULL when unreadable), so the S14G audit can extract and plan it;
+the query-plan pin docs/requirements/s14g/plans.json replaces the old machine_idle entry with the new one (plan: SCAN a by primary key, run_holds and boot_key SEARCH by index/covering index). Audit not weakened.
+2 test_event_retention (time bomb, TEST-DATA fix, no assertion change): the sanitized-backup expiry was `start(2026-10-01)+60 d`, now in the past, and the product checks the wall clock; it is now `now+60 d`. Every assertion
+(including the fixed 2026-10-01 summary day) is unchanged. Other fixed 2026 dates in tests, NOT fixed (not failing): test_cli_billing_runtime(3), test_container_machine(1), test_gate_policy(5), test_refusal_steps(1), test_run_network(2), test_s15_session_caps(1), test_s32_runner(1), test_session_guard(4), test_verified_bytecode(1), scripts/e2e_support.py(1), tests/test_setup_wizard_steps (datetime 2026-11-19); check these for wall-clock comparisons.
+3 previous-releases.json gains the 0.8.77 record (source 9451a734, bundle eb34209d... = same bundle, compiled with packaging.compile_bundle from cocolo-batch24/packages/claude-agents); packaging.py pin comment, test_previous_release_catalogue counts 37 -> 38 (two assertions; version bookkeeping).
+runtime-releases 0.8.78 digest refreshed to e7d28560... (the learning_store change; 0.8.78 was never installed).
