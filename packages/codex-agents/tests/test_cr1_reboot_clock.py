@@ -230,6 +230,48 @@ class RebootClockTests(unittest.TestCase):
                     self.assertEqual(0, self.ledger._note_boot_locked(later, mono))
                 self.assertNotIn(row["project_id"], self.ledger.machine_idle()["run_slots"])
 
+    @requirements('CR-1', why_not_scenario='Query-count evidence for one function; one campaign would hide it.')
+    def test_CR_1_reconciliation_work_does_not_scale_with_released_claims(self):
+        """Review P8 round 2 MED: the boot reconcile (run by every admission) looks only at unreleased claims; released
+        claims' boot keys are kept for the readers but cost it nothing. Counted in statements, not timed."""
+        def statements():
+            seen = []
+            self.ledger._connection.set_trace_callback(seen.append)
+            try:
+                with self.booted("boot-aaaaaaaa"), self.ledger._account_transaction():
+                    self.ledger._note_boot_locked(1, 1)
+            finally:
+                self.ledger._connection.set_trace_callback(None)
+            return len(seen)
+        with self.booted("boot-aaaaaaaa"):
+            self.case.claim()
+        row = self.rows()[0]
+        few = statements()
+        for n in range(8):  # released claims, each with its kept boot key
+            with self.booted("boot-aaaaaaaa"):
+                project, launch = self.base.new_attempt()
+                self.base.claim((project, launch), "released-%d" % n)
+                with self.ledger._account_transaction():
+                    for other in self.rows():
+                        if other["handle_digest"] != row["handle_digest"] and other["released_at_ms"] is None:
+                            self.ledger._release_slot_locked(other["project_id"], other["handle_digest"], "crashed", 1, 1)
+        keys = self.ledger._connection.execute(
+            "SELECT COUNT(*) FROM additive_migrations WHERE feature_key LIKE 'capacity_claim_boot_v1:%'").fetchone()[0]
+        self.assertEqual(9, keys)  # the released claims' evidence is kept
+        self.assertEqual(few, statements())  # and reconciling does no work per released claim
+
+    @requirements('CR-1', why_not_scenario='Pruning evidence for one deletion path; one campaign would hide it.')
+    def test_CR_1_a_deleted_projects_boot_keys_go_with_its_capacity_rows(self):
+        with self.booted("boot-aaaaaaaa"):
+            self.case.claim()
+        row = self.rows()[0]
+        with self.ledger._account_transaction():
+            self.ledger._release_slot_locked(row["project_id"], row["handle_digest"], "crashed", 1, 1)
+            self.ledger._forget_project_capacity_locked(row["project_id"])
+        self.assertEqual(0, self.ledger._connection.execute(
+            "SELECT COUNT(*) FROM additive_migrations WHERE feature_key LIKE 'capacity_claim_boot_v1:%'").fetchone()[0])
+        self.assertEqual(0, self.ledger._connection.execute("SELECT COUNT(*) FROM active_run_capacity").fetchone()[0])
+
 
 if __name__ == "__main__":
     unittest.main()

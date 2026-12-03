@@ -8119,33 +8119,33 @@ class LearningLedger:
         boot = self._boot_identity()
         if boot is None or not self._connection.in_transaction:
             return 0
-        end = BOOT_KEY_PREFIX[:-1] + chr(ord(BOOT_KEY_PREFIX[-1]) + 1)
-        recorded = {}
-        for row in self._connection.execute(
-                "SELECT feature_key FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
-                (BOOT_KEY_PREFIX, end)).fetchall():
-            project, handle, known = row[0][len(BOOT_KEY_PREFIX):].rsplit(":", 2)
-            recorded[(project, handle)] = (row[0], known)
-        if not recorded:
-            return 0
+        # Only the UNRELEASED claims are looked at, each joined to its own boot key by the key's primary-key range, so the
+        # work follows the held claims, never the project's released history (released claims keep their key for the
+        # readers; it goes with its capacity row, see _forget_project_capacity_locked).
+        head = f"'{BOOT_KEY_PREFIX}'||a.project_id||':'||a.handle_digest"
         released = 0
         for slot in self._connection.execute(
-                "SELECT project_id,handle_digest,clock_reference_ns FROM active_run_capacity "
-                "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
-            key = (slot["project_id"], slot["handle_digest"])
-            if key in recorded and recorded[key][1] not in (boot, BOOT_UNKNOWN):
+                "SELECT a.project_id,a.handle_digest,a.clock_reference_ns,k.feature_key FROM active_run_capacity a "
+                f"JOIN additive_migrations k ON k.feature_key>={head}||':' AND k.feature_key<{head}||';' "
+                "WHERE a.released_at_ms IS NULL AND a.kind='claimed'").fetchall():
+            known = slot["feature_key"].rsplit(":", 1)[1]
+            if known not in (boot, BOOT_UNKNOWN):
                 self._release_slot_locked(
-                    key[0], key[1], "crashed", now, monotonic,
-                    proof={"boot_changed": {"from": recorded[key][1], "to": boot},
+                    slot["project_id"], slot["handle_digest"], "crashed", now, monotonic,
+                    proof={"boot_changed": {"from": known, "to": boot},
                            "claim_clock_reference_ns": slot["clock_reference_ns"]})
                 released += 1
-        # P8 review HIGH: a released claim keeps its boot key, since the readers that count released `crashed` slots
-        # (machine_idle) still need it; the key goes only when its capacity row has been pruned.
-        for key, (name, _) in recorded.items():
-            if self._connection.execute("SELECT 1 FROM active_run_capacity WHERE project_id=? AND handle_digest=?",
-                                        key).fetchone() is None:
-                self._connection.execute("DELETE FROM additive_migrations WHERE feature_key=?", (name,))
         return released
+
+    def _forget_project_capacity_locked(self, project_id):
+        """Delete a project's released capacity rows and, with them, every boot key of the project (CR-1); a project
+        deletion removes the rest of its rows through the delete trigger in the same transaction."""
+        from .active_run_capacity import BOOT_KEY_PREFIX
+        self._connection.execute("DELETE FROM active_run_capacity WHERE project_id=? AND released_at_ms IS NOT NULL",
+                                 (project_id,))
+        low = f"{BOOT_KEY_PREFIX}{project_id}:"
+        self._connection.execute("DELETE FROM additive_migrations WHERE feature_key>=? AND feature_key<?",
+                                 (low, low[:-1] + ";"))
 
     @staticmethod
     def _capacity_clock_reference():
@@ -14026,7 +14026,7 @@ class LearningLedger:
                 self._connection.execute("DELETE FROM launch_receipts WHERE project_id=?", (project_id,))
                 self._connection.execute("DELETE FROM launch_observations WHERE project_id=?", (project_id,))
                 self._connection.execute("DELETE FROM launch_inputs WHERE project_id=?", (project_id,))
-                self._connection.execute("DELETE FROM active_run_capacity WHERE project_id=? AND released_at_ms IS NOT NULL", (project_id,))
+                self._forget_project_capacity_locked(project_id)
                 self._connection.execute("DELETE FROM launch_claims WHERE project_id=?", (project_id,))
                 # O0b RS-A (F4): the register rows and tombstones go with the holds they record.
                 self._connection.execute("DELETE FROM run_holds WHERE project_id=?", (project_id,))

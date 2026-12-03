@@ -25,6 +25,7 @@ from .health_monitor import SUBJECT, Check, Finding, PROJECT_ID
 
 SETTINGS_NOTE = 'in user-settings.json'
 MAX_LEDGER_ROWS = 16
+MAX_DETAIL_FINDINGS = 10  # details per pass; the monitor keeps 16 per check, the rest is a rotating window
 MAX_KEPT_FINDINGS = 64  # findings of earlier ledger pages kept (and rechecked by id) while they still qualify
 SQL_PROGRESS_OPS = 1000
 SPIRAL_KEYS = ('no_merge_warning_ms', 'run_stall_ms', 'review_round_limit', 'usage_warning_percent',
@@ -254,23 +255,27 @@ class SpiralCheck(Check):
             if wrapped_u:
                 orchs = unclosed_page(None)
             # Findings of earlier pages: kept while they still qualify.
-            keep_s = [k for k in state['stalled'] if k not in {r[0] for r in rows}][:MAX_KEPT_FINDINGS]
+            keep_s = [k for k in state['stalled'] if k not in {r[0] for r in rows}][:MAX_KEPT_FINDINGS - MAX_LEDGER_ROWS]
             kept_s = []
             if keep_s:
                 kept_s = connection.execute(
                     "SELECT run_id,orchestration_id,last_progress_at_ms FROM host_run_bindings WHERE project_id=? "
                     "AND binding_state='pending' AND last_progress_at_ms<=? AND run_id IN (%s)" % ','.join('?' * len(keep_s)),
                     (project, cutoff, *keep_s)).fetchall()
-            keep_u = [k for k in state['unclosed'] if k not in {r[0] for r in orchs}][:MAX_KEPT_FINDINGS]
+            keep_u = [k for k in state['unclosed'] if k not in {r[0] for r in orchs}][:MAX_KEPT_FINDINGS - MAX_LEDGER_ROWS]
             kept_u = []
             if keep_u:
                 kept_u = connection.execute(
                     "SELECT o.orchestration_id,o.started_at_ms " + eligible_unclosed
                     + "AND o.orchestration_id IN (%s)" % ','.join('?' * len(keep_u)), (project, *keep_u)).fetchall()
+            # The outstanding totals, so what the bounded pages cannot hold is stated, never dropped silently.
+            total_s = connection.execute("SELECT COUNT(*) FROM host_run_bindings WHERE project_id=? AND "
+                                         "binding_state='pending' AND last_progress_at_ms<=?", (project, cutoff)).fetchone()[0]
+            total_u = connection.execute("SELECT COUNT(*) " + eligible_unclosed, (project,)).fetchone()[0]
             return ([tuple(r) for r in rows], [tuple(r) for r in kept_s], [tuple(r) for r in orchs],
-                    [tuple(r) for r in kept_u])
+                    [tuple(r) for r in kept_u], int(total_s), int(total_u))
         try:
-            page_s, kept_s, page_u, kept_u = self.ledger(context, read)
+            page_s, kept_s, page_u, kept_u, total_s, total_u = self.ledger(context, read)
         except Exception:
             return [self.finding('runs', 'run_records_unreadable',
                                  'The CoCoLo run records could not be read this pass; the check will try again.')]
@@ -294,6 +299,16 @@ class SpiralCheck(Check):
                 found.append(self.finding(_subject(orchestration, 'orchestration'), 'run_unclosed',
                              f'Orchestration {_short(orchestration)} has worker and verifier results but is not '
                              'closed (no_close_record); offer to close it.'))
+        # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of the details and say how many
+        # need attention in all, so none is permanently behind the others.
+        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u > len(found):
+            start = state.get('rotate', 0) % max(1, len(found))
+            window = (found[start:] + found[:start])[:MAX_DETAIL_FINDINGS]
+            state['rotate'] = start + MAX_DETAIL_FINDINGS
+            found = window + [self.finding(
+                'runs', 'run_findings_more',
+                f'{total_s + total_u} need attention in all (stalled runs and unclosed orchestrations); '
+                f'{len(window)} are shown this pass and the others in turn.')]
         return found
 
 
