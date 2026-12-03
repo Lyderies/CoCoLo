@@ -246,7 +246,16 @@ class EngineSessionTests(EngineHarness):
         wire = json.dumps(client.seen)
         self.assertNotIn(TOKEN, wire)
         # An update, cancelled by SIGTERM at its first step: stopped, the same engine process, still serving.
-        for run_id, method in ((11, "update.run"), (12, "setup.run")):
+        before = self.apply_count()
+        client.send({"jsonrpc": "2.0", "id": 11, "method": "update.run", "params": {"project": str(project)}})
+        update_answers = Answerer(project, checks)
+        reply, _ = self.converse(client, 11, update_answers)
+        previews = [q for q in update_answers.questions if q[1] == "ui.menu" and "Install now" in q[2]["items"]]
+        self.assertEqual(1, len(previews), "an update applies only on the answer to its own preview question")
+        self.assertEqual(2, previews[0][0].count(":"), previews[0][0])  # the id carries the plan digest
+        self.assertEqual("done", reply["result"]["status"], (reply, self.plain_tty()))
+        self.assertGreater(self.apply_count(), before)
+        for run_id, method in ((12, "update.run"), (14, "setup.run")):
             client.send({"jsonrpc": "2.0", "id": run_id, "method": method, "params": {"project": str(project)}})
             client.until(lambda m: m.get("method", "").startswith("ui."))
             os.kill(self.pid, signal.SIGTERM)
@@ -255,7 +264,7 @@ class EngineSessionTests(EngineHarness):
         client.send({"jsonrpc": "2.0", "id": 13, "method": "initialize", "params": {}})
         self.assertEqual(-32600, client.until(lambda m: m.get("id") == 13)["error"]["code"])  # same process, own state machine
         self.assertEqual(pid, self.pid_of_engine())
-        client.send({"jsonrpc": "2.0", "id": 14, "method": "shutdown"})
+        client.send({"jsonrpc": "2.0", "id": 15, "method": "shutdown"})
         self.assertEqual(0, self.finish(timeout=20))
         self.assert_no_working_files_left()
 
@@ -307,7 +316,7 @@ class EngineUnitTests(unittest.TestCase):
         rep_r, rep_w = os.pipe()
         for fd in (req_r, req_w, rep_r, rep_w):
             self.addCleanup(lambda fd=fd: os.close(fd) if _open(fd) else None)
-        options.setdefault("preload", lambda: None)  # the real preload loads this clone's code into a process
+        options.setdefault("preload", lambda check=None: None)  # the real preload loads this clone's code into a process
         return engine.Engine(req_r, rep_w, **options), Client(req_w, rep_r), engine
 
     @requirements('ONE-11', why_not_scenario='Unit: the writer and line reader are driven directly over pipes.')
@@ -402,6 +411,128 @@ class EngineUnitTests(unittest.TestCase):
         eng.state = "running"
         eng.pump(0.2)
         self.assertEqual("conflict", client.recv(5)["error"]["data"]["code"])
+
+    @requirements('ONE-7a', why_not_scenario='Unit: a request is serviced inside a blocking operation and a blocking child wait (maximum interval SERVICE_INTERVAL).')
+    def test_requests_are_serviced_while_an_operation_or_a_child_wait_blocks(self):
+        import subprocess
+        eng, client, module = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        for blocker in ("operation", "child"):
+            client.send({"jsonrpc": "2.0", "id": "x" + blocker, "method": "setup.run", "params": {}})
+            started = time.monotonic()
+            with eng.servicing():
+                if blocker == "operation":
+                    end = time.monotonic() + 1.0
+                    while time.monotonic() < end:
+                        time.sleep(0.02)
+                else:
+                    subprocess.Popen(["sleep", "1"]).wait()
+            reply = client.until(lambda m: m.get("id") == "x" + blocker, 2)
+            self.assertEqual("busy", reply["error"]["data"]["code"], reply)
+            self.assertLess(eng.serviced[-1] - started, 0.8, "serviced only after the blocking wait ended")
+
+    @requirements('ONE-9', why_not_scenario='Unit: end of input inside a protected scope never unwinds it; the stop comes after.')
+    def test_terminal_loss_inside_a_protected_scope_waits_for_the_scope_then_stops(self):
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        eng, client, module = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        inproc.scope_hook = eng.scope_event
+        self.addCleanup(setattr, inproc, "scope_hook", None)
+        order = []
+
+        def stop_handler(signum, frame):
+            raise Stop(130)
+        previous = signal.signal(signal.SIGTERM, stop_handler)
+        self.addCleanup(signal.signal, signal.SIGTERM, previous)
+
+        def operation(args):
+            os.close(client.out)  # the terminal is gone
+            eng.notify("log.line", {"text": "a nested log line"})
+            eng.pump(0)  # nothing here may unwind the transaction
+            order.append("written")
+            return 0
+        with self.assertRaises(Stop):
+            inproc.guarded(operation, [], scope=5.0)
+        self.assertEqual(["written"], order)
+        self.assertTrue(eng.channel.dead)
+        self.assertEqual("completed", eng.scope_outcomes[-1]["outcome"])
+        self.assertTrue(eng.scope_outcomes[-1]["cancelled"])
+
+    @requirements('ONE-9', why_not_scenario='Unit: cleanup and the proof ignore a lost terminal (UI writes dropped), then the loss is reported.')
+    def test_final_proof_and_cleanup_do_not_depend_on_the_live_protocol(self):
+        eng, client, module = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        os.close(client.out)
+        with eng.hold():
+            eng.pump(0.1)  # end of input inside the hold: noted, never raised
+            eng.notify("log.line", {"text": "dropped"})
+            eng.pump(0.05)  # waits (the proof's child wait), no exception
+        with self.assertRaises(module.TerminalLost):
+            eng.pump(0.05)
+
+    @requirements('ONE-9', why_not_scenario='Unit: protected-scope events and the outcome reach the terminal and the final reply.')
+    def test_protected_scope_events_and_outcome_are_published(self):
+        from setup_wizard import inproc
+        eng, client, module = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        inproc.scope_hook = eng.scope_event
+        self.addCleanup(setattr, inproc, "scope_hook", None)
+        inproc.guarded(lambda args: 0, [], scope=5.0)
+        events = []
+        while True:
+            try:
+                message = client.recv(0.5)
+            except TimeoutError:
+                break
+            if message and message.get("method") == "run.state" and "scope" in message["params"]:
+                events.append((message["params"]["event"], message["params"]["protected"]))
+        self.assertEqual([("enter", True), ("exit", False)], events)
+        self.assertEqual("completed", eng.scope_outcomes[-1]["outcome"])
+
+    @requirements('ONE-8', why_not_scenario='Unit: a cancellation between the hand-over request and its acknowledgement still ends with tty.done.')
+    def test_a_cancellation_before_the_acknowledgement_still_sends_tty_done(self):
+        from setup_wizard import engine
+        from setup_wizard.terminal import Stop
+        eng, client, _ = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        terminal = engine.JsonTerminal(eng)
+
+        def cancelled(timeout=0):
+            raise Stop(130)
+        eng.pump = cancelled  # SIGTERM lands while the engine waits for the acknowledgement
+        with self.assertRaises(Stop):
+            with terminal.handover("attest"):
+                self.fail("the prompt must not start")
+        methods = []
+        while True:
+            try:
+                methods.append(client.recv(0.3)["method"])
+            except TimeoutError:
+                break
+        self.assertIn("tty.handover", methods)
+        self.assertEqual("tty.done", [m for m in methods if m.startswith("tty.")][-1])
+        self.assertNotEqual("handover", eng.state)
+
+    @requirements('ONE-11', why_not_scenario='Unit: initialize has ONE deadline that includes the preload.')
+    def test_a_preload_that_overruns_the_initialize_deadline_gets_no_ready_reply(self):
+        eng, client, module = self.pair(preload=lambda check=None: (time.sleep(0.5), check()))
+        client.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocol": 1, "release": "r"}})
+        with self.assertRaises(module.TerminalLost):
+            eng.serve_until_ready(deadline=0.2)
+        self.assertEqual("starting", eng.state)
+        with self.assertRaises(TimeoutError):
+            client.until(lambda m: m.get("id") == 1 and "result" in m, 0.3)
+
+    @requirements('ONE-11', why_not_scenario='Unit: a reply whose error is not an object never breaks the engine.')
+    def test_a_reply_with_a_malformed_error_is_handled(self):
+        eng, client, module = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        qid = eng.next_qid()
+        eng.send_request("ui.pause", {}, qid)
+        client.send({"jsonrpc": "2.0", "id": qid, "error": "nope"})
+        with self.assertRaises(module.Declined):
+            eng.wait_answer(qid, validate=lambda r: True)
 
 
 if __name__ == "__main__":

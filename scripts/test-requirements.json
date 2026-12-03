@@ -2942,7 +2942,9 @@
  "ONE-11": {
   "checks": [
    "root:test_engine_session.EngineSessionTests.test_the_states_refuse_what_does_not_belong_and_a_malformed_line_leaves_the_run_untouched",
+   "root:test_engine_session.EngineUnitTests.test_a_preload_that_overruns_the_initialize_deadline_gets_no_ready_reply",
    "root:test_engine_session.EngineUnitTests.test_a_repeated_mutating_request_is_refused_not_run_again",
+   "root:test_engine_session.EngineUnitTests.test_a_reply_with_a_malformed_error_is_handled",
    "root:test_engine_session.EngineUnitTests.test_an_oversize_line_is_refused_and_the_next_request_still_works",
    "root:test_engine_session.EngineUnitTests.test_no_initialize_in_time_ends_the_session",
    "root:test_engine_session.EngineUnitTests.test_the_writer_is_bounded_and_a_stalled_terminal_is_lost_after_its_deadline"
@@ -2992,8 +2994,16 @@
   "source": "tests/requirements/one-exe-u2.json#ONE-7",
   "statement": "Apply runs only on the owner's answer to this run's current preview question. Question ids are run scoped and single use; the preview id is bound to the plan's digest; stale, duplicate, unknown or invalid answers never authorise apply."
  },
+ "ONE-7a": {
+  "checks": [
+   "root:test_engine_session.EngineUnitTests.test_requests_are_serviced_while_an_operation_or_a_child_wait_blocks"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-7a",
+  "statement": "One cooperative event pump, no reader thread: it runs in initialization, every question wait, every child wait and (by one interval timer) while an in-process operation blocks, at most SERVICE_INTERVAL (0.25 s) apart; it drains writes, detects end of input, dispatches replies and rejects concurrent mutations."
+ },
  "ONE-8": {
   "checks": [
+   "root:test_engine_session.EngineUnitTests.test_a_cancellation_before_the_acknowledgement_still_sends_tty_done",
    "root:test_engine_session.EngineUnitTests.test_a_prompt_runs_only_after_the_terminal_acknowledged_the_hand_over_and_the_screen_always_comes_back"
   ],
   "source": "tests/requirements/one-exe-u2.json#ONE-8",
@@ -3001,7 +3011,10 @@
  },
  "ONE-9": {
   "checks": [
-   "root:test_engine_session.EngineSessionTests.test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind"
+   "root:test_engine_session.EngineSessionTests.test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind",
+   "root:test_engine_session.EngineUnitTests.test_final_proof_and_cleanup_do_not_depend_on_the_live_protocol",
+   "root:test_engine_session.EngineUnitTests.test_protected_scope_events_and_outcome_are_published",
+   "root:test_engine_session.EngineUnitTests.test_terminal_loss_inside_a_protected_scope_waits_for_the_scope_then_stops"
   ],
   "source": "tests/requirements/one-exe-u2.json#ONE-9",
   "statement": "Cancel is SIGTERM to the engine; end of input or a write stalled over 10 s is treated the same; the run's reply says stopped and whether changes may have completed; nothing is left behind."
