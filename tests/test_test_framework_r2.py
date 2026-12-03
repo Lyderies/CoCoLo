@@ -203,3 +203,37 @@ class RequirementGateProfiles(unittest.TestCase):
         errors = fw.validate_metadata(inventory={}, stages={}, layers={}, catalogue=bad)
         self.assertTrue(any(e.startswith('P: planned requirement') for e in errors), errors)
         self.assertTrue(any(e.startswith('Q: unknown requirement status') for e in errors), errors)
+
+
+class UnitCapAndSharedBytecode(unittest.TestCase):
+    """TFAST3-A: no planned unit over the cap when it can be split, and a shared bytecode prefix for modules that do not
+    handle bytecode themselves."""
+
+    def test_a_group_over_the_cap_is_split_again(self):
+        tests = [f'A.test_{n}' for n in range(6)]
+        timings = {'codex:m': 240.0, **{f'codex:{t}': 40.0 for t in tests}}
+        with mock.patch.object(runner, 'discover', return_value={'m': tests}):
+            planned = runner.units('codex', timings)
+        self.assertEqual(sorted(tests), sorted(t for _, _, names in planned for t in names), 'every test planned once')
+        self.assertTrue(all(size <= runner.UNIT_CAP_SECONDS for size, _, _ in planned), planned)
+
+    def test_a_single_long_test_stays_one_unit(self):
+        timings = {'codex:m': 100.0, 'codex:A.test_a': 100.0}
+        with mock.patch.object(runner, 'discover', return_value={'m': ['A.test_a', 'A.test_b']}):
+            planned = runner.units('codex', timings)
+        self.assertEqual(['A.test_a', 'A.test_b'], sorted(t for _, _, names in planned for t in names))
+
+    def test_shared_prefix_only_for_modules_that_do_not_handle_bytecode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tests = Path(folder) / 'tests'
+            tests.mkdir()
+            (tests / 'test_plain.py').write_text('import unittest\n')
+            (tests / 'test_checks.py').write_text('x = "__pycache__"\n')
+            (tests / 'helper.py').write_text('y = "PYTHONDONTWRITEBYTECODE"\n')
+            (tests / 'test_via_helper.py').write_text('import helper\n')
+            with mock.patch.dict(runner.SUITES, {'codex': Path(folder)}), mock.patch.dict(runner._BYTECODE_MEMO, clear=True):
+                prefix = Path(folder) / 'pyc'
+                self.assertEqual({'PYTHONPYCACHEPREFIX': str(prefix)},
+                                 runner.shared_pycache_environment(prefix, 'codex', 'tests.test_plain'))
+                for module in ('tests.test_checks', 'tests.test_via_helper', 'tests.test_missing'):
+                    self.assertEqual({}, runner.shared_pycache_environment(prefix, 'codex', module), module)

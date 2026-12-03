@@ -40,6 +40,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -62,6 +63,8 @@ _CURRENT_DISCOVERY = None
 # A module expected to take longer than this is split into groups of its classes.
 SPLIT_SECONDS = 20.0
 UNKNOWN_SECONDS = 5.0  # Assumed for a unit with no earlier measurement.
+# TFAST3-A2: no multi-test unit is planned longer than this; a bigger group is split again, so one unit never bounds the wall.
+UNIT_CAP_SECONDS = 45.0
 _RAN = re.compile(r"^Ran (\d+) tests? in", re.M)
 _RESULT = re.compile(r"^(OK|FAILED)(?: \((.*)\))?$", re.M)
 
@@ -93,6 +96,52 @@ WORKER_ENVIRONMENT = frozenset({
     # Keep coverage.py's subprocess patch active through nested test runners.
     'COVERAGE_PROCESS_CONFIG',
 })
+
+
+# TFAST3-A1: a test that handles bytecode itself (PYTHONDONTWRITEBYTECODE, pycache_prefix, __pycache__, .pyc, the bytecode
+# takeover) must see the unmodified interpreter environment, so only the other modules get the shared prefix.
+_BYTECODE_WORDS = re.compile(r"pycache|bytecode|\.pyc\b|PYTHONPYCACHEPREFIX|dont_write|py_compile|compileall",
+                             re.I)
+_BYTECODE_MEMO: dict[str, bool] = {}
+
+
+def _module_file(suite: str, module: str) -> Path | None:
+    tests = SUITES[suite] / 'tests'
+    for candidate in (tests / (module.split('.')[-1] + '.py'), SUITES[suite] / (module.replace('.', '/') + '.py')):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def bytecode_sensitive(suite: str, module: str) -> bool:
+    """True when the module, or a helper module it imports from its own tests folder, mentions bytecode handling;
+    an unreadable or unknown module counts as sensitive (no shared prefix)."""
+    key = f'{suite}:{module}'
+    if key not in _BYTECODE_MEMO:
+        path = _module_file(suite, module)
+        try:
+            text = path.read_text(errors='replace') if path else None
+        except OSError:
+            text = None
+        found = text is None or bool(_BYTECODE_WORDS.search(text))
+        if not found:
+            for helper in set(re.findall(r'^\s*(?:from|import)\s+(?:tests\.)?([A-Za-z_][A-Za-z0-9_]*)', text, re.M)):
+                other = path.parent / (helper + '.py')
+                if other.is_file() and other != path:
+                    try:
+                        if _BYTECODE_WORDS.search(other.read_text(errors='replace')):
+                            found = True
+                            break
+                    except OSError:
+                        found = True
+                        break
+        _BYTECODE_MEMO[key] = found
+    return _BYTECODE_MEMO[key]
+
+
+def shared_pycache_environment(prefix: Path, suite: str, module: str) -> dict[str, str]:
+    """TFAST3-A1: the shared bytecode prefix (inside the run's private folder, removed with it) for one module's workers."""
+    return {} if bytecode_sensitive(suite, module) else {'PYTHONPYCACHEPREFIX': str(prefix)}
 
 
 def worker_environment():
@@ -206,7 +255,18 @@ def units(suite: str, timings: dict[str, float],
                 smallest = min(groups, key=lambda group: group[0])
                 smallest[0] += guess
                 smallest[1].append(test)
-            for index, (size, names) in enumerate(g for g in groups if g[1]):
+            capped = []
+            for size, names in (g for g in groups if g[1]):
+                if size > UNIT_CAP_SECONDS and len(names) > 1:
+                    parts = [[0.0, []] for _ in range(min(len(names), math.ceil(size / UNIT_CAP_SECONDS)))]
+                    for guess, test in sorted(((timings.get(f"{suite}:{t}", size / len(names)), t) for t in names), reverse=True):
+                        smallest = min(parts, key=lambda part: part[0])
+                        smallest[0] += guess
+                        smallest[1].append(test)
+                    capped.extend(part for part in parts if part[1])
+                else:
+                    capped.append([size, names])
+            for index, (size, names) in enumerate(capped):
                 planned.append((size, f"{module}#{index}", sorted(names)))
         else:
             planned.append((expected if expected is not None else UNKNOWN_SECONDS, module, [module]))
@@ -524,6 +584,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                 process = subprocess.Popen(
                     command, cwd=SUITES[suite],
                     env={**environment, **EXTRA_ENV.get(suite, {}), "TMPDIR": str(folder),
+                         **shared_pycache_environment(base / 'pyc', suite, name.split('#')[0]),
                          "COCOLO_TEST_STAGE": stage_of(suite, name, stages),
                          "COCOLO_TEST_LAYER": layers[f'{suite}:{name.split("#")[0]}'],
                          "COCOLO_TEST_MODULE": f'{suite}:{name.split("#")[0]}',
