@@ -161,6 +161,17 @@
    ]
   },
   {
+   "file": "health_holds.py",
+   "line": 253,
+   "lines": [
+    253
+   ],
+   "sql": "SELECT json_extract(evidence,'$.refused') FROM project_holds INDEXED BY project_holds_orchestration_check WHERE project_id=? AND kind='orchestration' AND state='held' AND next_check_ms>0 AND json_valid(evidence) AND json_extract(evidence,'$.refused') IS NOT NULL LIMIT 17",
+   "plan": [
+    "SEARCH project_holds USING INDEX project_holds_orchestration_check (project_id=? AND next_check_ms>?)"
+   ]
+  },
+  {
    "file": "learning_store.py",
    "line": 3604,
    "lines": [
@@ -605,11 +616,27 @@
   },
   {
    "file": "orchestration_store.py",
-   "line": 520,
+   "line": 527,
    "lines": [
-    520
+    527
    ],
-   "sql": "SELECT 1 FROM result_reservations s INDEXED BY result_reservations_orchestration JOIN project_holds r ON r.project_id=s.project_id AND r.kind='reservation' AND r.identity=s.claim_id WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' LIMIT 1",
+   "sql": "SELECT 1 FROM result_reservations s INDEXED BY result_reservations_orchestration JOIN project_holds r ON r.project_id=s.project_id AND r.kind='reservation' AND r.identity=s.claim_id WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' AND NOT (r.state='releasing' AND r.kind IN ('lease','reservation') AND EXISTS (SELECT 1 FROM takeover_obligations o WHERE o.kind=r.kind AND o.identity=r.identity AND o.original_request_digest='unverified') AND s.state IN ('committed','expired') AND s.terminal_record_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM project_holds l WHERE l.project_id=s.project_id AND l.kind='lease' AND l.identity=s.run_handle||':'||s.attempt AND l.state='held')) LIMIT 1",
+   "plan": [
+    "SEARCH s USING INDEX result_reservations_orchestration (project_id=? AND orchestration_handle=?)",
+    "SEARCH r USING INDEX sqlite_autoindex_project_holds_1 (project_id=? AND kind=? AND identity=?)",
+    "CORRELATED SCALAR SUBQUERY 1",
+    "SEARCH o USING INDEX sqlite_autoindex_takeover_obligations_1 (kind=? AND identity=?)",
+    "CORRELATED SCALAR SUBQUERY 2",
+    "SEARCH l USING INDEX sqlite_autoindex_project_holds_1 (project_id=? AND kind=? AND identity=?)"
+   ]
+  },
+  {
+   "file": "orchestration_store.py",
+   "line": 539,
+   "lines": [
+    539
+   ],
+   "sql": "SELECT s.claim_id FROM result_reservations s INDEXED BY result_reservations_orchestration JOIN project_holds r ON r.project_id=s.project_id AND r.kind='reservation' AND r.identity=s.claim_id WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' LIMIT ?",
    "plan": [
     "SEARCH s USING INDEX result_reservations_orchestration (project_id=? AND orchestration_handle=?)",
     "SEARCH r USING INDEX sqlite_autoindex_project_holds_1 (project_id=? AND kind=? AND identity=?)"

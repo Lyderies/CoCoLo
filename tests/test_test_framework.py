@@ -307,7 +307,7 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(job=name):
                 self.assertIn('pip install --require-hashes -r requirements-test.txt', sections[name])
                 self.assertIn('fetch-depth: 0', sections[name])
-        self.assertIn('python-version: "3.11"', sections['unit'])
+        self.assertIn('python-version: "3.14"', sections['unit'])
         self.assertIn('--save-timings', sections['integration'])
         self.assertIn('if: always()', sections['integration'])
         self.assertIn('--combine-timings', sections['integration-budget'])

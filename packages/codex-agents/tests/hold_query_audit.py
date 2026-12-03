@@ -60,7 +60,8 @@ def inventory():
             tree = ast.parse(path.read_text())
             env = dict(vars(module))
             env.update(crashed=active_run_capacity.crashed_claim('a', 2000000000000, 1)[0],
-                       deadline_sql=legacy_slots.deadline_sql, condition='1', order='identity',
+                       deadline_sql=legacy_slots.deadline_sql, unverified_hold_condition=project_takeover.unverified_hold_condition,
+                       condition='1', order='identity',
                        rowids=None, where='', selection='',
                        project_holds_schema=project_holds_schema)
             candidates = {}

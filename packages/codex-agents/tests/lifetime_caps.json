@@ -3870,6 +3870,18 @@
    "kind": "validation",
    "test": "test_project_record_bounds_closed_types_and_settings_bounds"
   },
+  "client_runtime.py::_restart_is_history": {
+   "checks": 2,
+   "kind": "time",
+   "ends": "An age comparison, not a store: a resolved self-restart older than 24 hours (wall clock and proven elapsed time) is shown as history instead of attention; the account's restart record itself is a single replaced file.",
+   "test": "test_HG_1_exactly_24_hours_is_attention_one_millisecond_more_is_history"
+  },
+  "orchestration_store.py::_unattended_block": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most MAX_LEASE_ROWS + 1 reservations of one orchestration are read inside one close transaction; each is released or proven dead, or the close is refused with its reason and tried again after the back-off.",
+   "test": "test_HG_6_an_old_update_leaves_a_releasing_unverified_reservation_and_the_idle_close_now_ends_it"
+  },
   "health_spiral.py::_review_rounds": {
    "checks": 1,
    "kind": "count",
@@ -3877,7 +3889,7 @@
    "test": "test_R2_H3_review_rounds_come_from_the_review_runner_records"
   },
   "health_spiral.py::_ledger_runs": {
-   "checks": 3,
+   "checks": 4,
    "kind": "count",
    "ends": "Findings of earlier ledger pages are kept per project (at most 64 of each kind) and rechecked by id every pass; one that no longer qualifies is dropped, and the cursor wraps around after the last page.",
    "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
