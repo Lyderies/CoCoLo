@@ -1208,6 +1208,15 @@
     "kind": "validation"
    },
    "reason": "PP-8.16 adds the 16/17 copy comparison (decision 526)"
+  },
+  "core_api.py::changes_diff": {
+   "new": null,
+   "old": {
+    "checks": 1,
+    "ends": "a per-call byte cut of one diff in the reply (truncated says so); the diffs record itself is bounded by its own retention",
+    "test": "test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut",
+    "kind": "bytes"
+   }
   }
  },
  "decision": 383
