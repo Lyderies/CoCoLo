@@ -15,10 +15,12 @@ CLAUDE_READ_ONLY_TOOLS = {"Read", "Glob", "Grep"}
 
 class GatedLaunch:
     """One checked Claude gated launch. No production caller spawns write children yet (S20)."""
-    __slots__ = ('_adapter', '_prompt', 'settings', 'argv', 'cwd', 'env', '_digest')
+    __slots__ = ('_adapter', '_prompt', 'settings', 'argv', 'cwd', 'env', '_digest', '_stdin_data')
 
     def __init__(self, adapter, prompt, settings, argv, cwd, environ, digest):
+        from ..bridge import prompt_stdin
         self._adapter, self._prompt, self.settings, self.argv = adapter, prompt, str(settings), tuple(argv)
+        self._stdin_data = prompt_stdin(prompt, stream_json=True)
         self.cwd = str(Path(cwd).resolve(strict=True))
         self.env = MappingProxyType(dict(environ))
         self._digest = digest
@@ -36,7 +38,19 @@ class GatedLaunch:
         if popen is None:
             import subprocess
             popen = subprocess.Popen
-        return popen(list(self.argv), cwd=self.cwd, env=dict(self.env), close_fds=True, start_new_session=True, **streams)
+        if 'stdin' in streams:
+            raise ValueError('gated Claude stdin is owned by the checked launch')
+        from ..bridge import prompt_stdin
+        if prompt_stdin(self._prompt, stream_json=True) != self._stdin_data:
+            raise ValueError('gated Claude launch changed since it was checked')
+        import tempfile
+        # A bounded file gives the child EOF without a blocking pipe writer; the child
+        # inherits its own descriptor before this parent's descriptor is closed.
+        with tempfile.TemporaryFile() as stdin:
+            stdin.write(self._stdin_data)
+            stdin.seek(0)
+            return popen(list(self.argv), cwd=self.cwd, env=dict(self.env), close_fds=True,
+                         start_new_session=True, stdin=stdin, **streams)
 
 
 class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
@@ -61,10 +75,16 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
+        self.container_stdin(request)
+        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+                '--input-format', 'stream-json', '--tools', 'Read,Glob,Grep')
+
+    def container_stdin(self, request):
+        from ..bridge import prompt_stdin
         prompt = request.get('prompt') if isinstance(request, dict) else None
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
             raise ValueError('a nonempty contained prompt is required')
-        return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json', '--tools', 'Read,Glob,Grep', '--', prompt)
+        return prompt_stdin(prompt, stream_json=True)
 
     # None until owner records exact help/docs and GA-16 evidence for >=2.1.0,<2.2.0.
     gate_setting_sources = None
@@ -110,11 +130,14 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         from ..hook_config import path_problem
         if not isinstance(prompt, str) or not prompt or '\0' in prompt or path_problem(settings):
             raise ValueError('invalid gated Claude launch')
+        from ..bridge import prompt_stdin
+        prompt_stdin(prompt, stream_json=True)
         sources = self._gate_settings_sources(cwd=cwd, environ=environ, settings=settings)
         return ('/usr/local/bin/claude', '--print', '--output-format', 'stream-json',
+                '--input-format', 'stream-json',
                 '--tools', 'Read,Glob,Grep,Write,Edit,MultiEdit,NotebookEdit',
                 '--permission-mode', 'dontAsk', '--setting-sources', sources, '--no-session-persistence',
-                '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--', prompt)
+                '--settings', settings, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}')
 
     def client_check_terminal_frame(self, frame):
         return frame.get('type') == 'result' and frame.get('subtype') == 'success'
@@ -322,13 +345,9 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "error_code": state["client_error_code"],
         }
 
-    def bridge_run_claude(self, runtime, *, ledger, project_id, run_handle, route, assignment, role_prompt, export, control, environ, deadline_seconds, max_turns, executable, schema, worker_result_path, _execution, raw_answer):
-        CLAUDE_HELPER_MODELS = runtime.CLAUDE_HELPER_MODELS
-        CLAUDE_RUN_TOOLS = runtime.CLAUDE_RUN_TOOLS
+    def bridge_launch(self, runtime, *, route, assignment, role_prompt, export, control, schema, executable, max_turns, worker_result_path=None):
+        """Build the exact bridge launch, also used by the standalone owner-927 probe."""
         CLAUDE_TOOLS = runtime.CLAUDE_TOOLS
-        CLIENT_ERROR_CODES = runtime.CLIENT_ERROR_CODES
-        CLIENT_RESULT_SUBTYPES = runtime.CLIENT_RESULT_SUBTYPES
-        CLIENT_TOOL_NAMES = runtime.CLIENT_TOOL_NAMES
         model = route["model"]
         # O10 VF-1: the same strict schema a Codex child gets, so the client holds the result to it.
         original_schema, strict_schema = runtime.codex_schemas(schema)
@@ -347,17 +366,29 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
             "--strict-mcp-config",
             "--no-session-persistence",
             "--output-format", "stream-json",
+            "--input-format", "stream-json",
             "--verbose",
             # Partial messages give a long message liveness; fences below apply to them too.
             "--include-partial-messages",
             "--max-turns", str(max_turns),
             "--json-schema", strict_schema.decode(),
             "--append-system-prompt-file", str(system_prompt),
-            # The prompt starts with the assignment's objective; after `--` neither
-            # client can read it as an option (`-c...`, `--settings=...`).
-            "--",
-            runtime.child_prompt(assignment, worker_result_path=worker_result_path),
         ]
+        # Match claude_runner.ClaudeTransport._write: one user message, then EOF.
+        stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path),
+                                         stream_json=True)
+        return arguments, stdin_data, original_schema
+
+    def bridge_run_claude(self, runtime, *, ledger, project_id, run_handle, route, assignment, role_prompt, export, control, environ, deadline_seconds, max_turns, executable, schema, worker_result_path, _execution, raw_answer):
+        CLAUDE_HELPER_MODELS = runtime.CLAUDE_HELPER_MODELS
+        CLAUDE_RUN_TOOLS = runtime.CLAUDE_RUN_TOOLS
+        CLIENT_ERROR_CODES = runtime.CLIENT_ERROR_CODES
+        CLIENT_RESULT_SUBTYPES = runtime.CLIENT_RESULT_SUBTYPES
+        CLIENT_TOOL_NAMES = runtime.CLIENT_TOOL_NAMES
+        model = route["model"]
+        arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
+            role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
+            max_turns=max_turns, worker_result_path=worker_result_path)
         state: dict[str, runtime.Any] = {
             "init": None, "result": None, "rate_limit_events": 0, "rate_limit_kept": 0,
             "result_frame_seen": False, "result_subtype": None, "client_error_code": None,
@@ -490,6 +521,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         try:
             outcome = runtime.run_child(
                 arguments,
+                stdin_data=stdin_data,
                 environment=runtime.client_environment(environ, control.parent / "tmp"),
                 cwd=export,
                 deadline_seconds=deadline_seconds,

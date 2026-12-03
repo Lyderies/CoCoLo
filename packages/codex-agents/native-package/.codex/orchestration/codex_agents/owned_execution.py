@@ -688,6 +688,7 @@ class OwnedExecutionRegistry:
         # a Popen-like object or nominate an unrelated already-owned process.
         if options.get("start_new_session") is not True:
             raise ExecutionCustodyError()
+        stdin_data = options.pop('stdin_data', None)
         entry = self.enter(ticket)
         process = None
         try:
@@ -704,7 +705,8 @@ class OwnedExecutionRegistry:
                     raise ExecutionCustodyError()
                 try:
                     started = launcher.start(entry.key.bridge_run_id, arguments, workspace=options.get("cwd"),
-                                             run_tag=run_tag, deadline_ns=entry.deadline_ns)
+                                             run_tag=run_tag, deadline_ns=entry.deadline_ns,
+                                             **({} if stdin_data is None else {'stdin_data': stdin_data}))
                 except Exception:
                     raise ExecutionCustodyError() from None
                 with self._lock:
@@ -712,7 +714,8 @@ class OwnedExecutionRegistry:
                     if entry.stop_requested:
                         self._request_container_stop(entry)  # C3: asked for while it was being created
                 arguments = launcher.attach_arguments(started)
-                options = {**options, "env": {**os.environ, RUN_TAG_VARIABLE: run_tag}}
+                options = {**options, "env": {**os.environ, RUN_TAG_VARIABLE: run_tag},
+                           "stdin": subprocess.DEVNULL}
             journal = self.launch_journal
             if journal is not None and launcher is None:
                 # Durably on disk before the child exists: a run whose entry never

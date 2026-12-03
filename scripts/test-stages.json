@@ -1,4 +1,5 @@
 {
+ "codex:tests.test_prompt_stdin": "integration",
  "codex:tests.test_cr1_reboot_clock": "integration",
  "codex:tests.test_s17c_installed_catalogue": "unit",
  "codex:tests.test_s17c_provider_adapters": "unit",

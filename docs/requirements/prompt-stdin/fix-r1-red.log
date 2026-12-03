@@ -1,0 +1,141 @@
+......FFFF........FFFF
+======================================================================
+FAIL: test_early_exit_preserves_status_frames_and_adapter_outcome (tests.test_prompt_stdin.PromptStdinTests.test_early_exit_preserves_status_frames_and_adapter_outcome) (provider='codex', read=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 125, in test_early_exit_preserves_status_frames_and_adapter_outcome
+    self.assertEqual(outcomes, old_outcomes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 23, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 23, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
++ [{'abort': None, 'returncode': 23}]
+
+======================================================================
+FAIL: test_early_exit_preserves_status_frames_and_adapter_outcome (tests.test_prompt_stdin.PromptStdinTests.test_early_exit_preserves_status_frames_and_adapter_outcome) (provider='codex', read=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 125, in test_early_exit_preserves_status_frames_and_adapter_outcome
+    self.assertEqual(outcomes, old_outcomes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 23, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 23, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
++ [{'abort': None, 'returncode': 23}]
+
+======================================================================
+FAIL: test_early_exit_preserves_status_frames_and_adapter_outcome (tests.test_prompt_stdin.PromptStdinTests.test_early_exit_preserves_status_frames_and_adapter_outcome) (provider='claude', read=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 125, in test_early_exit_preserves_status_frames_and_adapter_outcome
+    self.assertEqual(outcomes, old_outcomes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 23, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 23, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
++ [{'abort': None, 'returncode': 23}]
+
+======================================================================
+FAIL: test_early_exit_preserves_status_frames_and_adapter_outcome (tests.test_prompt_stdin.PromptStdinTests.test_early_exit_preserves_status_frames_and_adapter_outcome) (provider='claude', read=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 125, in test_early_exit_preserves_status_frames_and_adapter_outcome
+    self.assertEqual(outcomes, old_outcomes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 23, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 23, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
++ [{'abort': None, 'returncode': 23}]
+
+======================================================================
+FAIL: test_stdout_eof_before_input_delivery_preserves_child_exit (tests.test_prompt_stdin.PromptStdinTests.test_stdout_eof_before_input_delivery_preserves_child_exit) (provider='codex')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 150, in test_stdout_eof_before_input_delivery_preserves_child_exit
+    self.assertEqual(outcomes, [{'returncode': 23, 'abort': None}])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 23, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 23, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
++ [{'abort': None, 'returncode': 23}]
+
+======================================================================
+FAIL: test_stdout_eof_before_input_delivery_preserves_child_exit (tests.test_prompt_stdin.PromptStdinTests.test_stdout_eof_before_input_delivery_preserves_child_exit) (provider='claude')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 150, in test_stdout_eof_before_input_delivery_preserves_child_exit
+    self.assertEqual(outcomes, [{'returncode': 23, 'abort': None}])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 23, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 23, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
++ [{'abort': None, 'returncode': 23}]
+
+======================================================================
+FAIL: test_successful_exit_with_closed_stdin_preserves_status_and_frames (tests.test_prompt_stdin.PromptStdinTests.test_successful_exit_with_closed_stdin_preserves_status_and_frames) (provider='codex')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 140, in test_successful_exit_with_closed_stdin_preserves_status_and_frames
+    self.assertEqual(outcomes, old_outcomes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 0, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 0, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
+?            ^^^^ ------- --                ^^^^
+
++ [{'abort': None, 'returncode': 0}]
+?            ^^                  ^
+
+
+======================================================================
+FAIL: test_successful_exit_with_closed_stdin_preserves_status_and_frames (tests.test_prompt_stdin.PromptStdinTests.test_successful_exit_with_closed_stdin_preserves_status_and_frames) (provider='claude')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-pstdin/packages/codex-agents/tests/test_prompt_stdin.py", line 140, in test_successful_exit_with_closed_stdin_preserves_status_and_frames
+    self.assertEqual(outcomes, old_outcomes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'returncode': None, 'abort': 'launch_failed'}] != [{'returncode': 0, 'abort': None}]
+
+First differing element 0:
+{'returncode': None, 'abort': 'launch_failed'}
+{'returncode': 0, 'abort': None}
+
+- [{'abort': 'launch_failed', 'returncode': None}]
+?            ^^^^ ------- --                ^^^^
+
++ [{'abort': None, 'returncode': 0}]
+?            ^^                  ^
+
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.496s
+
+FAILED (failures=8)

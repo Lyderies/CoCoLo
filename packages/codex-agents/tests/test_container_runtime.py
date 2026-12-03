@@ -98,6 +98,15 @@ class FakePodman:
         self._next = 1
 
     # -- helpers
+    def write_input(self, args, timeout, raw):
+        """Owner 927: model stdin independently from the command's argv."""
+        container = self.find(args[2])
+        self.calls.append(tuple(args))
+        if container is None or container.status != 'running' or container.gate_open:
+            return cr.PodmanResult(1, '', 'stdin delivered outside the closed start gate')
+        container.stdin_data = raw
+        return cr.PodmanResult(0, '', '')
+
     def find(self, ref):
         for container in self.containers.values():
             if ref in (container.name, container.id):
