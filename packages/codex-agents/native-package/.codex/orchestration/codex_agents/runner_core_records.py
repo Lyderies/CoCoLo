@@ -81,6 +81,7 @@ class ChangeSet:
         self.pending = OrderedDict()        # (unit, tool id) -> (status, kind, path)
         self.replay = set()                 # (unit, tool id) seen once; bounded, then the scope stops accepting
         self.closed = False
+        self.generation = 0
         self.dirty = True
         self._seq = 0
 
@@ -137,7 +138,26 @@ class ChangeSet:
         return True
 
     # ---- Claude --------------------------------------------------------------------------------
-    def observe(self, ev, root, ts):
+    def observe(self, ev, root, ts, generation=0):
+        try:
+            self._observe(ev, root, ts, generation)
+        except Exception:       # noqa: BLE001 - a hostile event must never stop the runner; it is counted instead
+            self._unreadable()
+
+    def _retire_scope(self, generation):
+        """A new session: the ended session's pending tool ids can never complete (counted per agent, then dropped)
+        and its replay state is released; the totals stay in the per-agent counters."""
+        for (unit, _tid) in list(self.pending):
+            self._unreadable(unit)
+        self.pending.clear()
+        self.replay.clear()
+        self.closed = False
+        self.generation = generation
+        self.dirty = True
+
+    def _observe(self, ev, root, ts, generation):
+        if generation != self.generation:
+            self._retire_scope(generation)
         t = ev.get("type") if isinstance(ev, dict) else None
         if t in ("assistant", "user"):
             parent = ev.get("parent_tool_use_id")
@@ -151,6 +171,9 @@ class ChangeSet:
                 if t == "assistant" and msg is not None and isinstance(msg, dict) and content is not None:
                     self._unreadable(unit)
                 return
+            if len(content) > self.CHANGES_PER_EVENT:       # CH-7: at most 64 actions per event; the rest is counted
+                content = content[:self.CHANGES_PER_EVENT]
+                self._unreadable(unit)
             for b in content:
                 if isinstance(b, dict):
                     (self._tool_use if t == "assistant" else self._tool_result)(b, unit, root, ts)
@@ -159,12 +182,16 @@ class ChangeSet:
         elif t == "command_observed":
             self._agent("orchestrator")["commands"] += 1
         elif t == "changes_unreadable":
-            self._unreadable()
+            n = ev.get("count")
+            self._unreadable("orchestrator", n if isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 1 << 20 else 1)
 
     def _tool_use(self, b, unit, root, ts):
         if b.get("type") != "tool_use":
             return
         name = b.get("name")
+        if not isinstance(name, str):
+            self._unreadable(unit)
+            return
         if name != "Bash" and name not in self.CLAUDE_KINDS:
             return
         tid = b.get("id")
@@ -199,7 +226,7 @@ class ChangeSet:
         if err is True:
             return
         status, kind, rel = entry
-        if err not in (None, False):
+        if err is not None and err is not False:
             self._unreadable(unit)
         elif status == "ok":
             self._add(unit, rel, kind, ts)
@@ -352,8 +379,8 @@ class CoreRecords:
     # ---- changes (decision 697) ---------------------------------------------------------------
     # The runner's git view stays off (decisions 680, 697). The list of files each agent changed comes from the
     # agents' own actions (ChangeSet); nothing of the project, its files or its repository is read.
-    def observe_changes(self, ev, root):
-        self.changes.observe(ev, str(root), self._ts())
+    def observe_changes(self, ev, root, generation=0):
+        self.changes.observe(ev, str(root), self._ts(), generation)
 
     def sync_changes(self, project):
         """changes.json (format 2) and an empty diffs.jsonl; the first call always writes (it replaces an older format),
