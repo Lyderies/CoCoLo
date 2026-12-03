@@ -874,7 +874,9 @@ def _drop_torn_link(s, e, p, n):
     with two links. The staging name is then a second name of the tree's own
     file, so removing that name deletes no content. Only that exact shape, with
     bytes and bits equal to this event's base or new, qualifies; anything else
-    is left for the normal evidence rules (an owner hard link stays refused)."""
+    is left for the normal evidence rules. A deliberate owner hard link at the
+    exact staging name with base or new bytes therefore has that name removed
+    (no content is lost: the target keeps its own name and bytes)."""
     try:
         target, staged = s.info(p), s.info(n)
     except FileNotFoundError:
@@ -1325,8 +1327,9 @@ def land(project, private_root, batch, *, policy, hook=None):
                 # its failure cannot turn a completed landing into a put-back.
                 return _report(s, durable, reason='io', merged=merged)
             r = durable or r or _newrow(s, batch)
-            if not durable:
-                # Commit A never became durable, so no tree change was permitted or
+            if durable is None or durable['state'] != 'applying':
+                # Commit A never became durable (a missing row, or only a 'staged'
+                # admission row from stage()), so no tree change was permitted or
                 # made (ML-6). The put-back record keeps admission blocked if its
                 # terminal write fails (ML-12) but must not act on the tree: its raw
                 # batch events could overwrite a path that matches 'new' for another

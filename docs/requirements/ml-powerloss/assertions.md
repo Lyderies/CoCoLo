@@ -32,6 +32,13 @@ All six regression tests are pinned in tests.test_merge_library_machine.TestMerg
 
 - ...test_failed_record_for_an_untouched_tree_is_refused_not_pending (ML-12, ML-14, ML-17): fifth finding, direct reduction.
 - ...test_probe_leftover_from_a_failed_probe_does_not_block_later_landings (ML-4, ML-12): sixth finding.
+- Review round 1 (no existing assertion changed or removed; two added):
+  ...test_failure_before_commit_a_after_stage_does_not_put_back_over_an_owner_edit (ML-6, ML-12): stage() then land()
+  with EIO before commit A and a.txt already holding the new bytes; red on 22166ee0 (needs_owner, was expected reverted).
+  ...test_untouched_record_committed_but_save_raised_is_resolved_as_a_noop (ML-6, ML-12, ML-14): recovery resolves a
+  tree_untouched 'applying' row as a no-op.
+- Docs only: `_drop_torn_link` docstring now says a deliberate owner hard link at the exact staging name with base or
+  new bytes has that name removed (old: "an owner hard link stays refused").
 
 ## 3. Settings
 

@@ -230,7 +230,7 @@ class TestMergeMachineReplays(unittest.TestCase):
 
     @requirements('ML-5', 'ML-6', 'ML-12', 'TF-19', why_not_scenario=WHY)
     def test_failure_before_commit_a_never_changes_the_tree(self):
-        """ML-5/ML-6/ML-12: an I/O failure before commit A (here EIO after the staging mkdir) permits no tree
+        """ML-5/ML-6/ML-12: an I/O failure before commit A  permits no tree
         change. Landing 1 stays landed after its undo 2 was put back; the failed landing 3 must end reverted(io)
         with a.txt still holding landing 1's bytes, never 'putting back' the batch base over them (found 2026-12-04)."""
         before = (('mkdir', 'staging', 'before', 'project/.cocolo/staging/child-1', None, None, None), 1)
@@ -286,6 +286,60 @@ class TestMergeMachineReplays(unittest.TestCase):
             self.assertEqual((), ml.history(f.project, f.private))
             self.assertEqual(f.before, observed_tree(f))
             self.assertEqual('landed', f.land().state)
+        finally:
+            f.close()
+
+    @requirements('ML-6', 'ML-12', why_not_scenario=WHY)
+    def test_failure_before_commit_a_after_stage_does_not_put_back_over_an_owner_edit(self):
+        """ML-6/ML-12: stage() leaves a 'staged' admission row; land() reuses it. EIO before commit A makes no
+        tree change permitted, so the put-back must not act on that row's raw batch events: a.txt already holds
+        the batch's new bytes (owner made the same edit) and must keep them (review round 1, MED)."""
+        f = Fixture()
+        try:
+            batch = f.batch({'a.txt': b'same edit\n'})
+            ml.stage(f.project, f.private, batch, policy=f.policy)
+            (f.project / 'a.txt').write_bytes(b'same edit\n')
+            owner_tree = observed_tree(f)
+            fired = []
+            def hook(call):
+                if call.operation == 'sqlite_commit' and call.phase == 'history' and call.when == 'before' and not fired:
+                    fired.append(call)
+                    raise OSError(errno.EIO, 'before commit A')
+                return None
+            report = f.land(batch, hook=hook)
+            self.assertTrue(fired)
+            self.assertEqual(b'same edit\n', (f.project / 'a.txt').read_bytes())
+            self.assertEqual(owner_tree, observed_tree(f))
+            self.assertEqual(('reverted', 'io'), (report.state, report.reason))
+            self.assertEqual(['reverted'], [r.state for r in ml.history(f.project, f.private)])
+        finally:
+            f.close()
+
+    @requirements('ML-6', 'ML-12', 'ML-14', why_not_scenario=WHY)
+    def test_untouched_record_committed_but_save_raised_is_resolved_as_a_noop(self):
+        """ML-6/ML-12: commit A fails (EIO), then the tree-untouched put-back record's SQLite commit lands but the
+        save raises (report recorded=False). Recovery must resolve that durable 'applying' row without any tree
+        change (review round 1, LOW)."""
+        f = Fixture()
+        try:
+            commits = []
+            def hook(call):
+                if call.operation == 'sqlite_commit' and call.phase == 'history':
+                    if call.when == 'before' and not commits:
+                        commits.append('A')
+                        raise OSError(errno.EIO, 'before commit A')
+                    if call.when == 'after' and commits == ['A']:
+                        commits.append('record')
+                        raise OSError(errno.EIO, 'after record commit')
+                return None
+            report = f.land(hook=hook)
+            self.assertEqual(['A', 'record'], commits)
+            self.assertFalse(report.recorded)
+            self.assertEqual(f.before, observed_tree(f))
+            self.assertEqual(['applying'], [r.state for r in ml.history(f.project, f.private)])
+            ml.recover(f.project, f.private)
+            self.assertEqual(f.before, observed_tree(f))
+            self.assertEqual(['reverted'], [r.state for r in ml.history(f.project, f.private)])
         finally:
             f.close()
 
