@@ -1,0 +1,156 @@
+{
+  "discovery_seconds": 3.2963550412096083,
+  "elapsed_seconds": 15.114572542021051,
+  "jobs": 1,
+  "metadata_errors": [],
+  "modules": {
+    "codex:tests.test_stale_pending_binding": 5.952637667069212,
+    "root:test_generate_test_metadata": 7.702851749956608,
+    "root:test_s33d_terminal_release": 0.27047666697762907,
+    "root:test_test_framework": 1.176875000121072
+  },
+  "note": "Runner selection omits new checks in the two other existing modules. All three new checks also ran in fix-r2-required.txt and fix-r2-green.txt. Inherited timing data omitted; no evidence depends on temporary log paths.",
+  "origin": "local",
+  "preflight_seconds": 10.619216708699241,
+  "profile": "ci",
+  "python": "3.14.7",
+  "requirement_status_in_this_selection": {
+    "STALE-BINDING-908": "not_run"
+  },
+  "workers": [
+    {
+      "log_tail": "......................................\n----------------------------------------------------------------------\nRan 38 tests in 1.041s\n\nOK",
+      "names": [
+        "test_test_framework"
+      ],
+      "outcomes": {
+        "root:test_test_framework.BudgetDebtTests.test_baseline_debt_warns_even_unselected_and_only_regression_fails": "passed",
+        "root:test_test_framework.BudgetDebtTests.test_budget_debt_does_not_exempt_new_modules": "passed",
+        "root:test_test_framework.BudgetDebtTests.test_shards_use_combined_debt_ceiling_and_preserve_preflight_time": "passed",
+        "root:test_test_framework.DependencyTests.test_dependencies_are_exactly_pinned_hashed_and_excluded_from_shipped_imports": "passed",
+        "root:test_test_framework.DependencyTests.test_hypothesis_profiles_are_bounded_and_io_deadline_is_disabled": "passed",
+        "root:test_test_framework.GoldenTests.test_equal_update_mode_is_not_green_and_newlines_are_not_silently_normalized": "passed",
+        "root:test_test_framework.GoldenTests.test_expected_output_is_exact_and_missing_or_different_fails": "passed",
+        "root:test_test_framework.GoldenTests.test_provenance_symlink_cannot_write_outside_the_golden_root": "passed",
+        "root:test_test_framework.GoldenTests.test_update_cannot_escape_through_dotdot_absolute_path_or_symlink": "passed",
+        "root:test_test_framework.GoldenTests.test_update_requires_exact_environment_and_a_known_declared_requirement": "passed",
+        "root:test_test_framework.MetadataTests.test_a_requirement_passes_only_when_all_checks_passed_and_actually_ran": "passed",
+        "root:test_test_framework.MetadataTests.test_complete_sweep_is_explicit_soak_only_and_profiles_are_validated": "passed",
+        "root:test_test_framework.MetadataTests.test_decorator_inheritance_and_override_follow_the_actual_implementation": "passed",
+        "root:test_test_framework.MetadataTests.test_layer_is_required_for_every_module_even_outside_selection": "passed",
+        "root:test_test_framework.MetadataTests.test_module_budgets_sum_fragments_and_name_every_offender": "passed",
+        "root:test_test_framework.MetadataTests.test_requirement_and_check_links_are_checked_in_both_directions": "passed",
+        "root:test_test_framework.MetadataTests.test_shards_preserve_metadata_failures_and_reject_duplicate_tests_and_invalid_time": "passed",
+        "root:test_test_framework.MetadataTests.test_shards_require_complete_disjoint_evidence_before_aggregate_budget_can_pass": "passed",
+        "root:test_test_framework.MetadataTests.test_unknown_and_empty_tags_and_missing_tagged_rationale_are_rejected": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A5_A12_authority_ids_and_EOF_splitter": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_C6_overridden_and_generated_cases_keep_optional_requirement_tags": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_A12_unknown_registry_id_is_a_diagnostic_not_a_key_error": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_B6_complete_shard_labels_cannot_hide_a_missing_worker": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_B6_stage_records_must_share_source_and_layer_plans": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_C9_assertion_free_lifecycle_check_fails_the_real_gate": "passed",
+        "root:test_test_framework.ReviewRunnerPolicyTests.test_review_B5_workflow_has_validated_merge_base_and_no_parent_fallback": "passed",
+        "root:test_test_framework.ReviewRunnerPolicyTests.test_review_B6_full_gate_rejects_not_run_and_incomplete_stage_evidence": "passed",
+        "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards": "passed"
+      },
+      "returncode": 0,
+      "seconds": 1.176875000121072,
+      "suite": "root",
+      "summary": "",
+      "tests": 38,
+      "timed_out": false,
+      "unit": "test_test_framework",
+      "violations": []
+    },
+    {
+      "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 7.578s\n\nOK",
+      "names": [
+        "test_generate_test_metadata"
+      ],
+      "outcomes": {
+        "root:test_generate_test_metadata.GeneratorTests.test_L8_3_hand_registered_check_is_preserved": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_output_is_deterministic_and_sorted": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_regenerating_is_a_noop_and_keeps_hand_registered_checks": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included": "passed"
+      },
+      "returncode": 0,
+      "seconds": 7.702851749956608,
+      "suite": "root",
+      "summary": "",
+      "tests": 5,
+      "timed_out": false,
+      "unit": "test_generate_test_metadata",
+      "violations": []
+    },
+    {
+      "log_tail": "..........\n----------------------------------------------------------------------\nRan 10 tests in 5.234s\n\nOK",
+      "names": [
+        "tests.test_stale_pending_binding"
+      ],
+      "outcomes": {
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_a_live_pending_run_is_not_settled_and_still_alarms": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_a_project_that_does_not_know_the_account_run_cannot_settle_it": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_a_recorded_terminal_without_account_cleanup_remains_pending": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_busy_offline_history_skips_repair_without_blocking_ledger_adoption": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_corrupt_project_record_does_not_block_neighbor_repair_and_still_alarms": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_one_row_pages_advance_past_unknown_runs_and_replay_keeps_the_same_release": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_recorded_project_result_and_normal_account_release_consume_the_binding": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_update_recovers_a_release_ack_lost_after_project_record_and_allows_idle_close": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_update_repairs_a_recorded_completed_0878_run_and_later_status_is_clean": "passed",
+        "codex:tests.test_stale_pending_binding.StaleBindingTests.test_update_row_budget_resumes_after_unrepairable_rows_and_replay_is_idempotent": "passed"
+      },
+      "returncode": 0,
+      "seconds": 5.952637667069212,
+      "suite": "codex",
+      "summary": "",
+      "tests": 10,
+      "timed_out": false,
+      "unit": "tests.test_stale_pending_binding",
+      "violations": []
+    },
+    {
+      "log_tail": ".............CoCoLo terminal could not start: terminal digest is not in the release catalogue. Use --plain for the stdlib fallback.\n....\n----------------------------------------------------------------------\nRan 17 tests in 0.130s\n\nOK",
+      "names": [
+        "test_s33d_terminal_release"
+      ],
+      "outcomes": {
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_catalogue_is_fixed_in_reviewed_tree_and_checks_source_identity": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_entry_refuses_unlisted_executable_before_running_it": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_exec_uses_private_verified_copy_despite_source_rename": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_install_fsyncs_destination_folder_after_replace": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_refuses_unknown_and_changed_digest_without_writing": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_installer_uses_reviewed_catalogue_after_release_catalogue_is_recomputed": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_isolated_plain_entry_streams_until_interrupted_without_go": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_non_tty_selects_plain_without_release_or_go": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_parent_directory_swap_cannot_redirect_open_descriptor": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_reads_actual_core_notification_envelope": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_runs_without_go_or_binary_or_catalogue": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_plain_stream_keeps_running_and_emits_each_change_once": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_directory_recomputed_catalogue_cannot_authorize_swap": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_folder_owner_and_permissions_checked": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_release_workflow_has_immutable_actions_and_reproducible_build": "passed",
+        "root:test_s33d_terminal_release.TerminalReleaseTests.test_reviewed_catalogue_rejects_changed_source_fields": "passed"
+      },
+      "returncode": 0,
+      "seconds": 0.27047666697762907,
+      "suite": "root",
+      "summary": "",
+      "tests": 17,
+      "timed_out": false,
+      "unit": "test_s33d_terminal_release",
+      "violations": []
+    }
+  ]
+}
