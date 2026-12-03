@@ -1920,6 +1920,17 @@
    "plan": [
     "SEARCH project_holds USING COVERING INDEX project_holds_due ((state,next_check_ms)>(?,?))"
    ]
+  },
+  {
+   "file": "account_cleanup.py",
+   "line": 179,
+   "lines": [
+    179
+   ],
+   "sql": "UPDATE run_holds SET evidence=?,receipt=? WHERE project_id=? AND kind='binding' AND identity=? AND state='released' AND release_kind='consumed'",
+   "plan": [
+    "SEARCH run_holds USING INDEX sqlite_autoindex_run_holds_1 (project_id=? AND kind=? AND identity=?)"
+   ]
   }
  ],
  "unresolved": []

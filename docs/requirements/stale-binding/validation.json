@@ -1,0 +1,82 @@
+{
+ "metadata_errors": [],
+ "elapsed_seconds": 13.079995082924142,
+ "modules": {
+  "codex:tests.test_stale_pending_binding": 4.119493500096723,
+  "root:test_generate_test_metadata": 7.593812041915953,
+  "root:test_s33d_terminal_release": 0.23231729213148355,
+  "root:test_test_framework": 1.1175154577940702
+ },
+ "jobs": 1,
+ "partial": false,
+ "requirement": {
+  "STALE-BINDING-908": "passed"
+ },
+ "workers": [
+  {
+   "suite": "root",
+   "unit": "test_test_framework",
+   "returncode": 0,
+   "seconds": 1.1175154577940702,
+   "timed_out": false,
+   "log_tail": "......................................\n----------------------------------------------------------------------\nRan 38 tests in 0.950s\n\nOK"
+  },
+  {
+   "suite": "root",
+   "unit": "test_generate_test_metadata",
+   "returncode": 0,
+   "seconds": 7.593812041915953,
+   "timed_out": false,
+   "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 7.489s\n\nOK"
+  },
+  {
+   "suite": "codex",
+   "unit": "tests.test_stale_pending_binding",
+   "returncode": 0,
+   "seconds": 4.119493500096723,
+   "timed_out": false,
+   "log_tail": ".......\n----------------------------------------------------------------------\nRan 7 tests in 3.424s\n\nOK"
+  },
+  {
+   "suite": "root",
+   "unit": "test_s33d_terminal_release",
+   "returncode": 0,
+   "seconds": 0.23231729213148355,
+   "timed_out": false,
+   "log_tail": ".............CoCoLo terminal could not start: terminal digest is not in the release catalogue. Use --plain for the stdlib fallback.\n....\n----------------------------------------------------------------------\nRan 17 tests in 0.128s\n\nOK"
+  }
+ ],
+ "red_base": "85aaede2",
+ "red": {
+  "tests": 3,
+  "failures": 3,
+  "errors": 0,
+  "seconds": 1.76,
+  "log": "red-on-85aaede2.txt"
+ },
+ "final_regressions": {
+  "tests": 7,
+  "failures": 0,
+  "errors": 0,
+  "seconds": 3.621,
+  "log": "final-regression.txt"
+ },
+ "expanded": {
+  "tests": 370,
+  "seconds": 58.896,
+  "failures": 1,
+  "errors": 1,
+  "log": "final-focused.txt",
+  "resolved_by": "final-audit-fixes.txt"
+ },
+ "final_audit_fixes": {
+  "tests": 120,
+  "seconds": 5.791,
+  "failures": 0,
+  "errors": 0,
+  "log": "final-audit-fixes.txt"
+ },
+ "catalogue_sha256": "543859a18aff87a5f94769a7a10d58f1079fc2ce168728c6ea4f0ddce6800330",
+ "catalogue_generations_byte_identical": true,
+ "ruff": "All checks passed!"
+}
