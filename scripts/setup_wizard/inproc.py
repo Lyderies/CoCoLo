@@ -96,7 +96,15 @@ def expired() -> bool:
     """The running protected scope's end-to-end deadline has passed (checked between steps; never an interruption)."""
     return bool(_DEADLINE) and time.monotonic() >= _DEADLINE[-1]
 ORIGINS: dict = {}  # module name -> file, of the CLI and its package as loaded (recorded after each CLI call)
+scope_hook = None  # engine: scope_hook(event, scope_name, status) for "enter", "latched", "exit" of a protected scope (ONE-9)
 sink = None  # production operation log: sink(record dict) (set by the wizard); None = not recorded
+
+
+def _scope_event(event: str, seconds, status=None) -> None:
+    if scope_hook is not None:
+        name = next((key for key, value in SCOPES.items() if value == seconds), "scope")
+        with contextlib.suppress(Exception):
+            scope_hook(event, name, status)
 
 
 def checkpoint() -> None:
@@ -171,6 +179,7 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
     if protected:
         _PROTECTED[0] += 1
         _DEADLINE.append(time.monotonic() + float(scope))
+        _scope_event("enter", scope)
     cancelled = None
     failures: list = []
     try:
@@ -190,6 +199,8 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
 
                 def latch(signum, frame):
                     _LATCHED.append(signum)
+                    if _PROTECTED[0]:
+                        _scope_event("latched", scope)
                     if not _PROTECTED[0]:  # inside a protected scope it is only recorded: the call finishes first
                         raise Cancelled(signum)
                 if callable(previous):
@@ -236,6 +247,7 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
             if protected:
                 _PROTECTED[0] -= 1
                 _DEADLINE.pop()
+                _scope_event("exit", scope, status)
             _DEPTH[0] -= 1
             if main_thread and before is not None:
                 mask(signal.SIG_BLOCK)
@@ -373,16 +385,23 @@ def _load_nested(path: str) -> None:
         _NESTED[path] = module
 
 
-def preload() -> None:
-    """ONE-6: every module the engine will call is loaded, from source, before the first call that can persist bytecode."""
+def preload(check=None) -> None:
+    """ONE-6: every module the engine will call is loaded, from source, before the first call that can persist bytecode.
+    `check` (the engine's initialize deadline) is called between the loads (ONE-11)."""
+    check = check or (lambda: None)
     effects.attest()
+    check()
     effects.installer()
+    check()
     load_cli()
     check_origins(record=True)
+    check()
     for path in (CLONE / "packages" / "codex-agents" / "scripts" / "install.py",
                  CLONE / "packages" / "claude-agents" / "scripts" / "package.py"):
         _load_nested(str(path))
+        check()
     _load_lazy_imports()
+    check()
 
 
 def _lazy_modules():

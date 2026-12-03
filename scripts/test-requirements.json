@@ -3001,6 +3001,26 @@
   "source": "tests/requirements/u4.json#O0C-U4-4",
   "statement": "After past-cap probe history a normal claim and billing probe succeed through the CLI and product services."
  },
+ "ONE-11": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_the_states_refuse_what_does_not_belong_and_a_malformed_line_leaves_the_run_untouched",
+   "root:test_engine_session.EngineUnitTests.test_a_preload_that_overruns_the_initialize_deadline_gets_no_ready_reply",
+   "root:test_engine_session.EngineUnitTests.test_a_repeated_mutating_request_is_refused_not_run_again",
+   "root:test_engine_session.EngineUnitTests.test_a_reply_with_a_malformed_error_is_handled",
+   "root:test_engine_session.EngineUnitTests.test_an_oversize_line_is_refused_and_the_next_request_still_works",
+   "root:test_engine_session.EngineUnitTests.test_no_initialize_in_time_ends_the_session",
+   "root:test_engine_session.EngineUnitTests.test_the_writer_is_bounded_and_a_stalled_terminal_is_lost_after_its_deadline"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-11",
+  "statement": "The protocol is JSON-RPC 2.0 lines on fds 3/4 only: explicit states, one mutating run at a time, a bounded serialized writer, deadlines, a line cap, mutating requests never retried."
+ },
+ "ONE-15": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_reviewed_install_is_its_own_method_with_only_the_project_and_the_pythons_own_recheck"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-15",
+  "statement": "Reviewed install is its own engine method install.reviewed {project}; the engine runs terminal_actions.dispatch with its authoritative recheck; no gate booleans from the terminal."
+ },
  "ONE-3": {
   "checks": [
    "root:test_setup_w13_starts.InProcessOperationTests.test_attestation_cli_calls_run_in_process_with_the_grant_on_stdin_and_the_signature_through_a_descriptor",
@@ -3030,6 +3050,41 @@
   "source": "tests/requirements/one-exe-u1a.json#ONE-6",
   "statement": "Before every in-process operation that can persist bytecode, the project is durably marked unproven; if marking fails the operation does not start."
  },
+ "ONE-7": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs",
+   "root:test_engine_session.EngineUnitTests.test_a_preview_answer_in_the_window_before_the_validator_is_refused",
+   "root:test_engine_session.EngineUnitTests.test_a_preview_answer_is_refused_when_the_plan_changed_after_the_question"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-7",
+  "statement": "Apply runs only on the owner's answer to this run's current preview question. Question ids are run scoped and single use; the preview id is bound to the plan's digest; stale, duplicate, unknown or invalid answers never authorise apply."
+ },
+ "ONE-7a": {
+  "checks": [
+   "root:test_engine_session.EngineUnitTests.test_a_full_writer_queue_still_dispatches_within_the_servicing_interval",
+   "root:test_engine_session.EngineUnitTests.test_requests_are_serviced_while_an_operation_or_a_child_wait_blocks"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-7a",
+  "statement": "One cooperative event pump, no reader thread: it runs in initialization, every question wait, every child wait and (by one interval timer) while an in-process operation blocks, at most SERVICE_INTERVAL (0.25 s) apart; it drains writes, detects end of input, dispatches replies and rejects concurrent mutations."
+ },
+ "ONE-8": {
+  "checks": [
+   "root:test_engine_session.EngineUnitTests.test_a_cancellation_before_the_acknowledgement_still_sends_tty_done",
+   "root:test_engine_session.EngineUnitTests.test_a_prompt_runs_only_after_the_terminal_acknowledged_the_hand_over_and_the_screen_always_comes_back"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-8",
+  "statement": "Interactive prompts read and write the terminal directly (fds 0-2); the protocol uses fds 3 and 4. A prompt runs only after the terminal acknowledged tty.handover, and tty.done goes out on every exit. No secret reaches the protocol."
+ },
+ "ONE-9": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind",
+   "root:test_engine_session.EngineUnitTests.test_final_proof_and_cleanup_do_not_depend_on_the_live_protocol",
+   "root:test_engine_session.EngineUnitTests.test_protected_scope_events_and_outcome_are_published",
+   "root:test_engine_session.EngineUnitTests.test_terminal_loss_inside_a_protected_scope_waits_for_the_scope_then_stops"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-9",
+  "statement": "Cancel is SIGTERM to the engine; end of input or a write stalled over 10 s is treated the same; the run's reply says stopped and whether changes may have completed; nothing is left behind."
+ },
  "ONE-9a": {
   "checks": [
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_between_hand_over_phases_lets_the_hand_over_finish_first",
@@ -3054,6 +3109,11 @@
   ],
   "source": "tests/requirements/one-exe-u1b.json#ONE-9b",
   "statement": "Protected scopes (the installer transaction, commit and index reconciliation, records and service hand-over) latch a cancellation instead of raising it; each has an end-to-end monotonic deadline and a bounded reconciliation path: on expiry the operation fails and reconciles (the installer rolls back through its journal) before the cancellation is honoured; nothing kills a writing transaction asynchronously."
+ },
+ "ONE-9c": {
+  "checks": [],
+  "source": "tests/requirements/one-exe-u2.json#ONE-9c",
+  "statement": "Each run has fresh wizard and cancellation state; the engine's handlers are restored in an outer finally; setup, update and cancel run in the same engine process."
  },
  "P4-REPORT": {
   "checks": [],
