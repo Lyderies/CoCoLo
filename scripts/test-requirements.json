@@ -3046,6 +3046,14 @@
   "source": "tests/requirements/one-exe-u2.json#ONE-9c",
   "statement": "Each run has fresh wizard and cancellation state; the engine's handlers are restored in an outer finally; setup, update and cancel run in the same engine process."
  },
+ "ONE-A": {
+  "checks": [
+   "root:test_download_layout.DownloadLayoutTests.test_a_binary_that_is_not_the_catalogues_or_a_used_folder_writes_nothing",
+   "root:test_download_layout.DownloadLayoutTests.test_the_download_has_cocolo_at_the_top_with_the_catalogues_bytes_and_unchanged_names"
+  ],
+  "source": "tests/requirements/one-exe-u4.json#ONE-A",
+  "statement": "One download per platform: the CoCoLo folder with the platform's catalogue-verified terminal at the top as `cocolo` (exactly one terminal, 0755, the bytes the catalogue names); catalogue, release and private launch-copy names stay cocolo-terminal-<target>; a wrong binary or a used destination writes nothing."
+ },
  "P4-REPORT": {
   "checks": [],
   "source": "docs/requirements/rsd-s3/requirements.md#P4-REPORT",
