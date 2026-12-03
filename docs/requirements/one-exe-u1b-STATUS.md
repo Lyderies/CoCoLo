@@ -43,3 +43,25 @@ Red proof: against 29441848 five of the new tests fail (missing checkpointed/pre
 deadline not enforced); the first-package deadline and the cancellation-after-first-package tests already held and stay as guards.
 Green: 75 named units (setup, direct, straight, update, vm, s33e, install, attest, framework, metadata).
 Not done: the inproc_shim FAKE_SLOW branch still sleeps in a child (the real cancellation-after-first-package behaviour is the unit test).
+
+## Fix round 2 (Codex confirm: H1 closed; M2, M3, M4 partly) - the LAST round
+M2: every protected kind now sees the scope deadline. git and installer get install.DEADLINE_CHECK; tool and hand-off get attest.DEADLINE_CHECK
+  (run_cli refuses to start a CLI call after it); CLI hand-overs, nested package installers (prepare-bytecode) and the attest hand-off's CLI calls
+  check `expired()` before each call (`_runner`, `_hand_off_cli`, `checkpointed` steps raise DeadlineExpired) and before success
+  (`guarded(verify_deadline=True)` turns a late 0 into status 1 with the TIME_LIMIT text). Reconciliation: the installer rolls back through its
+  journal, the commit stops before the ref moves, a hand-over/prepare-bytecode reports failure and the project stays marked unproven (the
+  next setup run re-checks it); nothing kills a write. The interactive hand-off itself has no scope (the owner's typing time is not bounded);
+  each CLI call inside it has the "handover" scope. Test: test_every_protected_kind_receives_the_scope_deadline_at_its_safe_boundaries.
+M3: MEASURED. tests/billing_handoff_driver.py runs attest.py's REAL attest_provider (observe, ask, sign with ssh-keygen, check-novalidate,
+  record with the signature over /dev/fd) through the REAL run_cli -> CLI_RUNNER -> inproc._hand_off_cli -> execute -> guarded path, in a child
+  Python started under the self-logging start counter (inproc_shim --audit). Only the CLI body (provider-observe / record endpoint, i.e. the
+  provider network and the billing store) is replaced by a recording stand-in. Python starts counted: 1 (the driver itself) = 0 added by the
+  hand-off (ONE-3 bound: setup 2, update +1). Test: test_a_real_billing_hand_off_adds_no_python_start. The real CLI's own internal launches
+  are not in this number (its body is faked); the pty runs (SetupPythonStartsTests) cover the CLI calls the wizard makes.
+M4: preload loads from SOURCE: effects.SourceOnly loader + effects.source_only() (swaps the activated cache loader's get_code away for the
+  length of a load, so modules that install.py/attest.py load by their own spec are source-loaded too) + a meta-path finder for the
+  application packages; it now also covers every claude_agents module (package.py imports it inside main) and scans attest.py, install.py and
+  the codex package installer for lazy imports. Test: tests/preload_probe.py via test_the_preload_covers_claude_packaging_and_loads_every_application_module_from_source
+  (cache-loader stand-in never sees an application module; every loaded application module's loader is SourceOnly; the persisting ops then import nothing new).
+Red proof: against 1c0828a9 the M2 test failed (git check inactive), the M4 probe failed (claude_agents not loaded); the M3 measurement passed first time (0 added).
+Assertions changed: none.
