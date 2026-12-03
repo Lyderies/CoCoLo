@@ -11292,6 +11292,10 @@
  },
  "USAGE-RECHECK-3": {
   "checks": [
+   "codex:tests.test_admission_reset_index.CostTests.test_the_check_grows_linearly_not_quadratically_and_matches_the_scan",
+   "codex:tests.test_admission_reset_index.EquivalenceTests.test_edge_cases_classify_identically_and_keep_their_meaning",
+   "codex:tests.test_admission_reset_index.EquivalenceTests.test_generated_record_sets_classify_identically_at_other_evaluation_times",
+   "codex:tests.test_admission_reset_index.EquivalenceTests.test_generated_record_sets_classify_identically_to_the_former_scan",
    "codex:tests.test_usage_recheck.EarlyResetTests.test_a_later_reading_of_the_same_window_with_a_new_reset_clears_it",
    "codex:tests.test_usage_recheck.EarlyResetTests.test_other_later_readings_still_do_not_clear_a_measured_reset",
    "codex:tests.test_usage_recheck.RecheckReviewFixTests.test_a_proven_early_reset_stays_cleared_as_the_old_reset_nears",
