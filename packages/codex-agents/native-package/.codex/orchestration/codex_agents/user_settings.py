@@ -1,4 +1,4 @@
-"""One bounded, user-editable settings source for S9, S10, S19b and S35.
+"""One bounded, user-editable settings source for S9, S10, S19b and S35 (every HM-SPIRAL limit).
 
 No persistence access at import. Call load(account_state_root) to reload. All
 consumers use this file, typed values, validation and whole-file fallback.
@@ -21,6 +21,21 @@ FILENAME = 'user-settings.json'
 WARNING = 'The user settings could not be read; the default limits are in force.'
 MACHINE_KEYS = ('name', 'memory_mib', 'cpus', 'disk_gib', 'workspace_root', 'workspace_base')
 MAX_FOLDER_CHARACTERS = 1024
+DAY_MS = 24 * 60 * 60 * 1000
+# S35: (minimum, maximum) of each spiral limit. A value past its range would switch its alarm off (review
+# 040-s35-build HIGH-4), so the ranges are closed; the warning percentage must stay below the stop percentage.
+SPIRAL_RANGES = {
+    'no_merge_warning_ms': (60_000, 7 * DAY_MS),
+    'run_stall_ms': (60_000, DAY_MS),
+    'review_round_limit': (2, 20),
+    'usage_warning_percent': (1, 98),
+    'usage_stop_percent': (2, 99),
+    'usage_check_max_age_ms': (60_000, DAY_MS),
+    'scope_growth_percent': (100, 1000),
+    'drift_window_ms': (60 * 60 * 1000, 7 * DAY_MS),
+    'drift_share_percent': (1, 99),
+    'drift_min_total_ms': (0, DAY_MS),
+}
 _MACHINE_NAME = re.compile(r"cocolo(-[a-z0-9]{1,24})?")  # container_runtime's own rule (pinned by S19b tests)
 
 
@@ -52,6 +67,16 @@ class UserSettings:
     disk_free_percent: int = 5
     no_merge_warning_ms: int = 90 * 60 * 1000
     memory_available_percent: int = 10
+    # S35 HM-SPIRAL (owner decisions 52, 341: every spiral limit is the user's, with the decided defaults).
+    run_stall_ms: int = 10 * 60 * 1000
+    review_round_limit: int = 3
+    usage_warning_percent: int = 70
+    usage_stop_percent: int = 90
+    usage_check_max_age_ms: int = 10 * 60 * 1000
+    scope_growth_percent: int = 100
+    drift_window_ms: int = 24 * 60 * 60 * 1000
+    drift_share_percent: int = 50
+    drift_min_total_ms: int = 10 * 60 * 1000
     machine: MachineSetting | None = None
     warning: str | None = None
 
@@ -106,10 +131,14 @@ def _read(path):
         minimum, maximum = MIN_BYTES, MAX_SETTING_INTEGER
         if key in ('disk_free_percent', 'memory_available_percent'):
             minimum, maximum = 1, 99
-        elif key == 'no_merge_warning_ms':
-            minimum = 60_000
+        elif key in SPIRAL_RANGES:
+            minimum, maximum = SPIRAL_RANGES[key]
         if type(value) is not int or not minimum <= value <= maximum:
             raise ValueError('invalid limit')
+    defaults = UserSettings()
+    if (data.get('usage_warning_percent', defaults.usage_warning_percent)
+            >= data.get('usage_stop_percent', defaults.usage_stop_percent)):
+        raise ValueError('invalid limit')
     return data
 
 

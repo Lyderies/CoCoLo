@@ -181,7 +181,7 @@ class GoalLedgerDelivery:
 
 
 class Runner:
-    def __init__(self, project, policy, state_dir=None, clock=time.time, out=None, display=None, mono=time.monotonic, *, registry=None, catalogue=None, lifetime=None):
+    def __init__(self, project, policy, state_dir=None, clock=time.time, out=None, display=None, mono=time.monotonic, *, registry=None, catalogue=None, lifetime=None, settings_root=None):
         from .installed_catalogue import installed_context
         if registry is None or catalogue is None:
             registry, catalogue = installed_context()
@@ -204,6 +204,7 @@ class Runner:
                                             clock=clock)
         self.core = orch_core_records.CoreRecords(self.state_dir / "records", clock)
         self._spiral_launch = None
+        self._settings_root = settings_root  # S35: the account state folder holding user-settings.json
         self.ledger = orch_intake.CommandLedger(self.core.dir / "commands.jsonl")   # the command stream (r4)
         self._stop_recorded = False
         self._owner_q = {}           # record id -> full text of owner messages not yet answered (saved in state.json;
@@ -1212,11 +1213,6 @@ class Runner:
         pol = self.policy
         if self.stopping():
             return False
-        from . import spiral_records
-        launch_problem = spiral_records.launch_block(self.core.dir, int(self.clock() * 1000))
-        if launch_problem:
-            self.alert('usage_limit', launch_problem)
-            return False
         if self.weighted_usage(provider):
             why = self.codex_unavailable_reason()
             if why:         # an unenforceable budget is no budget: Codex is unavailable, Claude is not (RT-19j)
@@ -1228,6 +1224,12 @@ class Runner:
                 return True
             if self.window and self.window.get("state") == "blocked":
                 self.window = None      # its reset has passed: discarded, never treated as still full (RT-19g)
+        # S35 HM-S5 (decision 641): once the provider is known, only its own usage can refuse the launch; a full
+        # RT-19 window above has already deferred the start to its reset.
+        launch_problem = self._launch_usage_block(provider)
+        if launch_problem:
+            self.alert('usage_limit', launch_problem)
+            return False
         self.session = s = Session(self.clock())
         s.provider, s.model, s.effort = provider, model, effort
         self._turns, self._in_flight = [], set()
@@ -1261,18 +1263,62 @@ class Runner:
             self.goal_event("session_start")
         return True
 
+    def spiral_limits(self):
+        """S35 limits in force: the user's shared settings (decision 641 HIGH-4), defaults without a state folder."""
+        from . import spiral_records, user_settings
+        root = self._settings_root
+        return spiral_records.limits(user_settings.load(root) if root is not None else None)
+
+    def _launch_usage_block(self, provider):
+        """HM-S5 per provider (decision 641 HIGH-1/2): only this provider's usage decides; unknown is the cautious
+        rule (at most two of its launches at once), never 0%."""
+        from . import spiral_records
+        from .health_spiral_drift import InputInvalid
+        now = int(self.clock() * 1000)
+        try:
+            live = sum(1 for row in spiral_records.read_launches(self.core.dir)
+                       if row['ended_ms'] is None and row['provider'] == provider
+                       and spiral_records.runner_alive(row['runner_pid']))
+        except (OSError, ValueError, InputInvalid):
+            return 'USAGE LIMIT: the launch records could not be read safely, so no launch starts'
+        return spiral_records.launch_block(self.core.dir, now, provider, self.spiral_limits(), live)
+
+    def _close_orphan_launches(self):
+        """MED-2: this runner holds the project's runner lock, so an open interval of another runner process is a
+        crash leftover. It is closed at that runner's last recorded state (its crash record), or at its start."""
+        from . import spiral_records
+        from .health_spiral_drift import InputInvalid
+        try:
+            st = json.loads((self.state_dir / 'state.json').read_text())
+            end = int(float(st['updated']) * 1000)
+        except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+            end = 0
+        try:
+            closed = spiral_records.close_orphans(self.core.dir, os.getpid(), end)
+        except (OSError, ValueError, InputInvalid):
+            self.alert('launch_record_incomplete', 'Launches left open by an earlier runner could not be closed.')
+            return
+        if closed:
+            self.log_event('launch_orphans_closed', count=closed)
+
     def _start_launch_record(self):
         """Publish intent before the adapter can start; a failed publication prevents launch."""
         from . import spiral_records
         from .health_spiral_drift import STEP_ID, InputInvalid
         now = int(self.clock() * 1000)
-        project = spiral_records.read_project(self.core.dir)
-        limits = spiral_records.read_settings(self.core.dir)
+        provider = self.session.provider
+        try:
+            entry = spiral_records.read_usage(self.core.dir).get(provider)
+        except (OSError, ValueError, InputInvalid):
+            entry = None
         step = self.records.state().get('step')
         if type(step) is not str or not STEP_ID.fullmatch(step):
             step = None
-        launch = dict(launch_id='L-' + os.urandom(16).hex(), step_id=step,
-                      started_ms=now, usage_checked=spiral_records.usage_checked(project, limits, now))
+        # MED-3: checked when the gate had a current reading for this provider (a window not yet reset counts).
+        checked = spiral_records.usage_state(entry, self.spiral_limits(), now) == 'known'
+        launch = dict(launch_id='L-' + os.urandom(16).hex(), step_id=step, started_ms=now, usage_checked=checked,
+                      provider=provider if spiral_records.PROVIDER.fullmatch(str(provider)) else None,
+                      runner_pid=os.getpid())
         try:
             spiral_records.write_launch(self.core.dir, **launch)
         except InputInvalid:
@@ -1330,7 +1376,7 @@ class Runner:
         from . import spiral_records
         from .health_spiral_drift import InputInvalid
         try:
-            spiral_records.note_usage(self.core.dir, reading, int(self.clock() * 1000))
+            spiral_records.note_usage(self.core.dir, self.session.provider, reading, int(self.clock() * 1000))
         except (OSError, ValueError, InputInvalid):
             self.alert('usage_record_incomplete', 'The plan usage check could not be saved to the project records.')
         if reading is None:
@@ -1836,6 +1882,7 @@ class Runner:
         # state (decision 680) as soon as this runner holds its lock, before it can pause or wait for a session.
         self._record(self.core.sync_changes, self.project)
         self.load_state()
+        self._close_orphan_launches()
         if threading.current_thread() is threading.main_thread():
             for sig in (signal.SIGTERM, signal.SIGINT):
                 signal.signal(sig, lambda *_: self.request_stop("signal"))
@@ -2058,16 +2105,20 @@ def main(argv=None):
             rec.add_question("q-%d" % int(time.time()), rest)
         elif kind == "answer":
             rec.resolve_question(rest)
-        elif kind in ('project', 'settings'):
+        elif kind == 'project':
             from . import spiral_records
             from .health_spiral_drift import InputInvalid
             try:
-                writer = spiral_records.write_project if kind == 'project' else spiral_records.write_settings
-                writer(sd / 'records', json.loads(rest))
-            except (ValueError, OSError, InputInvalid):
-                ap.error('record project/settings needs a valid versioned project or limits JSON object')
+                spiral_records.write_project(sd / 'records', json.loads(rest))
+            except (ValueError, OSError, InputInvalid, RecursionError):
+                ap.error('record project needs a valid versioned project JSON object')
+        elif kind == 'settings':
+            # Decision 641 HIGH-4: the spiral limits are the user's, in user-settings.json in the account state
+            # folder; nothing the watched primary or a child runs through orch can change them.
+            ap.error('the spiral limits are changed only in user-settings.json in the account state folder '
+                     '(see docs/configuration.md)')
         else:
-            ap.error("record needs step|decision|question|answer TEXT or project|settings JSON")
+            ap.error("record needs step|decision|question|answer TEXT or project JSON")
     elif a.cmd == "handoff-get":
         print(json.dumps(orch_records.handoff_get(sd / "records"), indent=1))
     elif a.cmd == "say":
@@ -2093,7 +2144,7 @@ def main(argv=None):
         from .runner_lifetime import Lifetime, ProductEndpoint
         lifetime = Lifetime(sd / 'lifetime.json', ProductEndpoint(a.state_root, a.project, a.host_client,
                             since=a.since, until=a.until))
-        r = Runner(a.project, load_policy(a.policy), lifetime=lifetime)
+        r = Runner(a.project, load_policy(a.policy), lifetime=lifetime, settings_root=a.state_root)
         return r.run(first_message=msg, handoff_file=a.handoff, model=a.model, effort=a.effort,
                      console_input=True)
     return 0

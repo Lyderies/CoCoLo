@@ -3871,10 +3871,50 @@
    "ends": "At most 256 versioned release identities per routing request; request is refused before SQL and discarded on return. This bounds a request, not retained project history."
   },
   "spiral_records.py::validate_project": {
-   "checks": 2,
-   "ends": "Closed project snapshots are owner-replaceable; each input list is bounded and over-limit snapshots are rejected before publication.",
+   "checks": 3,
+   "ends": "Closed project snapshots are owner-replaceable; each input list and the per-provider usage map are bounded and over-limit snapshots are rejected before publication.",
    "kind": "validation",
    "test": "test_project_record_bounds_closed_types_and_settings_bounds"
+  },
+  "health_spiral.py::_review_rounds": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "An alarm threshold, not a store: the rounds counted for a step reset at the next release-branch merge or when the step is merged; the review records themselves are retired oldest-first.",
+   "test": "test_R2_H3_review_rounds_come_from_the_review_runner_records"
+  },
+  "health_spiral.py::read": {
+   "checks": 4,
+   "kind": "read_only",
+   "ends": "One bounded page (LIMIT) of the ledger per pass for stalled runs and open orchestrations; nothing is kept between passes."
+  },
+  "spiral_records.py::_room": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A provider entry past MAX_PROVIDERS retires the entry read longest ago, so a new provider is always recorded.",
+   "test": "test_R2_provider_entries_past_the_limit_retire_the_oldest_reading"
+  },
+  "spiral_records.py::_sweep": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Leftover temporary files past one sweep are removed by the next writer; the sweep only bounds one pass.",
+   "test": "test_R2_L4_crash_leftover_temporary_files_are_swept_and_never_backed_up"
+  },
+  "spiral_records.py::launch_block": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Counts live launches on a provider with unknown usage; each launch ends and closes its interval, and a crashed runner's intervals are closed by the next runner (MED-2), or a reading makes the usage known.",
+   "test": "test_R2_H2_unknown_is_the_cautious_two_launch_rule_never_zero"
+  },
+  "spiral_records.py::read": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A usage record with more provider entries than any writer keeps is refused as invalid at read."
+  },
+  "spiral_records.py::write_review": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Review rounds past the row or byte limit retire oldest-first; the newest round is always kept.",
+   "test": "test_R2_review_records_past_the_row_and_byte_limits_keep_the_newest_rounds"
   }
  }
 }

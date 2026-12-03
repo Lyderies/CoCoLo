@@ -141,10 +141,31 @@ shown in the status warning list, and so is an invalid settings file (the open c
 reply also carries `settings_warning` while the defaults are in force).
 The same two limits apply to the disk of CoCoLo's podman virtual machine on a Mac (S19): below
 the larger of the two, new runs are refused and the status list says so (no new setting). `memory_available_percent` (default 10, range 1-99)
-only reports memory pressure in status; it never refuses a run. S35 will use
-`no_merge_warning_ms` (default 5,400,000 ms = 1.5 h, minimum 60,000 ms) for the
-no-merge warning. Integer limits have a maximum of 2^63-1
+only reports memory pressure in status; it never refuses a run. Integer limits have a maximum of 2^63-1
 unless a narrower range is stated. Defaults record owner decisions 340/341.
+
+S35 (HM-SPIRAL, owner decisions 52 and 341, decision 641) keeps every spiral alarm limit here, never in a
+project file: the watched primary and children cannot change them through `orch`. Each key is optional and
+an integer in a closed range (a value outside it would switch an alarm off, so the whole file is then invalid
+and the defaults are in force, with the usual warning):
+
+| Key | Default | Range | Alarm |
+|---|---|---|---|
+| `no_merge_warning_ms` | 5,400,000 (1.5 h) | 60,000 - 7 days | agents running with nothing merged into the release branch |
+| `run_stall_ms` | 600,000 (10 min) | 60,000 - 1 day | a run, child or the primary with no new recorded step |
+| `review_round_limit` | 3 | 2 - 20 | review rounds on one branch or step without a merge |
+| `usage_warning_percent` | 70 | 1 - 98 | plan usage with no automatic hand-off planned (per provider) |
+| `usage_stop_percent` | 90 | 2 - 99 | new launches on that provider stop; other providers continue |
+| `usage_check_max_age_ms` | 600,000 | 60,000 - 1 day | how long a reading with no reset time counts as current |
+| `scope_growth_percent` | 100 | 100 - 1000 | requirements or diff growth inside a fix round |
+| `drift_window_ms` | 86,400,000 (24 h) | 1 h - 7 days | the priority-drift window |
+| `drift_share_percent` | 50 | 1 - 99 | off-priority share of agent time |
+| `drift_min_total_ms` | 600,000 | 0 - 1 day | agent time below which there is no drift |
+
+`usage_warning_percent` must be below `usage_stop_percent`. Alarms fire at the limit itself (exactly 10 min,
+exactly 1.5 h). Plan usage is kept per provider: an unreadable reading never clears a known one, and a
+provider with unknown usage runs at most two launches at once. The status summary shows the values in force
+and how many differ from the defaults.
 
 ## Environment
 

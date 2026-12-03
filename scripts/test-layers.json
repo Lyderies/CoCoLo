@@ -621,5 +621,6 @@
  "root:test_setup_w13_starts": "scenario",
  "codex:tests.test_cand1_stop_alert": "scenario",
  "codex:tests.test_qa1_preupdate_close": "scenario",
- "codex:tests.test_s35_health_spiral": "component"
+ "codex:tests.test_s35_health_spiral": "component",
+ "codex:tests.test_s35_spiral_git": "scenario"
 }

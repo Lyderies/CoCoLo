@@ -1,4 +1,32 @@
-# S35 HM-SPIRAL and S34b — implemented, uncommitted
+# S35 HM-SPIRAL and S34b — round 2 (decision 641) built, UNCOMMITTED, waiting on the primary
+
+**Resume here.** Branch feat/s35-health-spiral, base round 1 c30ac24c. Round 2 fixes every finding of
+reviews/040-s35-build/RESULT-review.md (Opus NOT-READY) per decision 641; contracts and the finding ->
+sub-ID -> test map are in [requirements.md](requirements.md) (last section).
+
+State: all round-2 code and tests are in the working tree, not committed. The 19 round-2 tests were red on
+c30ac24c ([r2-red.txt](r2-red.txt), 15 then; 4 added after for past-limit/summary/history) and are green
+([r2-green.txt](r2-green.txt)). Twelve ROUND-1 S35 tests now fail because decision 641 contradicts what they
+assert (exact-90 no alarm, project-file settings, `record settings` accepted, unknown clears usage, flat
+usage). Changing them was refused by the session permission check, so they are PROPOSED only:
+[assertions.md](assertions.md) lists each old -> new; `git apply docs/requirements/s35/r2-proposed-assertions.patch`
+(+ `r2-proposed-statements.patch` for the HM-S3/S5/S7/S35-LIMITS wording) makes the module 47/47. After the
+primary's OK: apply both, regenerate scripts/test-requirements.json twice, rerun the modules below, commit.
+
+Limits now live in the account state folder's `user-settings.json` (user_settings.UserSettings, closed ranges
+SPIRAL_RANGES, docs/configuration.md table); `.orch/records/spiral-settings.json` and `orch record settings` are gone.
+
+Verification ([r2-verification.txt](r2-verification.txt)): 18 non-socket modules + root metadata: only
+test_s35_health_spiral (the 12 above) and test_health_ledger_fix (S9-HM4-4, pre-existing on a6d5a41a and
+c30ac24c, no site added) fail; metadata_errors [], budget_failures []. Socket modules (learning_store,
+collector_first_response, collector_read_scope, collector_stale, s7_owner_load, s32_runner_socket): all
+green, 14.2 s. New integration module tests/test_s35_spiral_git.py (real git) registered. Catalogue
+regenerated twice byte-identical. Ruff clean. No VERSION bump or digest (primary batch step, decision 555).
+
+---
+
+## Round 1 status (historical)
+
 
 Authority: PLAN-0.4.0.md HM-SPIRAL; PLAN-0.4.0-v2.md S35/S34;
 owner decisions 52, 310, 341, 555–558. Work stays uncommitted in this worktree.
