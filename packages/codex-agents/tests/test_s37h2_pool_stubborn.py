@@ -31,6 +31,37 @@ if "exec" in sys.argv and "--help" not in sys.argv and "--version" not in sys.ar
 '''
 
 
+# Decision 711's case for S37-POOL-1c (escaped member): the member leaves by a double fork, so it is reparented away
+# before any tree poll can adopt it as a descendant. With a plain start_new_session child the run's watchdog can adopt
+# and end it first (it starts before the task text is delivered on stdin, owner 927), which is not the case this
+# test is about. Decision 940.
+ESCAPED_STUBBORN = '''\
+import os, signal, subprocess, sys
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+if "exec" in sys.argv and "--help" not in sys.argv and "--version" not in sys.argv:
+    code = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); signal.signal(signal.SIGHUP, signal.SIG_IGN);"
+            " time.sleep(600)")
+    stay = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+    # The escaped member leaves by a double fork: it is reparented away before any tree poll can see it as a descendant.
+    read, write = os.pipe()
+    middle = os.fork()
+    if middle == 0:
+        os.setsid()
+        escaped = os.fork()
+        if escaped == 0:
+            os.execv(sys.executable, [sys.executable, "-c", code])
+        os.write(write, str(escaped).encode())
+        os._exit(0)
+    os.waitpid(middle, 0)
+    os.close(write)
+    pids = [stay, int(os.read(read, 64))]
+    with open(os.path.join(sys.argv[1], "members.json"), "w") as handle:
+        handle.write(repr(pids))
+    with open(os.path.join(sys.argv[1], "all-members.txt"), "a") as handle:
+        handle.write(" ".join(map(str, pids)) + "\\n")
+'''
+
 class StubbornChildTests(PoolHelpers):
     def setUp(self):
         super().setUp()
@@ -95,6 +126,7 @@ class StubbornChildTests(PoolHelpers):
         """Decision 711: an immediate cancel (tracking slowed, so it has not adopted a new-session member) kills the run's
         process group but is not guaranteed to stop the escaped member. The safe outcome is asserted: the run's slot is
         never released and no reply says it is stopped; the status carries the plain note."""
+        (self.tools / 'fake_child.py').write_text(ESCAPED_STUBBORN + FAKE_CHILD)
         runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'stubborn'}, {'sleep': 600},
                                 {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         # No publication hold: only the unconfirmed cleanup can keep the cancelled run's slot (decision 716).

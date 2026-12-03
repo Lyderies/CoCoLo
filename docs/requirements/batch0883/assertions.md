@@ -8,3 +8,10 @@ Version bump 0.8.82 -> 0.8.83; the takeover floor follows PACKAGE_VERSION. No re
 - test_runtime_release.py: no assertion edits. VERSION selects the new 0.8.83 digest; all historical runtime release entries, including installed 0.8.82, are unchanged.
 
 Red evidence before implementation: FloorTests failed on [(1, '0.8.83')] != [(1, '0.8.82')] (4 tests, 1.344 s); the two catalogue count checks failed 43 != 42 (2 tests, 0.048 s). After VERSION changed and before adding its digest, RuntimeReleaseTests failed because 0.8.83 was absent (3 tests, 0.016 s).
+
+## Decision 940 (primary): S37-POOL-1c escaped-member fixture
+tests/test_s37h2_pool_stubborn.py test_S37_POOL_1c_an_escaped_member_keeps_the_slot_and_the_owner_is_told: no assertion changed. Its fake
+child now makes the escaped member leave by a double fork (ESCAPED_STUBBORN), the case decision 711 describes (tracking has not adopted it).
+Root cause (Opus): with the prompt on stdin the run's watchdog starts before the fake's readiness signal, so it adopted and ended a plain
+start_new_session member; on 0.8.82 the test passed only by racing that poll (a 1.5 s pause before the cancel fails it on 0.8.82 too).
+Product unchanged; the ordering is slightly safer.
