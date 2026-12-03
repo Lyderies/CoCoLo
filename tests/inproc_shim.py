@@ -120,6 +120,8 @@ def count_starts(log: Path) -> set:
     found = set()
     for line in log.read_text().splitlines():
         gen, pid, _ppid, rest = (line.split(" ", 3) + [""])[:4]
+        if not (gen.isdigit() and pid.isdigit()):
+            continue
         if not any(name in rest for name in EXCLUDED):
             found.add((int(gen), int(pid)))
     return found
@@ -132,7 +134,7 @@ def instrument(log: Path, shim: str) -> None:
     gen = int(os.environ.get("COCOLO_SHIM_GEN", "0")) + 1
     os.environ["COCOLO_SHIM_GEN"] = str(gen)
     with open(log, "a") as handle:
-        handle.write(f"{gen} {os.getpid()} {os.getppid()} {' '.join(item[-60:] for item in sys.orig_argv[1:13])}\n")
+        handle.write(f"{gen} {os.getpid()} {os.getppid()} {' '.join(item[-60:].replace(chr(10), ' ') for item in sys.orig_argv[1:13])}\n")
     real = os.path.realpath(sys.executable)
 
     def rewrite(argv):

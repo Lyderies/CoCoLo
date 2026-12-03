@@ -28,10 +28,11 @@ from source; the gate marks the project unproven first for every clone-CLI run s
 3 HIGH provenance: valid. `check_origins` fails closed (before load, before and after each CLI call) on codex_agents/bytecode_runtime
   modules outside this clone; `ORIGINS` records the loaded CLI and package files. Test: `..._installed_runtime_or_another_checkout_stop_the_call`.
 4 MED counter: valid. Every Python start now logs ITSELF (starts.log, generation+pid) and rewrites its children's Popen/exec/posix_spawn
-  (absolute paths too; long-lived services excluded by name). Tests: `..._follows_every_descendant_launch` (ratchet 16 is a PLACEHOLDER
+  (absolute paths too; long-lived services excluded by name). Tests: `..._follows_every_descendant_launch` (ratchet 14 = MEASURED (was a placeholder)
   from the earlier lower bound: set it to the measured value on the first run) and the three-generation absolute-path chain test.
   The seven-start ratchet is separate and unchanged.
 5 MED production log: valid. `inproc.execute` is the one boundary: started line, then outcome (`exit N` or `interrupted: ... changes
   unknown`), sanitized argv, monotonic seconds, into the wizard's step log (`Wizard.record_operation`). Test:
   `test_every_operation_is_logged_once_with_sanitized_argv_outcome_and_duration`.
 Risks to check on the first run: step-log line counts asserted anywhere; stand-in now routes `-c` launches through the shim too.
+Fix round 1 RUN: all named modules green, no step-log assertion changed; ratchet measured 14 (7 counted through PATH).
