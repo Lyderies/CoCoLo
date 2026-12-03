@@ -1,0 +1,17 @@
+# P8 owner-approved assertion changes (owner decision 670, 2026-12-03)
+
+## C6: core change view off (decision 682; requirement: while the change view is off the core answers the fixed
+"Changes are not available yet in this version." and never serves stored lists or diffs)
+Core change: core_api.py `changes.list` -> `{"worktrees": "unknown", "reason": CHANGES_UNAVAILABLE}` always;
+`changes.diff` -> (path still validated, invalid_params kept) `{"path", "diff": "unknown", "truncated": false, "reason"}` always.
+Red first (b7deafd9 + core change, old tests): 5 failed (terminal x3 incl. 674 reason, round6, round5 money); green after edits.
+
+| Test | Old | New |
+|---|---|---|
+| test_core_api_terminal ChangesTests.test_term2_changes_list_and_diff | stored files/commits listed; newest diff "+new" served | stored records ignored: list `unknown` + fixed reason; diff `unknown` + reason, "+new" absent |
+| same file test_decision_674_a_repository_the_runner_would_not_read_shows_its_plain_reason | stored reason passed on; multi-line reason dropped | the core's fixed reason in both cases (stored reason not passed on) |
+| same file test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut | diff of unknown path `not_found`; 200000-byte stored diff served truncated <=65536 | any path answers `unknown`/reason (no not_found, no cut); big stored diff -> `unknown`, truncated False; invalid_params kept |
+| test_core_api_round6 test_a_diff_before_the_retained_tail_is_unavailable | cut diffs record: `unavailable`; other path `not_found` | change view off: both answer `unknown` (a cut record changes nothing) |
+| test_core_api_round5 test_a_diff_carries_no_money_either | stored diff served with money removed, `echo $1` kept | stored diff never served: `unknown`, no "12.50" anywhere in the answer |
+| scripts/e2e_checks_core_records.py (e2e, not unittest) | diff startswith "@@ -1 +1 @@" | diff == "unknown" |
+Unchanged and green: test_core_api_round4 read-surface matrix and round5 :485 read-surface (the answer still has key "diff").

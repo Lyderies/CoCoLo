@@ -284,9 +284,10 @@ class MoneyBoundary(Helpers, CoreCase):
 
     def test_a_diff_carries_no_money_either(self):  # TERM-36 (no key exempts a string)
         jsonl(self.records / "diffs.jsonl", [{"path": "a.py", "diff": '+price = "$12.50"\n+echo $1\n', "ts": 1}])
-        diff = self.client("read").call("changes.diff", {"path": "a.py"})["diff"]
-        self.assertNotIn("12.50", diff)
-        self.assertIn("echo $1", diff)
+        # C6 (owner decision 670): a stored diff is not served at all while the change view is off.
+        got = self.client("read").call("changes.diff", {"path": "a.py"})
+        self.assertEqual("unknown", got["diff"])
+        self.assertNotIn("12.50", json.dumps(got))
 
     def test_a_money_amount_used_as_a_key_is_removed(self):  # TERM-36
         jsonl(self.records / "history.jsonl", [{"id": "H-1", "summary": "ran", "$12.50": "x", "40€": "y"}])

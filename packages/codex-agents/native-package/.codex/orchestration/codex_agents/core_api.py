@@ -239,7 +239,8 @@ CONFIRM_SECONDS = 60
 QUERY_TTL_SECONDS = 3600
 BLOCK_MAX_TOKENS = 300  # measured as UTF-8 bytes of the whole block: a token is at least one byte, so bytes bound tokens
 ACTIVITY_LIMIT = 50
-DIFF_MAX_BYTES = 65536
+# The fixed change-view-off reason (the runner writes the same text, runner_core_records.UNAVAILABLE).
+CHANGES_UNAVAILABLE = "Changes are not available yet in this version."
 LABEL_MAX_BYTES = 64  # a source label, measured as it is written into a delivered line (JSON-escaped bytes)
 
 
@@ -1926,41 +1927,17 @@ class CoreService:
 
         @reading("changes.list")
         def changes_list(session, params, deadline):
-            data = _read_json(self.records / "changes.json")
-            if not isinstance(data, dict) or not isinstance(data.get("worktrees"), list):
-                # Decision 674/680: the runner's plain reason (decision 680: "Changes are not available yet in this
-                # version.", the change view being off).
-                reason = _plain(data.get("reason"), 200) if isinstance(data, dict) else None
-                return {"worktrees": "unknown", **({"reason": reason} if reason else {})}
-            trees = []
-            for tree in data["worktrees"][:64]:
-                if not isinstance(tree, dict):
-                    continue
-                files = [{"path": _clip(f.get("path"), 512), "status": _clip(f.get("status"), 16)}
-                         for f in tree.get("files", [])[:500] if isinstance(f, dict)]
-                commits = [{"id": _clip(c.get("id"), 64), "summary": _clip(c.get("summary"), 300)}
-                           for c in tree.get("commits", [])[:200] if isinstance(c, dict)]
-                trees.append({"name": _clip(tree.get("name"), 200), "branch": _clip(tree.get("branch"), 200),
-                              "files": files, "commits": commits})
-            return {"worktrees": trees}
+            # Decision 680/682, C6 (owner decision 670): the change view is OFF. The core answers the one fixed plain
+            # reason whatever changes.json holds, so an earlier version's stored list is never served.
+            return {"worktrees": "unknown", "reason": CHANGES_UNAVAILABLE}
 
         @reading("changes.diff")
         def changes_diff(session, params, deadline):
             path = _plain(params.get("path"), 512)
             if path is None:
                 raise ApiError("invalid_params", "path must be a short single-line string")
-            rows, _, cut = _read_jsonl_cut(self.records / "diffs.jsonl")
-            found = [r for r in rows or [] if r.get("path") == path and isinstance(r.get("diff"), str)]
-            if not found:
-                if cut:
-                    raise ApiError("unavailable", "the diffs record is too large to read whole; that diff is unknown")
-                raise ApiError("not_found", "no diff is recorded for that path")
-            text = found[-1]["diff"]
-            data = text.encode("utf-8")
-            truncated = len(data) > DIFF_MAX_BYTES
-            if truncated:
-                text = data[:DIFF_MAX_BYTES].decode("utf-8", "ignore")
-            return {"path": path, "diff": text, "truncated": truncated}
+            # Same rule as changes.list: no stored diff is read or served while the change view is off.
+            return {"path": path, "diff": "unknown", "truncated": False, "reason": CHANGES_UNAVAILABLE}
 
         @reading("messages.list")
         def messages_list(session, params, deadline):
