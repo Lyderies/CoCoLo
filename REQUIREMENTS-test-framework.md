@@ -117,7 +117,10 @@ budget-ceiling files and trusted-base comparisons are retired (decision 126, tes
 replacement: current measured totals, ordinary review of debt changes, and CI run artifacts.
 Budgets are enforced in CI only (every CI invocation passes `--enforce-budgets`); a local run reports
 every over-budget module (`OVER BUDGET (report-only)`, run record `budget_failures`) and its exit status
-is unaffected (owner 2026-12-03, PROCESS-0.4.0-builds.md).
+is unaffected (owner 2026-12-03, PROCESS-0.4.0-builds.md). In CI the limit is the budget or ceiling times
+the measured CI factor (`scripts/test-budget-policy.json`); one run fails only a module more than 50% over
+that limit, and a module over it in two consecutive CI runs fails; the total suite job seconds are
+checked weekly against the policy target.
 
 
 **TF-9 — Preserve honest timing and timeout evidence.** Save per-worker elapsed values and run identity,

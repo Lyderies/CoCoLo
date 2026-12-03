@@ -339,6 +339,7 @@ class RunnerIntegrationTests(unittest.TestCase):
                 (root / 'scripts' / name).write_text(json.dumps(data))
             if ci_only is not None:
                 (root / 'scripts/test-ci-only.json').write_text(json.dumps({'modules': ci_only}))
+            (root / 'scripts/test-budget-policy.json').write_text((ROOT / 'scripts/test-budget-policy.json').read_text())
             if malformed:
                 (root / 'scripts/test-layers.json').write_text('{invalid json')
             interruption = ("real_sleep=p.time.sleep\ninterrupted=False\ndef pause(seconds):\n    global interrupted\n    if not interrupted and (p.ROOT/'child-ready').exists():\n        interrupted=True\n        raise KeyboardInterrupt('owned interrupt fixture')\n    return real_sleep(seconds)\np.time.sleep=pause\n") if interrupt else ''
@@ -405,6 +406,47 @@ class RunnerIntegrationTests(unittest.TestCase):
         code, output, report = self.run_fixture(ci_only={'root:test_missing': 'gone'})
         self.assertNotEqual(0, code, output)
         self.assertIn('test-ci-only.json: no such test module: root:test_missing', output)
+
+    @requirements('TF-8', why_not_scenario='Verify the CI factor, the once-by-50% and two-strike rules with framework fixtures.')
+    def test_T_FAST_ci_budgets_use_the_factor_and_fail_once_only_far_over(self):
+        import test_framework as fw
+        policy = {'ci_factor': 2.0, 'fail_once_over': 1.5}
+        def rows(seconds):
+            return [{'suite': 'root', 'unit': 'm', 'seconds': seconds, 'returncode': 0}]
+        options = dict(layers={'root:m': 'scenario'}, stages={'root:m': 'integration'}, jobs=1, elapsed=1., selection=['root:m'])
+        for seconds, over, failed in ((119., [], []), (121., ['root:m'], []), (180., ['root:m'], []), (181., ['root:m'], ['root:m'])):
+            with self.subTest(seconds=seconds):
+                report = fw.measurements(rows(seconds), budget_policy=policy, **options)
+                self.assertEqual(over, [row['module'] for row in report['budget_over_limit']])
+                self.assertEqual(failed, [row['module'] for row in report['budget_failures']])
+        ceiling = fw.measurements(rows(201.), budget_policy=policy, budget_debt={'modules': {'root:m': 100.}}, **options)
+        self.assertEqual(200., ceiling['budget_over_limit'][0]['limit'])  # a debt ceiling x the factor
+        self.assertEqual([], ceiling['budget_failures'])
+        self.assertEqual(['root:m'], [r['module'] for r in fw.measurements(rows(61.), **options)['budget_failures']])  # no policy: unchanged
+        self.assertEqual((['root:m'], []), fw.budget_strikes([report], []))
+        self.assertEqual((['root:m'], ['root:m']), fw.budget_strikes([report], ['root:m', 'root:gone']))
+
+    @requirements('TF-8', why_not_scenario='Verify the requirement gate applies the two-strike history and the weekly suite target.')
+    def test_T_FAST_gate_fails_a_module_over_the_ci_limit_in_two_consecutive_runs(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            record = root / 'unit.json.run.json'
+            record.write_text(json.dumps({'job_seconds': 20000., 'budget_over_limit': [{'module': 'root:m', 'seconds': 130., 'limit': 120.}]}))
+            previous, out = root / 'previous.json', root / 'out.json'
+            def gate(*more):
+                return parallel_tests.main(['--requirement-gate', str(record), '--budget-history', str(previous),
+                                            '--budget-history-out', str(out), *more])
+            with mock.patch.object(parallel_tests.framework, 'combine_run_records', return_value={'requirements': {'TF-8': 'passed'}}), \
+                    mock.patch('builtins.print'):
+                self.assertEqual(0, gate())  # first time over: reported, no previous list
+                self.assertEqual({'over_limit': ['root:m']}, json.loads(out.read_text()))
+                previous.write_text(json.dumps({'over_limit': ['root:other']}))
+                self.assertEqual(0, gate())
+                previous.write_text(json.dumps({'over_limit': ['root:m']}))
+                self.assertEqual(1, gate())  # over in two consecutive CI runs
+                previous.unlink()
+                self.assertEqual(1, gate('--suite-target'))  # 20000 job seconds > the weekly target
 
     @requirements('TF-24', 'TF-8', why_not_scenario='Verify exclusive campaigns are queued as one block, using isolated framework fixtures.')
     def test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block(self):
