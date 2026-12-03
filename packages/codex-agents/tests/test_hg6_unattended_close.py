@@ -7,6 +7,7 @@ Real project store and the real orchestration owner (the B6 fixtures); fixture k
 """
 import json
 import unittest
+from unittest import mock
 
 import tests.support  # noqa: F401
 from test_framework import requirements
@@ -16,6 +17,7 @@ from tests import test_record_context as rc
 from codex_agents import health_holds
 from codex_agents.health_monitor import CheckContext
 from codex_agents.orchestration_api import OrchestrationLimits
+from codex_agents.orchestration_store import OrchestrationOwner
 
 WHY = b6.WHY
 UNVERIFIED = 'a' * 64
@@ -44,6 +46,20 @@ class UnverifiedReleasingTests(rc.RecordedContextFixture):
             db.execute('INSERT INTO takeover_obligations VALUES(?,?,?,?,?,?)',
                        ('reservation', self.binding.claim_id, '1' * 32, 'lost-1', 'unverified', UNVERIFIED))
 
+    def cleaned(self):
+        """The account's verified release of the run (its signed acknowledgement is covered by the account-release
+        tests; the B2 store tests stand it in the same way): the one thing not under test here."""
+        return mock.patch.object(OrchestrationOwner, '_account_released', return_value=True)
+
+    @requirements('HG-6', why_not_scenario=WHY)
+    def test_HG_6_a_terminal_record_without_the_accounts_cleanup_proof_is_not_proof_the_child_stopped(self):
+        self.recorded()
+        self.leave_unverified()  # terminal record, no held lease, unverified takeover: still not proof
+        self.past_due()
+        self.assertEqual(0, self.owner.end_idle(self.fixture.base.stamp))
+        self.assertEqual('active', self.snapshot()['status'])
+        self.assertEqual('reservation_open', self.refusal())
+
     def refusal(self):
         row = b6.hold(self.store, self.handle)
         return None if row is None or not row[5] else json.loads(row[5]).get('refused')
@@ -53,7 +69,8 @@ class UnverifiedReleasingTests(rc.RecordedContextFixture):
         self.recorded()
         self.leave_unverified()
         self.past_due()
-        self.assertEqual(1, self.owner.end_idle(self.fixture.base.stamp))
+        with self.cleaned():
+            self.assertEqual(1, self.owner.end_idle(self.fixture.base.stamp))
         self.assertEqual('interrupted', self.snapshot()['status'])
         self.assertEqual(('released', 'interrupted_unattended'), b6.hold(self.store, self.handle)[:2])
         self.assertEqual('closed', b6.state_column(self.store, self.handle))
@@ -64,7 +81,8 @@ class UnverifiedReleasingTests(rc.RecordedContextFixture):
         self.leave_unverified()
         self.past_due()
         sealed = self.snapshot()['scope']
-        self.assertEqual(1, self.owner.end_idle(self.fixture.base.stamp))
+        with self.cleaned():
+            self.assertEqual(1, self.owner.end_idle(self.fixture.base.stamp))
         self.assertEqual(sealed, self.snapshot()['scope'])  # closed with the scope it was sealed under, not today's
 
     @requirements('HG-6', why_not_scenario=WHY)

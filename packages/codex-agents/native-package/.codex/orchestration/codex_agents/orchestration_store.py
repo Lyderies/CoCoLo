@@ -531,7 +531,24 @@ class OrchestrationOwner:
             " AND NOT EXISTS (SELECT 1 FROM project_holds l WHERE l.project_id=s.project_id AND l.kind='lease' "
             "AND l.identity=s.run_handle||':'||s.attempt AND l.state='held')) LIMIT 1",
             (project, handle)).fetchone()
-        return 'reservation_open' if open_one else None
+        if open_one:
+            return 'reservation_open'
+        # HG-6 (review HIGH): a terminal record and no held lease do not prove the child stopped. Each reservation the
+        # query let through must have the account's verified settlement or release, checked here in the transaction.
+        for claim_id, in self._db.execute(
+                "SELECT s.claim_id FROM result_reservations s INDEXED BY result_reservations_orchestration JOIN "
+                "project_holds r ON r.project_id=s.project_id AND r.kind='reservation' AND r.identity=s.claim_id "
+                "WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' LIMIT ?",
+                (project, handle, MAX_LEASE_ROWS + 1)).fetchall():
+            try:
+                row = self._db.execute('SELECT * FROM result_reservations WHERE project_id=? AND claim_id=?',
+                                       (project, claim_id)).fetchone()
+                binding = self._history._reservation(row).binding
+                if not (self._settled(binding) or self._account_released(binding)):
+                    return 'reservation_open'
+            except HistoryError:
+                return 'reservation_open'
+        return None
 
     def _unattended_eligible(self, handle, now):
         self._block = self._unattended_block(handle, now)
