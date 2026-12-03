@@ -1,6 +1,8 @@
 """ONE-A: one download per platform: the CoCoLo folder with `cocolo` at the top, the catalogue and private names unchanged."""
+import ast
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -147,6 +149,49 @@ class DownloadLayoutTests(unittest.TestCase):
 
 class BuiltDownloadWorksTests(unittest.TestCase):
     """ONE-A: a built download must WORK, not just look right: the engine's own initialize preload runs from the laid-out folder."""
+
+    @requirements('ONE-A', why_not_scenario='Checks the real manifest against file-based imports discovered in the entry-point source.')
+    def test_every_path_loaded_helper_is_in_the_download_manifest(self):
+        from build_download_layout import shipped_files
+        shipped = shipped_files(ROOT)
+        for entrypoint in ("packages/codex-agents/scripts/install.py", "scripts/attest.py"):
+            source = ROOT / entrypoint
+            namespace = runpy.run_path(str(source))
+            loads = [node for node in ast.walk(ast.parse(source.read_text()))
+                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                     and node.func.attr == "spec_from_file_location"]
+            self.assertTrue(loads, entrypoint)
+            for call in loads:
+                # Resolve the source expression, including named path constants, rather than pinning today's helper names.
+                location = (call.args[1] if len(call.args) > 1 else
+                            next(keyword.value for keyword in call.keywords if keyword.arg == "location"))
+                path = eval(compile(ast.Expression(location), str(source), "eval"), namespace)
+                relative = Path(path).resolve().relative_to(ROOT).as_posix()
+                with self.subTest(entrypoint=entrypoint, helper=relative):
+                    self.assertIn(relative, shipped)
+
+    @requirements('ONE-A', why_not_scenario='Imports the real installer and attestation tool in isolation from a built download.')
+    def test_installer_and_attest_import_from_a_built_download(self):
+        from setup_wizard import terminal_release as release
+        from build_download_layout import lay_out
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(os.path.realpath(tmp))
+            builds, dest = base / "builds", base / "download"
+            builds.mkdir(mode=0o755)
+            for target in release.TARGETS:
+                (builds / ("cocolo-terminal-" + target)).write_bytes(("binary " + target).encode())
+            catalogue = base / "catalogue.json"
+            catalogue.write_text(json.dumps(release.catalogue(builds, release.SOURCE_COMMIT)))
+            with unittest.mock.patch.object(release, "CATALOGUE_PATH", catalogue, create=True):
+                lay_out(ROOT, builds, "darwin-arm64", dest)
+            for entrypoint in ("packages/codex-agents/scripts/install.py", "scripts/attest.py"):
+                with self.subTest(entrypoint=entrypoint):
+                    code = ("import runpy\n"
+                            "runpy.run_path(%r)\nprint('ready')\n" % str(dest / entrypoint))
+                    done = subprocess.run(
+                        [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c", code],
+                        cwd=base, env={"PATH": os.defpath}, capture_output=True, text=True, timeout=120)
+                    self.assertEqual((0, "ready"), (done.returncode, done.stdout.strip()), done.stderr[-2000:])
 
     @requirements('ONE-A', why_not_scenario='Lays out the real repository into a temp folder and loads the engine from there; the download working is the scenario.')
     def test_the_engine_preload_runs_from_a_built_download(self):
