@@ -501,12 +501,6 @@
    "kind": "time",
    "test": "test_admission_identity_billing_and_restriction_ages_cross_each_horizon"
   },
-  "admission_metadata.py::reset_early": {
-   "checks": 1,
-   "ends": "usage-recheck (decision 134 A): not a count; an early-reset proof needs the restrictive reading's reset to be more than USAGE_RECHECK_FAR_RESET_MS (1 h) after the clearing reading; nothing accumulates",
-   "test": "test_a_proven_early_reset_stays_cleared_as_the_old_reset_nears",
-   "kind": "time"
-  },
   "admission_metadata.py::select_provider_identity": {
    "checks": 1,
    "ends": "Actual fixture admission/launch calculations cross billing age MAX+1; identity selection crosses its exact horizon and one millisecond past; paid/spend-control evidence remains at its horizon and disappears one millisecond beyond while future evidence still restricts. Per-decision snapshots end on return.",

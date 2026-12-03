@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from .learning_contracts import provider_admission_semantics as provider_adapter
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping
 from dataclasses import dataclass
 from copy import deepcopy
@@ -422,6 +423,80 @@ def _headroom_components(record):
     return record.get("restriction_provenance", [record])
 
 
+def _reset_early_check(provider, own, reported, now_ms):
+    """Build `reset_early(record, window)` with an index instead of a scan of every record per call.
+
+    USAGE-RECHECK-3 (decision 134 pending): a strictly later reading of the same window that rates it
+    clear and reports its own, different reset proves the provider reset that window early.
+    Only a far reset (more than USAGE_RECHECK_FAR_RESET_MS away when the clearing reading was taken) can be
+    proved early; a near one is waited for, as RT-RX-5 and the fixed admission order (test_providers)
+    require. A proof, once made, does not lapse as the old reset nears.
+    Only a window of known identity (a scope or a duration) can be matched: two unnamed windows may be
+    different windows. Both resets compared are the ones the readings themselves reported.
+
+    Same results as the former per-call scan. Whether a candidate window of a later reading qualifies does not
+    depend on the record asked about, so it is rated once; the index keeps, per window identity, the qualifying
+    (observed_at_ms, own_reset) pairs sorted by time and, per reset, the sorted times, so a query is a few
+    bisections: some qualifying candidate observed in (record time, min(now, far bound)) whose reset is not blocking.
+    """
+    index = {}
+
+    def build():
+        entries = {}
+        for later, _ in own:
+            if later["observed_at_ms"] > now_ms:
+                continue
+            for candidate in later["windows"]:
+                own_reset = reported.get(id(candidate), candidate["resets_at"])
+                key = (candidate.get("scope"), candidate.get("window_minutes"))
+                if (own_reset is not None and key != (None, None)
+                        and _headroom_state(provider, {**later, "windows": [candidate]}, later["observed_at_ms"],
+                                            unknown_when_unmeasured=True) in {"ample", "constrained"}):
+                    entries.setdefault(key, []).append((later["observed_at_ms"], own_reset))
+        for key, pairs in entries.items():
+            times = sorted(at for at, _ in pairs)
+            by_reset = {}
+            for at, reset in pairs:
+                by_reset.setdefault(reset, []).append(at)
+            for ats in by_reset.values():
+                ats.sort()
+            index[key] = (times, by_reset)
+        index[None] = True
+
+    def reset_early(record, window):
+        key = (window.get("scope"), window.get("window_minutes"))
+        if key == (None, None):
+            return False
+        if None not in index:
+            build()
+        found = index.get(key)
+        if found is None:
+            return False
+        times, by_reset = found
+        blocking = {window["resets_at"], reported.get(id(window), window["resets_at"])}
+        # strictly after the record, at most now, and strictly closer than the far bound to the window's own reset
+        low = bisect_right(times, record["observed_at_ms"])
+        high = min(bisect_right(times, now_ms), bisect_left(times, window["resets_at"] - USAGE_RECHECK_FAR_RESET_MS))
+        if high <= low:
+            return False
+        blocked = 0
+        for reset in blocking:
+            ats = by_reset.get(reset)
+            if ats:
+                blocked += _count_between(ats, record["observed_at_ms"], now_ms,
+                                          window["resets_at"] - USAGE_RECHECK_FAR_RESET_MS)
+        return high - low > blocked
+
+    return reset_early
+
+
+def _count_between(ats, after, at_most, before):
+    """How many sorted times lie strictly after `after`, at most `at_most` and strictly before `before`."""
+    low = bisect_right(ats, after)
+    high = min(bisect_right(ats, at_most), bisect_left(ats, before))
+    return max(0, high - low)
+
+
 def classify_provider_state(provider, fingerprint, headroom, billing, now_ms, *, recheck_attempts_ms=()):
     """One pure usage classifier for routing, admission and the launch recheck.
 
@@ -459,31 +534,7 @@ def classify_provider_state(provider, fingerprint, headroom, billing, now_ms, *,
             ]
             reported.update((id(merged), window["resets_at"]) for merged, window in zip(windows, component["windows"]))
             own.append(({**component, "windows": windows}, digest))
-    def reset_early(record, window):
-        # USAGE-RECHECK-3 (decision 134 pending): a strictly later reading of the same window that rates it
-        # clear and reports its own, different reset proves the provider reset that window early.
-        # Only a far reset (more than USAGE_RECHECK_FAR_RESET_MS away when the clearing reading was taken) can be
-        # proved early; a near one is waited for, as RT-RX-5 and the fixed admission order (test_providers)
-        # require. A proof, once made, does not lapse as the old reset nears.
-        # Only a window of known identity (a scope or a duration) can be matched: two unnamed windows may be
-        # different windows. Both resets compared are the ones the readings themselves reported.
-        key = (window.get("scope"), window.get("window_minutes"))
-        if key == (None, None):
-            return False
-        blocking = {window["resets_at"], reported.get(id(window), window["resets_at"])}
-        for later, _ in own:
-            if not record["observed_at_ms"] < later["observed_at_ms"] <= now_ms:
-                continue
-            if window["resets_at"] - later["observed_at_ms"] <= USAGE_RECHECK_FAR_RESET_MS:
-                continue
-            for candidate in later["windows"]:
-                own_reset = reported.get(id(candidate), candidate["resets_at"])
-                if ((candidate.get("scope"), candidate.get("window_minutes")) == key
-                        and own_reset is not None and own_reset not in blocking
-                        and _headroom_state(provider, {**later, "windows": [candidate]}, later["observed_at_ms"],
-                                            unknown_when_unmeasured=True) in {"ample", "constrained"}):
-                    return True
-        return False
+    reset_early = _reset_early_check(provider, own, reported, now_ms)
 
     clearing = [(record, digest) for record, digest in own
                 if record["observed_at_ms"] <= now_ms
