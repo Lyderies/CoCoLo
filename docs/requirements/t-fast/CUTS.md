@@ -84,7 +84,15 @@ branch therefore needs an open pull request for CI to run the CI-only modules be
    70 tests before and after; assertion_diff: 42 removed / 2 re-scoped in test_write_merge = 40 added in the
    new module (the 2 are points() helper asserts now under CrashRecoveryWorkspace). Debt ceiling 247.71 split
    113.4 + 134.31.
-4. Shared per-class fixtures for run_holds/account family: next unit (not started).
+4. run_holds/account family: per test, setUp is ~80% (0.77 of 0.96 s): the 350-file bundle copy (~0.2 s
+   under load), provider observation (~0.3 s, product code) and five git processes (~0.09 s). A whole-fixture
+   snapshot would mean splitting BridgeTestCase.setUp (base of ~480 tests plus the account chain) into file
+   building and object opening; not done. DONE instead (safe, no assertion touched): the git project every
+   BridgeTestCase built with five git processes is built once per process and copied whole. Alternating A/B
+   of 40 setUps x3 under shared load: 0.30/0.36/0.41 s after vs 0.41/0.41/0.54 s before, ~0.05-0.13 s per
+   setUp; ~900 setUps per full run (484 direct + the account fixture chain) = ~70-110 job-s. Whole-module
+   timings on this machine were unusable (load average 30-52 from other builders); the 12 family modules plus
+   test_bridge pass.
 5. container_stop 14 s wait: NOT DONE by the decision's own condition - the deadline is the product constant
    process_tree.WATCHDOG_STOP_TOTAL_SECONDS (17 s) read inside the separate watchdog process, not a parameter;
    shortening it would need a product change. No assertion touched.
