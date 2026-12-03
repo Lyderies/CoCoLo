@@ -34,6 +34,7 @@ class AffectedTests(unittest.TestCase):
         self.modules[self.other] += ['scripts/unrelated.py']
         self.write_map()
         self.changed, self.since_map, self.untracked = [], [], []
+        self.merge_base, self.base_tip_only = self.base, []
         self.ancestor = True
         self.git_calls = []
         self.git_patch = mock.patch.object(dependencies.subprocess, 'run', side_effect=self.git_fixture)
@@ -54,8 +55,12 @@ class AffectedTests(unittest.TestCase):
             if not self.ancestor:
                 raise subprocess.CalledProcessError(1, command)
             output = ''
-        elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--']:
+        elif command == ['git', 'merge-base', self.base, 'HEAD']:
+            output = self.merge_base + '\n'
+        elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.merge_base, '--']:
             output = '\0'.join(self.changed)
+        elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--']:
+            output = '\0'.join(self.changed + self.base_tip_only)
         elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.commit, '--']:
             output = '\0'.join(self.since_map)
         elif command == ['git', 'ls-files', '--others', '--exclude-standard', '-z']:
@@ -101,9 +106,13 @@ class AffectedTests(unittest.TestCase):
         self.assertEqual([], reasons)
 
     def test_new_test_is_run_and_unseen_python_forces_full_run(self):
+        # T-FAST 1(b) (coordinator, owner process 2026-12-03): a new test module runs itself (plus any module
+        # importing it), not the whole suite. Was: assert_full('changed Python file was never recorded: ...').
         self.sources['root:test_new'] = 'tests/test_new.py'
         self.untracked = ['tests/test_new.py']
-        self.assert_full('changed Python file was never recorded: tests/test_new.py')
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({'root:test_new': ['changed or new test module: tests/test_new.py']}, selected)
 
     def test_no_map_forces_full_run(self):
         (self.root / dependencies.CACHE).unlink()
@@ -115,15 +124,26 @@ class AffectedTests(unittest.TestCase):
         self.assert_full('coverage map commit is not an ancestor of HEAD')
 
     def test_unseen_python_forces_full_run_including_deleted_files(self):
+        # T-FAST 1(b): an unrecorded, new or deleted Python file selects the recorded files that import it or
+        # name it (static import graph), never the whole suite. Was: assert_full for each of these files.
+        user = self.root / 'scripts/unrelated.py'
+        user.parent.mkdir(parents=True, exist_ok=True)
+        user.write_text('import never_executed\nfrom codex_agents import deleted\nRUN = "new.py"\n')
         for name in ['scripts/never_executed.py', 'packages/codex-agents/deleted.py', 'new.py']:
             with self.subTest(path=name):
                 self.changed = [name]
-                self.assert_full('changed Python file was never recorded: ' + name)
+                selected, reasons = self.select()
+                self.assertEqual([], reasons)
+                self.assertEqual({self.other: [f'imports new or unrecorded {name} (through scripts/unrelated.py)']},
+                                 selected)
+        user.write_text('')
+        self.changed = ['new.py']
+        self.assertEqual(({}, []), self.select())
 
     def test_non_python_files_force_full_run(self):
         for name in ['scripts/config.json', 'scripts/setup.sh', 'packages/a/template.j2', 'setup.sh',
                      'requirements-test.txt', 'tests/merge-persistence-samples.json', 'tests/e2e/requirements.json',
-                     '.github/workflows/ci.yml', 'tests/notes.md']:
+                     'tests/notes.md']:  # T-FAST 1(b): '.github/workflows/ci.yml' now selects its readers
             with self.subTest(path=name):
                 self.changed = [name]
                 self.assert_full('changed non-Python file: ' + name)
@@ -150,6 +170,16 @@ class AffectedTests(unittest.TestCase):
         selected, _ = self.select()
         self.assertNotIn(self.other, selected)
 
+    def test_T_FAST_a_test_only_change_does_not_select_reduced_env_child_modules(self):
+        source = self.root / self.sources[self.other]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("subprocess.run(['x'], env={'PATH': '/usr/bin'})\n")
+        self.changed = [self.sources[self.context]]
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertNotIn(self.other, selected)
+        self.assertIn(self.context, selected)
+
     def test_no_dependencies_changed_selects_nothing(self):
         self.changed = ['README.md']
         self.assertEqual(({}, []), self.select())
@@ -169,7 +199,13 @@ class AffectedTests(unittest.TestCase):
                 self.assert_full('no usable coverage map')
         self.modules.pop(self.other)
         self.write_map()
-        self.assert_full('module missing from coverage map: ' + self.other)
+        # T-FAST 1(b): a module added after the map runs itself, not the whole suite.
+        # Was: assert_full('module missing from coverage map: ' + self.other).
+        self.changed = [self.helper]
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context, self.other}, set(selected))
+        self.assertEqual(['module missing from coverage map (runs itself): ' + self.other], selected[self.other])
 
     def test_T_FAST_test_metadata_change_selects_only_modules_that_read_it(self):
         """Every run's preflight validates the run-control metadata; a metadata edit (new tests regenerate
@@ -206,6 +242,51 @@ class AffectedTests(unittest.TestCase):
         self.assertEqual([], reasons)
         shared.unlink()
         self.assert_full('no usable coverage map')
+
+    def write_source(self, module, text):
+        source = self.root / self.sources[module]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(text)
+
+    def test_T_FAST_diff_is_taken_from_the_merge_base_not_the_moved_base_tip(self):
+        self.merge_base = 'c' * 40
+        self.changed = [self.helper]
+        self.base_tip_only = ['scripts/config.json', 'packages/codex-agents/other_builder.py']
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context}, set(selected))
+        self.assertIn(['git', 'merge-base', self.base, 'HEAD'], self.git_calls)
+        self.assertNotIn(['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--'], self.git_calls)
+
+    def test_T_FAST_docs_evidence_and_notes_select_only_modules_naming_them(self):
+        self.write_source(self.other, "GUIDE = ROOT / 'docs/service-api-development.md'\n")
+        for name in ['docs/batch-0879-full-run-timings.json', 'docs/ci5-full-run.txt', 'REVIEW-LOWS.md',
+                     'measurements/run.json', 'reviews/x/RESULT-verifier.txt', 'NOTES.txt']:
+            with self.subTest(path=name):
+                self.changed = [name]
+                self.assertEqual(({}, []), self.select())
+        self.changed = ['docs/service-api-development.md']
+        self.assertEqual(({self.other: ['names changed document: docs/service-api-development.md']}, []), self.select())
+
+    def test_T_FAST_workflow_change_selects_only_the_workflow_and_framework_tests(self):
+        self.write_source(self.other, "WORKFLOW = ROOT / '.github' / 'workflows' / 'ci.yml'\n")
+        self.changed = ['.github/workflows/ci.yml']
+        self.assertEqual(({self.other: ['names changed workflow: .github/workflows/ci.yml']}, []), self.select())
+
+    def test_T_FAST_new_product_file_selects_the_tests_reaching_it_through_imports(self):
+        helper = self.root / self.helper
+        helper.parent.mkdir(parents=True, exist_ok=True)
+        helper.write_text('from codex_agents.new_bridge import go\n')
+        middle = helper.parent / 'new_bridge.py'
+        middle.write_text('from . import new_leaf\n')
+        (helper.parent / 'new_leaf.py').write_text('VALUE = 1\n')
+        self.untracked = [self.helper.replace('result_persistence', 'new_bridge'),
+                          self.helper.replace('result_persistence', 'new_leaf')]
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context}, set(selected))
+        leaf = self.helper.replace('result_persistence', 'new_leaf')
+        self.assertIn(f'imports new or unrecorded {leaf} (through {self.helper})', selected[self.holds])
 
     def test_git_failure_forces_full_run(self):
         with mock.patch.object(dependencies, 'changed_files', side_effect=subprocess.CalledProcessError(128, ['git'])):
