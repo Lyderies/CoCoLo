@@ -26,6 +26,7 @@ from codex_agents.learning_contracts import external_id
 from codex_agents.orchestration_api import OrchestrationRequest, OrchestrationScope
 
 DAY_MS = 24 * 3600 * 1000
+OTHER_BOOT = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
 
 
 class StatusHygieneTests(unittest.TestCase):
@@ -49,13 +50,12 @@ class StatusHygieneTests(unittest.TestCase):
 
     def last_restart(self, age_ms, lane='ingress'):
         self.harness.collector.account_restart_last = {
-            'at_ms': int(time.time() * 1000) - age_ms, 'mono_ns': max(0, time.monotonic_ns() - age_ms * 1_000_000),  # the same clock the status process reads
+            'at_ms': int(time.time() * 1000) - age_ms, 'mono_ns': 5, 'boot': OTHER_BOOT,  # a restart from an earlier boot session
             'lane': lane, 'cause': 'ingress_cleanup_failed'}
 
     def proven(self):
-        """Whether this machine's uptime proves a restart three days ago is over 24 h old (a reboot since)."""
-        boot = client_runtime._boot_time_ms()
-        return boot is not None and time.time() * 1000 - boot > DAY_MS + 60_000
+        """Whether this machine's uptime (monotonic, not wall time) proves a restart from an earlier boot over 24 h old."""
+        return time.monotonic_ns() / 1e6 > DAY_MS + 60_000
 
     @requirements('HG-1', 'HG-5')
     def test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven(self):
@@ -100,52 +100,60 @@ class StatusHygieneTests(unittest.TestCase):
 
 
 class RestartCutTests(unittest.TestCase):
-    __why_not_scenario__ = 'The restart classifier is a pure function of the record, the lane notes, the boot time and two clocks.'
+    __why_not_scenario__ = 'The restart classifier is a pure function of the record, the lane notes, the boot identity and the clocks.'
     LANES = {'ingress': {'faulted': False}}
     NOW = 1_800_000_000.0
-    BOOT = int((NOW - 40 * 86400) * 1000)  # the machine started 40 days ago
+    HERE = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    THERE = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+    UPTIME = 40 * 86400 * 10 ** 9  # this boot began 40 days ago (monotonic)
 
-    def lines(self, last, lanes=None, wall=None, mono_ns=10 ** 18, boot='default'):
-        boot = self.BOOT if boot == 'default' else boot
+    def lines(self, last, lanes=None, wall=None, mono_ns=UPTIME, boot='default'):
+        boot = self.HERE if boot == 'default' else boot
         with mock.patch.object(client_runtime.time, 'time', return_value=self.NOW if wall is None else wall), \
                 mock.patch.object(client_runtime.time, 'monotonic_ns', return_value=mono_ns), \
-                mock.patch.object(client_runtime, '_boot_time_ms', return_value=boot):
+                mock.patch('codex_agents.account_restart.boot_identity', return_value=boot):
             return client_runtime._last_restart_lines(last, self.LANES if lanes is None else lanes)
 
-    def record(self, age_ms, mono_ns=10 ** 18 - 3 * 86400 * 10 ** 9):
-        return {'at_ms': int(self.NOW * 1000) - age_ms, 'mono_ns': mono_ns, 'lane': 'ingress',
-                'cause': 'ingress_cleanup_failed'}
+    def record(self, age_ms, boot='default', mono_ns=None):
+        return {'at_ms': int(self.NOW * 1000) - age_ms, 'lane': 'ingress', 'cause': 'ingress_cleanup_failed',
+                'mono_ns': self.UPTIME - age_ms * 10 ** 6 if mono_ns is None else mono_ns,
+                **({} if boot is None else {'boot': self.HERE if boot == 'default' else boot})}
 
     def kinds(self, result):
         return tuple(map(len, result))
 
     @requirements('HG-1')
     def test_HG_1_exactly_24_hours_is_attention_one_millisecond_more_is_history(self):
-        mono = 10 ** 18
-        self.assertEqual((1, 0), self.kinds(self.lines(self.record(DAY_MS, mono - DAY_MS * 10 ** 6))))
-        self.assertEqual((0, 1), self.kinds(self.lines(self.record(DAY_MS + 1, mono - (DAY_MS + 1) * 10 ** 6))))
+        self.assertEqual((1, 0), self.kinds(self.lines(self.record(DAY_MS))))
+        self.assertEqual((0, 1), self.kinds(self.lines(self.record(DAY_MS + 1))))
 
     @requirements('HG-1')
-    def test_HG_1_a_forward_wall_clock_jump_does_not_demote_a_recent_restart(self):
-        mono_now = 10 ** 18
-        record = self.record(0, mono_ns=mono_now - 3600 * 10 ** 9)  # an hour ago by the monotonic clock
-        self.assertEqual((1, 0), self.kinds(self.lines(record, wall=self.NOW + 3 * 86400, mono_ns=mono_now)))
+    def test_HG_1_a_wall_clock_jump_forward_of_3_days_does_not_demote_a_1_hour_old_restart(self):
+        record = self.record(3600 * 1000)
+        self.assertEqual((1, 0), self.kinds(self.lines(record, wall=self.NOW + 3 * 86400)))
+        # and the wall clock corrected the other way never makes an old one current
+        self.assertEqual((0, 1), self.kinds(self.lines(self.record(3 * DAY_MS), wall=self.NOW - 3600)))
 
     @requirements('HG-1')
-    def test_HG_1_a_restart_from_before_a_reboot_is_as_old_as_the_time_since_that_boot(self):
-        old = self.record(10 * 86400, mono_ns=5)  # written 10 days ago, before the boot 40 days... after it
-        before_boot = {**old, 'at_ms': self.BOOT - 86400_000}  # a day before this boot
-        self.assertEqual((0, 1), self.kinds(self.lines(before_boot)))  # booted 40 days ago: over 24 h proven
-        recent_boot = self.BOOT = int((self.NOW - 3600) * 1000)  # rebooted an hour ago
-        self.assertEqual((1, 0), self.kinds(self.lines(before_boot, boot=recent_boot)))  # age since boot unproven
-        self.assertEqual((1, 0), self.kinds(self.lines(before_boot, boot=None)))  # boot unknown: unproven
+    def test_HG_1_a_different_boot_is_bounded_by_uptime_and_counters_are_not_compared(self):
+        # recorded in another boot session with a counter that looks recent: only the uptime bounds it (40 days here)
+        other = self.record(3 * DAY_MS, boot=self.THERE, mono_ns=self.UPTIME - 1)
+        self.assertEqual((0, 1), self.kinds(self.lines(other)))
+        # rebooted an hour ago: a 3-day-old restart is not provably old
+        self.assertEqual((1, 0), self.kinds(self.lines(other, mono_ns=3600 * 10 ** 9)))
 
     @requirements('HG-1')
-    def test_HG_1_counters_from_another_boot_never_look_current_or_old(self):
-        # recorded after this boot, but the stored counter is in the future of this boot: not the same boot
-        future = self.record(3 * DAY_MS, mono_ns=10 ** 18 + 5)
-        self.assertEqual((1, 0), self.kinds(self.lines(future)))
-        for bad in (-1, True, None, 'x', 1.5):
+    def test_HG_1_a_record_without_an_identity_is_proven_a_different_boot_only_by_a_counter_ahead_of_this_boot(self):
+        legacy = self.record(3 * DAY_MS, boot=None, mono_ns=self.UPTIME - 3 * DAY_MS * 10 ** 6)
+        self.assertEqual((1, 0), self.kinds(self.lines(legacy)))  # could be this boot: unproven
+        ahead = self.record(3 * DAY_MS, boot=None, mono_ns=self.UPTIME + 1)  # counters never run backwards in a boot
+        self.assertEqual((0, 1), self.kinds(self.lines(ahead)))
+        self.assertEqual((1, 0), self.kinds(self.lines(ahead, mono_ns=5 * 10 ** 9)))  # only seconds of uptime: not proven old
+
+    @requirements('HG-1')
+    def test_HG_1_an_unreadable_current_identity_or_bad_counters_stay_attention(self):
+        self.assertEqual((1, 0), self.kinds(self.lines(self.record(3 * DAY_MS), boot=None)))
+        for bad in (-1, True, None, 'x', 1.5, self.UPTIME + 5):
             with self.subTest(mono=bad):
                 self.assertEqual((1, 0), self.kinds(self.lines({**self.record(3 * DAY_MS), 'mono_ns': bad})))
 
@@ -153,6 +161,20 @@ class RestartCutTests(unittest.TestCase):
     def test_HG_1_an_unknown_lane_or_a_future_time_stays_attention(self):
         self.assertEqual(1, len(self.lines(self.record(3 * DAY_MS), lanes={})[0]))
         self.assertEqual(1, len(self.lines(self.record(-DAY_MS))[0]))
+
+    @requirements('HG-1')
+    def test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read(self):
+        import tempfile
+        from pathlib import Path
+        from codex_agents import account_restart
+        with tempfile.TemporaryDirectory() as root:
+            self.assertTrue(account_restart.record_restart(Path(root), lane='ingress', cause='ingress_cleanup_failed',
+                                                           now_ms=5, mono_ns=6, boot=self.HERE))
+            self.assertEqual(self.HERE, account_restart.last_restart(Path(root))['boot'])
+            self.assertTrue(account_restart.record_restart(Path(root), lane='ingress', cause='ingress_cleanup_failed',
+                                                           now_ms=5, mono_ns=6))
+            self.assertNotIn('boot', account_restart.last_restart(Path(root)))
+        self.assertIsNotNone(account_restart.boot_identity())  # this machine can tell its boot session
 
     @requirements('HG-1')
     def test_HG_1_malformed_records_give_one_generic_warning_and_never_vanish_or_raise(self):

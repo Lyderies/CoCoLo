@@ -30,3 +30,7 @@ actionable, via status classification, holds report and capacity report).
 The collector already reads each project's store read-only. SpiralCheck asks it (`open_orchestration_ids`): a ledger
 orchestration its project reports closed or does not know as open is shown once as `run_unclosed_legacy` (info:
 "Nothing to do"), not attention. Unreadable store: attention (fail closed).
+
+## Final review fixes
+- HG-6: every reservation the unattended close bypasses needs `_settled` or `_account_released` inside the close transaction (else `reservation_open`). The positive tests stand the account's signed ack in with the B2 precedent patch of `_account_released`; the negative test runs the real predicate.
+- HG-1: the restart record now carries the OS boot-session identity (`boot`, macOS kern.bootsessionuuid / Linux boot_id; older records still read). Counters compare only within one boot; another boot is bounded by uptime (monotonic); no identity is proven another boot only by a counter ahead of this boot; wall clock is never evidence.
