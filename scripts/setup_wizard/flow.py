@@ -113,9 +113,11 @@ class Wizard:
         self.bytecode_unproven: set[str] = set()
         self.reset_attempt()
 
-    def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False) -> int:
+    def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False, preview: bool = False) -> int:
         """A menu; in update mode no menu: `update` is the answer, or the fixed reason the update stops.
         S4: in Set up mode an implied question (do it now, or a pause) takes its first answer."""
+        if preview and self.t.confirms_preview:  # the engine: apply only on the answer to the current preview (ONE-7), updates too
+            return self.t.menu(0, items)
         if self.straight and implied and not self.update:
             self.t.render()
             return 0
@@ -435,7 +437,8 @@ class Wizard:
         self.t.write("\033[H\033[2J")
         # In the foreground and the wizard's own group, as setup.sh: attest.py needs the terminal for its
         # passphrase prompts, so it cannot run in a group of its own (review 040-s5-wizard c).
-        status = self.run_foreground(argv)
+        with self.t.handover("attest"):  # ONE-8: the engine's terminal stops reading and releases the screen first
+            status = self.run_foreground(argv)
         if self.update or self.straight:  # S1-U1, S4: nothing but attest.py's own prompt
             self.t.write(f"\n  attest.py finished (exit code {status}).\n")
             return status
@@ -1058,6 +1061,7 @@ class Wizard:
         if choice == 2:
             raise Stop(0, "Stopped.")
         self.codex_primary = codex == "on" or bridge == "on"
+        self.providers_chosen = {"codex": codex, "claude": claude, "bridge": bridge}  # ONE-16: setup.run reports them
         self.mark_step(3, "ok", f"codex={codex} claude={claude} bridge={bridge}")
         return True
 
@@ -1119,11 +1123,12 @@ class Wizard:
         t.body("This adds or updates files under .codex, .agents and .claude, then writes "
                ".codex/orchestration/provider-routing.json. Nothing outside the project is touched.")
         while True:
-            choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"], implied=True)
+            choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"], implied=True, preview=True)
             if choice == 1:
                 self.view_plan()
                 continue
-            break
+            if choice in (0, 2, 3):
+                break  # anything else is not an answer to this preview: ask again, never install
         if choice == 2:
             self.remember_accepted()  # nothing is written, so nothing can refuse it
             self.mark_step(4, "skip", "install skipped")

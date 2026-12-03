@@ -372,6 +372,12 @@ def _wizard_main(argv: list[str]) -> int:
 
 
 def main(argv: list[str], *, reviewed=None) -> int:
+    if argv[:1] == ["--engine"]:  # ONE-2: the one long-lived engine (fds 3/4 are the protocol, 0-2 the terminal)
+        if len(argv) != 1:
+            print("usage: setup.sh --engine", file=sys.stderr)
+            return 2
+        from setup_wizard import engine
+        return engine.main()
     return terminal_actions.dispatch(argv, wizard=_wizard_main, reviewed=reviewed)
 
 

@@ -577,7 +577,7 @@ class Terminal:
                 else:
                     self.write("\r\033[K")  # Too narrow for a frame: still erase the last one (S3-P9b).
                 frame += 1
-                time.sleep(0.15)
+                self._idle()
         except BaseException:
             self.stop_active()
             raise
@@ -634,6 +634,17 @@ class Terminal:
         self.active = None
         status = process.returncode if process.returncode >= 0 else 128 - process.returncode
         return subprocess.CompletedProcess(argv, status, stdout, stderr)
+
+    def _idle(self) -> None:
+        """Between two frames of a waited command: the engine's terminal services its pipe here (ONE-7a)."""
+        time.sleep(0.15)
+
+    confirms_preview = False  # the engine's terminal always asks the preview question (ONE-7)
+
+    def handover(self, why: str):
+        """The real terminal is already the wizard's own (setup.sh): nothing to hand over."""
+        import contextlib
+        return contextlib.nullcontext()
 
     def stop_active(self) -> None:
         """Stop the running command's whole process group, then reap it. Termination signals wait until
