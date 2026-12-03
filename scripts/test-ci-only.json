@@ -1,0 +1,15 @@
+{
+ "about": "T-FAST (owner process 2026-12-03, PROCESS-0.4.0-builds.md): modules a local full/stage/--affected run leaves to CI, which runs every one of them (--include-ci-only in .github/workflows/ci.yml). Seconds: 0.8.79 full run, 16 jobs. No assertion is removed; run one locally with --module.",
+ "modules": {
+  "codex:tests.test_bytecode_takeover_native": "e2e stage: one real native takeover install, 76 s; CI e2e job (pull requests: pr-e2e; main/nightly: full)",
+  "codex:tests.test_bytecode_takeover_native_active": "e2e stage: one real native takeover of an active project, 88 s; CI e2e job (pr-e2e, full)",
+  "codex:tests.test_merge_library_adversarial": "exclusive crash campaign (runs alone, the other 15 slots idle), 51 s; CI integration shards",
+  "codex:tests.test_merge_library_contract": "exclusive crash campaign, 25 s; CI integration shards",
+  "codex:tests.test_merge_library_forward_faults": "exclusive crash campaign, 26 s; CI integration shards",
+  "codex:tests.test_merge_library_kills": "exclusive crash campaign, 34 s; CI integration shards",
+  "codex:tests.test_merge_library_owners": "exclusive crash campaign, 24 s; CI integration shards",
+  "codex:tests.test_merge_library_recovery_faults": "exclusive crash campaign, 14 s; CI integration shards",
+  "root:test_e2e_version_jump": "one real 0.3.x -> 0.4.0 version-jump e2e flow, 124 s, the longest unit (critical path); CI integration shards",
+  "root:test_setup_sh": "e2e stage: the real setup.sh wizard in a terminal, 244 s over 5 fragments of 60-82 s; CI e2e job (pr-e2e, full)"
+ }
+}

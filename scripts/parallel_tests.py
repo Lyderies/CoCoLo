@@ -26,6 +26,11 @@ its layer budget (OVER BUDGET (report-only) lines and the run record) and never 
 CI enforces them: --enforce-budgets (or COCOLO_ENFORCE_BUDGETS=1) makes an over-budget module fail
 the run, as every parallel_tests invocation in .github/workflows/ci.yml passes.
 
+CI-only modules (scripts/test-ci-only.json, each with its reason): long real-install/e2e modules and
+the large exclusive crash campaigns that CI already runs. A local full, stage or --affected run lists
+and skips them; --include-ci-only (CI) runs them; --module runs a named one anyway. Exclusive crash
+campaigns that do run start first, as one block, so the pool drains once instead of once per campaign.
+
 Builders: `parallel_tests.py --affected <base>` runs only the modules whose recorded dependencies
 changed since <base> (coverage map, see scripts/test_affected.py and TESTING-framework.md).
 """
@@ -145,6 +150,27 @@ def discover(suite: str) -> dict[str, list[str]]:
 # worker and give it an empty pool; default job capacity remains available elsewhere.
 def exclusive(module):
     return module.split('#')[0].startswith('codex:tests.test_merge_library_')
+
+
+def campaigns_first(queue: list) -> list:
+    """T-FAST: the exclusive crash campaigns as one block at the head of the queue, longest first, then the
+    rest longest first. can_launch is unchanged (a campaign still runs alone); a campaign met mid-queue
+    stopped every launch while the pool drained, once per campaign (17 drains in a full run)."""
+    return ([unit for unit in queue if exclusive(unit[1] + ':' + unit[2])] +
+            [unit for unit in queue if not exclusive(unit[1] + ':' + unit[2])])
+
+
+def ci_only_modules(path: Path | None = None) -> dict[str, str]:
+    """{suite:module: reason} for modules a local run leaves to CI (owner process 2026-12-03, T-FAST)."""
+    path = ROOT / 'scripts' / 'test-ci-only.json' if path is None else path
+    if not path.is_file():
+        return {}
+    data = framework.decode_json(path.read_text())
+    modules = data.get('modules') if isinstance(data, dict) else None
+    if not isinstance(modules, dict) or not all(isinstance(k, str) and isinstance(v, str) and v.strip()
+                                                for k, v in modules.items()):
+        raise ValueError(f'{path.name}: wants {{"modules": {{"suite:module": "reason"}}}}')
+    return modules
 
 
 def can_launch(module, running, jobs):
@@ -376,9 +402,11 @@ def preflight_failure(message, jobs, save, started):
 def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         wanted: set[str] = frozenset(STAGE_NAMES), modules: dict[str, set[str]] | None = None,
         part: tuple[int, int] = (1, 1), profile: str = 'ci', *,
-        record_coverage: bool = False, affected_base: str | None = None, enforce_budgets: bool = False) -> int:
+        record_coverage: bool = False, affected_base: str | None = None, enforce_budgets: bool = False,
+        include_ci_only: bool = False) -> int:
     """Run the suites' units in the wanted stages; with `modules` ({suite: module names}), only those."""
     global _CURRENT_DISCOVERY
+    explicit_modules = modules is not None
     recording_started = time.monotonic() if record_coverage else None
     _CURRENT_DISCOVERY = None
     timings = json.loads(TIMINGS.read_text()) if TIMINGS.is_file() else {}
@@ -389,6 +417,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         if not debt_path.exists():
             debt_path = ROOT/'scripts/test-budget-debt.json'
         budget_debt = framework.decode_json(debt_path.read_text())
+        ci_only = ci_only_modules()
     except (ValueError, OSError, KeyError, TypeError) as error:
         return preflight_failure(str(error), jobs, save, preflight_started)
     preflight_seconds = time.monotonic() - preflight_started - DISCOVERY_SECONDS
@@ -396,6 +425,8 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                                  for module, cases in discovered.items() if module.startswith(suite + ':')}
                           for suite in SUITES}
     eligible = framework.select_layers(layers, profile)
+    metadata_errors = list(metadata_errors) + [f'test-ci-only.json: no such test module: {name}'
+                                               for name in sorted(set(ci_only) - set(layers))]
     for error in metadata_errors:
         print('METADATA: ' + error, flush=True)
     if modules is not None:
@@ -425,6 +456,17 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
             print('AFFECTED: no test modules selected (no recorded dependencies changed)', flush=True)
         modules = {suite: {key.split(':', 1)[1] for key in selected if key.startswith(suite + ':')}
                    for suite in suites}
+    # T-FAST: a full, stage or affected run leaves the CI-only modules to CI (named --module runs keep them;
+    # CI passes --include-ci-only). Coverage reports their checks as not selected, never as passing.
+    if not include_ci_only and not explicit_modules and not record_coverage:
+        if modules is None:
+            modules = {suite: set(discover(suite)) for suite in suites}
+        left = sorted(f'{suite}:{module}' for suite in suites for module in modules[suite]
+                      if f'{suite}:{module}' in ci_only and stages.get(f'{suite}:{module}') in wanted)
+        for name in left:
+            suite, module = name.split(':', 1)
+            modules[suite].discard(module)
+            print(f'CI-ONLY (not run locally; CI runs it, or name it with --module): {name}: {ci_only[name]}', flush=True)
     queue = sorted(((seconds, suite, name, names) for suite in suites
                     for seconds, name, names in select(
                         units(suite, timings, None if modules is None else modules[suite]), suite, wanted, stages)),
@@ -434,6 +476,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         expected_fragments.setdefault(suite + ':' + name.split('#')[0], []).append(name)
     if part != (1, 1):
         queue = shard(queue, *part)
+    queue = campaigns_first(queue)
     selection = sorted(f'{suite}:{module}' for suite in suites for module in
                        (modules[suite] if modules is not None else discover(suite))
                        if f'{suite}:{module}' in runnable and stages[f'{suite}:{module}'] in wanted)
@@ -643,6 +686,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--release', action='store_true', help='with --requirement-gate: fail on any planned requirement (release/tag gate)')
     parser.add_argument('--budgets-only', action='store_true', help='only check complete shard budgets; final requirement gate remains mandatory')
     parser.add_argument('--combine-timings', nargs='+', type=Path, help='combine complete disjoint shard .run.json files')
+    parser.add_argument('--include-ci-only', action='store_true',
+                        help='also run the modules in scripts/test-ci-only.json (CI); local runs leave them to CI')
     parser.add_argument('--enforce-budgets', action='store_true',
                         help='fail the run on an over-budget module (CI); local runs only report them '
                              '(also COCOLO_ENFORCE_BUDGETS=1)')
@@ -701,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
     options = {'record_coverage': True} if args.record_coverage else {}
     if enforce_budgets:
         options['enforce_budgets'] = True
+    if args.include_ci_only:
+        options['include_ci_only'] = True
     if args.affected is not None:
         options['affected_base'] = args.affected
     return run(args.jobs, suites, args.save_timings, args.keep, set(args.stage or STAGE_NAMES), modules, args.shard, args.profile,
