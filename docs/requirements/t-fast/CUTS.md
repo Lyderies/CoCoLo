@@ -72,7 +72,11 @@ branch therefore needs an open pull request for CI to run the CI-only modules be
   are only missing from the old map (they vanish after a refresh).
 
 ## Coordinator decisions 2026-12-03 (all five yes) - status
-1. Shared real install per class in setup_update*/setup_straight*: next unit (not started).
+1. Shared real install per class in setup_update*/setup_straight*: DEFERRED (coordinator). The runner splits
+   these modules into one process per test, so sharing saves at most one install in 13 modules; the
+   fixture-correctness test hung on its first run. Work kept, uncommitted, as
+   ~/Code/temp/cocolo-tfast/docs/requirements/t-fast/decision-1-shared-install.patch (snapshot restore to the same
+   absolute paths, pre-install state check, keep-together runner list, stub fixture tests).
 2. setup_wizard pty flows CI-only: DONE c054f8d6 - 14 test_setup_wizard_direct* + test_setup_wizard_progress,
    ~446 job-s off a local full run (0.8.79 numbers); the cheap wizard unit modules stay local.
 3. write_merge sweeps: DONE 1b1dfeaa - four tests moved verbatim to test_write_merge_sweeps (CI-only).
