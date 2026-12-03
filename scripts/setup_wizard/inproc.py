@@ -130,18 +130,24 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
     engine's own handler delivers the cancellation (ONE-9a). `patches` are (object, name, value) set for the call."""
     main_thread = threading.current_thread() is threading.main_thread()
     mask = lambda how: signal.pthread_sigmask(how, set(CANCEL_SIGNALS)) if main_thread else set()  # noqa: E731
-    before = mask(signal.SIG_BLOCK)  # held until the call itself runs
-    umask = os.umask(0)
-    os.umask(umask)
-    saved = SimpleNamespace(env=dict(os.environ), cwd=os.getcwd(), argv=list(sys.argv), path=list(sys.path),
-                            streams=(sys.stdin, sys.stdout, sys.stderr))
+    before = None  # the signal mask to put back; set the moment signals are first held
     handlers: dict = {}
     undo: list = []
     memory = captured = None
     status = 1
     _LATCHED.clear()
     cancelled = None
+    failures: list = []
     try:
+        before = mask(signal.SIG_BLOCK)  # held until the call itself runs
+        umask = os.umask(0)
+        os.umask(umask)
+        try:
+            cwd = os.getcwd()
+        except OSError:
+            cwd = None  # the working folder is already gone: nothing to put back
+        saved = SimpleNamespace(env=dict(os.environ), cwd=cwd, argv=list(sys.argv), path=list(sys.path),
+                                streams=(sys.stdin, sys.stdout, sys.stderr))
         if main_thread:
             for number in CANCEL_SIGNALS:
                 previous = signal.getsignal(number)
@@ -187,27 +193,40 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
         if memory is not None:
             captured = (memory[0].getvalue(), memory[1].getvalue())
     finally:
-        if main_thread:
-            mask(signal.SIG_BLOCK)
-        for stream in (sys.stdout, sys.stderr):
-            with contextlib.suppress(Exception):
-                stream.flush()
-        for step in reversed(undo):  # every step, whatever another one raised
-            with contextlib.suppress(BaseException):
-                step()
-        for restore in (lambda: setattr(sys, "stdin", saved.streams[0]), lambda: setattr(sys, "stdout", saved.streams[1]),
-                        lambda: setattr(sys, "stderr", saved.streams[2]), lambda: os.environ.clear(),
-                        lambda: os.environ.update(saved.env), lambda: os.chdir(saved.cwd), lambda: os.umask(umask),
-                        lambda: sys.argv.__setitem__(slice(None), saved.argv),
-                        lambda: sys.path.__setitem__(slice(None), saved.path)):
-            with contextlib.suppress(BaseException):
-                restore()
-        if _CLI and str(ORCH_DIR) not in sys.path:
-            sys.path.append(str(ORCH_DIR))  # lazy imports of the loaded CLI keep working in later calls
-        pending = list(_LATCHED)
-        _LATCHED.clear()
-        if main_thread:
-            signal.pthread_sigmask(signal.SIG_SETMASK, before)  # a signal held meanwhile reaches the engine's handler now
+        pending: list = []
+        try:
+            if main_thread and before is not None:
+                mask(signal.SIG_BLOCK)
+            for stream in (sys.stdout, sys.stderr):
+                with contextlib.suppress(Exception):
+                    stream.flush()
+            for step in reversed(undo):  # every step is attempted, whatever another one raised
+                try:
+                    step()
+                except BaseException as error:
+                    failures.append(error)
+            if "saved" in locals():
+                for restore in (lambda: setattr(sys, "stdin", saved.streams[0]),
+                                lambda: setattr(sys, "stdout", saved.streams[1]),
+                                lambda: setattr(sys, "stderr", saved.streams[2]), lambda: os.environ.clear(),
+                                lambda: os.environ.update(saved.env),
+                                lambda: saved.cwd is None or os.chdir(saved.cwd), lambda: os.umask(umask),
+                                lambda: sys.argv.__setitem__(slice(None), saved.argv),
+                                lambda: sys.path.__setitem__(slice(None), saved.path)):
+                    try:
+                        restore()
+                    except BaseException as error:
+                        failures.append(error)
+            if _CLI and str(ORCH_DIR) not in sys.path:
+                sys.path.append(str(ORCH_DIR))  # lazy imports of the loaded CLI keep working in later calls
+            pending = list(_LATCHED)
+            _LATCHED.clear()
+        finally:
+            if main_thread and before is not None:  # always: a signal held meanwhile reaches the engine's handler now
+                signal.pthread_sigmask(signal.SIG_SETMASK, before)
+    if failures:
+        raise Stop(1, "Setup could not put its own state back after a step (" + type(failures[0]).__name__
+                   + "), so it stops here. Start setup again from a fresh terminal.", stderr=True)
     for number in pending:  # one that arrived during the call: the engine's own cancellation, now
         if callable(handlers.get(number)):
             handlers[number](number, None)

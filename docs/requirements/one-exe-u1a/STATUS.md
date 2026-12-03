@@ -36,3 +36,5 @@ from source; the gate marks the project unproven first for every clone-CLI run s
   `test_every_operation_is_logged_once_with_sanitized_argv_outcome_and_duration`.
 Risks to check on the first run: step-log line counts asserted anywhere; stand-in now routes `-c` launches through the shim too.
 Fix round 1 RUN: all named modules green, no step-log assertion changed; ratchet measured 14 (7 counted through PATH).
+
+## Fix round 2 (final): masking inside the outer try (removed cwd), restore failures raise Stop (mask always restored), idempotent launch rewriting, any interpreter flags + posix_spawnp, unknown starts fail the ratchet (unknown.log). New tests were written with the code (no separate red run). Named modules green.
