@@ -3479,5 +3479,6 @@
  "codex:tests.test_qa1_preupdate_close": 2.0,
  "codex:tests.test_s35_health_spiral": 0.6,
  "codex:tests.test_s35_spiral_git": 1.0,
+ "codex:tests.test_state_hosts_cleanup": 1.0,
  "root:test_e2e_version_jump": 80.0
 }

@@ -110,3 +110,33 @@ def wait_set(event, seconds: float = 60.0) -> bool:
     while not event.is_set() and time.monotonic() < end:
         pass
     return event.is_set()
+
+
+def stop_state_hosts(state_root, seconds: float = 15.0) -> None:
+    """Stop and wait for every collector and project host process started under `state_root` (by the test or by a CLI
+    command it ran) before the test's temporary directory is removed: a host still writing there made the cleanup fail with
+    'Directory not empty' (CI runs 4 and 6). SIGTERM first, SIGKILL after `seconds`. Used by every fixture whose CLI calls
+    can start a host."""
+    import re
+    import signal
+    import subprocess
+    import time
+    pattern = re.compile(r'(?:collector_host|project_host)\.py --state-root ' + re.escape(str(state_root)) + r'(?: |$)')
+
+    def hosts():
+        listing = subprocess.run(['ps', '-axo', 'pid=,command='], stdout=subprocess.PIPE, text=True, check=False).stdout
+        return [int(line.split(None, 1)[0]) for line in listing.splitlines() if pattern.search(line)]
+
+    for stage in (signal.SIGTERM, signal.SIGKILL):
+        end = time.monotonic() + seconds
+        found = hosts()
+        while found and time.monotonic() < end:
+            for pid in found:
+                try:
+                    os.kill(pid, stage)
+                except ProcessLookupError:
+                    pass
+            time.sleep(0.05)
+            found = hosts()
+        if not found:
+            return

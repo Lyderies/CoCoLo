@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
 
 from tests.support import FIXTURES_ROOT, ORCHESTRATION_ROOT, TEMP_ROOT
 from tests.service_harness import ServiceHarness
+from tests.support import stop_state_hosts
 
 import cli
 from codex_agents import account_billing_admission, bridge, claude_host, learning_store, process_tree, routing
@@ -229,6 +230,7 @@ class BridgeTestCase(unittest.TestCase):
         self.policy = load_policy(ORCHESTRATION_ROOT / "config" / "routing-policy.json")
 
     def tearDown(self) -> None:
+        stop_state_hosts(self.state.root)  # hosts a CLI call started would still write while the folder is removed
         self.temporary.cleanup()
 
     def frames(self, name: str, frames: list[dict]) -> None:
