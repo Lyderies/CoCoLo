@@ -32,3 +32,22 @@ in the last day always counts); the boot only ends counting past that day.
 Existing assertions changed: NONE (the pinned query-plan/read-budget tests of those readers passed unchanged: 19 modules green).
 New tests (red on the old readers, 3 failed -> green): test_cr1_reboot_clock test_CR_1_machine_idle_..., _account_slot_health_..., _the_account_holds_status_...
 Unreadable boot (None) and unknown/absent boot keys keep the older clock inference (each test checks the None case).
+
+## cand1 CAND1-CANCEL-1 (owner decision 670; proposal in docs/requirements/cand1/assertions.md of the cand1 worktree)
+Requirement (tests/requirements/cand1.json): a cancel whose cleanup is confirmed frees its project slot at once, not after the 120 s
+publication hold. Code: client_runtime.dispatch_codex_client sends the existing `run.recorded` hint after reading a `cancelled`
+terminal state; project_driver acts on it only at the release step (capacity released = cleanup confirmed), which an UNCONFIRMED
+cancel never reaches (S37h2 stubborn/pool tests green unchanged: decisions 714/716/718). A run with a result keeps its hold (terminal
+is not 'cancelled').
+Red -> green: tests/test_cand1_cancel_release.py (new; red on b7deafd9 code: "the new submission was refused for 40 s", green 11 s).
+Existing assertions changed (test_project_driver.py, four variants of the cancel test: ProjectDriverTests/ClaudePrimaryDriverTests
+`test_a_running_child_reports_live_status_and_stops_on_cancellation`, ClaudeChildDriverTests/ClaudePrimaryClaudeChildTests
+`test_a_running_claude_child_reports_live_status_and_stops_on_cancellation`):
+- OLD (after the cancelled dispatch): `learning-run-status` exits 0 with stop_requested True and stop_reason 'cancel_requested';
+  repeated `learning-cancel-run` stop_reason 'cancel_requested' (Codex-child body); Claude-child body: status stop_reason 'cancel_requested'.
+- NEW: the status and the repeated cancel answer the plain released reply (exit 2, ready False, error 'run control refused'), polled up to
+  20 s through new helper `released_reply` because the driver retires the run on its next step.
+- UNCHANGED: the repeated dispatch of the same handle starts no second child (`len(self.executions()) == 1`) and replays or is refused.
+Reason: the confirmed-cancel run is retired at once, so the live view no longer exists.
+Not done (finding in the proposal, still open): a cancelled run's recorded result keeps its result-space bytes, so a new run beside two
+running ones can still get result_capacity_busy after the slot is freed.
