@@ -1,0 +1,13 @@
+{
+ "authority": "docs/requirements/health-hygiene/requirements.md",
+ "requirements": [
+  {"id": "HG-1", "source": "tests/requirements/hg.json#HG-1",
+   "statement": "A resolved self-restart older than 24 h whose lane is not faulted is shown as history (account_health.info), not attention, and no longer makes health degraded."},
+  {"id": "HG-2", "source": "tests/requirements/hg.json#HG-2",
+   "statement": "A hold finding whose own text says it is harmless and needs nothing (hold_unverified_takeover) is shown as info, not attention, and still appears in the health monitor findings."},
+  {"id": "HG-4", "source": "tests/requirements/hg.json#HG-4",
+   "statement": "An unclosed-orchestration warning names the full orchestration id and commands that work (learning-orchestration-report by id; learning-close-orchestration by handle); root cause of history_invalid_request: the id was offered where a handle is required."},
+  {"id": "HG-5", "source": "tests/requirements/hg.json#HG-5",
+   "statement": "Account health with only info items says ok with a count (summary 'ok, N things to look at'); degraded only when something needs action."}
+ ]
+}

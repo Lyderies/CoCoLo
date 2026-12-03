@@ -239,8 +239,10 @@ class StatusCliClientBoundaryTests(unittest.TestCase):
         text = ' '.join(report['account_health']['attention'])
         self.assertIn('could not record', text)
         self.assertNotIn('less than an hour ago', text)
-        self.assertIn('restarted itself at', text)
-        self.assertIn('ingress_cleanup_failed', text)
+        info = ' '.join(report['account_health']['info'])  # HG-1 (decision 799): this 2023 restart is old and its lane is fine
+        self.assertNotIn('restarted itself at', text)
+        self.assertIn('restarted itself at', info)
+        self.assertIn('ingress_cleanup_failed', info)
         self.collector.account_restart_last = None
         self.collector.account_restart = ['malformed']
         code, report = self.status_with(faulted)

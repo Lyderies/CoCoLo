@@ -155,6 +155,7 @@
  "codex:tests.test_health_containers": "scenario",
  "codex:tests.test_health_contention": "scenario",
  "codex:tests.test_health_monitor": "scenario",
+ "codex:tests.test_health_hygiene": "scenario",
  "codex:tests.test_history_api": "scenario",
  "codex:tests.test_history_service_upgrade": "scenario",
  "codex:tests.test_hold_lifecycle": "scenario",
