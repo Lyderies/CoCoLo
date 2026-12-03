@@ -141,8 +141,9 @@ class SetupPythonStartsTests(WizardTerminalTests):
         by any interpreter path (Popen, spawn, exec), runs through inproc_shim and logs ITSELF, then instruments its own
         children; one launch is one (generation, pid) line. Interim ratchet (the seven-start ratchet above is separate):
         no launch is added; U1b brings this to 2."""
-        from inproc_shim import count_starts
+        from inproc_shim import count_starts, unknown_starts
         starts = self.starts()
+        self.assertEqual([], unknown_starts(self.base))  # fail closed: a launch the shim could not instrument is a failure
         found = count_starts(self.base / "starts.log")
         self.assertLessEqual(len(found), 14, f"{len(starts)} through PATH, {len(found)} in all:\n"
                              + (self.base / "starts.log").read_text()[:3000])
@@ -354,6 +355,77 @@ class InProcessOperationTests(unittest.TestCase):
             found = count_starts(folder / "starts.log")
             self.assertEqual({1, 2, 3}, {gen for gen, _pid in found}, found)
             self.assertEqual(3, len(found))
+
+
+    @requirements('ONE-9a', why_not_scenario='The wrapper is called directly with its working folder already removed.')
+    def test_a_removed_working_folder_never_leaves_cancellation_signals_blocked(self):
+        import os
+        import signal
+        import tempfile
+        from setup_wizard import inproc
+        held = lambda: signal.pthread_sigmask(signal.SIG_BLOCK, set())  # noqa: E731
+        before, here = held(), os.getcwd()
+        folder = tempfile.mkdtemp()
+        try:
+            os.chdir(folder)
+            os.rmdir(folder)
+            self.assertEqual(0, inproc.guarded(lambda args: 0, [])[0])
+            self.assertEqual(before, held())
+        finally:
+            os.chdir(here)
+
+    @requirements('ONE-9a', why_not_scenario='The wrapper is called directly with a state it cannot put back.')
+    def test_a_restore_that_fails_is_reported_not_a_normal_return(self):
+        import os
+        import shutil
+        import signal
+        import tempfile
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        held = lambda: signal.pthread_sigmask(signal.SIG_BLOCK, set())  # noqa: E731
+        before, here = held(), os.getcwd()
+        folder = tempfile.mkdtemp()
+        try:
+            os.chdir(folder)
+
+            def tool(args):
+                os.chdir("/")
+                shutil.rmtree(folder)  # the folder to return to is gone
+                return 0
+            with self.assertRaises(Stop):
+                inproc.guarded(tool, [])
+            self.assertEqual(before, held())
+        finally:
+            os.chdir(here)
+
+    @requirements('ONE-4', why_not_scenario='Real interpreters are started through the shim by every launch call.')
+    def test_the_start_counter_counts_each_launch_once_whatever_call_flags_or_path_made_it(self):
+        import os
+        import subprocess
+        import tempfile
+        from inproc_shim import count_starts, unknown_starts
+        from test_setup_sh import TRUSTED_PY
+        if TRUSTED_PY is None:
+            self.skipTest("no trusted Python")
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "leaf.py").write_text("pass\n")
+            leaf = str(folder / "leaf.py")
+            (folder / "g1.py").write_text(
+                "import os, subprocess, sys\n"
+                f"leaf = {leaf!r}\n"
+                "subprocess.Popen([sys.executable, '-I', leaf], close_fds=False).wait()\n"  # posix_spawn inside Popen
+                "os.waitpid(os.posix_spawn(sys.executable, [sys.executable, '-I', '-u', leaf], os.environ), 0)\n"
+                "os.waitpid(os.posix_spawnp(sys.executable, [sys.executable, '-I', '-S', leaf], os.environ), 0)\n"
+                "subprocess.run([sys.executable, '-I', '-m', 'this'], stdout=subprocess.DEVNULL)\n")
+            env = dict(os.environ, COCOLO_SHIM_BASE=str(folder))
+            env.pop("COCOLO_SHIM_GEN", None)
+            shim = str(Path(__file__).resolve().parent / "inproc_shim.py")
+            subprocess.run([TRUSTED_PY, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", shim, "--audit",
+                            str(folder / "g1.py")], check=True, env=env)
+            found = count_starts(folder / "starts.log")
+            self.assertEqual(4, len(found), (folder / "starts.log").read_text())  # g1 + three leaves, none twice
+            self.assertEqual(1, len(unknown_starts(folder)))  # `-m` cannot be rewritten: counted as unknown, never missed
 
 
 def load_tests(loader, tests, pattern):

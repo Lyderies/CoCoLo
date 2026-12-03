@@ -127,9 +127,18 @@ def count_starts(log: Path) -> set:
     return found
 
 
+def unknown_starts(base: Path) -> list:
+    """Python launches the shim could not instrument (fail closed: a ratchet test fails if there is one)."""
+    log = base / "unknown.log"
+    return log.read_text().splitlines() if log.exists() else []
+
+
 def instrument(log: Path, shim: str) -> None:
-    """Descendant coverage (ONE-3): every Python this process starts, by ANY interpreter path, is started through this
-    file (Popen and exec are rewritten), so each logs its OWN start and instruments its own children in turn."""
+    """Descendant coverage (ONE-3): every Python this process starts, by ANY interpreter path and with any flags
+    (Popen, exec, posix_spawn, posix_spawnp), is started through this file, so each logs its OWN start and instruments its
+    children in turn. A launch that cannot be rewritten is written to unknown.log. Rewriting is idempotent: an argument
+    list that already names this file is left alone, so one execution is one instrumentation."""
+    import shutil
     import subprocess
     gen = int(os.environ.get("COCOLO_SHIM_GEN", "0")) + 1
     os.environ["COCOLO_SHIM_GEN"] = str(gen)
@@ -137,31 +146,58 @@ def instrument(log: Path, shim: str) -> None:
         handle.write(f"{gen} {os.getpid()} {os.getppid()} {' '.join(item[-60:].replace(chr(10), ' ') for item in sys.orig_argv[1:13])}\n")
     real = os.path.realpath(sys.executable)
 
+    def is_python(exe) -> bool:
+        exe = os.fsdecode(exe)
+        if "/" not in exe:
+            exe = shutil.which(exe) or exe
+        where = os.path.realpath(exe)
+        if where == real:
+            return True
+        if not os.path.basename(where).startswith("python"):
+            return False
+        try:
+            with open(where, "rb") as handle:
+                return handle.read(2) != b"#!"  # a stand-in script is started by the shell, which routes it itself
+        except OSError:
+            return False
+
     def rewrite(argv):
         try:
-            if (isinstance(argv, (list, tuple)) and len(argv) > 6 and os.path.realpath(os.fsdecode(argv[0])) == real
-                    and [os.fsdecode(item) for item in argv[1:6]] == PYF
-                    and not any(name in os.fsdecode(item) for item in argv[6:8] for name in EXCLUDED)):
-                return [argv[0], *PYF, shim, "--audit", *argv[6:]]
+            if not isinstance(argv, (list, tuple)) or not argv or not is_python(argv[0]):
+                return argv
+            items = [os.fsdecode(item) for item in argv]
+            if shim in items[1:8]:
+                return argv  # already instrumented
+            i = 1
+            while i < len(items) and items[i].startswith("-") and items[i] not in ("-c", "-m", "-"):
+                i += 2 if items[i] in ("-X", "-W") else 1
+            if i >= len(items) or items[i] == "-m" or items[i] == "-" or any(n in items[i] for n in EXCLUDED):
+                if i < len(items) and not any(n in items[i] for n in EXCLUDED):
+                    with open(log.parent / "unknown.log", "a") as handle:
+                        handle.write(" ".join(part[-60:] for part in items[:8]) + "\n")
+                return argv
+            return [argv[0], *items[1:i], shim, "--audit", *items[i:]]
         except Exception:
-            pass
-        return argv
+            return argv
     original = subprocess.Popen.__init__
 
     def popen(self, args, *a, **k):
         original(self, rewrite(args), *a, **k)
     subprocess.Popen.__init__ = popen
-    for name in ("execv", "execve"):
-        function = getattr(os, name)
+    for name in ("execv", "execve", "posix_spawn", "posix_spawnp"):
+        function = getattr(os, name, None)
+        if function is None:
+            continue
 
-        def wrapper(path, argv, *rest, _function=function):
-            return _function(path, rewrite(argv), *rest)
+        def wrapper(path, argv, *rest, _function=function, **k):
+            return _function(path, rewrite(argv), *rest, **k)
         setattr(os, name, wrapper)
-    spawn = os.posix_spawn
-
-    def posix_spawn(path, argv, *a, **k):
-        return spawn(path, rewrite(argv), *a, **k)
-    os.posix_spawn = posix_spawn
+    for name in ("execvp", "execvpe"):
+        function = getattr(os, name, None)
+        if function is not None:
+            def wrapper(file, argv, *rest, _function=function):
+                return _function(file, rewrite(argv), *rest)
+            setattr(os, name, wrapper)
 
 
 def main() -> None:
