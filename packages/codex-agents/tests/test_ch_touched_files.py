@@ -200,8 +200,8 @@ class CodexTests(Base):
         t._observe_item(item)
         t._observe_item(dict(item))
         t._observe_item(dict(item, id='i2', status='failed'))
-        t._observe_item({'id': 'c1', 'type': 'command_execution', 'command': 'x'})
-        t._observe_item({'id': 'c1', 'type': 'command_execution', 'command': 'x'})
+        t._observe_item({'id': 'c1', 'type': 'command_execution', 'status': 'completed', 'command': 'x'})
+        t._observe_item({'id': 'c1', 'type': 'command_execution', 'status': 'completed', 'command': 'x'})
         events = []
         while not t.events.empty():
             events.append(t.events.get()['type'])
@@ -250,7 +250,7 @@ class CodexTests(Base):
     def test_the_transports_replay_state_stops_at_its_bound_and_reports_incomplete(self):
         t = self.transport()
         for i in range(t.OBSERVED_MAX + 5):
-            t._observe_item({'id': 'i%d' % i, 'type': 'command_execution'})
+            t._observe_item({'id': 'i%d' % i, 'type': 'command_execution', 'status': 'completed'})
         kinds = []
         while not t.events.empty():
             kinds.append(t.events.get()['type'])
@@ -295,6 +295,28 @@ class ReviewFixTests(Base):
         self.feed(use('a', 'Write', file_path='/proj/a'), use('b', 'Write', file_path='/proj/b'),
                   result('a', is_error=0), result('b', is_error=False))
         self.assertEqual(([('b', 'written')], 1), (self.files(), self.agent()['unreadable']))
+
+
+class RoundTwoTests(Base):
+    @requirements('CH-3')
+    def test_a_present_nonboolean_is_error_including_null_is_unreadable_but_absent_is_fine(self):
+        self.feed(use('a', 'Write', file_path='/proj/a'), use('b', 'Write', file_path='/proj/b'),
+                  use('c', 'Write', file_path='/proj/c'), result('a', is_error=None), result('b'),
+                  result('c', is_error=[]))
+        self.assertEqual(([('b', 'written')], 2), (self.files(), self.agent()['unreadable']))
+
+    @requirements('CH-2')
+    def test_a_missing_or_null_codex_status_is_counted_never_claimed(self):
+        t = CodexTransport.__new__(CodexTransport)
+        import queue
+        t.events = queue.Queue()
+        row = [{'path': '/proj/a', 'kind': 'add'}]
+        t._observe_item({'id': 'a', 'type': 'file_change', 'changes': row})
+        t._observe_item({'id': 'b', 'type': 'file_change', 'status': None, 'changes': row})
+        t._observe_item({'id': 'c', 'type': 'command_execution'})
+        self.assertTrue(t.events.empty())
+        t._flush_unread()
+        self.assertEqual(3, t.events.get_nowait()['count'])
 
 
 class RunnerRecordsStayCleanTests(unittest.TestCase):

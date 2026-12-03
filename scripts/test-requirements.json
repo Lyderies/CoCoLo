@@ -445,6 +445,7 @@
    "codex:tests.test_ch_touched_files.CodexTests.test_a_recorded_move_and_commands",
    "codex:tests.test_ch_touched_files.CodexTests.test_a_repeated_item_id_and_a_failed_status_are_not_listed_twice",
    "codex:tests.test_ch_touched_files.CodexTests.test_the_recorded_file_change_item_lists_added_edited_and_deleted",
+   "codex:tests.test_ch_touched_files.RoundTwoTests.test_a_missing_or_null_codex_status_is_counted_never_claimed",
    "codex:tests.test_ch_touched_files.RunnerFeedTests.test_the_runner_routes_claude_and_codex_events_into_the_record"
   ],
   "source": "tests/requirements/changes-files.json#CH-2",
@@ -457,6 +458,7 @@
    "codex:tests.test_ch_touched_files.CodexTests.test_unknown_kinds_shapes_and_more_than_64_changes",
    "codex:tests.test_ch_touched_files.CodexTests.test_unknown_statuses_and_surrogate_ids_are_counted_not_claimed",
    "codex:tests.test_ch_touched_files.ReviewFixTests.test_is_error_must_be_a_boolean",
+   "codex:tests.test_ch_touched_files.RoundTwoTests.test_a_present_nonboolean_is_error_including_null_is_unreadable_but_absent_is_fine",
    "codex:tests.test_ch_touched_files.ReviewFixTests.test_non_string_tool_names_never_crash_and_are_counted"
   ],
   "source": "tests/requirements/changes-files.json#CH-3",

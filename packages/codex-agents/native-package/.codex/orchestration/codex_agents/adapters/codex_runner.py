@@ -281,7 +281,7 @@ class CodexTransport(Adapter):
         if kind not in ("file_change", "command_execution"):
             return
         status = it.get("status")
-        if status is not None and status not in (self.FILE_STATUSES if kind == "file_change" else self.COMMAND_STATUSES):
+        if status not in (self.FILE_STATUSES if kind == "file_change" else self.COMMAND_STATUSES):
             self._unread = getattr(self, "_unread", 0) + 1
             return
         if kind == "file_change" and status != "completed":

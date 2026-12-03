@@ -21,3 +21,9 @@ round5/round6 diff tests: unchanged (assert only `diff == unknown`, no reason te
 
 - test_ch_touched_files (own test, same unit): replay-exhaustion test expected 5 `changes_unreadable` events, now one coalesced event with count 5 after `_flush_unread()` (review H2).
 - activity.jsonl (H3, requirement: commands never named): the runner's activity text for Bash is now the fixed label `Bash` (old: the command text); for Write/Edit/MultiEdit/NotebookEdit it is the project-relative path when accepted, else the tool name (old: the first string operand, even outside the project). No existing test asserted the old text (the 170 runner/goal tests passed unchanged).
+
+## CH-U1 round 2 / CH-U2 round 1 (Codex review)
+
+- test_ch_touched_files inputs (not assertions): three Codex `command_execution` items (replay-dedupe test, replay-bound test) had no `status`; they now carry `status: 'completed'` (old: status absent) because a missing/null Codex status is now unreadable (M6). Assertions unchanged.
+- Behaviour change, no existing assertion edited: present non-boolean `is_error` (incl. null) -> unreadable; malformed envelope/agent/counter metadata -> `agents: "unknown"` (old: zeros/empty list); NaN/Infinity/bool/non-finite `ts` rejected.
+- tests/goal_core_contract.py: dead `check_changes` and CHANGES_* specs removed (no callers).

@@ -222,11 +222,11 @@ class ChangeSet:
         entry = self.pending.pop((unit, tid), None)
         if entry is None:
             return
-        err = b.get("is_error")
+        err = b.get("is_error") if "is_error" in b else False
         if err is True:
             return
         status, kind, rel = entry
-        if err is not None and err is not False:
+        if err is not False:
             self._unreadable(unit)
         elif status == "ok":
             self._add(unit, rel, kind, ts)
