@@ -33,11 +33,13 @@ class HostSlotHarness(DriverHarness):
         self.hosts, self.replacements = [], []
         original = project_service.ProjectServiceHost
         hosts = self.hosts
+        listed = self.listed_threads = []
 
         class Recorded(original):
             def __init__(host, *arguments, **options):
                 super().__init__(*arguments, **options)
                 hosts.append(host)
+                listed.append(threading.current_thread())
 
         patcher = mock.patch.object(project_service, 'ProjectServiceHost', Recorded)
         patcher.start()
@@ -58,9 +60,9 @@ class HostSlotHarness(DriverHarness):
     def start_project_host(self, project, stop=None):
         """fix/m11-race: the host publishes its runtime hint inside its own constructor (service_host.py), so the
         harness's wait for the hint can end before `Recorded.__init__` has listed the host; wait for that too."""
-        before = len(self.hosts)
         super().start_project_host(project, stop)
-        self.wait_for(lambda: len(self.hosts) > before)
+        started = self.threads[-1]  # fix/m11b: this host's own serve thread, not a replacement appended meanwhile
+        self.wait_for(lambda: started in self.listed_threads)
 
     def held(self, host=None):
         """What the current host holds: its runs and each kind of slot."""

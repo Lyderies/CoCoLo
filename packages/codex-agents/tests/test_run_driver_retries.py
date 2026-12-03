@@ -441,6 +441,54 @@ class StuckSlotTests(unittest.TestCase):
                 self.assertEqual(expected == 'cleanup_unconfirmed', value.stuck_slots() == 1)
 
 
+class RecordDueBoundTests(unittest.TestCase):
+    """M11-2 (fix/m11b): an exhausted host waits for a result still to be recorded, for at most the 120 s hold."""
+
+    def full_driver(self, *runs):
+        value = driver()
+        value._runs = {run.key: run for run in runs}
+        value._dispatch = SimpleNamespace(_jobs=dict.fromkeys(range(project_driver.DISPATCH_SLOTS)))
+        return value
+
+    @requirements('M11-2')
+    def test_M11_2_a_cancelled_runs_record_due_holds_the_exhausted_host_for_the_hold_only(self):
+        # Pins existing behaviour (the M11 fix); no red step.
+        value = self.full_driver()
+        value._record_due[('hrn_' + 'a' * 48, 1)] = ('codex-host-v1', 'd' * 64,
+                                                      value._clock() + project_driver.PUBLISHED_VIEW_SECONDS)
+        self.assertFalse(value.exhausted())
+        value._clock.now += project_driver.PUBLISHED_VIEW_SECONDS - 1
+        self.assertFalse(value.exhausted())
+        value._clock.now += 1  # the hold has passed and no record arrived
+        self.assertTrue(value.exhausted())
+        self.assertEqual({}, value._record_due)
+
+    @requirements('M11-2')
+    def test_M11_2_a_held_run_whose_result_is_not_recorded_holds_the_exhausted_host_for_the_hold_only(self):
+        from codex_agents.history_contracts import HistoryError
+        run = fencing_run(state='acknowledging', receipt={'state': 'claimed'}, launch_token=None,
+                          prepared_inputs=SimpleNamespace(worker='worker'))
+        value = self.full_driver(run)
+        value._runtime.pool = mock.Mock()
+        value._runtime.pool.supervisor.return_value.snapshot.return_value = {'state': 'unknown', 'worker_returned': True}
+        value._runtime.persistence.snapshot.return_value = {'state': 'acknowledged'}
+        value._runtime.persistence.retain_cleanup.side_effect = HistoryError('history_not_authorized')
+        value._advance(run)
+        self.assertEqual('cleanup_unconfirmed', run.state)
+        self.assertFalse(value.exhausted())  # its result may still be recorded
+        value._clock.now += project_driver.PUBLISHED_VIEW_SECONDS - 1
+        self.assertFalse(value.exhausted())
+        value._clock.now += 1
+        self.assertTrue(value.exhausted())  # the hold passed: stuck slots, no record
+
+    @requirements('M11-2')
+    def test_M11_2_a_held_run_whose_result_is_recorded_does_not_hold_the_exhausted_host(self):
+        run = fencing_run(state='cleanup_unconfirmed', receipt={'state': 'claimed'}, reason='run_cleanup_unconfirmed',
+                          result_admitted=True)
+        run.held_at = 100.0
+        self.assertTrue(self.full_driver(run).exhausted())
+
+
 @unittest.skip("gates the run supervisor: the owner narrowed B0 on 2026-11-20 and moved the never-armed "
                "withdrawal there (DESIGN-0.4.0-B0-holds.md, Stop and analyse)")
 class UnclaimedRunFenceTests(unittest.TestCase):
