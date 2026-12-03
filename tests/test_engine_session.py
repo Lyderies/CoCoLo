@@ -69,6 +69,23 @@ class EngineHarness(unittest.TestCase):
         locals()[_name] = base.WizardTerminalTests.__dict__[_name]
     del _name
 
+    @staticmethod
+    def why_differs(project: Path) -> str:
+        """Run 8 R8-5 diagnostic: what check_project_runtime says and the project's .codex/orchestration names (bounded, scrubbed)."""
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+        try:
+            import attest
+            try:
+                attest.check_project_runtime(Path(project))
+                said = "check_project_runtime: passes here"
+            except Exception as exc:  # the message is the point
+                said = "check_project_runtime: %s: %s" % (type(exc).__name__, exc)
+            folder = Path(project) / ".codex" / "orchestration"
+            names = sorted(str(item.relative_to(folder)) for item in folder.rglob("*"))[:80] if folder.is_dir() else []
+        except Exception as exc:
+            said, names = "diagnostic failed: %s" % exc, []
+        return (said + "\nentries: " + ", ".join(names)).replace(str(Path.home()), "~")[:4000]
+
     def start_engine(self, cwd: Path, extra_env: dict | None = None) -> Client:
         import fcntl
         import pty
@@ -317,7 +334,7 @@ class EngineSessionTests(EngineHarness):
         opened = client.until(lambda m: m.get("id") == 20, 60)
         self.assertNotIn("error", opened, opened)
         result = opened["result"]
-        self.assertEqual("equal", result["version_case"], result)
+        self.assertEqual("equal", result["version_case"], (result, self.why_differs(project)))
         self.assertTrue(result["token"] and result["socket"] and result["session_id"])
         with sockets.socket(sockets.AF_UNIX) as sock:  # the token authenticates against the project's own core
             sock.settimeout(10)

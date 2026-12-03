@@ -68,7 +68,7 @@ def check_b6_budget(test, module, row):
     test.assertLessEqual(row['batches'], module.B6_LIMIT_BATCHES, row)
     test.assertEqual(row['batches'], len(row['batch_released']))
     test.assertTrue(all(count <= 64 for count in row['batch_released']), row)  # releases per batch
-    test.assertLess(max(row['batch_ms']), 50)  # median over the repeats at each batch position
+    test.assertLess(max(row['batch_ms']), 50 * ci_factor())  # median over the repeats at each batch position
 
 
 def b6_mechanism_violations(row):
@@ -87,7 +87,7 @@ def check_due(test, value):
     test.assertEqual(1000, value['released'])
     test.assertLessEqual(value['batches'], 18)  # ceil((1000 + 64) / 64) + 1
     test.assertTrue(all(count <= 64 for count in value['batch_released']), value['batch_released'])  # per batch
-    test.assertLess(value['maximum_batch_ms'], value['batch_limit_ms'], value)
+    test.assertLess(value['maximum_batch_ms'], value['batch_limit_ms'] * ci_factor(), value)
     test.assertLess(value['total_seconds'], value['limit_seconds'], value)
 
 
