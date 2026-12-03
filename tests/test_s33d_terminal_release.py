@@ -297,7 +297,9 @@ class TerminalReleaseTests(unittest.TestCase):
         import select
         import signal
         code = '''
-import runpy, sys, threading
+import runpy, signal, sys, threading
+# A run started from a background job inherits SIGINT ignored; the owner's terminal never does.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 sys.path.insert(0, sys.argv[1])
 from setup_wizard import terminal_plain
 class FakeCore:
