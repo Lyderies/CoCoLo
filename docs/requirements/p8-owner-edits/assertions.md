@@ -121,3 +121,9 @@ the query-plan pin docs/requirements/s14g/plans.json replaces the old machine_id
 (including the fixed 2026-10-01 summary day) is unchanged. Other fixed 2026 dates in tests, NOT fixed (not failing): test_cli_billing_runtime(3), test_container_machine(1), test_gate_policy(5), test_refusal_steps(1), test_run_network(2), test_s15_session_caps(1), test_s32_runner(1), test_session_guard(4), test_verified_bytecode(1), scripts/e2e_support.py(1), tests/test_setup_wizard_steps (datetime 2026-11-19); check these for wall-clock comparisons.
 3 previous-releases.json gains the 0.8.77 record (source 9451a734, bundle eb34209d... = same bundle, compiled with packaging.compile_bundle from cocolo-batch24/packages/claude-agents); packaging.py pin comment, test_previous_release_catalogue counts 37 -> 38 (two assertions; version bookkeeping).
 runtime-releases 0.8.78 digest refreshed to e7d28560... (the learning_store change; 0.8.78 was never installed).
+
+## Full run 2 fix (primary, 2026-12-03): test_s33d_terminal_release harness
+- Root cause: a full run launched from a background job (`nohup ... &`) gives every child SIGINT=SIG_IGN; the plain-entry
+  child then ignores the test's SIGINT and `communicate(timeout=3)` expires. Red: background launch FAILED (errors=1);
+  green after. The owner's terminal never starts cocolo with SIGINT ignored.
+- Change: the test's child snippet resets SIGINT to Python's default handler first. No assertion changed.
