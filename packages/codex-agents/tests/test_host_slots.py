@@ -55,6 +55,13 @@ class HostSlotHarness(DriverHarness):
         self.addCleanup(patcher.stop)
         super().setUp()
 
+    def start_project_host(self, project, stop=None):
+        """fix/m11-race: the host publishes its runtime hint inside its own constructor (service_host.py), so the
+        harness's wait for the hint can end before `Recorded.__init__` has listed the host; wait for that too."""
+        before = len(self.hosts)
+        super().start_project_host(project, stop)
+        self.wait_for(lambda: len(self.hosts) > before)
+
     def held(self, host=None):
         """What the current host holds: its runs and each kind of slot."""
         host = host or self.hosts[-1]

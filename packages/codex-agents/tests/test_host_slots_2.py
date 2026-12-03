@@ -4,14 +4,36 @@ import contextlib
 import functools
 import json
 import sqlite3
+import time
 from unittest import mock
 from test_framework import requirements
 from tests import service_harness
 from tests.test_bridge import PARENT_GRANT
-from codex_agents import (client_runtime, process_tree, project_driver)
+from codex_agents import (client_runtime, process_tree, project_driver, service_host)
 from tests.test_host_slots import (  # noqa: E402
     HostSlotHarness,
 )
+
+
+class HostSlotHarnessListingTests(HostSlotHarness):
+    """fix/m11-race (harness): the host publishes its runtime hint inside its own constructor, before the harness's
+    recording subclass lists it, so `self.hosts[-1]` could be read before the host was listed (IndexError in the
+    loaded 10x M11 run). The window is widened here by holding the constructor for a second after the publication."""
+
+    def setUp(self):
+        original = service_host.ProjectServiceHost._publish
+
+        def publish_then_pause(host):
+            original(host)
+            time.sleep(1)
+
+        patcher = mock.patch.object(service_host.ProjectServiceHost, '_publish', publish_then_pause)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def test_the_harness_lists_the_started_host_before_a_test_reads_it(self):
+        self.assertEqual(1, len(self.hosts), 'start_project_host returned before the host was listed')
 
 
 class HostReplacementTests(HostSlotHarness):
@@ -230,3 +252,36 @@ class DispatchSlotAdmissionTests(HostSlotHarness):
         self.assertEqual(3, len(self.executions()))
         self.record(arguments[0], arguments[1], retried['run_handle'], dispatched)
         self.wait_released(3)
+
+    @requirements('M11-2', why_not_scenario='Real CLI and service-loop lifecycle scenario.')
+    def test_M11_2_an_exhausted_host_waits_for_the_cancelled_runs_result_to_be_recorded(self):
+        """fix/m11-race: the dispatching command's cancel hint (CAND1-CANCEL-1) frees the cancelled run's slot at once.
+        On a host with no dispatch slot left that left nothing busy, so the host stopped before the cancelled run's
+        result was recorded and the recording found no service (dispatch_unavailable; history_invalid_response when it
+        stopped mid-reply). The window is forced here by giving the host time to stop before recording."""
+        self.succeed()
+        thread = [t for t in self.threads if t.name.startswith('test-project-host-')][-1]
+        first = self.open_run()
+        code, first_result = self.dispatch(first)
+        self.assertEqual((0, 'result'), (code, first_result.get('bridge_report', {}).get('outcome')), first_result)
+        self.record(first[0], first[1], first[3], first_result)
+        self.wait_released(1)
+
+        self.frames('codex', [{'type': 'thread.started', 'thread_id': 'm11-cancelled-child'}, {'sleep': 30},
+                              {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        second = self.open_run()
+        process = self.separate_dispatch(second[0], second[1], second[3])
+        self.wait_for_launches(2, [process], seconds=30)
+        target = ('--orchestration-handle', second[2], '--run-handle', second[3])
+        self.cli('learning-cancel-run', *target)
+        output, errors = process.communicate(timeout=30)
+        self.assertEqual(0, process.returncode, errors.decode(errors='replace'))
+        dispatched = json.loads(output)
+        self.assertEqual('cancelled', dispatched['bridge_report']['terminal_state'])
+        # Both dispatch slots are used and nothing runs: the host is exhausted, but its last result is not recorded.
+        thread.join(3)
+        self.assertTrue(thread.is_alive(), 'the exhausted host stopped before the cancelled run was recorded')
+        self.record(second[0], second[1], second[3], dispatched)
+        # Recorded: the exhausted host now stops promptly, not after the ordinary idle timeout.
+        thread.join(10)
+        self.assertFalse(thread.is_alive(), 'exhausted service did not stop after the cancelled run was recorded')
