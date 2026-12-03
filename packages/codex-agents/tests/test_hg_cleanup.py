@@ -187,19 +187,147 @@ class CleanupTests(Layout):
         self.assertEqual('unknown', report['services'])
         self.assertTrue(folder.is_dir())
 
+
+class HardeningTests(Layout):
+    """HG-3 fix round 1: the exclusive owner lock, tri-state liveness, complete discovery, protected scratch."""
+
+    def runtime_lock(self, state=None):
+        path = (state or self.state) / 'collector-runtime.lock'
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return path
+
     @requirements('HG-3')
-    def test_HG3_a_run_past_the_folder_limit_removes_what_it_listed_and_says_more_are_left(self):
+    def test_HG3_an_unreadable_instance_lock_is_unknown_never_free(self):
+        path = self.lock(held=False)
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o600)
+        folder = self.folder()
+        report = self.clean()
+        self.assertEqual('unknown', report['services'])
+        self.assertEqual([], report['removed'])
+        self.assertTrue(folder.is_dir())
+
+    @requirements('HG-3')
+    def test_HG3_an_instance_lock_that_is_not_a_regular_file_is_unknown(self):
+        directory = self.lock(held=False).parent
+        (directory / ('f' * 32 + '.lock')).mkdir()
+        folder = self.folder()
+        report = self.clean()
+        self.assertEqual('unknown', report['services'])
+        self.assertTrue(folder.is_dir())
+
+    @requirements('HG-3')
+    def test_HG3_apply_refuses_while_another_process_holds_the_owner_lock_and_a_dry_run_still_lists(self):
+        self.lock(held=False)
+        lock = self.runtime_lock()
+        handle = open(lock, 'a+b')
+        self.addCleanup(handle.close)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        folder = self.folder()
+        report = self.clean(apply=True)
+        self.assertEqual([], report['removed'])
+        self.assertTrue(report['refused'])
+        self.assertTrue(folder.is_dir())
+        dry = self.clean(apply=False)
+        self.assertEqual([folder.name], dry['would_remove'])
+        self.assertFalse(dry['refused'])
+
+    @requirements('HG-3')
+    def test_HG3_the_owner_lock_is_held_for_the_whole_deletion_and_released_after(self):
+        from unittest import mock
+        hw = workspaces()
+        self.lock(held=False)
+        lock = self.runtime_lock()
+        folder = self.folder()
+        seen = []
+        real = hw._remove_tree
+
+        def spy(*args, **kwargs):
+            with open(lock, 'rb') as probe:
+                try:
+                    fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    seen.append('free')
+                except BlockingIOError:
+                    seen.append('held')
+            return real(*args, **kwargs)
+
+        with mock.patch.object(hw, '_remove_tree', spy):
+            report = self.clean()
+        self.assertEqual([folder.name], report['removed'])
+        self.assertEqual({'held'}, set(seen))
+        with open(lock, 'rb') as probe:
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released
+
+    @requirements('HG-3')
+    def test_HG3_an_owner_lock_that_is_a_link_refuses_apply(self):
+        self.lock(held=False)
+        target = self.base / 'elsewhere.lock'
+        target.touch()
+        self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (self.state / 'collector-runtime.lock').symlink_to(target)
+        folder = self.folder()
+        report = self.clean()
+        self.assertTrue(report['refused'])
+        self.assertTrue(folder.is_dir())
+
+    @requirements('HG-3')
+    def test_HG3_truncated_discovery_deletes_nothing_and_says_incomplete(self):
         from unittest import mock
         hw = workspaces()
         self.lock(held=False)
         folders = [self.folder() for _ in range(5)]
-        with mock.patch.object(hw, 'MAX_CLEANUP_FOLDERS', 2), mock.patch.object(hw, 'MAX_FOLDERS_LISTED', 2):
-            first = self.clean()
-            self.assertTrue(first['more'])
-            self.assertLess(len(first['removed']), 5)
-            again = [self.clean() for _ in range(4)]
-        self.assertFalse(any(p.exists() for p in folders))  # run again and again: every one goes
-        self.assertEqual(5, len(first['removed']) + sum(len(r['removed']) for r in again))
+        with mock.patch.object(hw, 'MAX_FOLDERS_LISTED', 2):
+            report = self.clean()
+        self.assertTrue(report['more'])
+        self.assertTrue(report['refused'])
+        self.assertEqual([], report['removed'])
+        self.assertTrue(all(p.is_dir() for p in folders))
+
+    @requirements('HG-3')
+    def test_HG3_a_scratch_folder_others_can_write_is_never_deleted_from(self):
+        self.lock(held=False)
+        folder = self.folder()
+        os.chmod(self.container, 0o770)
+        report = self.clean()
+        self.assertTrue(report['refused'])
+        self.assertTrue(folder.is_dir())
+
+    @requirements('HG-3')
+    def test_HG3_an_ancestor_others_can_write_is_never_deleted_from(self):
+        self.lock(held=False)
+        folder = self.folder()
+        os.chmod(self.base, 0o770)
+        report = self.clean()
+        self.assertTrue(report['refused'])
+        self.assertTrue(folder.is_dir())
+
+    @requirements('HG-3')
+    def test_HG3_the_final_removal_leaves_a_folder_that_replaced_the_one_it_emptied(self):
+        hw = workspaces()
+        folder = self.folder()
+        (folder / 'export' / 'file.txt').unlink()
+        (folder / 'export').rmdir()
+        parent = os.open(self.container, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, parent)
+        inner = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, inner)
+        moved = self.base / 'moved'
+        folder.rename(moved)
+        folder.mkdir(mode=0o700)
+        (folder / 'keep.txt').write_text('keep')
+        (folder / MARKER).write_text('{}')
+        budget = hw._Budget(hw._Clock(60))
+        self.assertFalse(hw._finish(parent, folder.name, inner, budget))
+        self.assertEqual('keep', (folder / 'keep.txt').read_text())
+        self.assertTrue(folder.is_dir())
+
+    @requirements('HG-3')
+    def test_HG3_the_owner_unknown_warning_names_the_dry_run_and_when_apply_runs(self):
+        text = workspaces()._unproven_finding(253, str(self.container)).text
+        self.assertIn('cleanup-leftover-folders', text)
+        self.assertIn('stopped', text)
+        self.assertIn('update', text)
+        self.assertLessEqual(len(text), 240)
 
 
 if __name__ == '__main__':
