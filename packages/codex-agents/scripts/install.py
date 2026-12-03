@@ -24,6 +24,7 @@ if __name__ == '__main__':
 import argparse
 import errno
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -44,6 +45,10 @@ PROJECT_AGENT_ROUTING_PATH = Path(
 )
 OPERATIONAL_CHECKS_PATH = Path(".codex/orchestration/operational-checks.json")
 ORCHESTRATION_ROOT = BUNDLE_ROOT / ".codex" / "orchestration"
+_PACKAGE_SPEC = importlib.util.spec_from_file_location(
+    "cocolo_package_files", Path(__file__).resolve().with_name("package_files.py"))
+package_files = importlib.util.module_from_spec(_PACKAGE_SPEC)
+_PACKAGE_SPEC.loader.exec_module(package_files)
 sys.path.insert(0, str(ORCHESTRATION_ROOT))
 
 import bytecode_runtime
@@ -372,25 +377,10 @@ def _digest(path: Path) -> str:
 
 
 def _bundle_files() -> dict[str, Path]:
-    files: dict[str, Path] = {}
-    for path in sorted(BUNDLE_ROOT.rglob("*")):
-        if (
-            not path.is_file()
-            or "__pycache__" in path.parts
-            or bytecode_runtime.FOLDER in path.parts
-            or path.name == ".DS_Store"
-            or path == BUNDLE_ROOT / "VERSION"
-        ):
-            continue
-        if path.is_symlink():
-            raise InstallError(f"bundle contains symlink: {path.relative_to(BUNDLE_ROOT)}")
-        relative = path.relative_to(BUNDLE_ROOT).as_posix()
-        if Path(relative) == MANIFEST_PATH:
-            continue
-        files[relative] = path
-    if not files:
-        raise InstallError("native package contains no files")
-    return files
+    try:
+        return package_files.bundle_files(BUNDLE_ROOT)
+    except package_files.BundleError as exc:
+        raise InstallError(str(exc)) from exc
 
 
 def _load_manifest(target: Target) -> dict | None:

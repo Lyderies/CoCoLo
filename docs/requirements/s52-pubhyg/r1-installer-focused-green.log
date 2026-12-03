@@ -1,0 +1,7 @@
+test_download_inside_unrelated_repo_installs_every_bundle_file (tests.test_installer.InstallerTests.test_download_inside_unrelated_repo_installs_every_bundle_file) ... ok
+test_clone_refuses_an_untracked_version_instead_of_installing_a_partial_bundle (tests.test_installer.InstallerTests.test_clone_refuses_an_untracked_version_instead_of_installing_a_partial_bundle) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.694s
+
+OK

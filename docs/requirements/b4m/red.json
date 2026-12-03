@@ -12,15 +12,15 @@
     },
     {
       "test": "test_three_sites_share_the_command (tests.test_b4m_compatibility.CompatibilityMessageTests.test_three_sites_share_the_command) (message='a newer collector owns the shared learning state; update this project')",
-      "reason": "AssertionError: 'cd \\'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp6h_cbg7i/clone \\'\"\\'\"\\'with spaces; $(false)\\' && ./setup.sh \\'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp6h_cbg7i/project \\'\"\\'\"\\'with spaces; $(false)\\'' not found in 'a newer collector owns the shared learning state; update this project'"
+      "reason": "AssertionError: 'cd \\'<tmp>/T/tmp6h_cbg7i/clone \\'\"\\'\"\\'with spaces; $(false)\\' && ./setup.sh \\'<tmp>/T/tmp6h_cbg7i/project \\'\"\\'\"\\'with spaces; $(false)\\'' not found in 'a newer collector owns the shared learning state; update this project'"
     },
     {
       "test": "test_three_sites_share_the_command (tests.test_b4m_compatibility.CompatibilityMessageTests.test_three_sites_share_the_command) (message='a newer collector runtime is already authorized')",
-      "reason": "AssertionError: 'cd \\'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp6h_cbg7i/clone \\'\"\\'\"\\'with spaces; $(false)\\' && ./setup.sh \\'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp6h_cbg7i/project \\'\"\\'\"\\'with spaces; $(false)\\'' not found in 'a newer collector runtime is already authorized'"
+      "reason": "AssertionError: 'cd \\'<tmp>/T/tmp6h_cbg7i/clone \\'\"\\'\"\\'with spaces; $(false)\\' && ./setup.sh \\'<tmp>/T/tmp6h_cbg7i/project \\'\"\\'\"\\'with spaces; $(false)\\'' not found in 'a newer collector runtime is already authorized'"
     },
     {
       "test": "test_three_sites_share_the_command (tests.test_b4m_compatibility.CompatibilityMessageTests.test_three_sites_share_the_command) (message=\"this project's service was started by another version and a child run is still active or unsettled; try again when none is running\")",
-      "reason": "AssertionError: 'cd \\'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp6h_cbg7i/clone \\'\"\\'\"\\'with spaces; $(false)\\' && ./setup.sh \\'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp6h_cbg7i/project \\'\"\\'\"\\'with spaces; $(false)\\'' not found in \"this project's service was started by another version and a child run is still active or unsettled; try again when none is running\""
+      "reason": "AssertionError: 'cd \\'<tmp>/T/tmp6h_cbg7i/clone \\'\"\\'\"\\'with spaces; $(false)\\' && ./setup.sh \\'<tmp>/T/tmp6h_cbg7i/project \\'\"\\'\"\\'with spaces; $(false)\\'' not found in \"this project's service was started by another version and a child run is still active or unsettled; try again when none is running\""
     }
   ],
   "error_causes": [

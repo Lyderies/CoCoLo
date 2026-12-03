@@ -10,7 +10,7 @@ BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=
 BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
 BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
 BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
-RUN RECORD: /var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/cocolo-test-record-8m_9gtl9/run.json
+RUN RECORD: <tmp>/T/cocolo-test-record-8m_9gtl9/run.json
 {
  "elapsed_seconds": 10.5,
  "jobs": 1,
