@@ -623,6 +623,7 @@
  "codex:tests.test_s37h2_pool_busy": "scenario",
  "codex:tests.test_s37h2_plain_input_errors": "scenario",
  "root:test_setup_w13_starts": "scenario",
+ "root:test_session_core": "scenario",
  "codex:tests.test_cand1_stop_alert": "scenario",
  "codex:tests.test_cand1_cancel_release": "scenario",
  "codex:tests.test_qa1_preupdate_close": "scenario",

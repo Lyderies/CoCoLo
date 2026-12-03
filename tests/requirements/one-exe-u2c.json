@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/one-exe-u2c.md",
+ "requirements": [
+  {
+   "id": "ONE-13",
+   "statement": "The engine decides the installed-version case before Home: equal (after the runtime byte check) opens; older offers an update the owner confirms; newer refuses with the matching download named (never a downgrade); missing, malformed, unreadable or equal-version-with-other-bytes refuse with a plain recovery action. Equal versions never skip the byte check.",
+   "source": "tests/requirements/one-exe-u2c.json#ONE-13"
+  },
+  {
+   "id": "ONE-13a",
+   "statement": "The managed core service has a runtime identity (release and runtime-bundle digest) and an ownership lease (pid, process start, command line, socket peer must agree). Core traffic is paused during an update; afterwards the core is verified against the resulting runtime and an outdated managed core is replaced before Home. A listener that cannot be identified, or that speaks another protocol, is an actionable refusal and is never touched.",
+   "source": "tests/requirements/one-exe-u2c.json#ONE-13a"
+  },
+  {
+   "id": "ONE-13b",
+   "statement": "Each session token is bound to a unique session identity and a lease on its engine process. Closing revokes only this session's token; a repeated open rotates only the caller's previous token; a session token is stale only when its engine process is provably gone (a shared label alone never proves it).",
+   "source": "tests/requirements/one-exe-u2c.json#ONE-13b"
+  },
+  {
+   "id": "ONE-14",
+   "statement": "session.open ensures the project's core service of this release is running (started detached when its socket does not answer), waits for initialize readiness (10 s) and mints an owner-scope token at the owner's terminal, returned once and never stored on disk (owner decision ONE-C: one engine helper per window, no long-lived token on disk).",
+   "source": "tests/requirements/one-exe-u2c.json#ONE-14"
+  }
+ ]
+}
