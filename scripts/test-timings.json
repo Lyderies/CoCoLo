@@ -3458,6 +3458,7 @@
  "codex:tests.test_s38_usage_recovery": 0.5,
  "codex:tests.test_s38_usage_recovery_live": 90.0,
  "codex:tests.test_s32_runner_git": 2.0,
+ "codex:tests.test_ch_touched_files": 1.0,
  "codex:tests.test_orch_16_goal_caps": 18.68,
  "codex:tests.test_orch_16_goal_outbox": 10.51,
  "codex:tests.test_s36b_goal_log_bounds": 15.04,

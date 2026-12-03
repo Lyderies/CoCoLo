@@ -254,6 +254,67 @@ class CodexTransport(Adapter):
             return {"known": False, "turn_id": tid, "invalid": not missing, "reason": why, "source": source}
         return dict(clean, known=True, turn_id=tid, source=source)
 
+    OBSERVED_MAX = 4096     # item ids remembered for the replay rule; past it the transport stops observing (CH-11)
+    ROWS_MAX = 64           # file rows copied per item (CH-7)
+    PATH_BYTES_MAX = 1024
+    FILE_STATUSES = ("in_progress", "completed", "failed")
+    COMMAND_STATUSES = ("in_progress", "completed", "failed", "declined")
+
+    def _bounded_id(self, value):
+        try:
+            return isinstance(value, str) and 0 < len(value.encode("utf-8")) <= 200
+        except UnicodeEncodeError:
+            return False
+
+    def _flush_unread(self):
+        """One coalesced `changes_unreadable` event per turn, never one per dropped item."""
+        n, self._unread = getattr(self, "_unread", 0), 0
+        if n:
+            self.events.put({"type": "changes_unreadable", "count": min(n, 1 << 20)})
+
+    def _observe_item(self, it):
+        """CH-2, CH-4: a completed `file_change` item becomes one `files_changed` event (at most ROWS_MAX bounded
+        path/kind rows, copied before queueing) and a `command_execution` item one `command_observed` event (no
+        command text), once per item id. Malformed or over-bound items are counted, coalesced per turn. The unit is
+        this session (the runner attributes it), never event content."""
+        kind = it.get("type")
+        if kind not in ("file_change", "command_execution"):
+            return
+        status = it.get("status")
+        if status not in (self.FILE_STATUSES if kind == "file_change" else self.COMMAND_STATUSES):
+            self._unread = getattr(self, "_unread", 0) + 1
+            return
+        if kind == "file_change" and status != "completed":
+            return
+        if kind == "command_execution" and status in ("in_progress", "declined"):
+            return
+        iid = it.get("id")
+        seen = self.__dict__.setdefault("_observed", set())
+        if not self._bounded_id(iid) or (iid not in seen and len(seen) >= self.OBSERVED_MAX):
+            self._unread = getattr(self, "_unread", 0) + 1
+            return
+        if iid in seen:
+            return
+        seen.add(iid)
+        if kind == "command_execution":
+            self.events.put({"type": "command_observed"})
+            return
+        rows = it.get("changes")
+        if not isinstance(rows, list):
+            self._unread = getattr(self, "_unread", 0) + 1
+            return
+        copy, bad = [], max(len(rows) - self.ROWS_MAX, 0) and 1
+        for row in rows[:self.ROWS_MAX]:
+            path = row.get("path") if isinstance(row, dict) else None
+            how = row.get("kind") if isinstance(row, dict) else None
+            if isinstance(path, str) and len(path) <= self.PATH_BYTES_MAX and isinstance(how, str) and len(how) <= 16:
+                copy.append({"path": path, "kind": how})
+            else:
+                bad = 1
+        if bad:
+            self._unread = getattr(self, "_unread", 0) + 1
+        self.events.put({"type": "files_changed", "changes": copy})
+
     def _emit_assistant(self, texts, out_tokens, usage):
         ctx = self._turn_context(usage)
         self._turns += 1
@@ -284,6 +345,8 @@ class CodexTransport(Adapter):
                     it = ev["item"]
                     if it.get("type") == "agent_message" and it.get("text"):
                         texts.append(it["text"])
+                    else:
+                        self._observe_item(it)
                 elif t == "turn.failed" or t == "error":
                     e = ev.get("error") if isinstance(ev.get("error"), dict) else {}
                     error = str(e.get("message") or ev.get("message") or "turn failed")
@@ -301,6 +364,7 @@ class CodexTransport(Adapter):
             pass
         finally:
             getattr(lines, "close", lambda: None)()
+            self._flush_unread()
         if timer is not None:
             timer.cancel()
         if done is not None:
