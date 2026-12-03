@@ -800,6 +800,40 @@ class EngineUnitTests(unittest.TestCase):
                 self.assertIs(False, got[2]["error"]["data"]["control_project"])  # a refusal carries it too (another path here)
                 self.assertEqual("invalid_params", got[3]["error"]["data"]["code"])  # never a client-supplied value
 
+    @requirements('ONE-15', why_not_scenario='Unit (F4-ONE, decision 825): the engine itself refuses update.run for the control '
+                  'project and when its own control-project read fails, whatever the terminal decided.')
+    def test_update_run_is_refused_by_the_engine_for_the_control_project_and_an_unreadable_control_read(self):
+        from setup_wizard import engine
+        from setup_wizard.terminal_actions import ReviewedStatus
+
+        class Adapter:
+            def __init__(self, control):
+                self.control = control
+
+            def inspect(self):
+                if self.control is None:
+                    raise OSError("unreadable")
+                return ReviewedStatus(self.control, "build", True, {})
+
+            def install(self, control, build):  # never reached here
+                raise AssertionError("install")
+        cases = [(Adapter("/p/control"), "/p/control", True), (Adapter(None), "/p/control", True),
+                 (Adapter(""), "/p/control", True), (Adapter("/p/control"), "/p/other", False), (None, "/p/other", False)]
+        for adapter, project, refused in cases:
+            order = []
+            fake, stub = self._update_fakes(order, main_error=engine.Stop(0))
+            eng, client, module = self.pair(session=fake, reviewed=adapter)
+            eng.state, eng.run_id = "running", "r1"
+            with self.subTest(project=project, adapter=None if adapter is None else adapter.control), \
+                    unittest.mock.patch.object(engine, "EngineWizard", stub):
+                result = eng.execute("update.run", {"project": project})
+                if refused:
+                    self.assertEqual([], order)  # no pause, no wizard, no verification: nothing started
+                    self.assertEqual(("failed", "none"), (result["status"], result["changed"]))
+                    self.assertTrue(any("control project" in line for line in result["summary"]), result["summary"])
+                else:
+                    self.assertEqual(["begin", "run", "cleanup", ("finish", project)], order)
+
 
 if __name__ == "__main__":
     unittest.main()

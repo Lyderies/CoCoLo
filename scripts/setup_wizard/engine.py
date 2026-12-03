@@ -339,6 +339,19 @@ class Engine:
         from .terminal_actions import is_control
         return is_control(project, None if self.reviewed is None else self.reviewed.inspect)
 
+    def update_refusal(self, project: str) -> str:
+        """F4 enforced by the engine itself (F4-ONE, decision 825): update.run never updates the control project (it goes only
+        through install.reviewed), and an unreadable control-project read refuses too. "" when the update may start."""
+        from .terminal_actions import control_answer
+        answer = control_answer(project, None if self.reviewed is None else self.reviewed.inspect)
+        if answer is True:
+            return ("This is the control project: it updates only through a reviewed install, so nothing was changed. "
+                    "Choose Reviewed install.")
+        if answer is None:
+            return ("The control project could not be checked, so nothing was changed. "
+                    "Close this window and open CoCoLo again; if it keeps happening, run ./setup.sh.")
+        return ""
+
     def serve_session(self, ident, method: str, params: dict) -> None:
         """session.open {project} -> {version_case, action, release, installed[, socket, session_id, token]}; refusals are errors
         with data {code, action}; session.close {} ends this session's token only (ONE-13, ONE-13b, ONE-14)."""
@@ -623,6 +636,11 @@ class Engine:
             return self.reviewed_run(params["project"])
         start = params.get("project") or os.getcwd()
         updating = method == "update.run"
+        if updating:  # F4: the engine's own control-project check comes first; a refusal starts nothing
+            refused = self.update_refusal(start)
+            if refused:
+                return {"status": "failed", "changed": "none", "project": start, "providers": {}, "protected": [],
+                        "summary": [refused]}
         if updating:  # ONE-13a: no terminal traffic to the core while the runtime changes; no pause, no update
             try:
                 self.session.begin_update()
