@@ -372,6 +372,13 @@
   "source": "tests/requirements/cand1.json#CAND1-ALERT-1",
   "statement": "The owner alert that a run container could not be stopped stays in the project's status attention list for as long as the stop is being retried: while the retried stop is under way (the journal says stopping, after an earlier failed attempt) the alert is still shown, saying it is being tried again, and it ends only when the stop is confirmed (the container is gone). The counts by state are unchanged."
  },
+ "CAND1-CANCEL-1": {
+  "checks": [
+   "codex:tests.test_cand1_cancel_release.ConfirmedCancelReleaseTests.test_CAND1_CANCEL_1_a_confirmed_cancel_frees_its_slot_at_once"
+  ],
+  "source": "tests/requirements/cand1.json#CAND1-CANCEL-1",
+  "statement": "A cancel whose cleanup is confirmed and that has no result to publish frees its project slot at once, not after the 120 second publication hold: the dispatching command that read the cancelled terminal state tells the project service so, and the next submission launches. A run with a result keeps the 120 second hold, and a cancel whose cleanup is not confirmed keeps its slot: the hint only shortens the hold of a run whose capacity was released, which an unconfirmed cancel never reaches."
+ },
  "CAND1-QA-1": {
   "checks": [
    "codex:tests.test_qa1_preupdate_close.PreUpdateCloseQATests.test_close_after_update_carries_the_not_accepted_qa",

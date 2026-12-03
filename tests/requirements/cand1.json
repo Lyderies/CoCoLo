@@ -10,6 +10,11 @@
    "id": "CAND1-QA-1",
    "statement": "A close of an orchestration opened before an update carries the same qa field as a close after no update: when a run's QA pair was not accepted, the reply names the not-accepted reasons. The qa read stays authorized under the current runtime and never takes an older scope as caller input.",
    "source": "tests/requirements/cand1.json#CAND1-QA-1"
+  },
+  {
+   "id": "CAND1-CANCEL-1",
+   "statement": "A cancel whose cleanup is confirmed and that has no result to publish frees its project slot at once, not after the 120 second publication hold: the dispatching command that read the cancelled terminal state tells the project service so, and the next submission launches. A run with a result keeps the 120 second hold, and a cancel whose cleanup is not confirmed keeps its slot: the hint only shortens the hold of a run whose capacity was released, which an unconfirmed cancel never reaches.",
+   "source": "tests/requirements/cand1.json#CAND1-CANCEL-1"
   }
  ]
 }

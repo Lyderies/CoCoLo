@@ -10,5 +10,5 @@ Runtime digest/VERSION bump is a primary batch step (decision 555): test_runtime
 | 3 | C6 core fixed unavailable answers; assertions.md in this folder | DONE core_api terminal/round4/5/6 green |
 | 4 | S39a/S39c op-set pin | DONE test_b2_service_outcome green |
 | 5 | CR-1 readers bound to boot | DONE 3 new tests red->green, 19 related modules green |
-| 6 | cand1 cancel | todo |
+| 6 | cand1 CAND1-CANCEL-1 | DONE new test red->green, test_project_driver 4 variants edited, S37h2 modules green |
 | 7 | result_capacity_busy wording | todo |

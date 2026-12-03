@@ -2113,6 +2113,14 @@ def dispatch_codex_client(state_root, project_root, run_handle, task, route, ass
         if result['bridge_report']['requested_model'] != assignment['model'] or result['bridge_report']['effort'] != assignment['effort']:
             raise DispatchError('dispatch_invalid_response')
         result['bridge_report']['effective_bounds'] = effective_dispatch_bounds(route, assignment)
+        if result['bridge_report'].get('terminal_state') == 'cancelled' and (Path(endpoint).parent / 'run.sock').exists():
+            # CAND1-CANCEL-1: the cancel is read, so the dispatch view need not stay for the publication hold. The
+            # driver acts on this hint only for a run whose capacity it has released (cleanup confirmed); an
+            # unconfirmed cancel never reaches that step, so its slot is kept. Any failure keeps the hold.
+            try:
+                _run_driver(contexts, endpoint, 'run.recorded', run_handle, assignment['attempt'], digest, {}, timeout=5)
+            except Exception:
+                pass
         return result
     except KeyboardInterrupt:
         binding = client.last_binding

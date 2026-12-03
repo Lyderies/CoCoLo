@@ -102,6 +102,16 @@ class DriverHarness(ServiceHarness, CliTestCase):
             code = cli.main()
         return code, json.loads(stdout.getvalue())
 
+    def released_reply(self, command, *target):
+        """CAND1-CANCEL-1: after a confirmed cancel the slot is freed at once, so within a few seconds the run is
+        no longer held and the command answers the plain 'run control refused' reply (exit 2, not ready)."""
+        deadline = time.monotonic() + 20
+        while True:
+            code, reply = self.attempt(command, *target)
+            if code == 2 or time.monotonic() > deadline:
+                return code, reply
+            time.sleep(0.2)
+
     def executions(self):
         return [i for i in self.invocations('codex') if 'exec' in i['argv']]
 
@@ -263,10 +273,13 @@ class ProjectDriverTests(DriverHarness):
         self.assertEqual(0, process.returncode, (output + errors).decode(errors='replace'))
         dispatched = json.loads(output)
         self.assertEqual('cancelled', dispatched['bridge_report']['terminal_state'])
-        settled = self.cli('learning-run-status', *target)
-        self.assertTrue(settled['stop_requested'])
-        self.assertEqual('cancel_requested', settled['stop_reason'])
-        self.assertEqual('cancel_requested', self.cli('learning-cancel-run', *target)['stop_reason'])
+        # CAND1-CANCEL-1 (owner decision 670): the confirmed cancel freed the slot at once, so the run is no longer
+        # held: its status and a repeated cancel answer the plain released reply, not the live view.
+        for command in ('learning-run-status', 'learning-cancel-run'):
+            with self.subTest(command=command):
+                code, released = self.released_reply(command, *target)
+                self.assertEqual((2, False), (code, released['ready']))
+                self.assertEqual('run control refused', released['error'])
         # Dispatching the same handle again never starts another child.
         code, repeated = self.attempt('dispatch', *context, '--route', route_path, '--run-handle', run_handle)
         self.assertEqual(1, len(self.executions()))
@@ -1921,7 +1934,9 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
         self.assertLess(time.monotonic() - started, 20)  # The child never emits another event.
         self.assertEqual(0, process.returncode, (output + errors).decode(errors='replace'))
         self.assertEqual('cancelled', json.loads(output)['bridge_report']['terminal_state'])
-        self.assertEqual('cancel_requested', self.cli('learning-run-status', *target)['stop_reason'])
+        # CAND1-CANCEL-1 (owner decision 670): the slot was freed at once, so the status is the plain released reply.
+        code, released = self.released_reply('learning-run-status', *target)
+        self.assertEqual((2, False, 'run control refused'), (code, released['ready'], released['error']))
 
     def test_a_prohibited_tool_stops_the_claude_child_at_once(self):
         context, route_path, orchestration, run_handle = self.open_claude_run()
