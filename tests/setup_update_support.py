@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import setup_snapshot  # noqa: E402
 from test_setup_sh import WizardTerminalTests  # noqa: E402
 from wizard_direct_driver import DirectDriverMixin  # noqa: E402
 
@@ -15,6 +16,11 @@ class SetupUpdateSupport(DirectDriverMixin, WizardTerminalTests):
     shared_pycache = True  # TESTSPEED-2 (as test_setup_straight): one bytecode cache for the interpreters the wizard starts
 
     def installed(self) -> Path:
+        """The project of `real_install`, from the run's one installed-project snapshot when there is one
+        (TFAST3-B-2, setup_snapshot.py): the first test of a run installs for real and snapshots it."""
+        return setup_snapshot.installed(self, self.real_install)
+
+    def real_install(self) -> Path:
         """A project installed and committed by an ordinary setup run, as the update starts from. Codex
         children are off, so the commands step is skipped: with Codex on it fails here (the test's HOME is
         not the account's home, so no rule can be installed), and an update reports a failed step (exit 1)."""
