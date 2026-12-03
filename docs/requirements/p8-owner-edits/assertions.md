@@ -67,3 +67,9 @@ test_result_lifetime `test_RC_1_busy_error_says_running_children_reserve_room_an
 Existing assertions changed: NONE. The old pins still hold because the new text keeps their words: test_refusal_steps
 `('result_capacity_busy', 'running')` (step contains 'running'), test_result_lifetime `assertIn('running', error)` / `assertNotIn('full', error)`.
 The docs sentence "Closing orchestrations does not help here." is removed (it was untested and is now false for kept written results).
+
+## Review round 1 fix 1 (CR-1, HIGH): a released claim keeps its boot key
+_note_boot_locked no longer deletes the boot key of a claim it releases, and _release_slot_locked no longer forgets it; a key goes only when
+its active_run_capacity row is gone (handle reuse still replaces it at claim). New test (red -> green):
+test_CR_1_a_slot_released_for_a_boot_change_never_counts_again_in_machine_idle (release then read, then a second reconcile = restart).
+No existing assertion changed.

@@ -8128,20 +8128,22 @@ class LearningLedger:
             recorded[(project, handle)] = (row[0], known)
         if not recorded:
             return 0
-        released, held = 0, set()
+        released = 0
         for slot in self._connection.execute(
                 "SELECT project_id,handle_digest,clock_reference_ns FROM active_run_capacity "
                 "WHERE released_at_ms IS NULL AND kind='claimed'").fetchall():
             key = (slot["project_id"], slot["handle_digest"])
-            held.add(key)
             if key in recorded and recorded[key][1] not in (boot, BOOT_UNKNOWN):
                 self._release_slot_locked(
                     key[0], key[1], "crashed", now, monotonic,
                     proof={"boot_changed": {"from": recorded[key][1], "to": boot},
                            "claim_clock_reference_ns": slot["clock_reference_ns"]})
                 released += 1
-        for key, (name, _) in recorded.items():  # a released or removed claim's boot key is no longer needed
-            if key not in held:
+        # P8 review HIGH: a released claim keeps its boot key, since the readers that count released `crashed` slots
+        # (machine_idle) still need it; the key goes only when its capacity row has been pruned.
+        for key, (name, _) in recorded.items():
+            if self._connection.execute("SELECT 1 FROM active_run_capacity WHERE project_id=? AND handle_digest=?",
+                                        key).fetchone() is None:
                 self._connection.execute("DELETE FROM additive_migrations WHERE feature_key=?", (name,))
         return released
 
@@ -13289,7 +13291,7 @@ class LearningLedger:
         if proof is not None:
             evidence["proof"] = proof
         decision = content_digest(evidence)
-        self._forget_claim_boot_locked(project_id, handle_digest)  # CR-1, whatever the boot's readability
+        # CR-1: the claim's boot key stays (see _note_boot_locked); a reused project and handle replaces it at claim.
         # F5: the evidence is kept next to its digest, so the decision can be checked again later.
         self._connection.execute(
             "UPDATE run_holds SET release_kind=?,receipt=?,evidence=? WHERE kind='run_slot' AND project_id=? "
