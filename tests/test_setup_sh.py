@@ -142,11 +142,11 @@ def _rule_may_name(python: str) -> bool:
 
 
 def trusted_interpreter() -> tuple[str | None, bool]:
-    """A Python 3.11+ the wizard will run: in one of the runtime's trusted installation folders
+    """A Python 3.14+ the wizard will run: in one of the runtime's trusted installation folders
     and not macOS's /usr/bin shim. CI's toolcache Python is not, so another is looked for. One
     the Codex rule may also name is preferred; the second value says whether it can."""
 
-    candidates = [sys.executable, "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+    candidates = [os.environ.get("COCOLO_TEST_PYTHON", ""), sys.executable, "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
                   "/Library/Frameworks/Python.framework/Versions/Current/bin/python3", "/usr/bin/python3"]
     usable = []
     for candidate in candidates:
@@ -156,7 +156,7 @@ def trusted_interpreter() -> tuple[str | None, bool]:
             continue
         if HOST_PATHS.install_location_problem(Path(real)) is not None:
             continue
-        version = subprocess.run([real, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 11))"],
+        version = subprocess.run([real, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 14))"],
                                  capture_output=True, check=False)
         if version.returncode == 0:
             usable.append(real)

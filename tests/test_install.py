@@ -52,11 +52,11 @@ def hook_python() -> str | None:
     """
 
     check = ("import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path\n"
-             "if sys.version_info < (3, 11): sys.exit(2)\n"
+             "if sys.version_info < (3, 14): sys.exit(2)\n"
              "from codex_agents.host_commands import interpreter_path\n"
              "from codex_agents.hook_config import interpreter_problem\n"
              "sys.exit(1 if interpreter_problem(Path(interpreter_path()), Path('/nonexistent-project')) else 0)")
-    for candidate in (sys.executable, "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
+    for candidate in (os.environ.get("COCOLO_TEST_PYTHON", ""), sys.executable, "/opt/homebrew/bin/python3", "/usr/local/bin/python3",
                       "/Library/Frameworks/Python.framework/Versions/Current/bin/python3", "/usr/bin/python3"):
         real = os.path.realpath(candidate)
         if os.path.isfile(real) and subprocess.run(

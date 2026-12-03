@@ -3449,7 +3449,8 @@
  "PY-MIN": {
   "checks": [
    "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version",
-   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_every_pyproject_and_workflow_names_python_3_14"
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_every_pyproject_and_workflow_names_python_3_14",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_standalone_owner_commands_refuse_an_older_python_before_their_bootstrap"
   ],
   "source": "tests/requirements/ci-0878.json#PY-MIN",
   "statement": "CoCoLo requires Python 3.14 or newer (owner decision PY-MIN, 2026-12-03): every pyproject says requires-python >=3.14, every CI job tests on Python 3.14, and an older interpreter is refused by the setup wizard with: CoCoLo needs Python 3.14 or newer; this computer has X. Install Python 3.14, then run setup again."

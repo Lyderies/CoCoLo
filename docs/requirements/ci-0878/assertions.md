@@ -17,3 +17,6 @@
 4. tests/wizard_direct_driver.py (test support, not an assertion): when the test process is not the trusted interpreter, the installer, owner tool and
    the bytecode inventory run under the trusted one (see STATUS.md RC1).
 5. Round 2: no existing assertion changed. New tests: test_workspace test_S21_5a_directory_sizes_of_the_filesystem_never_count_as_bytes; tests/test_setup_foreign_interpreter.py.
+6. Round 3: tests/test_setup_w13_starts.py old-interpreter selector and skip text `< (3, 11)` / "older than 3.11" -> `< (3, 14)` / "older than 3.14" (it really changed only now;
+   item 1 above described it earlier than it was done). tests/test_setup_sh.py trusted_interpreter and tests/test_install.py hook_python version floor (3, 11) -> (3, 14), reason PY-MIN.
+   test_every_pyproject_and_workflow_names_python_3_14 (new in round 1) now checks each workflow separately.

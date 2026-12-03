@@ -12,7 +12,7 @@ Source: reviews/ci-0878/ROOT-CAUSES.md (CI run 47034712517). Done, committed, no
 - RC5b (test_workspace S21_5a 'Project staging is full'): FIXED in the product (round 2). workspace._staging_admission added `info.st_size` of every
   entry including directories (13 per workspace: ~1.7 KB on APFS, 53 KB on Linux ext4). Now only regular files add bytes (S21-5a says "aggregate
   logical bytes"). Symlinks and other entry kinds are still refused outright ('unsafe staging entry'), and the wrapper-count cap (8) is unchanged;
-  entries inside a workspace are bounded by the snapshot's own entry limit at build time, so no new count bound was added. Red/green test:
+  builder-created directories are bounded by the snapshot's file-count and depth limits at build time; retained scans (leftovers, later additions) rely on the preparation deadline, and there is NO descendant-count cap (none was added; add one if a directory-count guarantee is wanted). Hard links count per pathname, sparse files by logical size. Red/green test:
   test_S21_5a_directory_sizes_of_the_filesystem_never_count_as_bytes (os.stat patched to report 4096-byte directories). Existing caps unchanged.
   VERSION and runtime digest NOT bumped (batch step later): test_runtime_release is expected to fail until then.
 - RC4 (linux-limits): not changed (S29a is deferred to the end of the phases, decision 477). Why it fails: S20 container_runtime.reviewed_recipe()['output_image']
@@ -36,3 +36,9 @@ Source: reviews/ci-0878/ROOT-CAUSES.md (CI run 47034712517). Done, committed, no
   starts every subprocess with that same self.py, and attest.trusted_python() is this process's own sys.executable realpath, so wizard, installer
   and bytecode inventory share one interpreter identity (a /usr/bin vs /usr/local/bin python is one file per run, never two). Only the test
   harness (in-process driver beside a different TRUSTED_PY) could mix them.
+
+- Round 3 (Codex review): selectors in tests/test_setup_sh.py, tests/test_install.py and scripts/e2e_support.py need Python >=3.14 and prefer
+  $COCOLO_TEST_PYTHON; ci.yml (unit, integration, full) copies the setup-python 3.14 prefix to /usr/local/cocolo-python (a trusted root) and sets it
+  (location checks untouched; CI must confirm the copy runs). terminal-release.yml got setup-python 3.14; the w13 check requires a 3.14 pin in every
+  workflow that runs Python. scripts/attest.py and scripts/install.py refuse an older Python before their bootstrap (red/green in w13_starts).
+  setup.sh advice says 3.14. docs/requirements/s17c.md documents the 10 s exception.

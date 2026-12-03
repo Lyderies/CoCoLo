@@ -58,6 +58,13 @@ jobs:
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: "3.14"
+      - name: Trusted Python 3.14 for the setup tests
+        # The toolcache Python lies outside the trusted installation folders (host_paths location checks stay as they are),
+        # so the setup tests, which need a trusted interpreter, are given a copy under /usr/local (COCOLO_TEST_PYTHON).
+        run: |
+          sudo cp -a "$(python -c 'import sys; print(sys.prefix)')" /usr/local/cocolo-python
+          /usr/local/cocolo-python/bin/python3 -I -c 'import sys; assert sys.version_info >= (3, 14), sys.version'
+          echo "COCOLO_TEST_PYTHON=/usr/local/cocolo-python/bin/python3" >> "$GITHUB_ENV"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
@@ -120,6 +127,13 @@ jobs:
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: "3.14"
+      - name: Trusted Python 3.14 for the setup tests
+        # The toolcache Python lies outside the trusted installation folders (host_paths location checks stay as they are),
+        # so the setup tests, which need a trusted interpreter, are given a copy under /usr/local (COCOLO_TEST_PYTHON).
+        run: |
+          sudo cp -a "$(python -c 'import sys; print(sys.prefix)')" /usr/local/cocolo-python
+          /usr/local/cocolo-python/bin/python3 -I -c 'import sys; assert sys.version_info >= (3, 14), sys.version'
+          echo "COCOLO_TEST_PYTHON=/usr/local/cocolo-python/bin/python3" >> "$GITHUB_ENV"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
@@ -215,6 +229,13 @@ jobs:
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: "3.14"
+      - name: Trusted Python 3.14 for the setup tests
+        # The toolcache Python lies outside the trusted installation folders (host_paths location checks stay as they are),
+        # so the setup tests, which need a trusted interpreter, are given a copy under /usr/local (COCOLO_TEST_PYTHON).
+        run: |
+          sudo cp -a "$(python -c 'import sys; print(sys.prefix)')" /usr/local/cocolo-python
+          /usr/local/cocolo-python/bin/python3 -I -c 'import sys; assert sys.version_info >= (3, 14), sys.version'
+          echo "COCOLO_TEST_PYTHON=/usr/local/cocolo-python/bin/python3" >> "$GITHUB_ENV"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
