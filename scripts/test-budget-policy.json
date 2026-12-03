@@ -1,0 +1,6 @@
+{
+ "about": "T-FAST CI budget policy (coordinator 2026-12-03). ci_factor: CI seconds / local seconds measured for the modules that flapped on GitHub runners (s36b_goal_log_bounds 46.5/23.5 = 1.98, learning_cli_records 82.3/50.2 = 1.64, synchronized_races_2 79.9/47.2 = 1.69, bytecode_takeover_native 92.2/76.3 = 1.21; local = 0.8.79 full run, 16 jobs). CI limit = layer budget or debt ceiling x ci_factor; one run fails only above fail_once_over x limit; over the limit in two consecutive CI runs fails (requirements job). suite_job_seconds_target: total CI job seconds (unit + integration + e2e records) checked weekly (Monday nightly): local target 7 min x 16 jobs x ci_factor.",
+ "ci_factor": 2.0,
+ "fail_once_over": 1.5,
+ "suite_job_seconds_target": 13440
+}

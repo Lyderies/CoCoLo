@@ -21,15 +21,66 @@ accepted full-run failure. Record socket tests blocked by the local sandbox sepa
 
 ## Which tests to run
 
-While working, run `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
-commit before your changes. It selects changed test modules and modules that executed
-changed files, including dependencies reached through fixtures and child Python processes.
-It prints each selection reason. Missing or invalid coverage data, a map commit outside
-HEAD's ancestry, an unseen changed Python file, or changed non-Python files under
-`scripts/` or `packages/` trigger a full run. Staged, unstaged and untracked changes count,
-as do changes since the map's commit so an older map cannot hide dependencies.
+Builder command (owner process 2026-12-03, PROCESS-0.4.0-builds.md): your requirement's
+modules by name, then `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
+commit before your changes. No full runs by builders; CI on push is the full verification.
 
-Run the full suite before every merge/install: `python -B scripts/parallel_tests.py`.
+Time budgets are REPORT-ONLY locally: an over-budget module prints
+`OVER BUDGET (report-only): ...` and is in the run record's `budget_failures`, but the exit
+status is unaffected, so local runs may overlap. CI enforces them: every invocation in
+`.github/workflows/ci.yml` passes `--enforce-budgets` (`COCOLO_ENFORCE_BUDGETS=1` does the same).
+
+CI budget policy (`scripts/test-budget-policy.json`, T-FAST 2026-12-03): GitHub runners are slower and
+noisy, so an enforcing run compares each module with its layer budget or debt ceiling times
+`ci_factor` (2.0, measured CI/local seconds of the modules that flapped). One run fails a module only
+above `fail_once_over` (1.5) times that limit; a module merely over the limit is reported
+(`OVER CI LIMIT (reported ...)`) and recorded. The requirements job judges every enforced record
+(`--budget-records`: both systems, every ci-profile stage; the release-replay job keeps the soak
+profile's own `budget-history-soak`), with shard records first combined
+into whole-module totals, under keys that keep platform and profile (`Linux/ci:codex:tests.test_x`).
+It keeps the run's over-limit list as the `budget-history` artifact; `scripts/budget_history.py` fetches
+the newest earlier completed run on the branch that kept one (looking back 20 runs), failing closed on
+any gh error; an empty history is written only for a verified bootstrap, which the gate prints
+(`BUDGET HISTORY: ...`). A missing or malformed history file fails the gate. A key over the limit in
+two consecutive CI runs fails.
+Weekly (Monday's nightly run) the same job passes `--suite-target`: the total job seconds of the
+unit, integration and e2e records must stay under `suite_job_seconds_target`; other runs report it
+(`SUITE JOB SECONDS: ...`).
+
+CI-only modules: `scripts/test-ci-only.json` lists (with a reason each) the long real-install/e2e
+modules and the large exclusive crash campaigns that CI already runs. A local full, stage or
+`--affected` run prints `CI-ONLY (not run locally ...)` for each and skips it; `--module` still runs a
+named one, and every CI stage run passes `--include-ci-only`. The exclusive crash campaigns that do
+run locally start first, as one block, so the pool drains once instead of once per campaign.
+
+The coverage map: `--affected` reads `.cocolo-test-cache/coverage-map.json` in the worktree, or,
+when that is missing, the shared copy in the repository's common Git directory
+(`<git-common-dir>/cocolo-test-cache/coverage-map.json`), so one refresh serves every worktree.
+`--record-coverage` writes both. Refresh it on the integration head (version/0.4.0) after each
+merge batch: `python -B scripts/parallel_tests.py --record-coverage` (a full run under coverage;
+521 s for 329 modules on 2026-11-24, expect about 20-25 minutes for today's ~630 modules at 16 jobs).
+Selection rules (T-FAST, 2026-12-03):
+- The branch's own changes are diffed from `git merge-base BASE HEAD`, so a BASE tip that moved on
+  never counts other builders' files. Python files changed since the map's commit also count (an
+  older map cannot hide dependencies), so a stale map still selects widely: refresh it.
+- Run-control metadata (`scripts/test-requirements.json`, `test-timings.json`, `test-budget-debt*.json`,
+  `test-ci-only.json`, `tests/requirements/*.json`, all validated by every run's preflight), documents
+  and evidence (`docs/`, `measurements/`, `images/`, `reviews/`, top-level `.md`/`.txt`/`.json`) and
+  workflows (`.github/`) select only the modules whose source names the file (or `.github`).
+- A new or never-recorded Python file anywhere forces the full set (folder readers such as test helpers
+  that list test names, installers and hash manifests cannot be seen from imports), except a brand-new
+  test module that nothing imports: it runs itself. A module added after the map runs itself.
+- Modules that start children with a reduced environment run on any change to non-test Python code.
+- Any other non-Python change (fixtures, shell, config under `scripts/`, `packages/`, `tests/`,
+  `setup.sh`, `requirements*`) still forces a full run.
+
+`--affected` selects changed test modules and modules that executed changed files, including
+dependencies reached through fixtures and child Python processes, and prints each reason. A full run
+follows from missing or invalid coverage data, a map commit outside HEAD's ancestry, a never-recorded
+Python file (except a new, unimported test module), or a non-Python change outside the exceptions
+listed above.
+
+One local full run right before asking the owner to install: `python -B scripts/parallel_tests.py`.
 Refresh the ignored `.cocolo-test-cache/coverage-map.json` with a full
 `python -B scripts/parallel_tests.py --record-coverage` run. This uses the pinned
 coverage.py subprocess patch and reports its wall time, including preflight. The map
@@ -39,7 +90,7 @@ affected runs do not enable coverage. Recording preserves each worker's short TM
 The runner retains unittest, per-worker temporary directories and stripped environments,
 module/stage selection, five resource layers, process/socket/sleep guards, hard timeouts,
 Hypothesis profiles, golden provenance, exclusive crash-campaign scheduling, complete
-module budgets, and disjoint complete shard/combine checks. Current non-ceiling budget
+module budgets (enforced in CI, report-only locally), and disjoint complete shard/combine checks. Current non-ceiling budget
 debt files retain existing measured limits; changes receive ordinary review. No tests
 or helpers need a legacy-baseline migration to be edited.
 
