@@ -283,10 +283,10 @@ class ContainerLauncher:
         """
         def run(plan):
             return self.start(bridge_run_id, plan.command, workspace=workspace, run_tag=run_tag,
-                              deadline_ns=deadline_ns, login=plan.login)
+                              deadline_ns=deadline_ns, login=plan.login, stdin_data=plan.stdin_data)
         return login_store.start(adapter, login_name, request=request, login=login, run=run)
 
-    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None):
+    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None):
         """Launch the admitted run's container; `started` is on disk when this returns.
 
         The child's command runs inside, in the workspace (mounted at /workspace), with only the run's
@@ -310,7 +310,7 @@ class ContainerLauncher:
         spec = ContainerSpec(run_id=token, image=self.config.image, command=tuple(arguments),
                              workspace=os.path.realpath(str(workspace)), seccomp_profile=self.config.seccomp_profile,
                              workspace_writable=self.config.workspace_writable,
-                             seccomp_sha256=self.config.seccomp_sha256, login=login,
+                             seccomp_sha256=self.config.seccomp_sha256, login=login, stdin_data=stdin_data,
                              environment={RUN_TAG_VARIABLE: run_tag}, limits=self.config.limits,
                              timeout_seconds=min(MAX_TIMEOUT_SECONDS, max(1, math.ceil(remaining))))
 

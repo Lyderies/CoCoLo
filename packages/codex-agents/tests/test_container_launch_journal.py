@@ -616,11 +616,27 @@ class RegistryContainerTests(unittest.TestCase):
         # Stands in for `podman logs --follow` + `podman wait`: the container's output, then its exit.
         return [sys.executable, '-I', '-B', '-c', f'print({self.frames!r})']
 
-    def run_child(self, arguments=('python3', '-c', 'print(1)'), deadline=10):
+    def run_child(self, arguments=('python3', '-c', 'print(1)'), deadline=10, stdin_data=None):
         received = []
         outcome = bridge.run_child(list(arguments), environment={'PATH': os.defpath}, cwd=Path(self.workspace),
-                                   deadline_seconds=deadline, on_frame=received.append, _execution=self.ticket)
+                                   deadline_seconds=deadline, on_frame=received.append, _execution=self.ticket,
+                                   stdin_data=stdin_data)
         return outcome, received
+
+    def test_task_stdin_reaches_container_before_attaching_output(self):
+        marker = b'OWNER_927_OWNED_CONTAINER_TASK'
+        written = []
+        original = self.podman.write_input
+
+        def write(args, timeout, raw):
+            written.append(raw)
+            return original(args, timeout, raw)
+
+        self.podman.write_input = write
+        outcome, _ = self.run_child(arguments=('codex', 'exec', '-'), stdin_data=marker)
+        self.assertEqual(outcome, {'returncode': 0, 'abort': None})
+        self.assertEqual(written, [marker])
+        self.assertNotIn(marker.decode(), ' '.join(self.podman.commands('create')[0]))
 
     def test_a_bridge_launch_runs_in_its_container_and_is_confirmed_once_the_container_is_gone(self):
         outcome, received = self.run_child()

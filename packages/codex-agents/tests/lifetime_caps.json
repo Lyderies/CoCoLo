@@ -579,8 +579,8 @@
    "test": "test_client_result_body_and_worker_export_cross_byte_limits_before_io"
   },
   "bridge.py::run_child": {
-   "checks": 4,
-   "ends": "An actual complete child-output line is MAX_LINE_BYTES+1; line reader refuses it. Child stream bytes end on rejection and cleanup.",
+   "checks": 5,
+   "ends": "An actual complete child-output line is MAX_LINE_BYTES+1; line reader refuses it. Child stream bytes end on rejection and cleanup. Owner 927: stdin is separately bounded to 1 MiB per launch, drained/closed or discarded on refusal; it does not accumulate across launches. Stdin past-bound test: test_stdin_size_bound_refuses_before_spawn.",
    "kind": "bytes",
    "test": "test_line_cap_applies_to_complete_lines"
   },
@@ -744,8 +744,8 @@
    "kind": "bytes"
   },
   "container_runtime.py::_spec_problems": {
-   "checks": 1,
-   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+   "checks": 2,
+   "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR Owner 927: stdin is separately bounded to 1 MiB per launch, drained/closed or discarded on refusal; it does not accumulate across launches. Stdin past-bound test: test_container_input_bound_refuses_before_create_then_accepts_a_new_task.",
    "kind": "validation"
   },
   "container_runtime.py::_timeout_backstop": {
@@ -4025,6 +4025,18 @@
    "kind": "count",
    "ends": "Each update examines at most MAX_UPDATE_ROWS pending bindings. A persisted per-project keyset cursor advances past live or corrupt rows; the next update repairs the remainder, and replay preserves the original release receipt.",
    "test": "test_update_row_budget_resumes_after_unrepairable_rows_and_replay_is_idempotent"
+  },
+  "bridge.py::prompt_stdin": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "Owner 927: at most 1 MiB of task stdin per call. Oversized input refuses before spawning; temporary bytes/files end on delivery, refusal or cleanup. The next call has its own independent budget.",
+   "test": "test_prompt_bound_applies_to_utf8_and_encoded_claude_message"
+  },
+  "container_runtime.py::run_guarded": {
+   "checks": 1,
+   "kind": "bytes",
+   "ends": "Owner 927: at most 1 MiB of task stdin per call. Oversized input refuses before spawning; temporary bytes/files end on delivery, refusal or cleanup. The next call has its own independent budget.",
+   "test": "test_guarded_podman_input_uses_an_inherited_file_and_closes_it"
   }
  }
 }
