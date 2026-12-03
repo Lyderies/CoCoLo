@@ -458,8 +458,8 @@
    "codex:tests.test_ch_touched_files.CodexTests.test_unknown_kinds_shapes_and_more_than_64_changes",
    "codex:tests.test_ch_touched_files.CodexTests.test_unknown_statuses_and_surrogate_ids_are_counted_not_claimed",
    "codex:tests.test_ch_touched_files.ReviewFixTests.test_is_error_must_be_a_boolean",
-   "codex:tests.test_ch_touched_files.RoundTwoTests.test_a_present_nonboolean_is_error_including_null_is_unreadable_but_absent_is_fine",
-   "codex:tests.test_ch_touched_files.ReviewFixTests.test_non_string_tool_names_never_crash_and_are_counted"
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_non_string_tool_names_never_crash_and_are_counted",
+   "codex:tests.test_ch_touched_files.RoundTwoTests.test_a_present_nonboolean_is_error_including_null_is_unreadable_but_absent_is_fine"
   ],
   "source": "tests/requirements/changes-files.json#CH-3",
   "statement": "Every event, item, changes array and row is type-checked; only documented status and kind values are accepted; anything else is dropped and counted as an action that could not be read. At most 64 changes per event."
