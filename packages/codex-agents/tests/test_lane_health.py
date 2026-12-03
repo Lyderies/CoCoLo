@@ -4,7 +4,7 @@ Unit stage: the notes, tokens, failure records and held episodes, with no accoun
 """
 import json
 import threading
-from tests.support import wait_set  # noqa: E402
+from tests.support import settle, wait_set  # noqa: E402
 import unittest
 from unittest import mock
 
@@ -92,10 +92,10 @@ class LaneHealthTests(unittest.TestCase):
                 result.append(self.lane.view())
                 done.set()
 
-            reader = threading.Thread(target=read)
+            reader = threading.Thread(target=read, daemon=True)
             reader.start()
-            self.assertTrue(wait_set(done), 'the reader waited for the health lock')  # an Event, not a short join (CI busy runners)
-        reader.join()
+            # An Event, not a join: the unit worker refuses a join of a thread that has set it but not yet ended (CI run 6).
+            self.assertTrue(wait_set(done), 'the reader waited for the health lock')
         self.assertEqual([before], result)
         self.assertEqual(before, self.lane.view())
 
@@ -150,7 +150,7 @@ class LaneHealthTests(unittest.TestCase):
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join()
+            settle(thread)  # non-blocking wait: the unit worker refuses a join of a live thread
         self.assertEqual(len(seen), len(set(seen)))
 
 
