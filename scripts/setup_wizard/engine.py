@@ -301,6 +301,8 @@ class Engine:
                 return self.error(ident, "version_mismatch", "engine protocol %d" % PROTOCOL)
             try:
                 self.preload(self.check_init)
+            except Stop as stop:  # CANCEL-1: Contaminated is a Stop (a BaseException): a protocol reply, never a crash
+                return self.error(ident, "unavailable", stop.message or "the engine could not load its code (%s)" % type(stop).__name__)
             except Exception as exc:  # noqa: BLE001 - the plain reason goes to the terminal
                 return self.error(ident, "unavailable", "the engine could not load its code (%s)" % type(exc).__name__)
             self.check_init()  # the deadline includes the preload: no ready reply after it

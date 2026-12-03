@@ -368,7 +368,10 @@
    "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_git_executable_stops_the_step",
    "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_projects_file_stops_the_step",
    "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_while_reading_a_file_in_steps_stops_the_step",
-   "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_stop_is_not_an_ordinary_exception"
+   "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_stop_is_not_an_ordinary_exception",
+   "root:test_cancel_effects.StopOutsideTheRunTests.test_a_cancel_in_an_effects_catch_all_reaches_the_engine_as_stopped_with_the_changed_text",
+   "root:test_cancel_effects.StopOutsideTheRunTests.test_a_contaminated_preload_gets_a_protocol_error_reply_not_a_crash",
+   "root:test_cancel_effects.StopOutsideTheRunTests.test_a_contaminated_preload_in_the_direct_wizard_prints_the_plain_message"
   ],
   "source": "tests/requirements/cancel-effects.json#CANCEL-1",
   "statement": "A cancel (the engine's Stop, raised by SIGINT, SIGTERM or SIGHUP inside a running setup.run or update.run) always stops the operation at the next step: no broad catch-all in the setup wizard's run path (effects, steps, flow) swallows it, wherever in a step it lands (ONE-7, ONE-10)."

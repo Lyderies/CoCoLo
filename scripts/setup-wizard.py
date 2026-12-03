@@ -343,6 +343,10 @@ def _wizard_main(argv: list[str]) -> int:
     try:  # ONE-6: everything an in-process call will import is loaded from source now, before anything can persist bytecode
         from setup_wizard import inproc
         inproc.preload()
+    except terminal.Stop as stop:  # CANCEL-1: Contaminated is a Stop (a BaseException) with its own plain message
+        print(stop.message or "Setup stopped before changing anything: its own code could not be loaded from this folder.",
+              file=sys.stderr)
+        return 1
     except Exception as failure:  # noqa: BLE001 - the plain reason goes to the terminal
         print("Setup stopped before changing anything: its own code could not be loaded from this folder ("
               + type(failure).__name__ + "). Check that the CoCoLo folder is complete, then run setup again.", file=sys.stderr)
