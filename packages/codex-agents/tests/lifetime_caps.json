@@ -1141,11 +1141,17 @@
    "test": "test_HM2A_6_a_cursor_deep_in_a_huge_folder_stays_within_the_cap_and_progresses",
    "kind": "count"
   },
-  "health_workspaces.py::_owner": {
+  "health_workspaces.py::_marker_value": {
    "checks": 1,
    "ends": "HM-2a: MAX_MARKER_BYTES is a size check on one owner marker read (not a count); a larger file is not a marker, so its folder is only reported",
    "test": "test_HM2A_1_an_oversized_marker_is_not_owner_proof",
    "kind": "bytes"
+  },
+  "health_workspaces.py::_clean": {
+   "checks": 1,
+   "ends": "HG-3: MAX_CLEANUP_FOLDERS bounds the folders one cleanup run lists and removes (nothing is kept between runs); the report says more are left and the owner runs the command again until none are",
+   "test": "test_HG3_a_run_past_the_folder_limit_removes_what_it_listed_and_says_more_are_left",
+   "kind": "count"
   },
   "health_workspaces.py::_pass": {
    "checks": 4,
@@ -1169,6 +1175,12 @@
    "checks": 4,
    "ends": "HM-2a: MAX_ENTRIES_SCANNED (entries of the projects folder), MAX_JOURNAL_PROJECTS, MAX_JOURNAL_NAMES (names in launch folders) and MAX_JOURNAL_ENTRIES bound one read of the launch journals, each counted while listing; past any of them the live set is reported as incomplete and nothing is removed that pass; journals are pruned by the driver (settled entries end after their tombstone time) and the count is taken afresh at every pass",
    "test": "test_HM2A_7_a_projects_folder_longer_than_the_reader_scans_is_incomplete",
+   "kind": "count"
+  },
+  "health_workspaces.py::services_live": {
+   "checks": 2,
+   "ends": "HG-3: MAX_ENTRIES_SCANNED and MAX_JOURNAL_NAMES bound the liveness proof's reads of the state's projects and launch folders (read only, nothing kept); past either limit the proof is 'unknown', so nothing is removed and the owner is told",
+   "test": "test_HG3_a_state_folder_with_too_many_entries_proves_nothing",
    "kind": "count"
   },
   "health_workspaces.py::spent": {

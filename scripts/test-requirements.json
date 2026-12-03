@@ -1636,6 +1636,23 @@
   "source": "tests/requirements/hg.json#HG-2",
   "statement": "A hold finding whose own text says it is harmless and needs nothing (hold_unverified_takeover) is shown as info, not attention, and still appears in the health monitor findings."
  },
+ "HG-3": {
+  "checks": [
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_folder_whose_own_instance_lock_is_missing_is_removed_when_no_service_runs",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_marker_of_another_state_root_with_a_running_service_there_blocks_the_removal",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_run_past_the_folder_limit_removes_what_it_listed_and_says_more_are_left",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_running_service_means_nothing_is_removed_and_everything_is_listed",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_scratch_folder_that_is_a_link_is_never_entered",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_service_of_another_project_counts_too",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_state_folder_that_cannot_be_read_proves_nothing",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_state_folder_with_too_many_entries_proves_nothing",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_links_files_unmarked_and_foreign_folders_are_left_and_listed",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_the_owner_unknown_warning_names_the_command",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_with_no_service_running_the_marked_folders_are_removed_and_a_dry_run_only_lists"
+  ],
+  "source": "tests/requirements/hg.json#HG-3",
+  "statement": "An owner command (cleanup-leftover-folders) lists leftover CoCoLo preparation folders and, with --apply, removes only those it can prove unused: the folder carries a CoCoLo owner marker, is a real folder of this user inside the scratch folder (no link followed), and no CoCoLo service runs on this machine for any project (the services' own liveness proof, never age). Anything unproven is left and listed with its reason; the owner_unknown warning names the command."
+ },
  "HG-4": {
   "checks": [
    "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_an_invalid_stored_id_is_never_printed_or_named_and_gives_no_command",

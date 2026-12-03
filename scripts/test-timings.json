@@ -907,6 +907,7 @@
  "codex:tests.test_health_hygiene": 5.0,
  "codex:tests.test_hg6_unattended_close": 5.0,
  "codex:tests.test_health_workspaces": 3.9,
+ "codex:tests.test_hg_cleanup": 10.0,
  "codex:tests.test_history_api": 1.34,
  "codex:tests.test_history_api.HistoryApiTests.test_ack_reply_cannot_be_substituted_for_changed_receipt_parameters": 0.0,
  "codex:tests.test_history_api.HistoryApiTests.test_borrowed_foreign_project_is_refused_without_closing_its_owner": 0.0,
