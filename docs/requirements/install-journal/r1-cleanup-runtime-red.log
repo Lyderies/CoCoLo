@@ -1,0 +1,62 @@
+EEE
+======================================================================
+ERROR: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-unlink')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 358, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    wizard = self.wizard(owner_reply=reply)
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 111, in wizard
+    wizard.step_project(str(self.target))
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 950, in step_project
+    self.choose_another(reason)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 823, in choose_another
+    if self.ask(["Choose another path", "Quit"], reason or getattr(self, "project_problem", "") or "the project cannot be used") == 1:
+       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 136, in ask
+    raise Stop(1, f"The update stopped: {update.rstrip('.')}. Nothing further was changed; run ./setup.sh to choose.")
+setup_wizard.terminal.Stop: The update stopped: The project's .codex/orchestration holds files the orchestrator does not install, which code running outside Codex's sandbox could load (a Codex session may have planted them). Remove them, then run setup again. Unexpected files: .cocolo-bytecode/0b9ccccb5feb4a34aa0c747bb0da866ef6354ca939d6aac2da31b448ba01fc84. Nothing further was changed; run ./setup.sh to choose.
+
+======================================================================
+ERROR: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-cache-unlink')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 358, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    wizard = self.wizard(owner_reply=reply)
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 111, in wizard
+    wizard.step_project(str(self.target))
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 950, in step_project
+    self.choose_another(reason)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 823, in choose_another
+    if self.ask(["Choose another path", "Quit"], reason or getattr(self, "project_problem", "") or "the project cannot be used") == 1:
+       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 136, in ask
+    raise Stop(1, f"The update stopped: {update.rstrip('.')}. Nothing further was changed; run ./setup.sh to choose.")
+setup_wizard.terminal.Stop: The update stopped: The project's .codex/orchestration holds files the orchestrator does not install, which code running outside Codex's sandbox could load (a Codex session may have planted them). Remove them, then run setup again. Unexpected files: .cocolo-bytecode/0b9ccccb5feb4a34aa0c747bb0da866ef6354ca939d6aac2da31b448ba01fc84. Nothing further was changed; run ./setup.sh to choose.
+
+======================================================================
+ERROR: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-rmdir')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 358, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    wizard = self.wizard(owner_reply=reply)
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 111, in wizard
+    wizard.step_project(str(self.target))
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 950, in step_project
+    self.choose_another(reason)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 823, in choose_another
+    if self.ask(["Choose another path", "Quit"], reason or getattr(self, "project_problem", "") or "the project cannot be used") == 1:
+       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-installj/scripts/setup_wizard/flow.py", line 136, in ask
+    raise Stop(1, f"The update stopped: {update.rstrip('.')}. Nothing further was changed; run ./setup.sh to choose.")
+setup_wizard.terminal.Stop: The update stopped: The project's .codex/orchestration holds files the orchestrator does not install, which code running outside Codex's sandbox could load (a Codex session may have planted them). Remove them, then run setup again. Unexpected files: .cocolo-bytecode/0b9ccccb5feb4a34aa0c747bb0da866ef6354ca939d6aac2da31b448ba01fc84. Nothing further was changed; run ./setup.sh to choose.
+
+----------------------------------------------------------------------
+Ran 1 test in 13.488s
+
+FAILED (errors=3)

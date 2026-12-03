@@ -29,6 +29,7 @@ import os
 import re
 import secrets
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from string import hexdigits
@@ -47,6 +48,7 @@ sys.path.insert(0, str(ORCHESTRATION_ROOT))
 
 import bytecode_runtime
 from codex_agents import hook_config  # noqa: E402 - source-tree bootstrap above
+from codex_agents.git_plumbing import git_executable, repository_layout_problem, run_git
 from codex_agents.host_commands import (  # noqa: E402
     HostCommandError,
     interpreter_path,
@@ -62,6 +64,26 @@ from codex_agents.validation import validate_package  # noqa: E402
 
 class InstallError(RuntimeError):
     """Raised when an install action would overwrite or remove unknown content."""
+
+
+INSTALL_REFUSAL_CODES = frozenset({'codex_install_pending'})
+
+
+class PendingInstallError(InstallError):
+    code = 'codex_install_pending'
+
+    def __init__(self, pending, reason):
+        version = pending.get('version') if isinstance(pending, dict) else None
+        version = ('v' + version if isinstance(version, str)
+                   and re.fullmatch(r'\d{1,5}\.\d{1,5}\.\d{1,5}', version) else 'an unknown version')
+        python = pending.get('python') if isinstance(pending, dict) else None
+        original = (f' with the original Python at {python} first on PATH'
+                    if isinstance(python, str) and python.startswith('/') and len(python) < 4096
+                    and not any(ord(c) < 32 or ord(c) >= 127 for c in python) else ' with the original Python first on PATH')
+        reason = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', reason)[:200]
+        super().__init__(f'An update to {version} did not finish. Rerun ./setup.sh --update from {version}{original}. '
+                         'If that download or Python is no longer available, follow "Interrupted package update" in '
+                         f'docs/troubleshooting.md to recover using this download. (invalid pending install: {reason})')
 
 
 class TargetRoot:
@@ -406,6 +428,7 @@ def _load_pending(target: Target, files: dict[str, Path]) -> dict | None:
     raw = _read_managed_bytes(target, PENDING_PATH.as_posix(), allow_manifest=True)
     if raw is None:
         return None
+    pending = None
     try:
         pending = json.loads(raw)
         if (not isinstance(pending, dict) or pending.get('format') != 1
@@ -414,6 +437,8 @@ def _load_pending(target: Target, files: dict[str, Path]) -> dict | None:
             raise ValueError('wrong version or file map')
         desired = pending['files']
         for relative, digest in desired.items():
+            if not isinstance(relative, str):
+                raise ValueError('invalid path')
             _safe_relative(relative, allow_manifest=True)
             if relative == PENDING_PATH.as_posix():
                 raise ValueError('marker cannot own itself')
@@ -424,15 +449,58 @@ def _load_pending(target: Target, files: dict[str, Path]) -> dict | None:
             if desired.get(relative) != _digest(source):
                 raise ValueError('bundle differs from unfinished install')
         local = _render_local(target)
+        interpreter = str(hook_interpreter(target))
+        if pending.get('python', interpreter) != interpreter:
+            raise ValueError('Python differs from unfinished install')
         for relative, content in local.items():
             if desired.get(relative) != hashlib.sha256(content).hexdigest():
                 raise ValueError('local hooks differ from unfinished install')
+        _, _, candidate_digest, bound = _prepare_bytecode(target, files)
+        manifest_bytes = _manifest_bytes(files, bound)
+        if desired.get(MANIFEST_PATH.as_posix()) != hashlib.sha256(manifest_bytes).hexdigest():
+            raise ValueError('completion manifest differs from unfinished install')
+        cache = pending.get('obsolete_bytecode', {})
+        if not isinstance(cache, dict):
+            raise ValueError('invalid obsolete bytecode map')
+        for relative, digest in cache.items():
+            match = re.fullmatch(r'\.codex/orchestration/\.cocolo-bytecode/([0-9a-f]{64})/[0-9a-f]{64}/'
+                                 r'(?:[0-9a-f]{64}\.pyc|manifest\.json)', relative)
+            # This namespace is disposable installed bytecode, never source or
+            # project configuration. A marker cannot authorize candidate caches:
+            # those always require independent compilation and verification.
+            if (match is None or match[1] == candidate_digest or not isinstance(digest, str)
+                    or re.fullmatch('[0-9a-f]{64}', digest) is None):
+                raise ValueError('unexpected obsolete bytecode path')
+            current = _managed_digest(target, relative)
+            if current is not None and current != digest:
+                raise ValueError('modified obsolete bytecode')
         extra = set(desired) - set(files) - set(local) - {
             MANIFEST_PATH.as_posix(), PROJECT_AGENT_ROUTING_PATH.as_posix(), OPERATIONAL_CHECKS_PATH.as_posix()}
         if any(desired[relative] is not None for relative in extra):
             raise ValueError('unexpected install path')
-    except (ValueError, TypeError, RecursionError) as exc:
-        raise InstallError(f'invalid pending install: {exc}; resume with the same setup source') from None
+        obsolete = {relative for relative, digest in desired.items() if digest is None}
+        if obsolete:
+            previous = _load_manifest(target) or {}
+            if _read_managed_bytes(target, MANIFEST_PATH.as_posix(), allow_manifest=True) == manifest_bytes:
+                # Publication replaced the old manifest. Only the owner's committed
+                # predecessor can authorize its obsolete paths after that point.
+                root = target.path if isinstance(target, TargetRoot) else target
+                executable = git_executable([root])
+                if executable is None or repository_layout_problem(executable, root):
+                    raise ValueError('cannot read the committed predecessor manifest')
+                result = run_git(executable, root, 'cat-file', 'blob', 'HEAD:' + MANIFEST_PATH.as_posix(),
+                                 timeout=10, max_output_bytes=1_048_576)
+                if result.returncode:
+                    raise ValueError('cannot read the committed predecessor manifest')
+                previous = json.loads(result.stdout)
+            if (not isinstance(previous, dict) or not isinstance(previous.get('files'), dict)
+                    or not obsolete <= (set(previous['files']) - set(files) - set(local) - {
+                        PROJECT_AGENT_ROUTING_PATH.as_posix(), OPERATIONAL_CHECKS_PATH.as_posix()})):
+                raise ValueError('deletion is not an obsolete installed path')
+    except (ValueError, TypeError, RecursionError, InstallError) as exc:
+        raise PendingInstallError(pending, str(exc)) from None
+    except (OSError, subprocess.SubprocessError):
+        raise PendingInstallError(pending, 'cannot verify the committed predecessor manifest') from None
     return pending
 
 
@@ -444,6 +512,7 @@ def pending_install_paths(target_path: Path) -> set[str]:
         if pending is None:
             return set()
         return {PENDING_PATH.as_posix(), *(relative for relative, digest in pending['files'].items()
+                if relative not in {PROJECT_AGENT_ROUTING_PATH.as_posix(), OPERATIONAL_CHECKS_PATH.as_posix()}
                 if _managed_digest(target, relative, allow_manifest=True) == digest)}
     finally:
         target.close()
@@ -563,6 +632,9 @@ def orchestration_extras(target: TargetRoot, manifest: dict | None, candidate_fi
         if relative.startswith(ORCHESTRATION_PREFIX)
     }
     if candidate_files is not None:
+        pending = _load_pending(target, candidate_files)
+        owned.update(relative.removeprefix(ORCHESTRATION_PREFIX)
+                     for relative in (pending or {}).get('obsolete_bytecode', {}))
         sources, compiled, digest, bound = _prepare_bytecode(target, candidate_files)
         # prepare-bytecode can be interrupted before source publication creates
         # its marker. Private unpublished staging is disposable in either phase.
@@ -1095,7 +1167,12 @@ def install(
             desired[MANIFEST_PATH.as_posix()] = hashlib.sha256(_manifest_bytes(files, prepared[3])).hexdigest()
             desired.update({relative: None for relative in (manifest or {}).get('files', {})
                             if relative not in files and relative not in local})
-            pending = {'format': 1, 'version': (BUNDLE_ROOT / 'VERSION').read_text().strip(), 'files': desired}
+            obsolete_cache = {relative for relative in old_cache
+                              if not relative.startswith(bytecode_runtime.FOLDER + '/' + prepared[2] + '/')}
+            pending = {'format': 1, 'version': (BUNDLE_ROOT / 'VERSION').read_text().strip(),
+                       'python': str(hook_interpreter(target)), 'files': desired,
+                       'obsolete_bytecode': {ORCHESTRATION_PREFIX + name: _managed_digest(target, ORCHESTRATION_PREFIX + name)
+                                            for name in sorted(obsolete_cache)}}
             # Same durable control-file pattern as the Claude package: intent first,
             # source/bytecode publication next, completion manifest last.
             _atomic_write_managed(target, PENDING_PATH.as_posix(),
@@ -1145,9 +1222,11 @@ def install(
         # and every listed old artifact was independently verified above.
         # Protected predecessor launch copies remain untouched until stop proof.
         current_prefix = bytecode_runtime.FOLDER + '/' + prepared[2] + '/'
+        old_cache.update(name.removeprefix(ORCHESTRATION_PREFIX) for name in pending.get('obsolete_bytecode', {}))
         obsolete = {name for name in old_cache if not name.startswith(current_prefix)}
         for name in sorted(obsolete):
-            _unlink_managed(target, (MANIFEST_PATH.parent / name).as_posix())
+            relative = (MANIFEST_PATH.parent / name).as_posix()
+            _unlink_managed(target, relative, expected_digest=pending.get('obsolete_bytecode', {}).get(relative))
         directories = {str(parent) for name in obsolete for parent in Path(name).parents
                        if str(parent) not in ('.', bytecode_runtime.FOLDER)}
         for name in sorted(directories, key=lambda name: (-len(Path(name).parts), name)):
@@ -1388,7 +1467,10 @@ def main() -> int:
             report = verify(args.target)
     except (InstallError, OSError) as exc:
         # Even a failure says what this run wrote, so the caller undoes exactly that and nothing else.
-        print(json.dumps({"ready": False, "error": str(exc), **_LEDGER.report()}, indent=2))
+        report = {"ready": False, "error": str(exc), **_LEDGER.report()}
+        if getattr(exc, 'code', None) in INSTALL_REFUSAL_CODES:
+            report['reason_code'] = exc.code
+        print(json.dumps(report, indent=2))
         return 2
     if args.command != "verify" and getattr(args, "apply", False):
         report.update(_LEDGER.report())

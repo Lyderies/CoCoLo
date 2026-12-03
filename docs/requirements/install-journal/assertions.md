@@ -4,6 +4,32 @@ No assertion from the base commit is changed or removed (old → new: none).
 All acceptance assertions are new in `tests/test_install_journal.py` and serve
 SW-3 / RS-B-B4t-0 and RS-B-B4t-10.
 
+## Review 0883, fix round 1
+
+Base `6ccc826c`: **no existing assertion changed or removed (old → new: none)**.
+The wizard helper now invokes its real `update_refusal` method through an owner
+reply port, instead of mocking that method. Existing assertions stay intact.
+
+New witnesses cover the forged uncommitted manifest and marker overwriting a
+committed owner edit; a null digest naming a non-obsolete owner-deleted file;
+configuration files being exempted by a forged marker; version/Python-specific
+recovery text; native and umbrella CLI refusal codes and their validated
+vocabulary; and both hints retaining “commit your own files”. The owner-edit
+witness asserts refusal and byte-for-byte preservation of the committed edit.
+
+The crash runner adds obsolete source unlink, obsolete bytecode unlink and
+obsolete bytecode rmdir. A real predecessor runtime/cache is built for these
+cuts. The test uses real `TakeoverJournal`, `read_plan`, and `UpdateTakeover`
+transitions from J12 (`account_done`) through J13 (`installed`) to completion;
+only the account registry read and final service-effects port are injected.
+Every final manifest digest is checked, only one cache version may remain, and
+both journals must be gone. Changed recorded cache bytes and a source path
+forged into the cleanup inventory must still refuse.
+
+The initial new-test draft called native `main(argv)` although its existing API
+is `main()` reading `sys.argv`; that harness call was corrected before the
+code-publication red witness. No pre-existing assertion was altered.
+
 - Before: a killed installer left no durable recovery intent and the next update
   rejected its mixed files. After: five kill points leave target version and new
   digests; real wizard step 2 plus umbrella install finishes, publishes the new

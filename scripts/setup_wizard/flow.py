@@ -166,6 +166,7 @@ class Wizard:
         self.fail_reason = ""
         self.mode = "full"
         self.install_exists = False
+        self.managed_refusal_code = 'managed_files_uncommitted'
         self.accept_pending: str | None = None  # an accepted installed project not yet remembered (UPDFIX-3)
         self.projects_undo: tuple | None = None  # the list as it was before an interactive open remembered a project
         self.install_applied = False  # UPDFIX-4: the installer has written during this run
@@ -675,18 +676,23 @@ class Wizard:
         return ""
 
     def managed_problem(self, folder: str) -> str:
+        self.managed_refusal_code = 'managed_files_uncommitted'
         helpers = effects.git_helpers(folder)
         if helpers != []:
             return (self.git_helpers_text(helpers) + " Remove those settings from .git/config, or install and commit by "
                     "hand (docs/manual-setup.md).")
         why: list[str] = []
-        dirty = effects.git_changes(folder, list(MANAGED), why, resume_install=True)
+        codes: list[str] = []
+        dirty = effects.git_changes(folder, list(MANAGED), why, resume_install=True, refusal_codes=codes)
+        if codes:
+            self.managed_refusal_code = codes[0]
+            return steps.plain(' '.join(why))
         if dirty is None:
             return ("Git could not read the project, so setup cannot tell whether its managed paths are clean: "
                     + steps.plain(" ".join(why))[:200])
         if dirty:
             return ("Uncommitted changes exist in managed paths (.codex, .agents, .claude). Save any work you need, "
-                    "then restore installed package files from the last successful install before updating.")
+                    "then commit your own files and restore installed package files from the last successful install before updating.")
         return ""
 
     def update_refusal(self, folder: str) -> tuple[str, str] | None:
@@ -910,7 +916,7 @@ class Wizard:
                 t.list_add("fail", folder)
                 t.list_sub(problem)
                 if self.update:
-                    raise Stop(1, "The update stopped (managed_files_uncommitted): " + problem + " Nothing was changed.")
+                    raise Stop(1, f"The update stopped ({self.managed_refusal_code}): " + problem + " Nothing was changed.")
                 self.choose_another()
                 default = folder
                 continue

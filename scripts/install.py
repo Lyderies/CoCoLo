@@ -159,6 +159,11 @@ from codex_agents.hook_config import LOCAL_FILES as LOCAL_ONLY  # noqa: E402
 class InstallRefused(RuntimeError):
     """The target is not in a state where packages may be changed."""
 
+    code = None
+
+
+INSTALL_REFUSAL_CODES = frozenset({'codex_install_pending'})
+
 
 class CommittedIndexStale(InstallRefused):
     """The commit was made, but the project's own index could not be updated to match it."""
@@ -500,6 +505,10 @@ def install_changes(target: Path, paths) -> list[str]:
     spec.loader.exec_module(native)
     try:
         resumed = native.pending_install_paths(target)
+    except native.PendingInstallError as exc:
+        refused = InstallRefused(str(exc))
+        refused.code = exc.code
+        raise refused from None
     except (native.InstallError, OSError) as exc:
         raise InstallRefused(str(exc)) from None
     return [path for path in changes if path not in resumed]
@@ -1913,7 +1922,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         summary = operate(args.operation, args.target, apply=args.apply, codex_options=codex_options)
     except InstallRefused as exc:
-        print(json.dumps({"operation": args.operation, "refused": str(exc)}, indent=2))
+        report = {"operation": args.operation, "refused": str(exc)}
+        if exc.code in INSTALL_REFUSAL_CODES:
+            report['reason_code'] = exc.code
+        print(json.dumps(report, indent=2))
         return 2
     print(json.dumps(summary, indent=2, sort_keys=True))
     if args.operation == "verify":

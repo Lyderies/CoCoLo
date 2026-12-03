@@ -289,6 +289,10 @@ _REMOVE_EXACT = ("remove the package files themselves, exactly these: " + ", ".j
 # setup.sh's explain_installer, in its order: the first pattern that matches gives the fixed message.
 # The installer's own text is only matched, never shown.
 _INSTALLER_REFUSALS = (
+    (("*codex_install_pending*", "*invalid pending install*"),
+     "A Codex package update did not finish. Rerun ./setup.sh --update from its unfinished version with the original Python "
+     "first on PATH. If that download or Python is no longer available, follow 'Interrupted package update' in "
+     "docs/troubleshooting.md to recover using this download."),
     (("*holds files the orchestrator does not install*",),
      "The project's .codex/orchestration holds files the orchestrator does not install, which code running "
      "outside Codex's sandbox could load (a Codex session may have planted them). Remove them, then run setup "
@@ -356,7 +360,7 @@ _INSTALLER_REFUSALS = (
      "This copy of CoCoLo's Claude package is incomplete or damaged, so setup will not use it. Nothing was "
      "changed. Get a fresh copy of CoCoLo from its official source, then run setup again from that copy."),
     (("*managed paths*", "*uncommitted*"),
-     "Managed paths (.codex, .agents, .claude) have uncommitted changes. Save any work you need, then restore "
+     "Managed paths (.codex, .agents, .claude) have uncommitted changes. Save any work you need, then commit your own files and restore "
      "installed package files from the last successful install before updating."),
     (("*top of its working tree*", "*not a usable git*", "*git_target_required*"),
      "The path is not the top folder of a Git working tree. Choose the project root."),

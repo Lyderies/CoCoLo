@@ -1,0 +1,279 @@
+{
+  "schema": 1,
+  "origin": "local",
+  "platform": "Darwin",
+  "python": "3.14.7",
+  "jobs": 1,
+  "profile": "ci",
+  "partial": false,
+  "elapsed_seconds": 90.3308733748272,
+  "job_seconds": 90.31433600001037,
+  "discovery_seconds": 2.982600040966645,
+  "preflight_seconds": 9.988410376012325,
+  "metadata_errors": [],
+  "modules": {
+    "root:test_generate_test_metadata": 8.00950949988328,
+    "root:test_install_journal": 80.89744691713713,
+    "root:test_test_framework": 1.407379582989961
+  },
+  "budgets_enforced": false,
+  "budget_failures": [
+    {
+      "budget": 60.0,
+      "fragments": 2,
+      "layer": "scenario",
+      "module": "root:test_install_journal",
+      "seconds": 80.89744691713713,
+      "stage": "integration"
+    }
+  ],
+  "budget_over_limit": [],
+  "over_budget": [
+    {
+      "budget": 60.0,
+      "fragments": 2,
+      "layer": "scenario",
+      "module": "root:test_install_journal",
+      "seconds": 80.89744691713713,
+      "stage": "integration"
+    }
+  ],
+  "workers": [
+    {
+      "unit": "test_install_journal#1",
+      "suite": "root",
+      "names": [
+        "test_install_journal.InstallJournalTests.test_changed_trusted_python_refusal_names_the_exact_original_python",
+        "test_install_journal.InstallJournalTests.test_forged_marker_and_uncommitted_manifest_cannot_claim_an_owner_edit",
+        "test_install_journal.InstallJournalTests.test_marker_cannot_exempt_project_configuration",
+        "test_install_journal.InstallJournalTests.test_null_digest_cannot_exempt_an_owner_deleted_nonobsolete_path",
+        "test_install_journal.InstallJournalTests.test_pending_cli_refusals_publish_their_own_code",
+        "test_install_journal.InstallJournalTests.test_pending_skips_only_listed_paths_at_the_new_digest",
+        "test_install_journal.InstallJournalTests.test_stale_bytecode_preparation_resumes_before_package_publication",
+        "test_install_journal.InstallJournalTests.test_uncommitted_hints_keep_the_remedy_for_the_owners_new_files"
+      ],
+      "tests": 8,
+      "seconds": 16.09104054211639,
+      "returncode": 0,
+      "timed_out": false,
+      "summary": "",
+      "outcomes": {
+        "root:test_install_journal.InstallJournalTests.test_changed_trusted_python_refusal_names_the_exact_original_python": "passed",
+        "root:test_install_journal.InstallJournalTests.test_forged_marker_and_uncommitted_manifest_cannot_claim_an_owner_edit": "passed",
+        "root:test_install_journal.InstallJournalTests.test_marker_cannot_exempt_project_configuration": "passed",
+        "root:test_install_journal.InstallJournalTests.test_null_digest_cannot_exempt_an_owner_deleted_nonobsolete_path": "passed",
+        "root:test_install_journal.InstallJournalTests.test_pending_cli_refusals_publish_their_own_code": "passed",
+        "root:test_install_journal.InstallJournalTests.test_pending_skips_only_listed_paths_at_the_new_digest": "passed",
+        "root:test_install_journal.InstallJournalTests.test_stale_bytecode_preparation_resumes_before_package_publication": "passed",
+        "root:test_install_journal.InstallJournalTests.test_uncommitted_hints_keep_the_remedy_for_the_owners_new_files": "passed"
+      },
+      "violations": [],
+      "log_tail": "........\n----------------------------------------------------------------------\nRan 8 tests in 15.670s\n\nOK"
+    },
+    {
+      "unit": "test_install_journal#0",
+      "suite": "root",
+      "names": [
+        "test_install_journal.InstallJournalTests.test_corrupt_or_different_bundle_marker_fails_closed_without_writes",
+        "test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install",
+        "test_install_journal.InstallJournalTests.test_new_or_foreign_bytes_without_pending_are_still_refused",
+        "test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal",
+        "test_install_journal.InstallJournalTests.test_pending_refusal_codes_are_in_the_validated_vocabulary",
+        "test_install_journal.InstallJournalTests.test_resume_after_replacing_a_legacy_static_hook",
+        "test_install_journal.InstallJournalTests.test_uncommitted_hint_does_not_offer_committing_modified_package_bytes",
+        "test_install_journal.InstallJournalTests.test_wrong_version_refusal_names_the_unfinished_version_and_recovery"
+      ],
+      "tests": 8,
+      "seconds": 64.80640637502074,
+      "returncode": 0,
+      "timed_out": false,
+      "summary": "",
+      "outcomes": {
+        "root:test_install_journal.InstallJournalTests.test_corrupt_or_different_bundle_marker_fails_closed_without_writes": "passed",
+        "root:test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install": "passed",
+        "root:test_install_journal.InstallJournalTests.test_new_or_foreign_bytes_without_pending_are_still_refused": "passed",
+        "root:test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal": "passed",
+        "root:test_install_journal.InstallJournalTests.test_pending_refusal_codes_are_in_the_validated_vocabulary": "passed",
+        "root:test_install_journal.InstallJournalTests.test_resume_after_replacing_a_legacy_static_hook": "passed",
+        "root:test_install_journal.InstallJournalTests.test_uncommitted_hint_does_not_offer_committing_modified_package_bytes": "passed",
+        "root:test_install_journal.InstallJournalTests.test_wrong_version_refusal_names_the_unfinished_version_and_recovery": "passed"
+      },
+      "violations": [],
+      "log_tail": "........\n----------------------------------------------------------------------\nRan 8 tests in 64.393s\n\nOK"
+    },
+    {
+      "unit": "test_generate_test_metadata",
+      "suite": "root",
+      "names": [
+        "test_generate_test_metadata"
+      ],
+      "tests": 5,
+      "seconds": 8.00950949988328,
+      "returncode": 0,
+      "timed_out": false,
+      "summary": "",
+      "outcomes": {
+        "root:test_generate_test_metadata.GeneratorTests.test_L8_3_hand_registered_check_is_preserved": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_output_is_deterministic_and_sorted": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_regenerating_is_a_noop_and_keeps_hand_registered_checks": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included": "passed"
+      },
+      "violations": [],
+      "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 7.665s\n\nOK"
+    },
+    {
+      "unit": "test_test_framework",
+      "suite": "root",
+      "names": [
+        "test_test_framework"
+      ],
+      "tests": 38,
+      "seconds": 1.407379582989961,
+      "returncode": 0,
+      "timed_out": false,
+      "summary": "",
+      "outcomes": {
+        "root:test_test_framework.BudgetDebtTests.test_baseline_debt_warns_even_unselected_and_only_regression_fails": "passed",
+        "root:test_test_framework.BudgetDebtTests.test_budget_debt_does_not_exempt_new_modules": "passed",
+        "root:test_test_framework.BudgetDebtTests.test_shards_use_combined_debt_ceiling_and_preserve_preflight_time": "passed",
+        "root:test_test_framework.DependencyTests.test_dependencies_are_exactly_pinned_hashed_and_excluded_from_shipped_imports": "passed",
+        "root:test_test_framework.DependencyTests.test_hypothesis_profiles_are_bounded_and_io_deadline_is_disabled": "passed",
+        "root:test_test_framework.GoldenTests.test_equal_update_mode_is_not_green_and_newlines_are_not_silently_normalized": "passed",
+        "root:test_test_framework.GoldenTests.test_expected_output_is_exact_and_missing_or_different_fails": "passed",
+        "root:test_test_framework.GoldenTests.test_provenance_symlink_cannot_write_outside_the_golden_root": "passed",
+        "root:test_test_framework.GoldenTests.test_update_cannot_escape_through_dotdot_absolute_path_or_symlink": "passed",
+        "root:test_test_framework.GoldenTests.test_update_requires_exact_environment_and_a_known_declared_requirement": "passed",
+        "root:test_test_framework.MetadataTests.test_a_requirement_passes_only_when_all_checks_passed_and_actually_ran": "passed",
+        "root:test_test_framework.MetadataTests.test_complete_sweep_is_explicit_soak_only_and_profiles_are_validated": "passed",
+        "root:test_test_framework.MetadataTests.test_decorator_inheritance_and_override_follow_the_actual_implementation": "passed",
+        "root:test_test_framework.MetadataTests.test_layer_is_required_for_every_module_even_outside_selection": "passed",
+        "root:test_test_framework.MetadataTests.test_module_budgets_sum_fragments_and_name_every_offender": "passed",
+        "root:test_test_framework.MetadataTests.test_requirement_and_check_links_are_checked_in_both_directions": "passed",
+        "root:test_test_framework.MetadataTests.test_shards_preserve_metadata_failures_and_reject_duplicate_tests_and_invalid_time": "passed",
+        "root:test_test_framework.MetadataTests.test_shards_require_complete_disjoint_evidence_before_aggregate_budget_can_pass": "passed",
+        "root:test_test_framework.MetadataTests.test_unknown_and_empty_tags_and_missing_tagged_rationale_are_rejected": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A5_A12_authority_ids_and_EOF_splitter": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A6_imported_golden_path_cannot_bypass_helper": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A7_mixed_invocations_cannot_combine": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A8_incomplete_and_timed_out_modules_do_not_retire_debt": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does": "passed",
+        "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_B9_finished_test_cannot_own_module_teardown_violation": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_C13_inactive_and_duplicate_requirements_are_rejected": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_C13_reason_codes_and_golden_diff_are_exact_and_bounded": "passed",
+        "root:test_test_framework.ReviewEvidenceTests.test_C6_overridden_and_generated_cases_keep_optional_requirement_tags": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_A12_unknown_registry_id_is_a_diagnostic_not_a_key_error": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_B6_complete_shard_labels_cannot_hide_a_missing_worker": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_B6_stage_records_must_share_source_and_layer_plans": "passed",
+        "root:test_test_framework.ReviewLifecycleTests.test_C9_assertion_free_lifecycle_check_fails_the_real_gate": "passed",
+        "root:test_test_framework.ReviewRunnerPolicyTests.test_review_B5_workflow_has_validated_merge_base_and_no_parent_fallback": "passed",
+        "root:test_test_framework.ReviewRunnerPolicyTests.test_review_B6_full_gate_rejects_not_run_and_incomplete_stage_evidence": "passed",
+        "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards": "passed"
+      },
+      "violations": [],
+      "log_tail": "......................................\n----------------------------------------------------------------------\nRan 38 tests in 1.037s\n\nOK"
+    }
+  ],
+  "tests_run": 59,
+  "baseline_failures": {
+    "r1-required.log": [
+      [
+        "ERROR",
+        "tests.test_attest.AttestTests.test_a_retained_descriptor_cannot_change_what_is_checked_and_derived"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.AttestTests.test_signal_handler_removes_temp_dirs"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.ClientStatusTests.test_a_client_that_floods_its_output_is_stopped_at_the_cap"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.ClientStatusTests.test_a_client_that_hangs_is_stopped"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.ClientStatusTests.test_missing_untrusted_and_signed_out_clients"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.ClientStatusTests.test_owner_tool_prints_only_claudes_json"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.ClientStatusTests.test_the_trusted_client_runs_with_the_runtimes_environment_never_the_path_one"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.OwnerScratchTests.test_macos_uses_the_per_user_cache_folder"
+      ],
+      [
+        "ERROR",
+        "tests.test_attest.ProjectRuntimeTests.test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.AttestTests.test_the_key_copy_is_removed_when_the_operation_fails"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.PassphraseRetryTerminalTests.test_a_key_that_is_not_the_owner_key_stops_without_the_retry_menu"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.PassphraseRetryTerminalTests.test_replacing_a_lost_key_with_the_real_ssh_keygen"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.PassphraseRetryTerminalTests.test_the_real_signer_signs_the_approved_bytes_from_memory"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.PassphraseRetryTerminalTests.test_wrong_passphrase_then_exit_stops_cleanly"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.PassphraseRetryTerminalTests.test_wrong_passphrase_then_try_again_succeeds"
+      ],
+      [
+        "FAIL",
+        "tests.test_attest.PassphraseRetryTerminalTests.test_wrong_passphrase_twice_then_right"
+      ],
+      [
+        "FAIL",
+        "tests.test_setup_wizard_git.GitEffectTests.test_commit_takes_exactly_the_paths_given_and_runs_no_hook"
+      ],
+      [
+        "FAIL",
+        "tests.test_setup_wizard_git.GitEffectTests.test_nothing_to_commit_commits_nothing"
+      ]
+    ],
+    "r1-consumers.log": [
+      [
+        "FAIL",
+        "tests.test_backup_installed_project.InstalledBackupManifestTests.test_unicode_project_backup_envelope_is_accepted_by_owner_verifier"
+      ],
+      [
+        "FAIL",
+        "tests.test_installer.InstallerTests.test_clean_project_installs_with_explicit_empty_mapping"
+      ],
+      [
+        "FAIL",
+        "tests.test_installer.InstallerTests.test_install_verify_and_remove"
+      ],
+      [
+        "FAIL",
+        "tests.test_installer.InstallerTests.test_installed_runtime_creates_registered_project_partition_backup"
+      ],
+      [
+        "FAIL",
+        "tests.test_installer_2.InstallerTests.test_clean_project_mapping_can_select_packaged_agent"
+      ]
+    ]
+  }
+}
