@@ -87,6 +87,14 @@ def _inside(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
+def refused_update_hint(code: str) -> str:
+    """The saved-summary hint of a refused update. Only the busy refusals mean a running child, so only they say to try again
+    later; the control-project refusal (decision 843) shows no such advice, its own sentence says what to do."""
+    if code == "control_project":
+        return "nothing was changed"
+    return "nothing was changed; try again when none is running"
+
+
 class Wizard:
     def __init__(self, term, *, start: str, python: str, owner_path: str, bash_version: str,
                  update: bool = False, answers: dict | None = None) -> None:
@@ -915,7 +923,7 @@ class Wizard:
                 t.list_sub(sentence)
                 if self.update:
                     raise Stop(1, f"The update stopped ({code}): {sentence}.")
-                self.record_failure(sentence.split(";")[0], "nothing was changed; try again when none is running")
+                self.record_failure(sentence.split(";")[0], refused_update_hint(code))
                 self.choose_another(sentence)
                 default = folder
                 continue
@@ -1146,7 +1154,7 @@ class Wizard:
             t.list_sub(sentence)
             if self.update:
                 raise Stop(1, f"The update stopped ({code}): {sentence}.")
-            self.record_failure(sentence.split(";")[0], "nothing was changed; try again when none is running")
+            self.record_failure(sentence.split(";")[0], refused_update_hint(code))
             self.mark_step(4, "fail", code)
             self.fail_reason = code
             self.failure_menu()
