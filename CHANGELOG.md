@@ -475,8 +475,10 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 - A service started by setup from a clone prepares children from the project's own files, so Claude
   children can be prepared again.
 - A run refused because running children hold the space for results is answered
-  `result_capacity_busy` (wait for them), no longer "the store is full"; `learning-status` shows the
-  results in flight (`results_in_flight`).
+  `result_capacity_busy`, no longer "the store is full"; `learning-status` shows the
+  results in flight (`results_in_flight`). Its text names both causes (running children reserve room, finished
+  results you have not closed are kept) and both ways out (wait for one, or close finished orchestrations), which
+  also explains the refusal right after a cancel.
 - `dispatch` survives a slow service: a status check or result read the service did not answer in time is
   tried again until the run's own wait ends; a service that is gone still ends the wait at once.
 - A Claude child's result is held to the result schema, as a Codex child's is (`--json-schema`), so an

@@ -29,8 +29,9 @@ EXACT = {
                                 "setup update command, then try again.",  # RSF-S1
     'result_capacity_full': "Close finished orchestrations (learning-close-orchestration), or wait for their "
                             "results to pass their retention.",
-    'result_capacity_busy': "Children still running in this project hold the space for results: wait for them "
-                            "to finish, then dispatch again.",  # O10 RC-1
+    'result_capacity_busy': "The space for results is used up: running children reserve room for theirs, and finished "
+                            "results you have not closed are kept. Wait for one to finish, or close finished "
+                            "orchestrations (learning-close-orchestration), then dispatch again.",  # O10 RC-1
     'open_service_other_version': "The project's service is an earlier version's: when no run is active, start "
                                   "this version's with learning-start-project-service.",
     'open_service_not_running': "Start the project's service with learning-start-project-service, then try again.",

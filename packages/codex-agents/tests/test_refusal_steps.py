@@ -45,6 +45,15 @@ class RefusalStepTests(unittest.TestCase):
             with self.subTest(code=code):
                 self.assertIn(words, refusal_steps.next_step(code))
 
+    def test_RC_1_busy_step_says_running_children_reserve_room_and_closing_helps(self):
+        """Owner decision 670 (wording gap after a cancel): the busy refusal is true for a cancelled run too, since its
+        result stays written until its orchestration is closed (proof: test_result_lifetime)."""
+        step = refusal_steps.next_step('result_capacity_busy')
+        for words in ('used up', 'running children reserve room', 'finished results you have not closed are kept',
+                      'learning-close-orchestration'):
+            self.assertIn(words, step)
+        self.assertNotIn('full', step)  # that is result_capacity_full
+
     def test_H1b_1_3_a_printed_refusal_carries_its_next_step_and_keeps_its_fields(self):
         import contextlib
         import io
