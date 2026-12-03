@@ -20,7 +20,7 @@ Traceback (most recent call last):
 RuntimeError: generator raised StopIteration
 
 ======================================================================
-ERROR: test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files (tests.test_s36b_goal_records.GoalRecordsTests.test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files) (path=PosixPath('<macos-temp>/T/tmp7bt6oc3i/link.md'))
+ERROR: test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files (tests.test_s36b_goal_records.GoalRecordsTests.test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files) (path=PosixPath('<tmp>/T/tmp7bt6oc3i/link.md'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s36b/packages/codex-agents/tests/test_s36b_goal_records.py", line 169, in test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files
@@ -29,7 +29,7 @@ Traceback (most recent call last):
 AttributeError: 'GoalStore' object has no attribute 'import_file'
 
 ======================================================================
-ERROR: test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files (tests.test_s36b_goal_records.GoalRecordsTests.test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files) (path=PosixPath('<macos-temp>/T/tmp7bt6oc3i'))
+ERROR: test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files (tests.test_s36b_goal_records.GoalRecordsTests.test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files) (path=PosixPath('<tmp>/T/tmp7bt6oc3i'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s36b/packages/codex-agents/tests/test_s36b_goal_records.py", line 169, in test_file_import_is_bounded_and_refuses_symlinks_and_nonregular_files

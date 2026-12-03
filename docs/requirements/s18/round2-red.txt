@@ -18,7 +18,7 @@ Traceback (most recent call last):
 TypeError: argument should be a str or an os.PathLike object where __fspath__ returns a str, not 'dict'
 
 ======================================================================
-ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('/private<macos-temp>/T/tmp72kgbkap/workspace/.claude/settings.json'))
+ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('<tmp>/T/tmp72kgbkap/workspace/.claude/settings.json'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s18_security_corrections.py", line 115, in test_claude_launch_rejects_reachable_allow_rules
@@ -29,7 +29,7 @@ Traceback (most recent call last):
 TypeError: ClaudeAdapter.gated_command() got an unexpected keyword argument 'cwd'
 
 ======================================================================
-ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('/private<macos-temp>/T/tmp72kgbkap/workspace/.claude/settings.local.json'))
+ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('<tmp>/T/tmp72kgbkap/workspace/.claude/settings.local.json'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s18_security_corrections.py", line 115, in test_claude_launch_rejects_reachable_allow_rules
@@ -40,7 +40,7 @@ Traceback (most recent call last):
 TypeError: ClaudeAdapter.gated_command() got an unexpected keyword argument 'cwd'
 
 ======================================================================
-ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('/private<macos-temp>/T/tmp72kgbkap/.claude/settings.json'))
+ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('<tmp>/T/tmp72kgbkap/.claude/settings.json'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s18_security_corrections.py", line 115, in test_claude_launch_rejects_reachable_allow_rules
@@ -51,7 +51,7 @@ Traceback (most recent call last):
 TypeError: ClaudeAdapter.gated_command() got an unexpected keyword argument 'cwd'
 
 ======================================================================
-ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('/private<macos-temp>/T/tmp72kgbkap/home/.claude/settings.json'))
+ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('<tmp>/T/tmp72kgbkap/home/.claude/settings.json'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s18_security_corrections.py", line 115, in test_claude_launch_rejects_reachable_allow_rules
@@ -62,7 +62,7 @@ Traceback (most recent call last):
 TypeError: ClaudeAdapter.gated_command() got an unexpected keyword argument 'cwd'
 
 ======================================================================
-ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('/private<macos-temp>/T/tmp72kgbkap/config/settings.json'))
+ERROR: test_claude_launch_rejects_reachable_allow_rules (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules) (path=PosixPath('<tmp>/T/tmp72kgbkap/config/settings.json'))
 ----------------------------------------------------------------------
 Traceback (most recent call last):
   File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s18_security_corrections.py", line 115, in test_claude_launch_rejects_reachable_allow_rules
@@ -132,7 +132,7 @@ Traceback (most recent call last):
   File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 947, in assert_not_called
     raise AssertionError(msg)
 AssertionError: Expected 'mock' to not have been called. Called 1 times.
-Calls: [call(['/trusted/codex', 'app-server', '--listen', 'stdio://'], cwd='/workspace', env={'CODEX_HOME': '/private<macos-temp>/T/tmpwgfx8_vl'}, stdin=-1, stdout=-1, stderr=-3, start_new_session=True, bufsize=0, close_fds=True)].
+Calls: [call(['/trusted/codex', 'app-server', '--listen', 'stdio://'], cwd='/workspace', env={'CODEX_HOME': '<tmp>/T/tmpwgfx8_vl'}, stdin=-1, stdout=-1, stderr=-3, start_new_session=True, bufsize=0, close_fds=True)].
 
 ======================================================================
 FAIL: test_codex_home_unexpected_config_refused_before_popen (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_codex_home_unexpected_config_refused_before_popen) (content='[mcp_servers.bad]\ncommand="bad"')
@@ -144,7 +144,7 @@ Traceback (most recent call last):
   File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 947, in assert_not_called
     raise AssertionError(msg)
 AssertionError: Expected 'mock' to not have been called. Called 1 times.
-Calls: [call(['/trusted/codex', 'app-server', '--listen', 'stdio://'], cwd='/workspace', env={'CODEX_HOME': '/private<macos-temp>/T/tmpwgfx8_vl'}, stdin=-1, stdout=-1, stderr=-3, start_new_session=True, bufsize=0, close_fds=True)].
+Calls: [call(['/trusted/codex', 'app-server', '--listen', 'stdio://'], cwd='/workspace', env={'CODEX_HOME': '<tmp>/T/tmpwgfx8_vl'}, stdin=-1, stdout=-1, stderr=-3, start_new_session=True, bufsize=0, close_fds=True)].
 
 ======================================================================
 FAIL: test_codex_home_unexpected_config_refused_before_popen (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_codex_home_unexpected_config_refused_before_popen) (content='[profiles.bad]\napproval_policy="never"')
@@ -156,7 +156,7 @@ Traceback (most recent call last):
   File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 947, in assert_not_called
     raise AssertionError(msg)
 AssertionError: Expected 'mock' to not have been called. Called 1 times.
-Calls: [call(['/trusted/codex', 'app-server', '--listen', 'stdio://'], cwd='/workspace', env={'CODEX_HOME': '/private<macos-temp>/T/tmpwgfx8_vl'}, stdin=-1, stdout=-1, stderr=-3, start_new_session=True, bufsize=0, close_fds=True)].
+Calls: [call(['/trusted/codex', 'app-server', '--listen', 'stdio://'], cwd='/workspace', env={'CODEX_HOME': '<tmp>/T/tmpwgfx8_vl'}, stdin=-1, stdout=-1, stderr=-3, start_new_session=True, bufsize=0, close_fds=True)].
 
 ======================================================================
 FAIL: test_hook_all_failure_paths_exit_blocking_two (tests.test_s18_security_corrections.SecurityCorrectionsTests.test_hook_all_failure_paths_exit_blocking_two) (entry='shim', fault='startup')

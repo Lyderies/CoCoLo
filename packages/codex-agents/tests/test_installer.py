@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import sqlite3
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,67 @@ def hook_errors(target: Path) -> list[str]:
 class InstallerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.hook_python = trust_hook_python(self)
+
+    def test_git_bundle_excludes_untracked_owner_files_from_install_and_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            bundle = source / "native-package"
+            shutil.copytree(installer.BUNDLE_ROOT, bundle, ignore=shutil.ignore_patterns(
+                "__pycache__", installer.bytecode_runtime.FOLDER))
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run(["git", "-C", str(source), "add", "-f", "."], check=True)
+            private = bundle / ".codex/private-notes.json"
+            private.write_text('{"owner": "private"}\n')
+            target = self.target(directory)
+            inputs = self.project_inputs(directory)
+            with patch.object(installer, "BUNDLE_ROOT", bundle):
+                installer.install(target, apply=True, **inputs)
+                manifest = json.loads((target / installer.MANIFEST_PATH).read_text())
+                self.assertFalse((target / ".codex/private-notes.json").exists())
+                self.assertNotIn(".codex/private-notes.json", manifest["files"])
+                for relative, digest in manifest["files"].items():
+                    self.assertEqual((target / relative).read_bytes(), (bundle / relative).read_bytes())
+                    self.assertEqual(digest, installer._digest(bundle / relative))
+                # Without Git metadata, the same layout keeps the historical file walk.
+                shutil.rmtree(source / ".git")
+                self.assertIn(".codex/private-notes.json", installer._bundle_files())
+
+    def test_download_inside_unrelated_repo_installs_every_bundle_file(self) -> None:
+        for partly_tracked in (False, True):
+            with self.subTest(partly_tracked=partly_tracked), tempfile.TemporaryDirectory() as directory:
+                outer = Path(directory) / "outer"
+                bundle = outer / "download/packages/codex-agents/native-package"
+                shutil.copytree(installer.BUNDLE_ROOT, bundle, ignore=shutil.ignore_patterns(
+                    "__pycache__", installer.bytecode_runtime.FOLDER))
+                subprocess.run(["git", "init", "-q", str(outer)], check=True)
+                if partly_tracked:
+                    subprocess.run(["git", "-C", str(outer), "add", "-f",
+                                    str(bundle / "VERSION"),
+                                    str(bundle / ".codex/orchestration/cli.py")], check=True)
+                target = self.target(directory)
+                inputs = self.project_inputs(directory)
+                expected = {path.relative_to(bundle).as_posix(): path.read_bytes()
+                            for path in bundle.rglob("*") if path.is_file() and path.name != "VERSION"}
+                with patch.object(installer, "BUNDLE_ROOT", bundle):
+                    installer.install(target, apply=True, **inputs)
+                manifest = json.loads((target / installer.MANIFEST_PATH).read_text())
+                self.assertEqual(set(expected), set(manifest["files"]))
+                for relative, content in expected.items():
+                    self.assertEqual(content, (target / relative).read_bytes(), relative)
+
+    def test_clone_refuses_an_untracked_version_instead_of_installing_a_partial_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            bundle = source / "packages/codex-agents/native-package"
+            (bundle / ".codex/orchestration").mkdir(parents=True)
+            (bundle / "VERSION").write_text("1.2.3\n")
+            (bundle / ".codex/orchestration/cli.py").write_text("pass\n")
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run(["git", "-C", str(source), "add", "-f",
+                            str(bundle / ".codex/orchestration/cli.py")], check=True)
+            with patch.object(installer, "BUNDLE_ROOT", bundle):
+                with self.assertRaisesRegex(installer.InstallError, "VERSION.*tracked"):
+                    installer._bundle_files()
 
     def empty_target(self, directory: str) -> Path:
         target = Path(directory) / "target"

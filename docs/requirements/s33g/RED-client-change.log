@@ -9,7 +9,7 @@ Traceback (most recent call last):
   File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 947, in assert_not_called
     raise AssertionError(msg)
 AssertionError: Expected 'run_probe' to not have been called. Called 1 times.
-Calls: [call(<codex_agents.adapters.claude.ClaudeAdapter object at 0x10a9eb610>, '/fake/client', PosixPath('<macos-temp>/T/cocolo-client-check-117a4dl8'), deadline=844133.813400875)].
+Calls: [call(<codex_agents.adapters.claude.ClaudeAdapter object at 0x10a9eb610>, '/fake/client', PosixPath('<tmp>/T/cocolo-client-check-117a4dl8'), deadline=844133.813400875)].
 
 ----------------------------------------------------------------------
 Ran 12 tests in 0.347s

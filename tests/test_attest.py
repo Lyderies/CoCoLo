@@ -1954,6 +1954,22 @@ class ProjectRuntimeTests(unittest.TestCase):
         (orchestration / ".DS_Store").write_bytes(b"finder")
         _REAL_RUNTIME_CHECK(self.project)
 
+    def test_attest_and_installer_agree_on_untracked_runtime_files_in_a_clone(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "-f", "bundle"], check=True)
+        private = self.bundle / ".codex/orchestration/private-notes.json"
+        private.write_text("{}\n")
+        installer_file = _SCRIPT.parents[1] / "packages/codex-agents/scripts/install.py"
+        spec = importlib.util.spec_from_file_location("attest_test_installer", installer_file)
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        with mock.patch.object(installer, "BUNDLE_ROOT", self.bundle):
+            installed = {name: path.read_bytes() for name, path in installer._bundle_files().items()
+                         if name.startswith(".codex/orchestration/")}
+        self.assertNotIn(private.relative_to(self.bundle).as_posix(), installed)
+        self.assertEqual(installed, attest._runtime_bundle())
+        _REAL_RUNTIME_CHECK(self.project)
+
     def test_the_project_file_list_matches_the_runtime(self) -> None:
         sys.path.insert(0, str(_ORCHESTRATION))
         try:

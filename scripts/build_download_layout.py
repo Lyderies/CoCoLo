@@ -26,6 +26,7 @@ PUBLIC_DOCS = ('docs/README.md', 'docs/getting-started.md', 'docs/using-it.md', 
                'docs/run-states.md', 'docs/security-model.md', 'docs/service-api-development.md', 'docs/images/setup-welcome.svg',
                'docs/standard/COCOLO-STANDARD-0.1.md')
 PACKAGE_FILES = ('packages/terminal/catalogue.json', 'packages/codex-agents/runtime-releases.json',
+                 'packages/codex-agents/scripts/package_files.py',
                  'packages/claude-agents/previous-releases.json', 'packages/claude-agents/pyproject.toml',
                  'packages/claude-agents/scripts/package.py')
 # Runtime and its data: the installer's own runtime file list (runtime_files.RUNTIME_FILES) plus the package's data files, the
