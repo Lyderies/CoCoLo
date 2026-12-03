@@ -8,6 +8,7 @@ client never creates state, starts a runtime or falls back to a database.
 from .installed_catalogue import CatalogueSet, provider_adapter
 from contextvars import ContextVar
 import re
+import sys
 import os
 from pathlib import Path
 import signal
@@ -857,23 +858,60 @@ HISTORY_RESTART_MS = 24 * 3600 * 1000  # HG-1
 INFO_ONLY_CHECKS = frozenset({'hold_unverified_takeover'})  # HG-2: the check's own text says nothing needs doing
 
 
+def _boot_time_ms():
+    """When this machine started, from the operating system itself (never inferred from counter order); None when
+    it cannot be read."""
+    try:
+        if sys.platform == 'darwin':
+            import ctypes
+            import ctypes.util
+            libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+            buffer = (ctypes.c_int64 * 2)()
+            size = ctypes.c_size_t(ctypes.sizeof(buffer))
+            if libc.sysctlbyname(b'kern.boottime', ctypes.byref(buffer), ctypes.byref(size), None, 0) != 0:
+                return None
+            return int(buffer[0]) * 1000 + int(buffer[1]) // 1000
+        with open('/proc/stat', encoding='ascii') as stat:
+            for line in stat:
+                if line.startswith('btime '):
+                    return int(line.split()[1]) * 1000
+    except Exception:
+        return None
+    return None
+
+
+def _restart_age_ms(last):
+    """Elapsed time since the restart that is PROVEN, or None. The same boot (the machine started before the record
+    was written): the monotonic counters. A later boot: no older than the time since that boot. Never the wall clock
+    alone (a forward jump would age a recent restart)."""
+    recorded = last.get('mono_ns')
+    if type(recorded) is not int or recorded < 0:
+        return None
+    boot, now_mono, now_wall = _boot_time_ms(), time.monotonic_ns(), time.time() * 1000
+    if type(boot) is not int:
+        return None
+    if boot <= last['at_ms']:  # same boot
+        return (now_mono - recorded) / 1e6 if 0 <= recorded <= now_mono else None
+    if boot > last['at_ms'] + 2000:  # a reboot since the restart: at least this old
+        return now_wall - boot
+    return None
+
+
 def _restart_is_history(last, lanes):
-    """HG-1: history only on validated elapsed time: the lane is known and not faulted, the wall clock says more than
-    24 h, and, when the recorded monotonic reading is from this boot, the monotonic clock agrees (a wall-clock jump
-    forward never demotes a recent restart). After a reboot the monotonic reading is not comparable: wall age alone."""
+    """HG-1: history only when the lane is known and not faulted, the wall clock says more than 24 h AND the proven
+    elapsed time says more than 24 h. Exactly 24 h, a future time or any unproven age stays attention."""
     lane = lanes.get(last['lane']) if type(lanes) is dict else None
     if type(lane) is not dict or lane.get('faulted') is not False:
-        return False  # the lane state is unknown or faulted: keep it an alert
+        return False
     if not time.time() * 1000 - last['at_ms'] > HISTORY_RESTART_MS:
-        return False  # exactly 24 h, a future time or anything unproven stays attention
-    recorded, now = last.get('mono_ns'), time.monotonic_ns()
-    if type(recorded) is int and not isinstance(recorded, bool) and recorded <= now:
-        return (now - recorded) > HISTORY_RESTART_MS * 1_000_000
-    return True
+        return False
+    proven = _restart_age_ms(last)
+    return proven is not None and proven > HISTORY_RESTART_MS
 
 
-_RESTART_UNREADABLE = ("the account's record of its last self-restart could not be read; "
-                       "restart the collector to refresh it")
+_RESTART_UNREADABLE = ("the account's record of its last self-restart could not be read, so how long ago it "
+                       "restarted is unknown; the stored record (account-restart.json in the account state folder) "
+                       "needs inspection")
 
 
 def _last_restart_lines(last, lanes):

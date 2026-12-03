@@ -8,7 +8,7 @@ Requirements:
   warning named the orchestration ID (orc:<64 hex>, a one-way keyed digest) where the lifecycle commands need the
   orchestration HANDLE (orc_<48 hex>, a secret the ledger does not keep); the handle cannot be derived from the id.
 """
-from contextlib import closing
+import json
 import time
 import unittest
 from unittest import mock
@@ -18,11 +18,9 @@ from tests import test_cli_status_client_boundary as status_tests
 from tests import test_s35_health_spiral as spiral_tests
 from tests.test_health_monitor import Fn, finding
 
-from tests import test_health_holds as holds_tests
-from tests.test_project_history import PROJECT_A
+from tests import test_b4t_takeover_store as b4t
 
-from codex_agents import client_runtime, health_holds, health_workspaces
-from codex_agents.health_monitor import CheckContext
+from codex_agents import client_runtime, health_workspaces
 from codex_agents.history_contracts import HistoryError
 from codex_agents.learning_contracts import external_id
 from codex_agents.orchestration_api import OrchestrationRequest, OrchestrationScope
@@ -51,17 +49,22 @@ class StatusHygieneTests(unittest.TestCase):
 
     def last_restart(self, age_ms, lane='ingress'):
         self.harness.collector.account_restart_last = {
-            'at_ms': int(time.time() * 1000) - age_ms, 'mono_ns': 2 ** 62,  # a reading from another boot: wall age only
+            'at_ms': int(time.time() * 1000) - age_ms, 'mono_ns': max(0, time.monotonic_ns() - age_ms * 1_000_000),  # the same clock the status process reads
             'lane': lane, 'cause': 'ingress_cleanup_failed'}
 
+    def proven(self):
+        """Whether this machine's uptime proves a restart three days ago is over 24 h old (a reboot since)."""
+        boot = client_runtime._boot_time_ms()
+        return boot is not None and time.time() * 1000 - boot > DAY_MS + 60_000
+
     @requirements('HG-1', 'HG-5')
-    def test_HG_1_an_old_resolved_restart_is_history_and_health_stays_ok(self):
+    def test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven(self):
         self.last_restart(3 * DAY_MS)
         health = self.health()
-        self.assertEqual([], health['attention'])
-        self.assertTrue(any('restarted itself at' in line for line in health['info']), health)
-        self.assertEqual('ok', health['state'])
-        self.assertEqual('ok, 1 thing to look at', health['summary'])
+        where, other = ('info', 'attention') if self.proven() else ('attention', 'info')
+        self.assertTrue(any('restarted itself at' in line for line in health[where]), health)
+        self.assertEqual([], health[other])
+        self.assertEqual('ok' if where == 'info' else 'degraded', health['state'])
 
     @requirements('HG-1')
     def test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention(self):
@@ -76,6 +79,14 @@ class StatusHygieneTests(unittest.TestCase):
         self.assertEqual('faulted', health['state'])
         self.assertTrue(any('restarted itself at' in line for line in health['attention']), health)
 
+    @requirements('HG-1')
+    def test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning(self):
+        self.harness.collector.account_restart_last = 'unreadable'
+        health = self.health()
+        self.assertEqual(1, len(health['attention']), health)
+        self.assertIn('needs inspection', health['attention'][0])
+        self.assertNotIn('restart the collector', health['attention'][0])
+
     @requirements('HG-5')
     def test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it(self):
         self.last_restart(3 * DAY_MS)
@@ -85,39 +96,58 @@ class StatusHygieneTests(unittest.TestCase):
         self.harness.collector._run_health_pass()
         health = self.health()
         self.assertEqual(('degraded', 'degraded'), (health['state'], health['summary']))
-        self.assertEqual(1, len(health['info']))
+        self.assertEqual(1 if self.proven() else 0, len(health['info']))
 
 
 class RestartCutTests(unittest.TestCase):
-    __why_not_scenario__ = 'The restart classifier is a pure function of the record, the lane notes and two clocks.'
+    __why_not_scenario__ = 'The restart classifier is a pure function of the record, the lane notes, the boot time and two clocks.'
     LANES = {'ingress': {'faulted': False}}
     NOW = 1_800_000_000.0
+    BOOT = int((NOW - 40 * 86400) * 1000)  # the machine started 40 days ago
 
-    def lines(self, last, lanes=None, wall=None, mono_ns=10 ** 18):
+    def lines(self, last, lanes=None, wall=None, mono_ns=10 ** 18, boot='default'):
+        boot = self.BOOT if boot == 'default' else boot
         with mock.patch.object(client_runtime.time, 'time', return_value=self.NOW if wall is None else wall), \
-                mock.patch.object(client_runtime.time, 'monotonic_ns', return_value=mono_ns):
+                mock.patch.object(client_runtime.time, 'monotonic_ns', return_value=mono_ns), \
+                mock.patch.object(client_runtime, '_boot_time_ms', return_value=boot):
             return client_runtime._last_restart_lines(last, self.LANES if lanes is None else lanes)
 
-    def record(self, age_ms, mono_ns=2 ** 62):
+    def record(self, age_ms, mono_ns=10 ** 18 - 3 * 86400 * 10 ** 9):
         return {'at_ms': int(self.NOW * 1000) - age_ms, 'mono_ns': mono_ns, 'lane': 'ingress',
                 'cause': 'ingress_cleanup_failed'}
 
+    def kinds(self, result):
+        return tuple(map(len, result))
+
     @requirements('HG-1')
     def test_HG_1_exactly_24_hours_is_attention_one_millisecond_more_is_history(self):
-        attention, info = self.lines(self.record(DAY_MS))
-        self.assertEqual((1, 0), (len(attention), len(info)))
-        attention, info = self.lines(self.record(DAY_MS + 1))
-        self.assertEqual((0, 1), (len(attention), len(info)))
+        mono = 10 ** 18
+        self.assertEqual((1, 0), self.kinds(self.lines(self.record(DAY_MS, mono - DAY_MS * 10 ** 6))))
+        self.assertEqual((0, 1), self.kinds(self.lines(self.record(DAY_MS + 1, mono - (DAY_MS + 1) * 10 ** 6))))
 
     @requirements('HG-1')
     def test_HG_1_a_forward_wall_clock_jump_does_not_demote_a_recent_restart(self):
-        # recorded this boot 1 h ago by the monotonic clock; the wall clock now claims 3 days
         mono_now = 10 ** 18
-        record = self.record(0, mono_ns=mono_now - 3600 * 10 ** 9)
-        attention, info = self.lines(record, wall=self.NOW + 3 * 86400, mono_ns=mono_now)
-        self.assertEqual((1, 0), (len(attention), len(info)))
-        record = self.record(3 * DAY_MS, mono_ns=mono_now - 3 * 86400 * 10 ** 9)  # both clocks agree: history
-        self.assertEqual((0, 1), tuple(map(len, self.lines(record, mono_ns=mono_now))))
+        record = self.record(0, mono_ns=mono_now - 3600 * 10 ** 9)  # an hour ago by the monotonic clock
+        self.assertEqual((1, 0), self.kinds(self.lines(record, wall=self.NOW + 3 * 86400, mono_ns=mono_now)))
+
+    @requirements('HG-1')
+    def test_HG_1_a_restart_from_before_a_reboot_is_as_old_as_the_time_since_that_boot(self):
+        old = self.record(10 * 86400, mono_ns=5)  # written 10 days ago, before the boot 40 days... after it
+        before_boot = {**old, 'at_ms': self.BOOT - 86400_000}  # a day before this boot
+        self.assertEqual((0, 1), self.kinds(self.lines(before_boot)))  # booted 40 days ago: over 24 h proven
+        recent_boot = self.BOOT = int((self.NOW - 3600) * 1000)  # rebooted an hour ago
+        self.assertEqual((1, 0), self.kinds(self.lines(before_boot, boot=recent_boot)))  # age since boot unproven
+        self.assertEqual((1, 0), self.kinds(self.lines(before_boot, boot=None)))  # boot unknown: unproven
+
+    @requirements('HG-1')
+    def test_HG_1_counters_from_another_boot_never_look_current_or_old(self):
+        # recorded after this boot, but the stored counter is in the future of this boot: not the same boot
+        future = self.record(3 * DAY_MS, mono_ns=10 ** 18 + 5)
+        self.assertEqual((1, 0), self.kinds(self.lines(future)))
+        for bad in (-1, True, None, 'x', 1.5):
+            with self.subTest(mono=bad):
+                self.assertEqual((1, 0), self.kinds(self.lines({**self.record(3 * DAY_MS), 'mono_ns': bad})))
 
     @requirements('HG-1')
     def test_HG_1_an_unknown_lane_or_a_future_time_stays_attention(self):
@@ -135,53 +165,56 @@ class RestartCutTests(unittest.TestCase):
                 attention, info = self.lines(bad)
                 self.assertEqual([], info)
                 self.assertEqual(1, len(attention))
-                self.assertIn('could not be read', attention[0])
+                self.assertIn('needs inspection', attention[0])
+                self.assertNotIn('restart the collector', attention[0])
                 self.assertNotIn(canary, attention[0])
         self.assertEqual(([], []), self.lines(None))
 
 
-class HoldsClassificationTests(unittest.TestCase):
-    __why_not_scenario__ = 'A real project store and the real holds check; the status classifier is the real client code.'
+def classify(found):
+    view = {'last_pass_at_ms': None, 'pass_ms': None, 'summary': 'x', 'checks': [], 'more': 0,
+            'findings': [f.shown() for f in found]}
+    report = {'health_monitor': client_runtime._status_health_monitor(view),
+              'account_health': {'attention': [], 'state': 'ok'}}
+    client_runtime._health_attention(report)
+    client_runtime._summarize_health(report)
+    return report['account_health']
 
-    def setUp(self):
-        holds_tests.UnverifiedHoldWorkTests.setUp(self)  # a real unverified update hold, as the owner's install has
 
-    def findings(self):
-        with closing(health_holds.open_reader(self.path)) as reader:
-            return health_holds.HoldsCheck(None, sweep_interval_seconds=60).check_project(
-                reader, PROJECT_A, CheckContext(time.monotonic() + 5, 61_001, 60_000), holds_tests.leases.fixtures.KEY)
+class RealHoldsTests(b4t.ChainedOutboxTests):
+    """A real adopted store (the archived 0.8.66 fixture, as the owner's install has): one run's hold the takeover left
+    unverified (harmless), another store with a real overdue (actionable) hold. No finding is filtered out."""
+    __why_not_scenario__ = 'The archived 0.8.66 fixture builds authentic custody; the real holds check and reports run on it.'
 
-    def classify(self, found):
-        view = {'last_pass_at_ms': None, 'pass_ms': None, 'summary': 'x', 'checks': [], 'more': 0,
-                'findings': [f.shown() for f in found]}
-        report = {'health_monitor': client_runtime._status_health_monitor(view),
-                  'account_health': {'attention': [], 'state': 'ok'}}
-        client_runtime._health_attention(report)
-        client_runtime._summarize_health(report)
-        return report['account_health']
+    def codes(self, root):
+        return {code for code in self.holds_codes(root)}
 
     @requirements('HG-2', 'HG-5')
-    def test_HG_2_the_real_unverified_hold_is_info_and_ok(self):
-        found = [f for f in self.findings() if f.reason_code == 'hold_unverified_takeover']
-        self.assertEqual(1, len(found))  # (the fixture's bare rows also raise a mismatch: kept apart for this case)
-        health = self.classify(found)
+    def test_HG_2_a_real_harmless_hold_is_info_only_and_still_counted_and_takes_no_capacity(self):
+        from codex_agents import project_capacity_report, project_holds_report
+        history, root, run = self.unverified_case(corrupt=True)
+        found = list(self.holds_codes(root).values())
+        self.assertEqual(['hold_unverified_takeover'], [f.reason_code for f in found])
+        health = classify(found)
         self.assertEqual(([], 'ok', 'ok, 1 thing to look at'), (health['attention'], health['state'], health['summary']))
-        self.assertTrue(any('Nothing needs doing' in line for line in health['info']))
-        # it still counts as a live hold in the store (the holds summary keeps its count)
-        count = self.store._connection.execute(
-            "SELECT COUNT(*) FROM project_holds WHERE project_id=? AND state<>'released'", (PROJECT_A,)).fetchone()[0]
-        self.assertEqual(1, count)
+        counts = project_holds_report.holds_report(history)
+        self.assertIn('releasing', json.dumps(counts))  # the holds summary still counts it
+        free = project_capacity_report.capacity_report(history)
+        # the fixture's two real runs are the only in-flight results: the unverified hold adds no slot of its own
+        self.assertEqual(2, free['results_in_flight']['live'])
 
     @requirements('HG-2', 'HG-5')
-    def test_HG_2_a_real_actionable_hold_beside_it_still_degrades(self):
-        found = self.findings()  # the fixture's rows also leave a source mismatch: a real actionable finding
-        codes = {f.reason_code for f in found}
-        self.assertIn('hold_unverified_takeover', codes)
-        self.assertIn('hold_source_mismatch', codes)
-        health = self.classify(found)
-        self.assertEqual(('degraded', 'degraded'), (health['state'], health['summary']))
+    def test_HG_2_a_real_actionable_hold_is_attention_and_degraded(self):
+        history, root, run = self.unverified_case(corrupt=False)  # intact but overdue: hold_overdue
+        found = list(self.holds_codes(root).values())
+        self.assertEqual(['hold_overdue'], [f.reason_code for f in found])
+        health = classify(found)
+        self.assertEqual(('degraded', 'degraded', []), (health['state'], health['summary'], health['info']))
         self.assertEqual(1, len(health['attention']))
-        self.assertEqual(1, len(health['info']))
+
+
+for _name in [n for n in dir(b4t.ChainedOutboxTests) if n.startswith('test') and n not in vars(RealHoldsTests)]:
+    setattr(RealHoldsTests, _name, None)  # only this class's own tests run, not the fixture class's
 
 
 class UnclosedWarningTests(unittest.TestCase):
@@ -253,14 +286,43 @@ class UnclosedWarningTests(unittest.TestCase):
         self.assertNotIn('learning-orchestration-status', ' '.join(f.text for f in findings))
 
     @requirements('HG-4')
-    def test_HG_4_an_invalid_stored_id_is_never_printed_into_a_command(self):
-        canary = 'orc:SECRET-CANARY $(touch x)'
-        findings = self.unclosed(canary)
-        self.assertEqual(['run_unclosed'], [f.reason_code for f in findings])
-        for item in findings:
-            self.assertNotIn('CANARY', item.text)
-            self.assertNotIn('$(', item.text)
-        self.assertNotIn('CANARY', repr(findings[0].subject))
+    def test_HG_4_an_invalid_stored_id_is_never_printed_or_named_and_gives_no_command(self):
+        handle = 'orc_' + 'ab' * 24  # a real, secret-shaped handle in the id column
+        for bad in ('orc:SECRET-CANARY $(touch x)', handle):
+            with self.subTest(bad=bad[:12]):
+                findings = self.unclosed(bad)
+                self.assertEqual(['run_unclosed'], [f.reason_code for f in findings])
+                self.assertEqual('orchestration', findings[0].subject)
+                text = findings[0].text
+                for canary in ('CANARY', '$(', handle, 'ab' * 24):
+                    self.assertNotIn(canary, text + findings[0].subject)
+                self.assertNotIn('learning-', text)  # no command that could fail to parse
+
+    @requirements('HG-4')
+    def test_HG_4_rotation_keeps_each_read_close_pair_together_and_counts_orchestrations(self):
+        db = spiral_tests.ledger_db()
+        ids = [external_id(b'k' * 32, 'orc', 'orc_%048x' % n) for n in range(6)]
+        for orchestration_id in ids:
+            spiral_tests.orchestrate(db, orchestration_id)
+            spiral_tests.bind(db, 'w' + orchestration_id[4:12], orchestration_id, 'terminal',
+                              spiral_tests.NOW - 20 * spiral_tests.MINUTE)
+            spiral_tests.bind(db, 'v' + orchestration_id[4:12], orchestration_id, 'terminal',
+                              spiral_tests.NOW - 15 * spiral_tests.MINUTE)
+        check, shown = None, set()
+        for _ in range(4):
+            check, found = self.ledger_check(db, check)
+            by_subject = {}
+            for item in found:
+                if item.reason_code.startswith('run_unclosed'):
+                    by_subject.setdefault(item.subject, []).append(item.reason_code)
+            self.assertTrue(all(codes == ['run_unclosed', 'run_unclosed_close'] for codes in by_subject.values()),
+                            by_subject)  # a pair is never split
+            more = [f for f in found if f.reason_code == 'run_findings_more']
+            self.assertEqual(1, len(more))
+            self.assertIn('6 need attention', more[0].text)
+            self.assertIn(f'{len(by_subject)} are shown', more[0].text)  # entities, not rows
+            shown |= set(by_subject)
+        self.assertEqual(set(ids), shown)  # all of them, in turn
 
 
 def args_id(parser, item, values):
