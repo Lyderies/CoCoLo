@@ -18,3 +18,20 @@ The strict lifecycle e2e (L1) was started once and stopped unfinished after 5+ m
 Open for U1b/U2: no spinner during an in-process call (single thread; label shown once); the installer's nested launches;
 `learning-serve` is refused in-process (os.execv); ONE-6 source preload (modules the call will import are loaded lazily here,
 from source; the gate marks the project unproven first for every clone-CLI run step, as before).
+
+## Fix round 1 (Codex review REJECT: 3 HIGH, 2 MED) - code and tests written, NOT YET RUN (primary full run in progress)
+1 HIGH cancellation: valid. `inproc.Cancelled` (BaseException) is raised by the call's signal latch; `guarded` re-raises the engine's
+  own Stop after restoring; CLI mutating steps are wrapped with `checkpoint()` at load (`_CHECKPOINTED`). Test:
+  `test_a_cancellation_inside_the_real_collector_start_cannot_let_the_service_start_continue` (real `_start_collector_quietly`).
+2 HIGH atomic restore: valid. Cleanup registered per acquisition (`undo`), cancellation signals blocked during setup and restore,
+  each restore step isolated, pending cancellation delivered last. Test: `test_a_failure_during_setup_restores_every_descriptor_and_stream`.
+3 HIGH provenance: valid. `check_origins` fails closed (before load, before and after each CLI call) on codex_agents/bytecode_runtime
+  modules outside this clone; `ORIGINS` records the loaded CLI and package files. Test: `..._installed_runtime_or_another_checkout_stop_the_call`.
+4 MED counter: valid. Every Python start now logs ITSELF (starts.log, generation+pid) and rewrites its children's Popen/exec/posix_spawn
+  (absolute paths too; long-lived services excluded by name). Tests: `..._follows_every_descendant_launch` (ratchet 16 is a PLACEHOLDER
+  from the earlier lower bound: set it to the measured value on the first run) and the three-generation absolute-path chain test.
+  The seven-start ratchet is separate and unchanged.
+5 MED production log: valid. `inproc.execute` is the one boundary: started line, then outcome (`exit N` or `interrupted: ... changes
+  unknown`), sanitized argv, monotonic seconds, into the wizard's step log (`Wizard.record_operation`). Test:
+  `test_every_operation_is_logged_once_with_sanitized_argv_outcome_and_duration`.
+Risks to check on the first run: step-log line counts asserted anywhere; stand-in now routes `-c` launches through the shim too.
