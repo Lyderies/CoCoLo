@@ -3840,13 +3840,17 @@
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_child_that_never_reads_stdin_is_stopped_at_deadline",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_claude_task_absent_from_argv_present_on_closed_stdin",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_codex_task_absent_from_argv_present_on_closed_stdin",
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_early_exit_preserves_status_frames_and_adapter_outcome",
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_failure_to_spawn_remains_launch_failed",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_gated_claude_task_is_on_stdin_at_spawn",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_guarded_podman_input_uses_an_inherited_file_and_closes_it",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_other_adapter_task_commands_do_not_contain_task_text",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_partial_writes_and_eagain_preserve_utf8_while_draining_output",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_probe_uses_adapter_arguments_real_schema_and_temporary_state",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_prompt_bound_applies_to_utf8_and_encoded_claude_message",
-   "codex:tests.test_prompt_stdin.PromptStdinTests.test_stdin_size_bound_refuses_before_spawn"
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_stdin_size_bound_refuses_before_spawn",
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_stdout_eof_before_input_delivery_preserves_child_exit",
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_successful_exit_with_closed_stdin_preserves_status_and_frames"
   ],
   "source": "tests/requirements/prompt-stdin.json#PROMPT-STDIN-927",
   "statement": "Provider task text is absent from argv and delivered through bounded stdin, closed after complete nonblocking delivery; Codex uses exec -, Claude uses one stream-json user message with stream-json output. Preserve launch fences and supply an adapter-based live probe."
