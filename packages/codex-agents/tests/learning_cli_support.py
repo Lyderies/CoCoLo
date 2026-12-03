@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT
+from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT, stop_state_hosts
 
 from codex_agents.learning_contracts import (
     candidate_base_digest,
@@ -268,6 +268,7 @@ class LearningCliBase(unittest.TestCase):
             if self.state_root.exists():
                 self._stop_collector()
         finally:
+            stop_state_hosts(self.state_root)
             self.temporary.cleanup()
 
     def _write(self, name: str, value: object) -> Path:
