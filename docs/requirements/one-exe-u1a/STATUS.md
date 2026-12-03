@@ -38,3 +38,10 @@ Risks to check on the first run: step-log line counts asserted anywhere; stand-i
 Fix round 1 RUN: all named modules green, no step-log assertion changed; ratchet measured 14 (7 counted through PATH).
 
 ## Fix round 2 (final): masking inside the outer try (removed cwd), restore failures raise Stop (mask always restored), idempotent launch rewriting, any interpreter flags + posix_spawnp, unknown starts fail the ratchet (unknown.log). New tests were written with the code (no separate red run). Named modules green.
+
+## Red proof for the round-2 tests (throwaway worktree at 1de78f82 with only the new test files copied in; worktree deleted)
+- test_a_removed_working_folder_never_leaves_cancellation_signals_blocked: RED (FileNotFoundError from os.getcwd before the mask was guarded) -> GREEN at ee5094bf.
+- test_a_restore_that_fails_is_reported_not_a_normal_return: RED (AssertionError: Stop not raised, status returned normally) -> GREEN.
+- test_the_start_counter_counts_each_launch_once_whatever_call_flags_or_path_made_it and the unknown-start check in
+  test_the_true_start_count_follows_every_descendant_launch: RED against the round-1 shim (ImportError: unknown_starts missing; the
+  round-1 shim also rewrote only exact isolation flags) -> GREEN with the round-2 shim. With the round-2 shim alone these two pass on round-1 product code, because the instrumentation is test infrastructure.
