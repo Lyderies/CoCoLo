@@ -15,6 +15,7 @@ and counts, never review text or result content.
 from collections import defaultdict
 from dataclasses import fields, replace
 import os
+import re
 from pathlib import Path
 import time
 
@@ -41,12 +42,16 @@ def _subject(value, fallback):
     return value if type(value) is str and SUBJECT.fullmatch(value) else fallback
 
 
+ORCHESTRATION_ID = re.compile(r'orc:[0-9a-f]{64}')
+SAFE_BAD_ID = re.compile(r'orc:[A-Za-z0-9]{1,64}')  # letters and digits only: never an orc_ handle
+
+
 def _short(value):
     return value if len(value) <= 24 else value[:24] + '...'
 
 
 class SpiralCheck(Check):
-    def __init__(self, records_dir, project_id, *, settings=None, ledger=None, merges=None):
+    def __init__(self, records_dir, project_id, *, settings=None, ledger=None, merges=None, project_state=None):
         if type(project_id) is not str or not PROJECT_ID.fullmatch(project_id):
             raise ValueError('spiral project id')
         self.dir, self.project_id = Path(records_dir), project_id
@@ -54,6 +59,7 @@ class SpiralCheck(Check):
         self.name = 'spiral_' + project_id[4:]
         self.settings = settings or user_settings.UserSettings
         self.ledger = ledger
+        self.project_state = project_state  # HG-6: project_id -> set of the project's open orchestration ids, or None
         self.merges = merges or records.git_merge_ms
 
     def finding(self, subject, reason, text):
@@ -286,29 +292,68 @@ class SpiralCheck(Check):
         state['unclosed'] = {row[0]: row for row in (*kept_u, *page_u) if type(row[0]) is str}
         stalled = sorted(state['stalled'].values(), key=lambda row: (row[2], row[0]))
         unclosed = [(row[0], 2, 0) for row in sorted(state['unclosed'].values(), key=lambda row: (row[1], row[0]))]
-        found = []
+        opened = None
+        if self.project_state is not None and any(
+                type(row[0]) is str and ORCHESTRATION_ID.fullmatch(row[0]) for row in unclosed):
+            try:
+                opened = self.project_state(self.project_id)
+            except Exception:
+                opened = None  # unknown: fail closed to attention
+        legacy = 0
+        groups = []  # one group per affected run or orchestration: a read/close pair is never split across passes
         for run_id, orchestration, progress in stalled:
             if type(run_id) is not str or type(progress) is not int:
                 continue
             waits = f'; orchestration {_short(orchestration)} waits on it' if type(orchestration) is str else ''
-            found.append(self.finding(_subject(run_id, 'run'), 'run_stalled',
-                         f'Run {_short(run_id)}: no recorded progress for {_minutes(context.now_ms - progress)} min '
-                         f'(alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){waits}.'))
+            groups.append([self.finding(_subject(run_id, 'run'), 'run_stalled',
+                           f'Run {_short(run_id)}: no recorded progress for {_minutes(context.now_ms - progress)} min '
+                           f'(alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){waits}.')])
         for orchestration, terminal, pending in unclosed:
-            if type(orchestration) is str and terminal >= 2 and pending == 0:
-                found.append(self.finding(_subject(orchestration, 'orchestration'), 'run_unclosed',
-                             f'Orchestration {_short(orchestration)} has worker and verifier results but is not '
-                             'closed (no_close_record); offer to close it.'))
-        # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of the details and say how many
-        # need attention in all, so none is permanently behind the others.
-        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u > len(found):
-            start = state.get('rotate', 0) % max(1, len(found))
-            window = (found[start:] + found[:start])[:MAX_DETAIL_FINDINGS]
-            state['rotate'] = start + MAX_DETAIL_FINDINGS
+            if type(orchestration) is not str or terminal < 2 or pending != 0:
+                continue
+            if ORCHESTRATION_ID.fullmatch(orchestration) is None:
+                # HG-4: a ledger string that is not a real id is never printed (text) and is named by its subject only
+                # when it cannot be a handle or carry anything but letters and digits; no command can name it.
+                subject = orchestration if SAFE_BAD_ID.fullmatch(orchestration) else 'orchestration'
+                groups.append([self.finding(subject, 'run_unclosed',
+                               'An orchestration has results but is not closed, and its stored id is not valid, so no '
+                               "command can name it. The account's record of it needs inspection.")])
+                continue
+            if opened is not None and orchestration not in opened:
+                legacy += 1  # HG-6: its own project reports it closed or does not know it open: old bookkeeping
+                continue
+            subject = _subject(orchestration, 'orchestration')
+            # HG-4: complete commands (each parses), bounded to the 240-character finding, so it is two findings.
+            groups.append([
+                self.finding(subject, 'run_unclosed',
+                             f'Orchestration {orchestration} is done, not closed. Read it: learning-orchestration-report '
+                             '--project-root <project> --orchestration-id <id> (<id> is the id shown here).'),
+                self.finding(subject, 'run_unclosed_close',
+                             f'Close {orchestration}: learning-close-orchestration --project-root <project> '
+                             '--orchestration-handle <handle> --status completed; <handle> is its secret orc_ handle, '
+                             'not the id.')])
+        if legacy:
+            groups.append([self.finding(
+                'orchestration', 'run_unclosed_legacy',
+                f'{legacy} old orchestration record(s) from an earlier version are still listed open in the account; '
+                'their project has closed them or does not know them. Nothing to do.')])
+        found = [item for group in groups for item in group]
+        # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of whole groups (within the row
+        # budget) and say how many entities need attention in all, so none is permanently behind the others.
+        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u - legacy + (1 if legacy else 0) > len(groups):
+            start = state.get('rotate', 0) % max(1, len(groups))
+            window, shown = [], 0
+            for offset in range(len(groups)):
+                group = groups[(start + offset) % len(groups)]
+                if window and len(window) + len(group) > MAX_DETAIL_FINDINGS:
+                    break
+                window.extend(group)
+                shown += 1
+            state['rotate'] = start + shown
             found = window + [self.finding(
                 'runs', 'run_findings_more',
                 f'{total_s + total_u} need attention in all (stalled runs and unclosed orchestrations); '
-                f'{len(window)} are shown this pass and the others in turn.')]
+                f'{shown} are shown this pass and the others in turn.')]
         return found
 
 
@@ -378,6 +423,25 @@ def register_limits(monitor, state_root):
     check = SpiralLimitsCheck(lambda: user_settings.load(state_root))
     monitor.register(check)
     return check
+
+
+def open_orchestration_ids(database, key):
+    """HG-6: the ledger-style ids of the orchestrations a project's own store holds open, read-only through the same
+    reader the holds check uses; a project with no store has none. None when it cannot be read or is too many to list."""
+    from contextlib import closing
+    from .health_holds import open_reader
+    from .learning_contracts import external_id
+    try:
+        if not Path(database).exists():
+            return set()
+        with closing(open_reader(database)) as connection:
+            rows = connection.execute("SELECT orchestration_handle FROM project_orchestrations WHERE state='open' "
+                                      "LIMIT 4097").fetchall()
+        if len(rows) > 4096:
+            return None
+        return {external_id(key, 'orc', row[0]) for row in rows}
+    except Exception:
+        return None
 
 
 def ledger_reader(owner):

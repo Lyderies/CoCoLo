@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         server.previous_exit = read_exit(state.root)
         last = account_restart.last_restart(state.root)  # E1: shown from start-up, account or not
-        server.account_restart_last = last if type(last) is dict else None
+        server.account_restart_last = last if type(last) is dict or last == 'unreadable' else None
         server.start()
         watchdog.started_at_ms = getattr(server, "_started_at_ms", None)
         phases["collector"] = int((time.monotonic() - phase_start) * 1000)
@@ -154,14 +154,15 @@ def main(argv: list[str] | None = None) -> int:
                 # claims and probes, so none can be admitted in between (review 040-s1-h1c, C2).
                 now_ms, mono_ns = time.time_ns() // 1_000_000, time.monotonic_ns()
                 last = account_restart.last_restart(state.root)
-                server.account_restart_last = last if type(last) is dict else None  # D5
+                server.account_restart_last = last if type(last) is dict or last == 'unreadable' else None  # D5; the sentinel reaches the warning
                 # O0c M8-M10: and only once every child the account's lanes started is proven gone.
                 decision = account_restart.check(account.health_notes, owner.client.machine_idle, last,
                                                  now_ms=now_ms, mono_ns=mono_ns,
                                                  read_children=account.unended_children,
                                                  read_held=getattr(account, 'held_processes', None))
                 if decision["action"] == "restart" and not account_restart.record_restart(
-                        state.root, lane=decision["lane"], cause=decision["cause"], now_ms=now_ms, mono_ns=mono_ns):
+                        state.root, lane=decision["lane"], cause=decision["cause"], now_ms=now_ms, mono_ns=mono_ns,
+                        boot=account_restart.boot_identity()):
                     decision = {**decision, "action": "suppressed", "reason": "unrecorded"}  # C4/D6
                 server.account_restart = decision
                 if decision["action"] == "restart":

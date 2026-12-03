@@ -1611,6 +1611,68 @@
   "source": "tests/requirements/s12.json#H1c-3",
   "statement": "The collector restarts only after every account lane child is proven gone; retained signature pipes close after proof."
  },
+ "HG-1": {
+  "checks": [
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_different_boot_is_bounded_by_uptime_and_counters_are_not_compared",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_record_without_an_identity_is_proven_a_different_boot_only_by_a_counter_ahead_of_this_boot",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_wall_clock_jump_forward_of_3_days_does_not_demote_a_1_hour_old_restart",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_an_unknown_lane_or_a_future_time_stays_attention",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_an_unreadable_current_identity_or_bad_counters_stay_attention",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_exactly_24_hours_is_attention_one_millisecond_more_is_history",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_malformed_records_give_one_generic_warning_and_never_vanish_or_raise",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning"
+  ],
+  "source": "tests/requirements/hg.json#HG-1",
+  "statement": "A resolved self-restart older than 24 h whose lane is not faulted is shown as history (account_health.info), not attention, and no longer makes health degraded."
+ },
+ "HG-2": {
+  "checks": [
+   "codex:tests.test_health_hygiene.RealHoldsTests.test_HG_2_a_real_actionable_hold_is_attention_and_degraded",
+   "codex:tests.test_health_hygiene.RealHoldsTests.test_HG_2_a_real_harmless_hold_is_info_only_and_still_counted_and_takes_no_capacity"
+  ],
+  "source": "tests/requirements/hg.json#HG-2",
+  "statement": "A hold finding whose own text says it is harmless and needs nothing (hold_unverified_takeover) is shown as info, not attention, and still appears in the health monitor findings."
+ },
+ "HG-4": {
+  "checks": [
+   "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_an_invalid_stored_id_is_never_printed_or_named_and_gives_no_command",
+   "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_root_cause_the_id_is_not_a_handle_and_cannot_become_one",
+   "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_rotation_keeps_each_read_close_pair_together_and_counts_orchestrations",
+   "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_the_warning_names_the_full_id_and_commands_that_parse"
+  ],
+  "source": "tests/requirements/hg.json#HG-4",
+  "statement": "An unclosed-orchestration warning names the full orchestration id and commands that work (learning-orchestration-report by id; learning-close-orchestration by handle); root cause of history_invalid_request: the id was offered where a handle is required."
+ },
+ "HG-5": {
+  "checks": [
+   "codex:tests.test_health_hygiene.RealHoldsTests.test_HG_2_a_real_actionable_hold_is_attention_and_degraded",
+   "codex:tests.test_health_hygiene.RealHoldsTests.test_HG_2_a_real_harmless_hold_is_info_only_and_still_counted_and_takes_no_capacity",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it"
+  ],
+  "source": "tests/requirements/hg.json#HG-5",
+  "statement": "Account health with only info items says ok with a count (summary 'ok, N things to look at'); degraded only when something needs action."
+ },
+ "HG-6": {
+  "checks": [
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_orchestration_its_project_closed_is_history_once",
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_orchestration_its_project_does_not_know_is_history",
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_orchestration_open_in_its_project_is_still_attention",
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_unreadable_project_store_fails_closed_to_attention",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_live_lease_of_the_run_keeps_it_open",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_sealed_older_scope_closes_under_its_own_scope",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_terminal_record_without_the_accounts_cleanup_proof_is_not_proof_the_child_stopped",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_verified_or_plain_releasing_reservation_is_not_dead_and_stays_open_with_its_reason",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_an_old_update_leaves_a_releasing_unverified_reservation_and_the_idle_close_now_ends_it",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_an_unverified_reservation_whose_run_has_no_terminal_record_is_not_proven_gone",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_the_refusal_reason_is_shown_in_plain_words_by_the_holds_check"
+  ],
+  "source": "tests/requirements/hg.json#HG-6",
+  "statement": "CoCoLo closes a leftover orchestration as interrupted when it can prove nothing runs under it: a reservation left releasing and unverified by an old update's takeover, whose run has a terminal record and no live lease, no longer blocks the idle close; an unproven one stays open and the refusal reason is shown (orchestration_close_blocked). Amended: the account ledger's unclosed-orchestration record is legacy bookkeeping; one the project store reports closed or does not know as open is shown once as history (run_unclosed_legacy, info), not attention; an unreadable store keeps attention."
+ },
  "HM-S1": {
   "checks": [
    "codex:tests.test_s35_health_spiral.SpiralTests.test_HM_S1_fake_reviews_third_round_and_nonfalling_severity",
