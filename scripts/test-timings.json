@@ -3469,6 +3469,7 @@
  "codex:tests.test_s37h2_pool_busy": 14.0,
  "codex:tests.test_s37h2_plain_input_errors": 4.5,
  "root:test_setup_w13_starts": 12.0,
+ "root:test_download_layout": 5.0,
  "root:test_engine_session": 60.0,
  "codex:tests.test_cand1_stop_alert": 1.0,
  "codex:tests.test_cand1_cancel_release": 20.0,

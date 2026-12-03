@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/one-exe-u4.md",
+ "requirements": [
+  {
+   "id": "ONE-A",
+   "statement": "One download per platform: the CoCoLo folder with the platform's catalogue-verified terminal at the top as `cocolo` (exactly one terminal, 0755, the bytes the catalogue names); catalogue, release and private launch-copy names stay cocolo-terminal-<target>; a wrong binary or a used destination writes nothing.",
+   "source": "tests/requirements/one-exe-u4.json#ONE-A"
+  }
+ ]
+}
