@@ -92,20 +92,18 @@ class SetupPythonStartsTests(WizardTerminalTests):
         sources = (self.base / "ops-sources.log").read_text().splitlines()
         self.assertTrue(all(str(ROOT) in line for line in sources), sources)  # every callable is this clone's
 
-    @requirements('ONE-4', why_not_scenario='Measurement of the wizard run in a pty with a counting stand-in python3 and an audit hook in every process it starts.')
-    def test_the_true_start_count_includes_launches_only_an_audit_hook_sees(self):
-        """ONE-3 acceptance check (U1a): the stand-in python3 counts only launches that go through PATH. An audit hook
-        sees only its own process, so each process the stand-in starts logs the Python launches IT makes (any
-        interpreter path). The true count is the stand-in's plus every audited launch it did not see (nested package
-        installers, U1b). Ratchet: no launch is added; U1b brings this to 2."""
-        from collections import Counter
+    @requirements('ONE-4', why_not_scenario='Measurement of the wizard run in a pty; every Python start logs itself (starts.log), by any path.')
+    def test_the_true_start_count_follows_every_descendant_launch(self):
+        """ONE-3 acceptance check (U1a): the stand-in python3 counts only launches through PATH. Here every Python start,
+        by any interpreter path (Popen, spawn, exec), runs through inproc_shim and logs ITSELF, then instruments its own
+        children; one launch is one (generation, pid) line. Interim ratchet (the seven-start ratchet above is separate):
+        no launch is added; U1b brings this to 2."""
+        from inproc_shim import count_starts
         starts = self.starts()
-        launches = [(line.split(" ", 3) + [""] * 4)[3] for line in (self.base / "launches.log").read_text().splitlines()]
-        key = lambda text: next((Path(part).name for part in text.split() if part.endswith(".py")), "-c")  # noqa: E731
-        seen = Counter(key(start) for start in starts)
-        unseen = Counter(key(launch) for launch in launches)
-        extra = sum(max(0, count - seen[name]) for name, count in unseen.items())
-        self.assertLessEqual(len(starts) + extra, 16, f"{len(starts)} counted + {extra} unseen:\n{launches}")
+        found = count_starts(self.base / "starts.log")
+        self.assertLessEqual(len(found), 16, f"{len(starts)} through PATH, {len(found)} in all:\n"
+                             + (self.base / "starts.log").read_text()[:3000])
+        self.assertGreater(len(found), len(starts))  # the installer's nested launches are in the whole count
 
     @requirements('S37-W13r', why_not_scenario='Measurement of the wizard run in a pty with a counting stand-in python3; the run itself is the scenario.')
     def test_a_full_straight_set_up_starts_python_no_more_often_than_the_measured_floor(self):
@@ -186,6 +184,133 @@ class InProcessOperationTests(unittest.TestCase):
         with self.assertRaises(Stop):
             wizard.run_owner_cli("Registering", "learning-register", "--project-root", "/p")
         self.assertEqual([], order)  # the call never started
+
+
+    @requirements('ONE-9a', why_not_scenario='The real CLI step is called under the wrapper with a signal sent to this process.')
+    def test_a_cancellation_inside_the_real_collector_start_cannot_let_the_service_start_continue(self):
+        import argparse
+        import os
+        import signal
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        module = inproc.load_cli()
+        later: list = []
+        namespace = argparse.Namespace(state_root=None, project_root=None)
+
+        def interrupted(*_a, **_k):
+            os.kill(os.getpid(), signal.SIGTERM)
+            signal.pthread_sigmask(signal.SIG_BLOCK, set())
+
+        def cli_path(args):  # learning-start-project-service's order: the collector first, then the service
+            module._start_collector_quietly(namespace)  # its own `except Exception: pass` is in the way
+            later.append("_start_project_host")
+            return 0
+        saved = module.ensure_collector, module.CollectorPaths
+        module.ensure_collector, module.CollectorPaths = interrupted, lambda root: None
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(Stop(130)))
+        try:
+            with self.assertRaises(Stop):
+                inproc.guarded(cli_path, [])
+            self.assertEqual([], later)
+            # nested wrappers, SystemExit and KeyboardInterrupt: still a cancellation, still no later step
+            for swallow in ("BaseException", "SystemExit"):
+                later.clear()
+
+                def wrapper(args, swallow=swallow):
+                    try:
+                        module._start_collector_quietly(namespace)
+                    except (BaseException if swallow == "BaseException" else SystemExit):
+                        pass
+                    inproc.checkpoint()  # the checkpoint every later change passes
+                    later.append("changed")
+                    raise SystemExit(0)
+                with self.assertRaises(Stop):
+                    inproc.guarded(wrapper, [])
+                self.assertEqual([], later, swallow)
+            with self.assertRaises(KeyboardInterrupt):
+                inproc.guarded(lambda args: (_ for _ in ()).throw(KeyboardInterrupt()), [])
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+            module.ensure_collector, module.CollectorPaths = saved
+
+    @requirements('ONE-9a', why_not_scenario='The wrapper is called directly with a failing setup.')
+    def test_a_failure_during_setup_restores_every_descriptor_and_stream(self):
+        import os
+        import sys
+        import tempfile
+        from setup_wizard import inproc
+        with tempfile.TemporaryDirectory() as folder:
+            before = (len(os.listdir("/dev/fd")), tuple((os.fstat(n).st_dev, os.fstat(n).st_ino) for n in (0, 1, 2)), sys.stdin, sys.stdout, sys.stderr)
+            with self.assertRaises(OSError):  # the error file cannot be opened, after descriptor 1 was already redirected
+                inproc.guarded(lambda args: 0, [], out_path=os.path.join(folder, "out"),
+                               err_path=os.path.join(folder, "missing", "err"))
+            after = (len(os.listdir("/dev/fd")), tuple((os.fstat(n).st_dev, os.fstat(n).st_ino) for n in (0, 1, 2)), sys.stdin, sys.stdout, sys.stderr)
+            self.assertEqual(before, after)
+
+    @requirements('ONE-4', why_not_scenario='The origin check is called directly with planted modules.')
+    def test_modules_loaded_from_an_installed_runtime_or_another_checkout_stop_the_call(self):
+        import types
+        from unittest import mock
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        inproc.load_cli()
+        inproc.check_origins(record=True)
+        self.assertIn("cocolo_clone_cli", inproc.ORIGINS)  # the loaded CLI and its package are recorded
+        for where in ("/installed/project/.codex/orchestration/codex_agents/x.py", "/other/checkout/codex_agents/y.py"):
+            planted = types.ModuleType("codex_agents.planted")
+            planted.__file__ = where
+            with mock.patch.dict("sys.modules", {"codex_agents.planted": planted}):
+                with self.assertRaises(Stop):
+                    inproc.check_origins()
+
+    @requirements('ONE-4', why_not_scenario='The operation boundary is called directly with a recording sink.')
+    def test_every_operation_is_logged_once_with_sanitized_argv_outcome_and_duration(self):
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        records: list = []
+        old = inproc.sink, inproc.hook
+        inproc.sink = records.append
+        try:
+            inproc.hook = None
+            inproc.execute("tool", ["nonsense"])
+            self.assertEqual(["started", "exit 2"], [r["outcome"] for r in records])
+            self.assertEqual("tool nonsense", records[-1]["op"])
+            self.assertIsInstance(records[-1]["seconds"], float)
+            self.assertEqual("--token *** x", inproc.sanitized(["--token", "abc", "x"]))
+            records.clear()
+
+            def die(*_a):
+                raise Stop(130)
+            inproc.hook = die
+            with self.assertRaises(Stop):
+                inproc.execute("tool", ["nonsense"])
+            self.assertTrue(records[-1]["outcome"].startswith("interrupted"), records)
+        finally:
+            inproc.sink, inproc.hook = old
+
+    @requirements('ONE-4', why_not_scenario='Three generations of real interpreters are started through the shim.')
+    def test_the_start_counter_follows_a_three_generation_launch_chain_by_absolute_path(self):
+        import os
+        import subprocess
+        import tempfile
+        from inproc_shim import count_starts
+        from test_setup_sh import TRUSTED_PY
+        if TRUSTED_PY is None:
+            self.skipTest("no trusted Python")
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            flags = "['-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null']"
+            (folder / "g3.py").write_text("pass\n")
+            (folder / "g2.py").write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, *{flags}, {str(folder / 'g3.py')!r}], check=True)\n")
+            (folder / "g1.py").write_text(f"import subprocess, sys\nsubprocess.run([sys.executable, *{flags}, {str(folder / 'g2.py')!r}], check=True)\n")
+            env = dict(os.environ, COCOLO_SHIM_BASE=str(folder))
+            env.pop("COCOLO_SHIM_GEN", None)
+            shim = str(Path(__file__).resolve().parent / "inproc_shim.py")
+            subprocess.run([TRUSTED_PY, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", shim, "--audit",
+                            str(folder / "g1.py")], check=True, env=env)
+            found = count_starts(folder / "starts.log")
+            self.assertEqual({1, 2, 3}, {gen for gen, _pid in found}, found)
+            self.assertEqual(3, len(found))
 
 
 def load_tests(loader, tests, pattern):

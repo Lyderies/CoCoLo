@@ -109,32 +109,72 @@ def make_hook(inproc):
     return hook
 
 
-def audit_launches(log: Path) -> None:
-    """Descendant coverage (ONE-3): an audit hook sees only its own process, so every process the stand-in python3
-    starts through this file logs the Python launches it makes itself, by ANY interpreter path (argument text only)."""
-    def hook(event, args):
-        if event == "subprocess.Popen":
-            exe, argv = args[0], args[1]
-        elif event in ("os.posix_spawn", "os.exec"):
-            exe, argv = args[0], args[1]
-        else:
-            return
-        exe = os.fsdecode(exe)
-        name = os.path.basename(exe)
-        if name.startswith("python") or os.path.realpath(exe) in (os.path.realpath(sys.executable),
-                                                                 os.path.realpath(getattr(sys, '_base_executable', sys.executable))):
-            with open(log, "a") as handle:
-                handle.write(f"{os.getpid()} {event} {exe} {' '.join(os.fsdecode(item)[-60:] for item in argv[1:13])}\n")
-    sys.addaudithook(hook)
+PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
+# Long-lived services are excluded from the start count by name (ONE-3); they are never wrapped.
+EXCLUDED = ("collector_host.py", "project_host.py", "core_api.py", "learning_hook.py")
+
+
+def count_starts(log: Path) -> set:
+    """The distinct Python starts in starts.log: (generation, pid), long-lived services left out. A start is logged by
+    the started process itself, so one launch is one line, whatever path or call (Popen, spawn, exec) made it."""
+    found = set()
+    for line in log.read_text().splitlines():
+        gen, pid, _ppid, rest = (line.split(" ", 3) + [""])[:4]
+        if not any(name in rest for name in EXCLUDED):
+            found.add((int(gen), int(pid)))
+    return found
+
+
+def instrument(log: Path, shim: str) -> None:
+    """Descendant coverage (ONE-3): every Python this process starts, by ANY interpreter path, is started through this
+    file (Popen and exec are rewritten), so each logs its OWN start and instruments its own children in turn."""
+    import subprocess
+    gen = int(os.environ.get("COCOLO_SHIM_GEN", "0")) + 1
+    os.environ["COCOLO_SHIM_GEN"] = str(gen)
+    with open(log, "a") as handle:
+        handle.write(f"{gen} {os.getpid()} {os.getppid()} {' '.join(item[-60:] for item in sys.orig_argv[1:13])}\n")
+    real = os.path.realpath(sys.executable)
+
+    def rewrite(argv):
+        try:
+            if (isinstance(argv, (list, tuple)) and len(argv) > 6 and os.path.realpath(os.fsdecode(argv[0])) == real
+                    and [os.fsdecode(item) for item in argv[1:6]] == PYF
+                    and not any(name in os.fsdecode(item) for item in argv[6:8] for name in EXCLUDED)):
+                return [argv[0], *PYF, shim, "--audit", *argv[6:]]
+        except Exception:
+            pass
+        return argv
+    original = subprocess.Popen.__init__
+
+    def popen(self, args, *a, **k):
+        original(self, rewrite(args), *a, **k)
+    subprocess.Popen.__init__ = popen
+    for name in ("execv", "execve"):
+        function = getattr(os, name)
+
+        def wrapper(path, argv, *rest, _function=function):
+            return _function(path, rewrite(argv), *rest)
+        setattr(os, name, wrapper)
+    spawn = os.posix_spawn
+
+    def posix_spawn(path, argv, *a, **k):
+        return spawn(path, rewrite(argv), *a, **k)
+    os.posix_spawn = posix_spawn
 
 
 def main() -> None:
     audit_only = sys.argv[1:2] == ["--audit"]
     if audit_only:
         del sys.argv[1]
+    here = str(Path(__file__).resolve())
+    instrument(Path(os.environ["COCOLO_SHIM_BASE"]) / "starts.log", here)
+    if audit_only and sys.argv[1:2] == ["-c"]:
+        code = sys.argv[2]
+        sys.argv = ["-c", *sys.argv[3:]]
+        exec(compile(code, "<string>", "exec"), {"__name__": "__main__"})
+        return
     script = sys.argv[1]
     sys.argv = [script, *sys.argv[2:]]
-    audit_launches(Path(os.environ["COCOLO_SHIM_BASE"]) / "launches.log")
     if audit_only:
         runpy.run_path(script, run_name="__main__")
         return

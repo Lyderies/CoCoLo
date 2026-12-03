@@ -10,9 +10,11 @@ interruption still cannot return normally, and no other step runs. No file or da
 import contextlib
 import io
 import os
+import re
 import signal
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,55 +57,108 @@ def _status(code) -> int:
     return 1
 
 
-def _redirect(out_path, err_path):
-    """Descriptors 0, 1 and 2 to nothing, the output file and the error file; returns the saved copies and the
-    stream objects that now write to them."""
-    saved, streams = [], []
+class Cancelled(BaseException):
+    """ONE-9a: the cancellation as it travels through tool code. A BaseException, so the catch-alls (`except Exception`)
+    in the CLI and the installers cannot swallow it; `guarded` turns it back into the engine's own cancellation."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signum)
+        self.signum = signum
+
+
+class Contaminated(Stop):
+    """A module of this clone's CLI package was already loaded from somewhere else (ONE-4: fail closed)."""
+
+
+_LATCHED: list = []  # signals that arrived during the running call
+ORIGINS: dict = {}  # module name -> file, of the CLI and its package as loaded (recorded after each CLI call)
+sink = None  # production operation log: sink(record dict) (set by the wizard); None = not recorded
+
+
+def checkpoint() -> None:
+    """Before a later change: a cancellation that has arrived stops the call here, whatever caught it before."""
+    if _LATCHED:
+        raise Cancelled(_LATCHED[0])
+
+
+def check_origins(*, record: bool = False) -> None:
+    """Every `codex_agents.*`, `bytecode_runtime` and the loaded CLI come from this clone, or the call does not run."""
+    root = os.path.realpath(ORCH_DIR)
+    found = {}
+    for name, module in list(sys.modules.items()):
+        if name.split(".")[0] in ("codex_agents", "bytecode_runtime", "cocolo_clone_cli"):
+            where = getattr(module, "__file__", None)
+            if where is not None:
+                found[name] = os.path.realpath(where)
+    for name, where in found.items():
+        if not (where == root or where.startswith(root + os.sep)):
+            raise Contaminated(1, "Setup stopped before changing anything: another copy of CoCoLo's code is already "
+                                  "loaded (" + name + "). Start setup again from a fresh terminal.", stderr=True)
+    if record:
+        ORIGINS.clear()
+        ORIGINS.update(found)
+
+
+def _redirect(out_path, err_path, undo):
+    """Descriptors 0, 1 and 2 to nothing, the output file and the error file; each is registered in `undo` the moment
+    it is acquired, so a failure half-way still restores every one."""
     for number, path in ((0, os.devnull), (1, out_path), (2, err_path)):
         flags = os.O_RDONLY if number == 0 else os.O_WRONLY | os.O_CREAT | os.O_TRUNC
         fd = os.open(path, flags, 0o600)
+        undo.append(lambda fd=fd: os.close(fd))
         if number == 1:
             sys.stdout.flush()
         elif number == 2:
             sys.stderr.flush()
-        saved.append((number, os.dup(number)))
+        copy = os.dup(number)
+        undo.append(lambda number=number, copy=copy: (os.dup2(copy, number), os.close(copy)))
         os.dup2(fd, number)
-        os.close(fd)
-    streams.append(open(os.devnull, encoding="utf-8"))  # noqa: SIM115
+    streams = [open(os.devnull, encoding="utf-8")]  # noqa: SIM115
+    undo.append(streams[0].close)
     for number in (1, 2):
-        streams.append(open(number, "w", encoding="utf-8", errors="surrogateescape", closefd=False))  # noqa: SIM115
-    return saved, streams
+        stream = open(number, "w", encoding="utf-8", errors="surrogateescape", closefd=False)  # noqa: SIM115
+        undo.append(stream.close)
+        streams.append(stream)
+    return streams
 
 
 def guarded(function, args, *, out_path=None, err_path=None, environ=None, patches=()) -> tuple[int, bytes, bytes]:
     """function(args) as `sys.exit(function(args))` in a process of its own: (status, stdout, stderr).
-    Output goes to the two files when given (also at descriptor level, so a program the call starts writes there
-    as it did before), else to memory. Stop and KeyboardInterrupt propagate; a cancellation that arrived during the
-    call is raised again after it even when the tool caught it (ONE-9a). `patches` are (object, name, value)
-    replaced for the call only."""
+    Output goes to the two files when given (also at descriptor level), else to memory. Cancellation signals are held
+    while state is set up and put back; during the call they raise `Cancelled` (a BaseException) and are latched, so
+    no catch-all can swallow one; afterwards every piece of state is restored (each step even when another fails) and the
+    engine's own handler delivers the cancellation (ONE-9a). `patches` are (object, name, value) set for the call."""
     main_thread = threading.current_thread() is threading.main_thread()
+    mask = lambda how: signal.pthread_sigmask(how, set(CANCEL_SIGNALS)) if main_thread else set()  # noqa: E731
+    before = mask(signal.SIG_BLOCK)  # held until the call itself runs
     umask = os.umask(0)
     os.umask(umask)
     saved = SimpleNamespace(env=dict(os.environ), cwd=os.getcwd(), argv=list(sys.argv), path=list(sys.path),
                             streams=(sys.stdin, sys.stdout, sys.stderr))
-    handlers, latched = {}, []
-    if main_thread:
-        for number in CANCEL_SIGNALS:
-            previous = signal.getsignal(number)
-            handlers[number] = previous
-            if callable(previous):
-                def latch(signum, frame, previous=previous):
-                    latched.append(signum)
-                    previous(signum, frame)
-                signal.signal(number, latch)
-    undo = [(target, name, getattr(target, name)) for target, name, _ in patches]
-    for target, name, value in patches:
-        setattr(target, name, value)
-    copies, memory = [], None
+    handlers: dict = {}
+    undo: list = []
+    memory = captured = None
+    status = 1
+    _LATCHED.clear()
+    cancelled = None
     try:
+        if main_thread:
+            for number in CANCEL_SIGNALS:
+                previous = signal.getsignal(number)
+                handlers[number] = previous
+
+                def latch(signum, frame):
+                    _LATCHED.append(signum)
+                    raise Cancelled(signum)
+                if callable(previous):
+                    signal.signal(number, latch)
+                    undo.append(lambda number=number, previous=previous: signal.signal(number, previous))
+        for target, name, value in patches:
+            old = getattr(target, name)
+            setattr(target, name, value)
+            undo.append(lambda target=target, name=name, old=old: setattr(target, name, old))
         if out_path is not None:
-            copies, streams = _redirect(out_path, err_path)
-            sys.stdin, sys.stdout, sys.stderr = streams
+            sys.stdin, sys.stdout, sys.stderr = _redirect(out_path, err_path, undo)
         else:
             memory = (io.BytesIO(), io.BytesIO())
             sys.stdin = io.StringIO("")
@@ -111,65 +166,96 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
             sys.stderr = io.TextIOWrapper(memory[1], encoding="utf-8", errors="surrogateescape", write_through=True)
         os.environ.update(environ or {})
         try:
+            if main_thread:
+                mask(signal.SIG_UNBLOCK)  # the call may now be cancelled (a signal held until now arrives here)
             status = _status(function(list(args)))
         except SystemExit as leave:
             status = _status(leave.code)
+        except Cancelled as stop:
+            cancelled = stop
         except Exception as error:
             if isinstance(error, Stop):
                 raise
             traceback.print_exc()
             status = 1
+        finally:
+            if main_thread:
+                mask(signal.SIG_BLOCK)
         for stream in (sys.stdout, sys.stderr):
             with contextlib.suppress(Exception):
                 stream.flush()
         if memory is not None:
             captured = (memory[0].getvalue(), memory[1].getvalue())
     finally:
-        for stream in (sys.stdin, sys.stdout, sys.stderr):
-            if stream not in saved.streams:
-                with contextlib.suppress(Exception):
-                    stream.flush()
-        for number, copy in copies:
-            os.dup2(copy, number)
-            os.close(copy)
-        for stream in (sys.stdin, sys.stdout, sys.stderr):
-            if stream not in saved.streams and memory is None:
-                with contextlib.suppress(Exception):
-                    stream.close()
-        sys.stdin, sys.stdout, sys.stderr = saved.streams
-        for target, name, value in undo:
-            setattr(target, name, value)
-        for number, previous in handlers.items():
-            signal.signal(number, previous)
-        os.environ.clear()
-        os.environ.update(saved.env)
-        os.chdir(saved.cwd)
-        os.umask(umask)
-        sys.argv[:] = saved.argv
-        sys.path[:] = saved.path
+        if main_thread:
+            mask(signal.SIG_BLOCK)
+        for stream in (sys.stdout, sys.stderr):
+            with contextlib.suppress(Exception):
+                stream.flush()
+        for step in reversed(undo):  # every step, whatever another one raised
+            with contextlib.suppress(BaseException):
+                step()
+        for restore in (lambda: setattr(sys, "stdin", saved.streams[0]), lambda: setattr(sys, "stdout", saved.streams[1]),
+                        lambda: setattr(sys, "stderr", saved.streams[2]), lambda: os.environ.clear(),
+                        lambda: os.environ.update(saved.env), lambda: os.chdir(saved.cwd), lambda: os.umask(umask),
+                        lambda: sys.argv.__setitem__(slice(None), saved.argv),
+                        lambda: sys.path.__setitem__(slice(None), saved.path)):
+            with contextlib.suppress(BaseException):
+                restore()
         if _CLI and str(ORCH_DIR) not in sys.path:
             sys.path.append(str(ORCH_DIR))  # lazy imports of the loaded CLI keep working in later calls
-    for number in latched:  # a cancellation that the tool swallowed
-        handlers[number](number, None)
+        pending = list(_LATCHED)
+        _LATCHED.clear()
+        if main_thread:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)  # a signal held meanwhile reaches the engine's handler now
+    for number in pending:  # one that arrived during the call: the engine's own cancellation, now
+        if callable(handlers.get(number)):
+            handlers[number](number, None)
+    if cancelled is not None:
+        raise Stop(130)
     if memory is not None:
         return status, captured[0], captured[1]
     return status, Path(out_path).read_bytes(), Path(err_path).read_bytes()
 
 
+# Steps of the CLI that change things after an earlier step: each checks for a cancellation first (ONE-9a).
+_CHECKPOINTED = ("_start_collector_quietly", "_unpark_start", "_start_project_host", "_register_project",
+                 "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
+
+
+def load_cli():
+    """This clone's cli.py, loaded once from its path, its mutating steps checkpointed; fails closed on contamination."""
+    if _CLI:
+        return _CLI[0]
+    import importlib.util
+    check_origins()  # before the CLI loads anything: nothing of this package may already be loaded from elsewhere
+    spec = importlib.util.spec_from_file_location("cocolo_clone_cli", CLONE_CLI)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["cocolo_clone_cli"] = module
+    try:
+        spec.loader.exec_module(module)  # a refusal at load (SystemExit) is the call's reply
+    except BaseException:
+        sys.modules.pop("cocolo_clone_cli", None)
+        raise
+    for name in _CHECKPOINTED:
+        step = getattr(module, name, None)
+        if callable(step):
+            def wrapped(*a, _step=step, **k):
+                checkpoint()
+                return _step(*a, **k)
+            setattr(module, name, wrapped)
+    _CLI.append(module)
+    return module
+
+
 def _cli_main(args):
-    if not _CLI:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("cocolo_clone_cli", CLONE_CLI)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["cocolo_clone_cli"] = module
-        try:
-            spec.loader.exec_module(module)  # a refusal at load (SystemExit) is the call's reply
-        except BaseException:
-            sys.modules.pop("cocolo_clone_cli", None)
-            raise
-        _CLI.append(module)
+    load_cli()
+    check_origins(record=True)
     sys.argv = [str(CLONE_CLI), *args]
-    return _CLI[0].main()
+    try:
+        return _CLI[0].main()
+    finally:
+        check_origins(record=True)
 
 
 def _paths_helper(args):
@@ -203,6 +289,27 @@ def _source(kind: str):
     return _cli_main
 
 
+_SECRET_FLAG = re.compile(r"token|secret|pass|key|credential", re.IGNORECASE)
+
+
+def sanitized(args) -> str:
+    """The argument text for the operation log: control characters out, long values cut, a value after a flag that
+    names a secret replaced (the operations take none today; this keeps it so)."""
+    shown, hide = [], False
+    for item in args:
+        text = re.sub(r"[\x00-\x1f\x7f]", "", str(item))[:120]
+        shown.append("***" if hide else text)
+        hide = text.startswith("-") and bool(_SECRET_FLAG.search(text)) and "=" not in text
+    return " ".join(shown)
+
+
+def _emit(record: dict) -> None:
+    """The one production boundary every in-process operation passes: sink(record)."""
+    if sink is not None:
+        with contextlib.suppress(Exception):
+            sink(dict(record))
+
+
 def execute(kind: str, args, *, out_path=None, err_path=None, environ=None) -> tuple[int, bytes, bytes]:
     """One in-process operation: kind "cli" (this clone's cli.py), "tool" (attest.py owner_tool) or "helper"
     (the path helper). The test observer sees the argument text and the callable first."""
@@ -211,14 +318,25 @@ def execute(kind: str, args, *, out_path=None, err_path=None, environ=None) -> t
         raise ValueError("not an operation that runs in the wizard's own process")
     if kind == "helper" and args[:1] != ["paths"]:
         raise ValueError("not an operation that runs in the wizard's own process")
-    if hook is not None:
-        replaced = hook(kind, observer_argv(kind, args), _source(kind))
+    record = {"op": kind + " " + (args[0] if args else ""), "argv": sanitized(args), "outcome": "started",
+              "seconds": 0.0}
+    started = time.monotonic()
+    _emit(record)
+    record = dict(record, outcome="interrupted: completion not recorded, changes unknown")
+    try:
+        replaced = hook(kind, observer_argv(kind, args), _source(kind)) if hook is not None else None
         if replaced is not None:
             if out_path is not None:
                 Path(out_path).write_bytes(replaced[1])
                 Path(err_path).write_bytes(replaced[2])
-            return replaced
-    return real(kind, args, out_path=out_path, err_path=err_path, environ=environ)
+            result = replaced
+        else:
+            result = real(kind, args, out_path=out_path, err_path=err_path, environ=environ)
+        record["outcome"] = f"exit {result[0]}"
+        return result
+    finally:
+        record["seconds"] = round(time.monotonic() - started, 3)
+        _emit(record)
 
 
 def real(kind: str, args, *, out_path=None, err_path=None, environ=None) -> tuple[int, bytes, bytes]:
