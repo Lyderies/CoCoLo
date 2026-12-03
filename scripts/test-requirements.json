@@ -3003,6 +3003,7 @@
  },
  "ONE-3": {
   "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_attestation_cli_calls_run_in_process_with_the_grant_on_stdin_and_the_signature_through_a_descriptor",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_at_most_twice",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_an_update_adds_at_most_one_python_start"
   ],
@@ -3023,6 +3024,7 @@
  },
  "ONE-6": {
   "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_after_the_source_preload_no_later_call_imports_an_application_module",
    "root:test_setup_w13_starts.InProcessOperationTests.test_the_project_is_marked_unproven_before_an_in_process_cli_call_or_the_call_does_not_start"
   ],
   "source": "tests/requirements/one-exe-u1a.json#ONE-6",
@@ -3030,6 +3032,7 @@
  },
  "ONE-9a": {
   "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_between_hand_over_phases_lets_the_hand_over_finish_first",
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_during_a_call_is_never_an_ordinary_return_or_a_next_step",
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_inside_the_real_collector_start_cannot_let_the_service_start_continue",
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_failure_during_setup_restores_every_descriptor_and_stream",
@@ -3041,7 +3044,11 @@
  },
  "ONE-9b": {
   "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_after_the_first_package_wrote_lets_the_transaction_finish_then_stops",
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_inside_a_protected_scope_waits_for_the_writes_then_stops",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_deadline_that_passes_after_the_first_package_wrote_stops_before_the_second_and_rolls_back",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_deadline_that_passes_during_the_final_package_blocks_the_settings_write_and_success",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_an_expired_commit_deadline_stops_before_the_branch_moves",
    "root:test_setup_w13_starts.InProcessOperationTests.test_an_expired_installer_deadline_fails_and_rolls_back_before_the_next_step",
    "root:test_setup_w13_starts.InProcessOperationTests.test_every_protected_scope_has_a_documented_bounded_deadline"
   ],

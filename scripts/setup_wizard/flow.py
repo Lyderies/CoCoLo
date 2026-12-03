@@ -423,6 +423,8 @@ class Wizard:
         """attest.py in the foreground with the terminal; its exit status (a signal is 128 + its number)."""
         prefix = self.python_argv(str(ATTEST))
         if argv[:len(prefix)] == prefix:  # attest.py's own hand-off runs in this process, on the terminal (ONE-4)
+            # ONE-6: its CLI calls (owner key, billing record) can persist bytecode; the project is marked unproven first
+            self.note_persisting(self.python_argv(str(CLONE_CLI), "hand-off", "--project-root", self.project))
             return inproc.execute("handoff", argv[len(prefix):])[0]
         status = subprocess.run(argv).returncode
         return status if status >= 0 else 128 - status

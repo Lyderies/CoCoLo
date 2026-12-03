@@ -163,6 +163,11 @@ class CommittedIndexStale(InstallRefused):
     """The commit was made, but the project's own index could not be updated to match it."""
 
 
+# ONE-9b: one plumbing git step is bounded (a hung git stops the step as a failure, never waits for ever). Each such step is
+# atomic on its own (objects, index file, a single ref update), so the bound never cuts a transaction in the middle of a write.
+GIT_TIMEOUT_SECONDS = 120
+
+
 def _git_binary(target: Path) -> str:
     """The real git binary at a fixed, trusted location (never macOS's xcrun shim), outside
     the project and every temporary folder."""
@@ -184,7 +189,7 @@ def _git_run(target: Path, *args: str, input: bytes | None = None, index: Path |
     return subprocess.run(
         [_git_binary(target), "-C", str(target), *GIT_SAFE, "--literal-pathspecs", *args],
         capture_output=True, text=text, input=input,
-        stdin=subprocess.DEVNULL if input is None else None, env=env)
+        stdin=subprocess.DEVNULL if input is None else None, env=env, timeout=GIT_TIMEOUT_SECONDS)
 
 
 def _git(target: Path, *args: str) -> str:
@@ -416,6 +421,8 @@ def commit_paths(target: Path, message: str, detail: str, paths: list[str]) -> s
             raise InstallRefused("Git refused the commit; the usual cause is that your Git identity "
                                  "(user.name and user.email) is not set")
         commit = created.stdout.strip()
+        if _deadline_passed():  # ONE-9b: the last safe boundary: only objects exist, no ref has moved
+            raise InstallRefused("the commit's time limit passed before the branch was moved, so nothing was committed")
         moved = _git_run(target, "update-ref", "-m", message, *(("--no-deref",) if reference is None else ()),
                          reference or "HEAD", commit, head or zero)
         if moved.returncode != 0:
@@ -1813,6 +1820,11 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
                 record["use"] = record["completed_install"] = True
                 record["retained"] = list(reply.get("project_configuration", {}))
             applied.append((name, (installer, op)))
+    if _deadline_passed():  # ONE-9b: before the settings write and before success: fail and reconcile, never report done
+        summary["error"] = "the install transaction's deadline passed after the last package step; it was rolled back"
+        summary["ok"] = False
+        summary["rollback"] = _roll_back(applied, target, records)
+        return summary
     if operation == "install" and not settings_step():
         summary["ok"] = False
         summary["rollback"] = _roll_back(applied, target, records)

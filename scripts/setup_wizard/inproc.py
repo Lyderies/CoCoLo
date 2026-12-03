@@ -41,7 +41,9 @@ SCOPES = {"installer": 900.0, "git": 120.0, "handover": 600.0}
 CLI_OPS = frozenset({
     "learning-register", "learning-status", "learning-start-project-service", "learning-update-check",
     "learning-update-takeover", "provider-observe", "codex-session-scan", "host-command", "install-codex-rule",
-    "remove-codex-rule"})
+    "remove-codex-rule",
+    # attest.py's own CLI calls during a billing or owner-key hand-off (run in this process, ONE-3)
+    "learning-configure-owner-key", "learning-replace-owner-key", "learning-record-billing-attestation"})
 CANCEL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
 # Test observer (None in production): hook(kind, argv, source) -> None (run for real) or (status, stdout, stderr).
 # `argv` is the argument text the replaced process had after the interpreter (flags first); `source` the callable.
@@ -98,22 +100,26 @@ sink = None  # production operation log: sink(record dict) (set by the wizard); 
 
 
 def checkpoint() -> None:
-    """Before a later change: a cancellation that has arrived stops the call here, whatever caught it before."""
-    if _LATCHED:
+    """Before a later change: a cancellation that has arrived stops the call here, whatever caught it before. Inside a
+    protected scope it does not (ONE-9a/ONE-9b): a hand-over that has moved records must go on to its durable end, and
+    the outer guard delivers the cancellation once the whole scope is complete."""
+    if _LATCHED and not _PROTECTED[0]:
         raise Cancelled(_LATCHED[0])
 
 
 def check_origins(*, record: bool = False) -> None:
     """Every `codex_agents.*`, `bytecode_runtime` and the loaded CLI come from this clone, or the call does not run."""
     root = os.path.realpath(ORCH_DIR)
+    claude = os.path.realpath(CLONE / "packages" / "claude-agents")
     found = {}
     for name, module in list(sys.modules.items()):
-        if name.split(".")[0] in ("codex_agents", "bytecode_runtime", "cocolo_clone_cli"):
+        if name.split(".")[0] in ("codex_agents", "bytecode_runtime", "cocolo_clone_cli", "claude_agents"):
             where = getattr(module, "__file__", None)
             if where is not None:
                 found[name] = os.path.realpath(where)
     for name, where in found.items():
-        if not (where == root or where.startswith(root + os.sep)):
+        base = claude if name.split(".")[0] == "claude_agents" else root
+        if not (where == base or where.startswith(base + os.sep)):
             raise Contaminated(1, "Setup stopped before changing anything: another copy of CoCoLo's code is already "
                                   "loaded (" + name + "). Start setup again from a fresh terminal.", stderr=True)
     if record:
@@ -145,7 +151,7 @@ def _redirect(out_path, err_path, undo):
 
 
 def guarded(function, args, *, out_path=None, err_path=None, environ=None, patches=(), scope=None,
-            passthrough=False) -> tuple[int, bytes, bytes]:
+            passthrough=False, stdin_text=None) -> tuple[int, bytes, bytes]:
     """function(args) as `sys.exit(function(args))` in a process of its own: (status, stdout, stderr).
     Output goes to the two files when given (also at descriptor level), else to memory. Cancellation signals are held
     while state is set up and put back; during the call they raise `Cancelled` (a BaseException) and are latched, so
@@ -199,7 +205,7 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
             sys.stdin, sys.stdout, sys.stderr = _redirect(out_path, err_path, undo)
         else:
             memory = (io.BytesIO(), io.BytesIO())
-            sys.stdin = io.StringIO("")
+            sys.stdin = io.TextIOWrapper(io.BytesIO((stdin_text or "").encode("utf-8")), encoding="utf-8")
             sys.stdout = io.TextIOWrapper(memory[0], encoding="utf-8", errors="surrogateescape", write_through=True)
             sys.stderr = io.TextIOWrapper(memory[1], encoding="utf-8", errors="surrogateescape", write_through=True)
         os.environ.update(environ or {})
@@ -281,6 +287,14 @@ _CHECKPOINTED = ("_start_collector_quietly", "_unpark_start", "_start_project_ho
                  "_run_update_takeover", "record_setup_launch", "migrate_legacy_state")
 
 
+def checkpointed(step):
+    """`step` that first passes the cancellation checkpoint (a no-op inside a protected scope, see `checkpoint`)."""
+    def wrapped(*a, **k):
+        checkpoint()
+        return step(*a, **k)
+    return wrapped
+
+
 def load_cli():
     """This clone's cli.py, loaded once from its path, its mutating steps checkpointed; fails closed on contamination."""
     if _CLI:
@@ -298,10 +312,7 @@ def load_cli():
     for name in _CHECKPOINTED:
         step = getattr(module, name, None)
         if callable(step):
-            def wrapped(*a, _step=step, **k):
-                checkpoint()
-                return _step(*a, **k)
-            setattr(module, name, wrapped)
+            setattr(module, name, checkpointed(step))
     _CLI.append(module)
     return module
 
@@ -345,8 +356,14 @@ _NESTED: dict = {}
 def run_nested(args):
     """A package installer (codex-agents install.py, claude-agents package.py), loaded once from its path, its `main()`
     reading `args[1:]` as its command line; the same arguments, status and JSON reply as the process it replaces."""
-    import importlib.util
     path = str(args[0])
+    _load_nested(path)
+    sys.argv = [path, *args[1:]]
+    return _NESTED[path].main()
+
+
+def _load_nested(path: str) -> None:
+    import importlib.util
     if path not in _NESTED:
         if not os.path.realpath(path).startswith(os.path.realpath(CLONE / "packages") + os.sep):
             raise ValueError("not one of this clone's package installers")
@@ -354,8 +371,68 @@ def run_nested(args):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _NESTED[path] = module
-    sys.argv = [path, *args[1:]]
-    return _NESTED[path].main()
+
+
+def preload() -> None:
+    """ONE-6: every module the engine will call is loaded, from source, before the first call that can persist bytecode."""
+    effects.attest()
+    effects.installer()
+    load_cli()
+    check_origins(record=True)
+    for path in (CLONE / "packages" / "codex-agents" / "scripts" / "install.py",
+                 CLONE / "packages" / "claude-agents" / "scripts" / "package.py"):
+        _load_nested(str(path))
+    _load_lazy_imports()
+
+
+def _lazy_modules():
+    """Every `codex_agents` module any of the loaded program files names in an import statement, anywhere in the file
+    (function bodies included), followed through the package: the lazy imports a call would otherwise load later."""
+    import ast
+    package = ORCH_DIR / "codex_agents"
+    wanted, queue = set(), [CLONE_CLI]
+    seen = set()
+    while queue:
+        path = queue.pop()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        is_package_file = path.parent == package
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.ImportFrom):
+                if node.level == 1 and is_package_file and node.module:
+                    names.append("codex_agents." + node.module)
+                elif node.level == 1 and is_package_file:
+                    names += ["codex_agents." + alias.name for alias in node.names]
+                elif node.level == 0 and node.module and node.module.split(".")[0] == "codex_agents":
+                    names.append(node.module)
+                    names += [node.module + "." + alias.name for alias in node.names]
+            elif isinstance(node, ast.Import):
+                names += [alias.name for alias in node.names if alias.name.split(".")[0] == "codex_agents"]
+            for name in names:
+                base = package.joinpath(*name.split(".")[1:])
+                target = base.with_suffix(".py") if base.with_suffix(".py").is_file() else base / "__init__.py"
+                if name.count(".") >= 1 and target.is_file() and name not in wanted:
+                    wanted.add(name)
+                    queue.append(target)
+    return sorted(wanted)
+
+
+def _load_lazy_imports() -> None:
+    import importlib
+    for name in _lazy_modules():
+        importlib.import_module(name)
+    check_origins(record=True)
+
+
+def _hand_off_cli(args, stdin_text):
+    """attest.py's run_cli, in this process: the owner-key and billing commands it names, with the grant on stdin."""
+    return execute("cli", args, stdin_text=stdin_text, scope="handover")
 
 
 def _runner(kind: str, argv):
@@ -413,7 +490,8 @@ def _emit(record: dict) -> None:
             sink(dict(record))
 
 
-def execute(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=None) -> tuple[int, bytes, bytes]:
+def execute(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=None,
+            stdin_text=None) -> tuple[int, bytes, bytes]:
     """One in-process operation: kind "cli" (this clone's cli.py), "tool" (attest.py owner_tool) or "helper"
     (the path helper). The test observer sees the argument text and the callable first."""
     args = [str(item) for item in args]
@@ -436,7 +514,8 @@ def execute(kind: str, args, *, out_path=None, err_path=None, environ=None, scop
                 Path(err_path).write_bytes(replaced[2])
             result = replaced
         else:
-            result = real(kind, args, out_path=out_path, err_path=err_path, environ=environ, scope=scope)
+            result = real(kind, args, out_path=out_path, err_path=err_path, environ=environ, scope=scope,
+                          stdin_text=stdin_text)
         record["outcome"] = f"exit {result[0]}"
         return result
     finally:
@@ -444,7 +523,8 @@ def execute(kind: str, args, *, out_path=None, err_path=None, environ=None, scop
         _emit(record)
 
 
-def real(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=None) -> tuple[int, bytes, bytes]:
+def real(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=None,
+         stdin_text=None) -> tuple[int, bytes, bytes]:
     """The operation itself, never the observer's stand-in."""
     args = [str(item) for item in args]
     function = _source(kind)
@@ -456,8 +536,10 @@ def real(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=N
     if kind in ("tool", "handoff"):
         attest = effects.attest()
         patches = ((attest, "_install_handlers", lambda: {}), (attest, "_restore_handlers", lambda previous: None))
+        if kind == "handoff":  # attest's own CLI calls (observe, prepare, record) run in this process too (ONE-3)
+            patches += ((attest, "CLI_RUNNER", _hand_off_cli),)
     if kind == "installer":  # its nested installers and owner-CLI calls run in this process too (ONE-4)
         install = effects.installer()
         patches = ((install, "RUNNER", _runner), (install, "DEADLINE_CHECK", expired))
     return guarded(function, args, out_path=out_path, err_path=err_path, environ=environ, patches=patches,
-                   scope=SCOPES[scope] if scope else None, passthrough=passthrough)
+                   scope=SCOPES[scope] if scope else None, passthrough=passthrough, stdin_text=stdin_text)
