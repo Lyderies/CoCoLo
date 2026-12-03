@@ -2810,6 +2810,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     session_scan.add_argument("--clone-root", required=True, type=Path)
 
+    # HG-3: owner command; lists leftover preparation folders and removes the ones it can prove unused.
+    cleanup_parser = subparsers.add_parser(
+        "cleanup-leftover-folders",
+        help="owner: dry run listing the leftover CoCoLo preparation folders in the scratch folder and which look unused; "
+        "it removes nothing (delete them by hand after stopping CoCoLo)",
+    )
+    cleanup_parser.add_argument("--apply", action="store_true", help="not available in this version: refused with a plain message; the listing is still shown")
+    cleanup_parser.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
+
     for subparser in subparsers.choices.values():
         subparser.add_argument(
             "--host-client",
@@ -4915,6 +4924,10 @@ def main() -> int:
                 }
         elif args.command == "remove-codex-rule":
             report = {"ready": True, "removed": remove_codex_rule(args.project_root)}
+        elif args.command == "cleanup-leftover-folders":
+            from codex_agents.health_workspaces import cleanup_leftover_folders
+            state_root = args.state_root if args.state_root is not None else default_state_root()
+            report = {"ready": True, **cleanup_leftover_folders(state_root, apply=args.apply)}
         elif args.command == "codex-session-scan":
             report = {
                 "ready": True,

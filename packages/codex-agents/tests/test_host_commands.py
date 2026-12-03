@@ -82,6 +82,7 @@ OWNER_COMMANDS = {
     "install-codex-rule",
     "remove-codex-rule",
     "codex-session-scan",
+    "cleanup-leftover-folders",  # HG-3: removes folders, so only the owner runs it
 }
 PYTHON = "/opt/example/bin/python3"
 # The interpreter the rule names when tests run: the base one, never a venv's,
