@@ -10,6 +10,7 @@
   "codex:tests.test_merge_library_kills": "exclusive crash campaign, 34 s; CI integration shards",
   "codex:tests.test_merge_library_owners": "exclusive crash campaign, 24 s; CI integration shards",
   "codex:tests.test_merge_library_recovery_faults": "exclusive crash campaign, 14 s; CI integration shards",
+  "codex:tests.test_write_merge_sweeps": "M3-27 kill-at-every-hook-point and kill-at-every-file-system-call sweeps moved unchanged from test_write_merge (~90 of its ~145 s alone; coordinator decision 3); CI integration shards",
   "root:test_e2e_version_jump": "one real 0.3.x -> 0.4.0 version-jump e2e flow, 124 s, the longest unit (critical path); CI integration shards",
   "root:test_install": "e2e stage: the real installer run as a program, 50 s; CI e2e job (pr-e2e, full)",
   "root:test_install_b": "e2e stage: the real installer run as a program, 44 s; CI e2e job (pr-e2e, full)",
