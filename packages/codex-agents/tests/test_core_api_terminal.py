@@ -214,7 +214,7 @@ class ChangesV2Tests(CoreCase):
     def test_ch9_the_diff_stays_off_and_validates_the_path(self):
         client = self.client("read")
         self.assertEqual({"path": "a.py", "diff": "unknown", "truncated": False, "reason": DIFF_NOTE},
-                         {k: v for k, v in client.call("changes.diff", {"path": "a.py"}).items() if k != "as_of"})
+                         {k: v for k, v in client.call("changes.diff", {"path": "a.py"}).items() if k not in ("as_of", "seq_at")})
         self.assertEqual("invalid_params", self.error_code(client, "changes.diff", {"path": ""}))
 
 
