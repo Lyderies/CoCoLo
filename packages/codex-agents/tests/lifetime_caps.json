@@ -1149,8 +1149,8 @@
   },
   "health_workspaces.py::_clean": {
    "checks": 1,
-   "ends": "HG-3: MAX_CLEANUP_FOLDERS bounds the folders one cleanup run lists and removes (nothing is kept between runs); the report says more are left and the owner runs the command again until none are",
-   "test": "test_HG3_a_run_past_the_folder_limit_removes_what_it_listed_and_says_more_are_left",
+   "ends": "HG-3: MAX_CLEANUP_FOLDERS bounds the folders one cleanup run lists (nothing is kept between runs); a listing that hits it is incomplete, so --apply refuses and removes nothing (the dry run lists what it saw and says more)",
+   "test": "test_HG3_truncated_discovery_deletes_nothing_and_says_incomplete",
    "kind": "count"
   },
   "health_workspaces.py::_pass": {

@@ -34,3 +34,9 @@ orchestration its project reports closed or does not know as open is shown once 
 ## Final review fixes
 - HG-6: every reservation the unattended close bypasses needs `_settled` or `_account_released` inside the close transaction (else `reservation_open`). The positive tests stand the account's signed ack in with the B2 precedent patch of `_account_released`; the negative test runs the real predicate.
 - HG-1: the restart record now carries the OS boot-session identity (`boot`, macOS kern.bootsessionuuid / Linux boot_id; older records still read). Counters compare only within one boot; another boot is bounded by uptime (monotonic); no identity is proven another boot only by a counter ahead of this boot; wall clock is never evidence.
+
+## HG-U2 fix round 1 (done)
+cleanup-leftover-folders is a dry run; `--apply` takes the exclusive collector runtime lock (state-root `collector-runtime.lock`, the
+one the update takeover takes) for the primary state root and every other root a marker names, holds it until deletion ends, refuses
+on contention. Tri-state lock probe, complete discovery before deletion, strict scratch/ancestor ownership check, identity re-check
+in the final rmdir. `holding_runtime_lock=True` lets setup/update call the same apply while they hold the lock (not wired in).
