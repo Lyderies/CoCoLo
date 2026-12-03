@@ -700,7 +700,11 @@ def main(argv: list[str] | None = None) -> int:
     dependency_mode.add_argument('--affected', metavar='BASE', help='run tests affected by changes since BASE, or all when uncertain')
     parser.add_argument('--requirement-gate', nargs='+', type=Path, help='combine all stages and enforce every requirement')
     parser.add_argument('--release', action='store_true', help='with --requirement-gate: fail on any planned requirement (release/tag gate)')
-    parser.add_argument('--budget-history', type=Path, help='with --requirement-gate: the previous CI run\'s over-limit list (missing: none)')
+    parser.add_argument('--budget-history', type=Path, help='with --requirement-gate: the previous CI run\'s over-limit list '
+                        '(scripts/budget_history.py; a missing file fails)')
+    parser.add_argument('--budget-records', nargs='+', type=Path,
+                        help='with --requirement-gate: every enforced run record (all platforms and profiles) for the '
+                             'budget history; default: the requirement-gate records')
     parser.add_argument('--budget-history-out', type=Path, help='with --requirement-gate: write this run\'s over-limit list here')
     parser.add_argument('--suite-target', action='store_true',
                         help='with --requirement-gate: fail when total job seconds exceed suite_job_seconds_target (weekly CI check)')
@@ -734,10 +738,18 @@ def main(argv: list[str] | None = None) -> int:
             print(str(error), file=sys.stderr)
             return 1
         # T-FAST: two-strike budget rule across consecutive CI runs, and the weekly total-suite check.
-        previous = []
-        if args.budget_history is not None and args.budget_history.is_file():
-            previous = framework.decode_json(args.budget_history.read_text()).get('over_limit', [])
-        current, strikes = framework.budget_strikes(records, previous)
+        try:
+            budget_records = ([framework.decode_json(path.read_text()) for path in args.budget_records]
+                              if args.budget_records else records)
+            previous = []
+            if args.budget_history is not None:  # review r1 finding 1: never an empty history by accident
+                history = framework.decode_json(args.budget_history.read_text())
+                previous = history['over_limit']
+                print(f'BUDGET HISTORY: {history.get("source", "unknown source")}', flush=True)
+            current, strikes = framework.budget_strikes(budget_records, previous)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f'budget history: {error}', file=sys.stderr)
+            return 1
         if args.budget_history_out is not None:
             args.budget_history_out.write_text(json.dumps({'over_limit': current}, indent=1) + '\n')
         for name in current:

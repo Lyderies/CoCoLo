@@ -266,8 +266,20 @@ def combine_measurements(reports):
 
 
 def budget_strikes(reports, previous):
-    """(modules over the CI limit in these records, those also over it in the previous CI run: they fail)."""
-    current = sorted({row['module'] for report in reports for row in report.get('budget_over_limit', [])})
+    """(keys over the CI limit in these records, keys also over it in the previous CI run: they fail).
+
+    Review r1 (findings 2, 3): shard records are first combined per (platform, profile, plan) so a module split
+    over shards is judged on its whole total; each key keeps its platform and profile ("Linux/ci:root:m"), so a
+    macOS or soak overrun is tracked apart from Linux. An incomplete shard group raises ValueError."""
+    groups = {}
+    for report in reports:
+        key = (report.get('platform'), report['plan']['profile'], report['plan_digest'])
+        groups.setdefault(key, []).append(report)
+    current = set()
+    for (system, profile, _), group in groups.items():
+        combined = combine_measurements(group)
+        current.update(f'{system}/{profile}:{row["module"]}' for row in combined.get('budget_over_limit', []))
+    current = sorted(current)
     return current, sorted(set(current) & set(previous))
 
 

@@ -98,14 +98,24 @@ class CiStageTests(unittest.TestCase):
 
 
     def test_the_requirement_gate_carries_the_two_strike_budget_history_and_weekly_suite_check(self):
-        """T-FAST: CI budget limits are judged across consecutive runs in the requirements job."""
+        """T-FAST: CI budget limits are judged across consecutive runs in the requirements job: every enforced
+        record (both systems, soak too) feeds the history; the previous run's list is fetched failing closed."""
         gate = self.jobs["requirements"]
         self.assertIn("actions: read", gate)
-        self.assertIn("gh run download", gate)
-        self.assertIn('--budget-history "$RUNNER_TEMP/previous/budget-history.json"', gate)
+        self.assertIn("pattern: gate-[ue]*\n          path: budget\n", gate)  # unit + e2e (macOS: e2e and integration)
+        self.assertIn("python scripts/budget_history.py", gate)
+        fetch = [line for line in gate.splitlines() if "budget_history.py" in line and "run:" in line]
+        self.assertEqual(1, len(fetch))
+        self.assertNotIn("|| true", fetch[0])
+        self.assertIn("--budget-records budget/*/*.run.json", gate)
+        self.assertIn('--budget-history "$RUNNER_TEMP/previous-budget-history.json"', gate)
         self.assertIn('--budget-history-out "$RUNNER_TEMP/budget-history.json"', gate)
         self.assertIn("name: budget-history", gate)
         self.assertIn("--suite-target", gate)
+        soak = self.jobs["release-replay"]
+        self.assertIn("budget_history.py --artifact budget-history-soak", soak)
+        self.assertIn('--budget-history "$RUNNER_TEMP/previous-budget-history.json"', soak)
+        self.assertIn("name: budget-history-soak", soak)
 
 
     def test_a_piped_test_run_still_fails_its_job(self):
