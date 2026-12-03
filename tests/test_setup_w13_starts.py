@@ -144,7 +144,7 @@ class SetupPythonStartsTests(WizardTerminalTests):
         from inproc_shim import count_starts
         starts = self.starts()
         found = count_starts(self.base / "starts.log")
-        self.assertLessEqual(len(found), 16, f"{len(starts)} through PATH, {len(found)} in all:\n"
+        self.assertLessEqual(len(found), 14, f"{len(starts)} through PATH, {len(found)} in all:\n"
                              + (self.base / "starts.log").read_text()[:3000])
         self.assertGreater(len(found), len(starts))  # the installer's nested launches are in the whole count
 
