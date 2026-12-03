@@ -1125,7 +1125,8 @@ class Wizard:
             if choice == 1:
                 self.view_plan()
                 continue
-            break
+            if choice in (0, 2, 3):
+                break  # anything else is not an answer to this preview: ask again, never install
         if choice == 2:
             self.remember_accepted()  # nothing is written, so nothing can refuse it
             self.mark_step(4, "skip", "install skipped")

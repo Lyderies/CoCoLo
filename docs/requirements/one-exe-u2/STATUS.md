@@ -19,3 +19,6 @@ H4 update.run asks the digest-bound preview question too (flow.ask: preview befo
 M5 inproc.scope_hook -> run.state {scope, event, protected, outcome}, reply `protected` + summary line; M6 handover cleanup covers the
 whole transition; M7 initialize deadline is absolute through preload checkpoints; follow-ups: malformed error envelope, line cap 1 MiB.
 Tests: 7 new unit tests + the update preview in the real-pipes test; 17 tests green.
+
+Fix round 2 (last): H1 the writer's overflow wait now calls the engine pump (dispatch, not only buffering; nested replies may exceed the queue limit up to 2x);
+NEW HIGH the pending question carries its validator from creation (send_request validate=), preview questions without a validator are refused (ask raises, answer rejects 'invalid'), flow's preview loop asks again on any index outside 0..3. No existing assertion changed or removed; two tests added.

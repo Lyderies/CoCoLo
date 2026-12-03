@@ -69,6 +69,8 @@ class Channel:
         self.busy = 0  # a write, read or dispatch is running: the timer's pump must not re-enter
         self.hold = 0  # > 0: final proof / cleanup: a loss is noted, never raised
         self.on_loss = None
+        self.service = None  # the engine's pump: called while a push waits for room, so dispatch never stops (ONE-7a)
+        self.nested = lambda: False  # True while the pump itself is running (its replies must not wait for room)
         self.lost_why = ""
 
     def deferred(self) -> bool:
@@ -95,11 +97,18 @@ class Channel:
         data = json.dumps(message, separators=(",", ":")).encode() + b"\n"
         self.busy += 1
         try:
-            while len(self.queue) >= QUEUE_LIMIT and not self.dead:  # overflow: wait for room, bounded by the stall deadline
+            nested = self.nested()
+            while len(self.queue) >= (2 * QUEUE_LIMIT if nested else QUEUE_LIMIT) and not self.dead:  # overflow: wait for room
                 import select
                 select.select([self.rfd], [self.wfd], [], 0.05)
                 self.fill()  # keep reading while we wait: the terminal may be blocked writing to us
                 self.flush()
+                if self.service is not None and not nested and not self.dead:
+                    self.busy -= 1  # the waiting push is not a reason to hold the pump back: dispatch what arrived
+                    try:
+                        self.service()
+                    finally:
+                        self.busy += 1
             if not self.dead:
                 self.queue.append(data)
                 self.flush()
@@ -203,6 +212,8 @@ class Engine:
         self.preload = inproc.preload if preload is None else preload
         self.init_end = None  # absolute monotonic deadline of `initialize`, preload included
         self.channel.on_loss = self.latch_loss
+        self.channel.service = lambda: self.pump(0)
+        self.channel.nested = lambda: self._in_pump
         self.serviced: list = []  # monotonic times at which the timer's pump handled a message (tests, diagnostics)
         self.scope_outcomes: list = []  # one record per protected scope of the run: scope, outcome, cancelled
         self._in_pump = False
@@ -337,17 +348,18 @@ class Engine:
         self.issued.add(qid)
         return qid
 
-    def send_request(self, method: str, params: dict, qid: str) -> None:
+    def send_request(self, method: str, params: dict, qid: str, validate=None) -> None:
         if self.channel.dead:
             raise TerminalLost("the terminal is gone")
         stem, digest, at = self.digests[qid]
-        self.pending = {"qid": qid, "stem": stem, "digest": digest, "at": at, "validate": None, "done": False,
+        self.pending = {"qid": qid, "stem": stem, "digest": digest, "at": at, "validate": validate, "done": False,
                         "result": None, "declined": None, "changed": False}
         self.channel.push({"jsonrpc": "2.0", "id": qid, "method": method, "params": {**params, "qid": qid}})
 
     def wait_answer(self, qid: str, validate=None):
         pending = self.pending
-        pending["validate"] = validate
+        if validate is not None:
+            pending["validate"] = validate
         while not pending["done"]:
             if self.channel.dead:
                 raise TerminalLost("the terminal is gone")
@@ -360,8 +372,10 @@ class Engine:
         return pending["result"]
 
     def ask(self, method: str, params: dict, validate, digest=None):
+        if digest is not None and validate is None:
+            raise ValueError("a preview question needs its validator")
         qid = self.next_qid(digest)
-        self.send_request(method, params, qid)
+        self.send_request(method, params, qid, validate)  # the validator is in place before the question can be answered
         return self.wait_answer(qid, validate)
 
     def reject(self, qid, reason: str) -> None:
@@ -383,6 +397,8 @@ class Engine:
                 self.answered.add(qid)
                 return
             result = message.get("result")
+            if pending["digest"] is not None and pending["validate"] is None:
+                return self.reject(qid, "invalid")  # a preview answer is never accepted unchecked
             if pending["validate"] is not None and not pending["validate"](result):
                 return self.reject(qid, "invalid")  # the question stays open
             pending.update(done=True, result=result)
