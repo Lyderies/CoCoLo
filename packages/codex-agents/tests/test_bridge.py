@@ -135,6 +135,28 @@ RATE_LIMIT = {
 }
 
 
+_PROJECT_TEMPLATE: list[Path] = []
+
+
+def project_template() -> Path:
+    """A git project with source.txt and secret.txt committed once, built as every BridgeTestCase built its own."""
+    if not _PROJECT_TEMPLATE:
+        folder = Path(tempfile.mkdtemp(prefix="bridge-project-", dir=TEMP_ROOT))
+        import atexit
+        atexit.register(shutil.rmtree, folder, True)
+        project = folder / "project"
+        project.mkdir()
+        (project / "source.txt").write_text("marker\n")
+        (project / "secret.txt").write_text("not exported\n")
+        git(project, "init", "-q")
+        git(project, "config", "user.email", "tests@example.invalid")
+        git(project, "config", "user.name", "Bridge Tests")
+        git(project, "add", ".")
+        git(project, "commit", "-qm", "project")
+        _PROJECT_TEMPLATE.append(project)
+    return _PROJECT_TEMPLATE[0]
+
+
 class BridgeTestCase(unittest.TestCase):
     """A git project, an installed bundle with a Claude agent, and fake clients."""
 
@@ -142,14 +164,9 @@ class BridgeTestCase(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         base = Path(self.temporary.name)
         self.project = base / "project"
-        self.project.mkdir()
-        (self.project / "source.txt").write_text("marker\n")
-        (self.project / "secret.txt").write_text("not exported\n")
-        git(self.project, "init", "-q")
-        git(self.project, "config", "user.email", "tests@example.invalid")
-        git(self.project, "config", "user.name", "Bridge Tests")
-        git(self.project, "add", ".")
-        git(self.project, "commit", "-qm", "project")
+        # T-FAST decision 4: the same git project every test built with five git processes is built once per
+        # process and copied (a whole, independent copy: nothing is shared between tests).
+        shutil.copytree(project_template(), self.project, symlinks=True)
         self.bundle = base / "bundle"
         shutil.copytree(ORCHESTRATION_ROOT.parent.parent, self.bundle,
                         ignore=shutil.ignore_patterns("__pycache__"))  # Written meanwhile by other tests.
