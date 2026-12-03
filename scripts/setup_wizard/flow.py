@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import effects, login_start, steps
+from . import effects, inproc, login_start, steps
 from .terminal import Stop
 
 CLONE = effects.CLONE
@@ -50,12 +50,6 @@ COMMIT_MSG_1 = "Install COCOLO"
 COMMIT_MSG_2 = "Adds the managed Codex and Claude agent packages and the provider routing configuration."
 PROFILE_CONTENT = 'sandbox_mode = "workspace-write"\n\n[sandbox_workspace_write]\nnetwork_access = true'
 MANAGED = (".agents", ".claude", ".codex")
-# setup.sh's owner_tool loader, word for word: attest.py loaded by path, its owner_tool run.
-OWNER_TOOL = ("import importlib.util, sys\n"
-              "spec = importlib.util.spec_from_file_location(\"agent_orchestration_attest\", sys.argv[1])\n"
-              "module = importlib.util.module_from_spec(spec)\n"
-              "spec.loader.exec_module(module)\n"
-              "sys.exit(module.owner_tool(sys.argv[2:]))")
 
 
 def _load(path):
@@ -307,15 +301,25 @@ class Wizard:
         return self.run(label, self.python_argv(str(INSTALLER), *args), draw=draw)
 
     def run_owner_cli(self, label: str, *args: str, draw=None) -> int:
-        """This clone's own orchestrator CLI; the project's copy never runs (W1.6)."""
-        status = self.run(label, self.python_argv(str(CLONE_CLI), *args), fixed=True, draw=draw)
+        """This clone's own orchestrator CLI, inside this process (ONE-4); the project's copy never runs (W1.6)."""
+        self.last_fixed = True
+        self.note_persisting(self.python_argv(str(CLONE_CLI), *args))  # ONE-6: marked unproven first, or no start
+        status = self.t.run_inproc(label, lambda out, err: inproc.execute("cli", args, out_path=out, err_path=err,
+                                                                          environ={"COCOLO_PHASES": "1"}),
+                                   logdir=self.logdir, reason=lambda path: steps.reason(_load(path), True), draw=draw)
+        self.last_reply = _load(self.t.last_out)
         self.last_fixed = True
         return status
 
     def owner_tool(self, *args: str) -> subprocess.CompletedProcess:
-        """setup.sh's owner_tool: one of attest.py's owner checks, in the trusted Python, isolated. A
-        process, as in setup.sh, so the argv the tests intercept is the same."""
-        return self.t.call(self.python_argv("-c", OWNER_TOOL, str(ATTEST), *args))
+        """setup.sh's owner_tool: one of attest.py's owner checks, inside this process (ONE-4)."""
+        status, out, err = inproc.execute("tool", args)
+        return subprocess.CompletedProcess(["attest.py", *args], status, out, err)
+
+    def owner_cli_reply(self, *args: str) -> subprocess.CompletedProcess:
+        """A clone CLI operation whose reply the wizard reads itself, without a step line (ONE-4)."""
+        status, out, err = inproc.execute("cli", args)
+        return subprocess.CompletedProcess(["cli.py", *args], status, out, err)
 
     def client_status(self, name: str, top: str | None) -> tuple[int, bytes]:
         """W1.5: a client's sign-in status as the runtime runs it (attest.py client-status)."""
@@ -338,7 +342,7 @@ class Wizard:
 
     def session_scan(self):
         """W2.1: the runtime's scan of recent Codex sessions (this clone's codex-session-scan)."""
-        done = self.t.call(self.python_argv(str(CLONE_CLI), "codex-session-scan", "--clone-root", str(CLONE)))
+        done = self.owner_cli_reply("codex-session-scan", "--clone-root", str(CLONE))
         if done.returncode != 0:
             return None
         try:
@@ -652,7 +656,7 @@ class Wizard:
         refusal's (code, plain sentence). Decision 265: it fails closed. A child running while the collector or the
         project's service must be replaced refuses, and so does any answer that is not a readable `refused: false` (a
         ledger that exists but could not be evaluated says so itself)."""
-        done = self.t.call(self.python_argv(str(CLONE_CLI), "learning-update-check", "--project-root", folder))
+        done = self.owner_cli_reply("learning-update-check", "--project-root", folder)
         try:
             reply = json.loads(done.stdout)
         except ValueError:
@@ -1262,8 +1266,9 @@ class Wizard:
         apply_file, plan_file = self.logdir / "apply.json", self.logdir / "plan-paths.nul"
         apply_file.write_text(json.dumps(applied if isinstance(applied, dict) else {}))
         plan_file.write_bytes(b"".join(rel.encode("utf-8") + b"\0" for rel in self.planned))
-        done = self.t.call(self.python_argv(str(CLONE / "scripts" / "setup-wizard.py"), "--helper", "paths",
-                                            str(apply_file), self.project, str(plan_file), self.git or "git"))
+        status, out, _err = inproc.execute("helper", ["paths", str(apply_file), self.project, str(plan_file),
+                                                      self.git or "git"])
+        done = subprocess.CompletedProcess([], status, out, b"")
         if done.returncode != 0:
             return [], done.returncode
         return [item.decode("utf-8", "surrogateescape") for item in done.stdout.split(b"\0") if item], 0

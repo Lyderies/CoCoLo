@@ -387,7 +387,11 @@ class WizardSourceTests(unittest.TestCase):
                     with self.subTest(launch=first):
                         self.assertIn(first, ("self.py", "self.git"))
         # Owner commands run this clone's CLI, never the project's copy.
-        self.assertIn("self.python_argv(str(CLONE_CLI), *args)", SOURCES["flow.py"])
+        self.assertIn("self.python_argv(str(CLONE_CLI), *args)", SOURCES["flow.py"])  # the argv the ONE-6 gate reads
+        # ONE-4 (U1a), added: the call itself is in-process, and its callable is loaded from this clone's cli.py.
+        self.assertIn('inproc.execute("cli", args', SOURCES["flow.py"])
+        self.assertIn('CLONE_CLI = ORCH_DIR / "cli.py"', SOURCES["inproc.py"])
+        self.assertIn('spec_from_file_location("cocolo_clone_cli", CLONE_CLI)', SOURCES["inproc.py"])
         self.assertNotIn('".codex", "orchestration", "cli.py")]', ALL)
 
     @requirements('E1-WS')

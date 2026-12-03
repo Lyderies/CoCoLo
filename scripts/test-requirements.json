@@ -2939,6 +2939,29 @@
   "source": "tests/requirements/u4.json#O0C-U4-4",
   "statement": "After past-cap probe history a normal claim and billing probe succeed through the CLI and product services."
  },
+ "ONE-4": {
+  "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_call_keeps_its_exit_status_its_streams_and_leaves_no_state_behind",
+   "root:test_setup_w13_starts.SetupPythonStartsTests.test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python",
+   "root:test_setup_w13_starts.SetupPythonStartsTests.test_the_true_start_count_includes_launches_only_an_audit_hook_sees"
+  ],
+  "source": "tests/requirements/one-exe-u1a.json#ONE-4",
+  "statement": "In the setup engine's process the attest owner tools, this clone's CLI operations and the path helper run in-process with today's arguments, exit statuses, streams and replies; none of them is a Python start. (U1a: installer operations and nested package installers follow in U1b.)"
+ },
+ "ONE-6": {
+  "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_the_project_is_marked_unproven_before_an_in_process_cli_call_or_the_call_does_not_start"
+  ],
+  "source": "tests/requirements/one-exe-u1a.json#ONE-6",
+  "statement": "Before every in-process operation that can persist bytecode, the project is durably marked unproven; if marking fails the operation does not start."
+ },
+ "ONE-9a": {
+  "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_during_a_call_is_never_an_ordinary_return_or_a_next_step"
+  ],
+  "source": "tests/requirements/one-exe-u1a.json#ONE-9a",
+  "statement": "Engine-mode adapters keep the engine cancellation handler throughout each call; a tool's termination never becomes an ordinary return code and never lets another step run."
+ },
  "P4-REPORT": {
   "checks": [],
   "source": "docs/requirements/rsd-s3/requirements.md#P4-REPORT",
