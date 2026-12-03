@@ -213,6 +213,23 @@ class RebootClockTests(unittest.TestCase):
                 status = self.ledger.account_holds_status(row["project_id"])
                 self.assertEqual((1, due), (status["run_slot"]["held"], status["run_slot"]["past_due"]))
 
+    @requirements('CR-1', why_not_scenario='Each reader is separate evidence; one campaign would hide which reader failed.')
+    def test_CR_1_a_slot_released_for_a_boot_change_never_counts_again_in_machine_idle(self):
+        """Review P8 HIGH: the release must not erase the boot evidence, or the old clock inference counts it again."""
+        row = self.claimed_under("boot-aaaaaaaa")
+        later = (row["deadline_at_ms"] + learning_store.LEGACY_RUN_MAX_MS + learning_store.CRASHED_CLAIM_GRACE_MS + 1)
+        mono = row["clock_reference_ns"] + 1
+        with self.booted("boot-bbbbbbbb"):
+            with self.ledger._account_transaction():
+                self.assertEqual(1, self.ledger._note_boot_locked(row["claimed_at_ms"], mono))  # released as crashed
+            with mock.patch.object(learning_store.time, "time_ns", return_value=later * 1_000_000), \
+                    mock.patch.object(learning_store.time, "monotonic_ns", return_value=mono):
+                self.assertNotIn(row["project_id"], self.ledger.machine_idle()["run_slots"])  # after the release
+                # and after a later reconcile (a restart of the service notes the boot again)
+                with self.ledger._account_transaction():
+                    self.assertEqual(0, self.ledger._note_boot_locked(later, mono))
+                self.assertNotIn(row["project_id"], self.ledger.machine_idle()["run_slots"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -424,6 +424,7 @@
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_reused_project_and_handle_never_inherits_the_old_claims_boot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_after_a_reboot_never_counts_again_as_uptime_passes_its_old_reading",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_of_the_same_boot_is_never_freed_by_a_boot_check",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_released_for_a_boot_change_never_counts_again_in_machine_idle",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_account_slot_health_does_not_hold_a_slot_of_an_earlier_boot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_unreadable_boot_keeps_the_uptime_inference",
