@@ -240,7 +240,11 @@ class Fixture:
         return dict(self.operation_before if kind == 'forward' else self.before)
 
     def operation_target(self, batch, kind):
-        target = dict(self.before if kind == 'undoing' else self.expected(batch, cleanup=False))
+        # An undo restores the tree its forward landing started from (ML-13). That is
+        # the fixture's start unless a generated sequence landed on a changed tree.
+        undo_target = getattr(self, 'undo_target', None)
+        target = dict((self.before if undo_target is None else undo_target) if kind == 'undoing'
+                      else self.expected(batch, cleanup=False))
         target.update(getattr(self, 'target_overrides', {}))
         return target
 

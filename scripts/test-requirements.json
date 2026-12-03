@@ -2499,6 +2499,8 @@
    "codex:tests.test_merge_library_kills.Campaign.test_ml_11_kill_reverse",
    "codex:tests.test_merge_library_kills.Campaign.test_ml_11_kill_undo",
    "codex:tests.test_merge_library_machine.TestMergeMachine.runTest",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_power_loss_between_the_two_parent_flushes_before_commit_b_is_put_back",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_put_back_done_by_an_earlier_failed_retry_is_flushed_before_reverted_is_committed",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_cleaning_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_forward_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_recovering_persistence_samples",
@@ -2546,6 +2548,9 @@
    "codex:tests.test_merge_library_harness.HarnessOracles.test_ML12_rejects_swallowed_IO_failures_even_with_landed_tree_and_row",
    "codex:tests.test_merge_library_harness.HarnessOracles.test_ml_12_campaign_partition_preserves_every_discovered_check_once",
    "codex:tests.test_merge_library_machine.TestMergeMachine.runTest",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failed_record_for_an_untouched_tree_is_refused_not_pending",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failure_before_commit_a_never_changes_the_tree",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_probe_leftover_from_a_failed_probe_does_not_block_later_landings",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_cleaning_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_forward_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_recovering_persistence_samples",
@@ -2598,6 +2603,7 @@
    "codex:tests.test_merge_library_contract.Contract.test_ml_13_internal_mode_fixture",
    "codex:tests.test_merge_library_contract.Contract.test_ml_13_owner_change_refuses_undo",
    "codex:tests.test_merge_library_machine.TestMergeMachine.runTest",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_undo_of_a_landing_made_on_a_changed_tree_restores_that_landings_start",
    "codex:tests.test_merge_library_soak.CompleteRealCampaign.test_ml_13_undo_kill_around_combined_commit"
   ],
   "source": "tests/requirements/merge-library.json#ML-13",
@@ -2609,7 +2615,9 @@
    "codex:tests.test_merge_library_adversarial.Adversarial.test_ml_14_move_outside",
    "codex:tests.test_merge_library_adversarial.Adversarial.test_ml_14_unknown_contents_reported",
    "codex:tests.test_merge_library_contract.Contract.test_ml_14_report_independent_oracle",
-   "codex:tests.test_merge_library_harness.HarnessOracles.test_M2_rejects_retained_wrong_bytes_mode_and_false_moved_identity"
+   "codex:tests.test_merge_library_harness.HarnessOracles.test_M2_rejects_retained_wrong_bytes_mode_and_false_moved_identity",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failed_record_for_an_untouched_tree_is_refused_not_pending",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_power_loss_between_the_two_parent_flushes_before_commit_b_is_put_back"
   ],
   "source": "tests/requirements/merge-library.json#ML-14",
   "statement": "the report class per path matches the tree. It lists merged files, conflicts, leftover staging objects and \"unknown\" for inaccessible contents, and I/O is distinct from owner. Test: independent report oracle after each kill, fault and move."
@@ -2646,6 +2654,7 @@
    "codex:tests.test_merge_library_contract.Contract.test_ml_17_stale_default_waits_without_builder",
    "codex:tests.test_merge_library_contract.Contract.test_ml_17_unresolved_blocks_until_accept",
    "codex:tests.test_merge_library_machine.TestMergeMachine.runTest",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failed_record_for_an_untouched_tree_is_refused_not_pending",
    "codex:tests.test_merge_library_r3.RoundThree.test_p10_blocked_sealers_leave_no_threads_in_the_test_process",
    "codex:tests.test_merge_library_r3.RoundThree.test_p10_diagnostic_failure_cannot_escape_child_to_caller",
    "codex:tests.test_merge_library_recovery.RecoveryPolicies.test_D6_retry_and_cancel_cannot_reverse_durable_landed",
@@ -2696,6 +2705,7 @@
    "codex:tests.test_merge_library_harness.HarnessOracles.test_ML19_all_commit_labels_require_fresh_flush_and_own_history_write",
    "codex:tests.test_merge_library_harness.HarnessOracles.test_ML19_full_flush_replay_identity_is_portable_without_changing_trace_operations",
    "codex:tests.test_merge_library_machine.TestMergeMachine.runTest",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_put_back_done_by_an_earlier_failed_retry_is_flushed_before_reverted_is_committed",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_cleaning_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_forward_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_recovering_persistence_samples",
@@ -2945,7 +2955,8 @@
    "codex:tests.test_merge_library_contract.Contract.test_ml_4_filesystem_cross_drive_staging",
    "codex:tests.test_merge_library_contract.Contract.test_ml_4_filesystem_fat_no_exchange",
    "codex:tests.test_merge_library_contract.Contract.test_ml_4_filesystem_hfs_no_noreplace",
-   "codex:tests.test_merge_library_contract.Contract.test_ml_4_filesystem_mounted_target"
+   "codex:tests.test_merge_library_contract.Contract.test_ml_4_filesystem_mounted_target",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_probe_leftover_from_a_failed_probe_does_not_block_later_landings"
   ],
   "source": "tests/requirements/merge-library.json#ML-4",
   "statement": "refuse a drive lacking exchange and no-replace, or a staging folder or CoCoLo storage on another st_dev than any target. Test: FAT/HFS+ images, a mounted subfolder target, a cross-drive staging case."
@@ -2957,6 +2968,7 @@
    "codex:tests.test_merge_library_contract.Contract.test_ml_5_history_events",
    "codex:tests.test_merge_library_contract.Contract.test_ml_5_history_new_contents",
    "codex:tests.test_merge_library_contract.Contract.test_ml_5_history_old_contents",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failure_before_commit_a_never_changes_the_tree",
    "codex:tests.test_merge_library_r3.RoundThree.test_p07_V1_stored_row_is_verified_before_commit_A",
    "codex:tests.test_merge_library_soak.CompleteRealCampaign.test_ml_5_kill_every_pre_A_history_write"
   ],
@@ -2970,6 +2982,7 @@
    "codex:tests.test_merge_library_adversarial.Adversarial.test_ml_6_kill_both_sides_A_B",
    "codex:tests.test_merge_library_contract.Contract.test_ml_6_failing_check_blocks_B",
    "codex:tests.test_merge_library_contract.Contract.test_ml_6_normal_two_commit_order",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failure_before_commit_a_never_changes_the_tree",
    "codex:tests.test_merge_library_mutations.MutationProofs.test_missing_A_flush_is_caught_by_post_crash_staging_contents",
    "codex:tests.test_merge_library_mutations.MutationProofs.test_private_location_guard_mutation_is_caught_by_ML30_forgery",
    "codex:tests.test_merge_library_mutations.MutationProofs.test_swallowed_EIO_landed_is_caught_by_the_single_end_state_check",
@@ -10844,6 +10857,10 @@
   "checks": [
    "codex:tests.test_merge_library_harness.HarnessOracles.test_M1_rejects_different_operation_phase_side_paths_or_occurrence",
    "codex:tests.test_merge_library_machine.TestMergeMachine.runTest",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_failure_before_commit_a_never_changes_the_tree",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_power_loss_between_the_two_parent_flushes_before_commit_b_is_put_back",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_put_back_done_by_an_earlier_failed_retry_is_flushed_before_reverted_is_committed",
+   "codex:tests.test_merge_library_machine.TestMergeMachineReplays.test_undo_of_a_landing_made_on_a_changed_tree_restores_that_landings_start",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_cleaning_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_forward_persistence_samples",
    "codex:tests.test_merge_library_model_sweep.PersistenceSamples.test_recovering_persistence_samples",
