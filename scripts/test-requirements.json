@@ -9890,6 +9890,19 @@
   "source": "tests/requirements/s47.json#SK-2",
   "statement": "With DR-3 and the lost-run settlement, a lost dispatch reply's result is recorded instead of lost: when the dispatch connection drops after the service took the submit, the child still ends, a later dispatch of the same run reads the published result without a second child, the host records it once and the run's account slot is released."
  },
+ "STALE-BINDING-908": {
+  "checks": [
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_a_live_pending_run_is_not_settled_and_still_alarms",
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_a_project_that_does_not_know_the_account_run_cannot_settle_it",
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_a_recorded_terminal_without_account_cleanup_remains_pending",
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_one_row_pages_advance_past_unknown_runs_and_replay_keeps_the_same_release",
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_recorded_project_result_and_normal_account_release_consume_the_binding",
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_update_recovers_a_release_ack_lost_after_project_record_and_allows_idle_close",
+   "codex:tests.test_stale_pending_binding.StaleBindingTests.test_update_repairs_a_recorded_completed_0878_run_and_later_status_is_clean"
+  ],
+  "source": "tests/requirements/stale-binding.json#STALE-BINDING-908",
+  "statement": "Normal project account release consumes the pending binding atomically. A drained update reconciles stale pending bindings in bounded pages only from the exact project's recorded terminal and verified original account cleanup release, retaining the consumed reason and terminal evidence and recovering the project release acknowledgement so unattended close succeeds. A live run, an unknown run or unverifiable evidence stays pending and still alarms; replay is idempotent."
+ },
  "STD-1": {
   "checks": [
    "codex:tests.test_s40_conformance.ConformanceTests.test_std_01",

@@ -367,8 +367,18 @@ class OwnerOperations:
                 copy_ledger_before_upgrade(self.state, edited)
             try:
                 with closing(LearningLedger(self.state, allow_schema_upgrade=True,
-                        backup_before_upgrade=behind is not None, takeover=journal)):
-                    pass  # the 17 -> 18 step creates the retention indexes in its own transaction (decision 352)
+                        backup_before_upgrade=behind is not None, takeover=journal)) as ledger:
+                    if journal.get('project_id') is None:
+                        return False  # Ledger-only maintenance has no project history to reconcile.
+                    from .pending_binding_reconcile import reconcile_page
+                    from .project_service import open_offline_history
+                    # The update already excluded the predecessor; these two exclusive owners protect every proof.
+                    with closing(open_offline_history(self.state, journal['project_id'], takeover=journal)) as history:
+                        cursor = ''
+                        while True:
+                            cursor = reconcile_page(ledger, history, after=cursor)
+                            if cursor is None:
+                                break
             except LedgerError:
                 if _lock_held(self.state.lock):
                     return True  # an old start passed its marker check before J2

@@ -2640,7 +2640,7 @@
    "kind": "count",
    "test": "test_qa_count_cap_refuses_a_genuine_pair_at_zero_then_restoration_commits_it"
   },
-  "project_release_ack.py::record_account_release": {
+  "project_release_ack.py::_record_account_release": {
    "checks": 1,
    "ends": "Actual three-byte release evidence exceeds reduced two-byte ACK capture limit and refuses before transaction/authority work, leaving SQL changes unchanged. This proves capture bounds only, never a fabricated cleanup or account receipt.",
    "kind": "bytes",
@@ -4019,6 +4019,12 @@
    "kind": "bytes",
    "ends": "Review rounds past the row or byte limit retire oldest-first; the newest round is always kept.",
    "test": "test_R2_review_records_past_the_row_and_byte_limits_keep_the_newest_rounds"
+  },
+  "pending_binding_reconcile.py::reconcile_page": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most PAGE_ROWS bindings examined per page; the stable handle cursor advances past live/unknown rows, including with PAGE_ROWS=1, and resets on a later update. No records deleted and no lifetime admission limit.",
+   "test": "test_one_row_pages_advance_past_unknown_runs_and_replay_keeps_the_same_release"
   }
  }
 }

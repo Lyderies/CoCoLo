@@ -3486,5 +3486,6 @@
  "codex:tests.test_s35_spiral_git": 1.0,
  "codex:tests.test_state_hosts_cleanup": 1.0,
  "root:test_e2e_version_jump": 80.0,
- "root:test_cancel_effects": 0.1
+ "root:test_cancel_effects": 0.1,
+ "codex:tests.test_stale_pending_binding": 3.0
 }

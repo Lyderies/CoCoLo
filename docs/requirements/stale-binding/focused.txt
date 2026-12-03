@@ -1,0 +1,274 @@
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:618: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  _LAUNCHER_CONTENT = open(path).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......./opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmp1499i_wd'>
+  _warnings.warn(warn_message, ResourceWarning)
+...FEEEE...<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c1c04f0>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c1c0a90>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c1c0c70>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c1c17b0>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..........~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_s35_health_spiral.py:511: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c5ea020>
+  db.execute("INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,route_digest,"
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_s35_health_spiral.py:511: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c5ea3e0>
+  db.execute("INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,route_digest,"
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_s35_health_spiral.py:511: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c5ea110>
+  db.execute("INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,route_digest,"
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_s35_health_spiral.py:511: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c5ea6b0>
+  db.execute("INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,route_digest,"
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...........................................................~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/health_holds.py:149: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c5ea980>
+  result = self.connection.execute(bounded, args)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/health_holds.py:149: ResourceWarning: unclosed database in <codex_agents.health_holds._Reader object at 0x10c1ab350>
+  result = self.connection.execute(bounded, args)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......................~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py:330: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c691210>
+  @property
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py:330: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c691030>
+  @property
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py:330: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c693f10>
+  @property
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py:330: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x10c693c40>
+  @property
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py:330: ResourceWarning: unclosed database in <codex_agents.health_holds._Reader object at 0x10c16cef0>
+  @property
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpw423wy2z'>
+  _warnings.warn(warn_message, ResourceWarning)
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmplr86mt6j'>
+  _warnings.warn(warn_message, ResourceWarning)
+.../opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmp2j52wg_y'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpsdk6odcp'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmprxl_lyzl'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpvisvrkru'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpfh3mr01g'>
+  _warnings.warn(warn_message, ResourceWarning)
+............................~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+................./opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmphyrks9a_'>
+  _warnings.warn(warn_message, ResourceWarning)
+.....~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-9tzifx37/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....../opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpllq1g3ud'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpgdr88084'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpjq0jzfg6'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmp5ougdx9z'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmp6p_z2irq'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpcsx9bz7b'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpl15qt3h7'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpjbu4rcz7'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmplpg5s0tm'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmptb6vkff0'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmppw4cx6ef'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpji31d1k1'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpmrvichp1'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmp8__8wgbh'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpgvi3cmh4'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpnr3lnv2x'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpqgt9bzrr'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmp4z4juli0'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpu2g0p8p2'>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '/private/tmp/claude-501/stale/tmpk56775w6'>
+  _warnings.warn(warn_message, ResourceWarning)
+F...
+======================================================================
+ERROR: test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention (tests.test_health_hygiene.StatusHygieneTests.test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven (tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning (tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it (tests.test_health_hygiene.StatusHygieneTests.test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+FAIL: test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read (tests.test_health_hygiene.RestartCutTests.test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 177, in test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read
+    self.assertIsNotNone(account_restart.boot_identity())  # this machine can tell its boot session
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_every_count_based_limit_in_the_runtime_is_listed_with_its_end (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_every_count_based_limit_in_the_runtime_is_listed_with_its_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_lifetime_cap_guard.py", line 91, in test_every_count_based_limit_in_the_runtime_is_listed_with_its_end
+    self.assertEqual([], problems(runtime_sites(), registry, test_names()))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['project_release_ack.py::record_account_r[417 chars]st)"]
+
+Second list contains 3 additional elements.
+First extra element 0:
+'project_release_ack.py::record_account_release: 0 limit checks, 1 listed; describe the change'
+
+- []
++ ['project_release_ack.py::record_account_release: 0 limit checks, 1 listed; '
++  'describe the change',
++  'pending_binding_reconcile.py::reconcile_page: a new count-based limit; list '
++  "it in lifetime_caps.json with 'ends' (how what it counts goes away) and "
++  "'test' (a past-the-limit test)",
++  'project_release_ack.py::_record_account_release: a new count-based limit; '
++  "list it in lifetime_caps.json with 'ends' (how what it counts goes away) and "
++  "'test' (a past-the-limit test)"]
+
+----------------------------------------------------------------------
+Ran 197 tests in 27.937s
+
+FAILED (failures=2, errors=4)
