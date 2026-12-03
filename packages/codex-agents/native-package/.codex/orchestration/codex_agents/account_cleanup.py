@@ -170,10 +170,15 @@ def consume_released_binding(ledger, project_id, handle_digest, timestamp, termi
     from .learning_store import DEFAULT_RETENTION_MS
     if not ledger._connection.in_transaction:
         raise ClaimError('claim_cleanup_unavailable')
-    ledger._connection.execute(
-        "UPDATE host_run_bindings SET binding_state='terminal',consumed_at_ms=?,expires_at_ms=? "
+    # A managed open seals its original expiry alongside its other immutable
+    # inputs. Its separate open-retention policy owns pruning that binding.
+    changed = ledger._connection.execute(
+        "UPDATE host_run_bindings SET binding_state='terminal',consumed_at_ms=?,"
+        "expires_at_ms=CASE WHEN history_owner='project' THEN expires_at_ms ELSE ? END "
         "WHERE project_id=? AND handle_digest=? AND binding_state='pending' AND consumed_at_ms IS NULL",
-        (timestamp, timestamp + DEFAULT_RETENTION_MS, project_id, handle_digest))
+        (timestamp, timestamp + DEFAULT_RETENTION_MS, project_id, handle_digest)).rowcount
+    if not changed:
+        return  # Replay or absent binding: retain any original consumption evidence.
     evidence = {'terminal_record_id': terminal_record_id}
     ledger._connection.execute(
         "UPDATE run_holds SET evidence=?,receipt=? WHERE project_id=? AND kind='binding' AND identity=? "
