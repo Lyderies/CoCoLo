@@ -356,19 +356,19 @@ class _Store:
                     raise _Refusal('cross_device')
         return info
 
-    def read(self, path):
+    def read(self, path, links=1):
         try:
             info = self.info(path)
         except FileNotFoundError:
             return None
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != links:
             raise _Refusal('unsafe_path')
         if info.st_size > MAX_FILE_BYTES:
             raise _Refusal('file exceeds 4 MiB')
         fd = self.io('open', lambda: os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), path, flags=os.O_RDONLY)
         try:
             actual = self.io('fstat', lambda: os.fstat(fd), path, fd=fd)
-            if (actual.st_ino, actual.st_dev, actual.st_nlink) != (info.st_ino, info.st_dev, 1):
+            if (actual.st_ino, actual.st_dev, actual.st_nlink) != (info.st_ino, info.st_dev, links):
                 raise _Refusal('unsafe_path')
             data = self.io('read', lambda: os.read(fd, MAX_FILE_BYTES + 1), path, fd=fd, size=MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES:
@@ -718,9 +718,14 @@ def _probe(s):
     # Probe under private storage, never in the owner tree; names are fixed and
     # discoverable even if the process dies before publishing a history row.
     a, b, c = [s.private / (s.path.stem + '-probe-' + x) for x in ('a', 'b', 'c')]
+    probe = Content(b'merge capability probe\n')
+    # ML-4/ML-12: a probe that failed after its no-replace rename leaves c behind.
+    # Only our own probe bytes are removed; anything else at c still fails.
+    if _equal(s.read(c), probe):
+        s.io('unlink', lambda: os.unlink(c), c, mutating=True, scope='history')
     for p in (a, b):
         if s.read(p) is None:
-            s.write(p, Content(b'merge capability probe\n'))
+            s.write(p, probe)
     try:
         s.rename(a, b, True, scope='history')
         s.rename(a, c, scope='history')
@@ -863,8 +868,32 @@ def _apply(s, r):
             raise _Refusal('owner')
 
 
+def _drop_torn_link(s, e, p, n):
+    """ML-11: a power loss between the two parent flushes of a cross-folder
+    exchange or rename can leave the target and its staging name as one inode
+    with two links. The staging name is then a second name of the tree's own
+    file, so removing that name deletes no content. Only that exact shape, with
+    bytes and bits equal to this event's base or new, qualifies; anything else
+    is left for the normal evidence rules (an owner hard link stays refused)."""
+    try:
+        target, staged = s.info(p), s.info(n)
+    except FileNotFoundError:
+        return
+    if not (stat.S_ISREG(target.st_mode) and stat.S_ISREG(staged.st_mode) and target.st_nlink == 2
+            and (target.st_dev, target.st_ino) == (staged.st_dev, staged.st_ino)):
+        return
+    content = s.read(p, links=2)
+    if not (_equal(content, e.base) or _equal(content, e.new)):
+        return
+    s.io('unlink', lambda: os.unlink(n), n, mutating=True, scope='staging',
+         content_authorized=True, duplicate_of=str(p), nlink=2)
+    s.flush(n.parent)
+
+
 def _reverse(s, r):
     owner = False
+    if r.get('tree_untouched'):
+        return owner
     for e in reversed(tuple(map(_de, r['effective']))):
         p = s.project / e.path
         try:
@@ -877,6 +906,12 @@ def _reverse(s, r):
                 s.moved.add(e.path)
             owner = True
             continue
+        # ML-19: a put-back made by an earlier, failed call may still be volatile.
+        # The terminal commit flushes every parent this reverse covers, not only
+        # those this call changed.
+        s.dirty.add(str(p.parent))
+        if e.kind == 'file':
+            s.dirty.add(str(Path(r['staged'][e.path]).parent))
         if e.kind == 'folder':
             identity = r['created'].get(e.path)
             try:
@@ -898,6 +933,7 @@ def _reverse(s, r):
                         raise
             continue
         n = Path(r['staged'][e.path])
+        _drop_torn_link(s, e, p, n)
         current = s.read(p)
         saved = s.read(n)
         if _equal(current, e.base):
@@ -1290,12 +1326,20 @@ def land(project, private_root, batch, *, policy, hook=None):
                 return _report(s, durable, reason='io', merged=merged)
             r = durable or r or _newrow(s, batch)
             if not durable:
+                # Commit A never became durable, so no tree change was permitted or
+                # made (ML-6). The put-back record keeps admission blocked if its
+                # terminal write fails (ML-12) but must not act on the tree: its raw
+                # batch events could overwrite a path that matches 'new' for another
+                # reason (an earlier landing that is still landed).
                 r['state'] = 'applying'
+                r['tree_untouched'] = True
                 try:
                     s.phase = 'history'
                     s.save([r], label='A')
                 except OSError:
-                    return _report(s, r, 'needs_owner', 'io', merged, recorded=False, pending=True)
+                    # Nothing is durable and the tree is unchanged: no pending
+                    # record exists to block admission, so this is a refusal (ML-14).
+                    return _report(s, r, 'refused', 'io', merged, recorded=False)
             s.phase = 'reverse'
             return _putback(s, r, 'io', merged)
         finally:
