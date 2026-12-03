@@ -132,7 +132,7 @@ class EventRetentionTests(unittest.TestCase):
             "SELECT last_accepted_at_ms FROM hook_ingestion WHERE project_id=? AND event_code='tool_started'",
             (self.project,)).fetchone()
         backups = self.ledger.create_sanitized_backup(self.project, file_id="kept_backup",
-                                                      expires_at_ms=start + 60 * DAY)
+                                                      expires_at_ms=time.time_ns() // 1_000_000 + 60 * DAY)  # the product checks the wall clock; a fixed date went stale
         removed = self.ledger.sweep_event_retention(now_ms=later, batch=20)
         self.assertEqual(20, removed)
         while self.ledger.sweep_event_retention(now_ms=later, batch=20):
