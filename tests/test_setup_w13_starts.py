@@ -401,6 +401,18 @@ class InProcessOperationTests(unittest.TestCase):
         finally:
             os.chdir(here)
 
+    @staticmethod
+    def start_logs(folder):
+        """unknown.log and starts.log, bounded and with the home path scrubbed (run 8 R8-2 diagnostic)."""
+        parts = []
+        for name in ("unknown.log", "starts.log"):
+            try:
+                text = (Path(folder) / name).read_text(errors="replace")
+            except OSError as exc:
+                text = "<unreadable: %s>" % exc.__class__.__name__
+            parts.append("--- %s ---\n%s" % (name, text[:3000]))
+        return "\n".join(parts).replace(str(Path.home()), "~").replace(str(folder), "<folder>")
+
     @requirements('ONE-4', why_not_scenario='Real interpreters are started through the shim by every launch call.')
     def test_the_start_counter_counts_each_launch_once_whatever_call_flags_or_path_made_it(self):
         import os
@@ -428,7 +440,7 @@ class InProcessOperationTests(unittest.TestCase):
                             str(folder / "g1.py")], check=True, env=env)
             found = count_starts(folder / "starts.log")
             self.assertEqual(4, len(found), (folder / "starts.log").read_text())  # g1 + three leaves, none twice
-            self.assertEqual(1, len(unknown_starts(folder)))  # `-m` cannot be rewritten: counted as unknown, never missed
+            self.assertEqual(1, len(unknown_starts(folder)), self.start_logs(folder))  # `-m` cannot be rewritten: counted as unknown, never missed
 
 
     @requirements('ONE-9b', why_not_scenario='A protected call is run under the wrapper with a signal sent to this process.')
@@ -748,11 +760,14 @@ class InProcessOperationTests(unittest.TestCase):
         shim = str(Path(__file__).resolve().parent / "inproc_shim.py")
         driver = str(Path(__file__).resolve().parent / "billing_handoff_driver.py")
         from inproc_shim import count_starts, unknown_starts
+        from test_setup_sh import TRUSTED_PY
+        if TRUSTED_PY is None:
+            self.skipTest("no trusted Python")  # CI's toolcache Python fails attest.trusted_python (run 8 R8-1)
         with tempfile.TemporaryDirectory(dir="/tmp") as folder:
             base = Path(folder)
             env = {"PATH": os.environ["PATH"], "HOME": folder, "TMPDIR": folder, "COCOLO_SHIM_BASE": folder,
                    "COCOLO_SKIP_REAL_PODMAN": "1"}
-            done = subprocess.run([sys.executable, "-I", "-B", shim, "--audit", driver, folder], env=env,
+            done = subprocess.run([TRUSTED_PY, "-I", "-B", shim, "--audit", driver, folder], env=env,
                                   capture_output=True, text=True, timeout=120)
             self.assertEqual(0, done.returncode, done.stdout + done.stderr)
             self.assertIn("attested", done.stdout)

@@ -308,6 +308,12 @@ class StarterBase(unittest.TestCase):
         self.stop_hosts()
         self.stop_collector()
         self.stop_hosts()
+        end = time.monotonic() + 20  # run 8 R8-3: a still-exiting host must not write while the temp folder is removed
+        while self.host_pids() and time.monotonic() < end:
+            time.sleep(0.05)
+        left = self.host_pids()
+        if left:
+            raise AssertionError('project hosts still running after 20 s: %s' % left)
 
     def root(self, name):
         return self.projects[name][0]
