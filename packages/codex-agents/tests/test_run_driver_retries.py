@@ -31,6 +31,7 @@ def driver():
     value = object.__new__(RunDriver)
     value._clock = Clock()
     value._giving_back, value._cleanup_retry, value._forgetting = [], {}, {}
+    value._record_due = {}  # fix/m11-race: exhausted() reads the released runs still to be recorded
     value._preparation = mock.Mock()
     value._runtime = SimpleNamespace(persistence=mock.Mock(), owner=mock.Mock())
     value._runtime.persistence.lease.return_value = SimpleNamespace(lease_digest='e' * 64)
