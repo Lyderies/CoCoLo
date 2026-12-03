@@ -691,6 +691,84 @@ class InProcessOperationTests(unittest.TestCase):
         effects.installer().main(["verify", "--target", str(ROOT / "nonexistent-project")])
         self.assertEqual(set(), mine() - before)
 
+    @requirements('ONE-9b', why_not_scenario='Each protected kind is run with a zero-second scope and a recording stand-in for its body.')
+    def test_every_protected_kind_receives_the_scope_deadline_at_its_safe_boundaries(self):
+        from unittest import mock
+        from setup_wizard import effects, inproc
+        install = effects.installer()
+        seen: dict = {}
+
+        def git_body(args):  # the installer's git check is live inside the scope and gone after it
+            seen["git"] = install.DEADLINE_CHECK is not None and bool(install.DEADLINE_CHECK())
+            return 0
+        with mock.patch.dict(inproc.SCOPES, {"git": 0.0}), mock.patch.object(inproc, "_git_main", git_body):
+            inproc.real("git", ["commit", "/p", "m", "d"], scope="git")
+        self.assertTrue(seen["git"])
+        self.assertIsNone(install.DEADLINE_CHECK)
+
+        calls: list = []  # a CLI hand-over: nothing starts once the deadline has passed, and success is never reported after it
+
+        def cli_body(args):
+            calls.append(list(args))
+            return 0
+        with mock.patch.dict(inproc.SCOPES, {"handover": 0.0}), mock.patch.object(inproc, "_cli_main", cli_body):
+            status, _out, err = inproc.real("cli", ["learning-status"], scope="handover")
+            self.assertNotEqual(0, status)  # it ran, passed the deadline, so it is a failure, not a success
+            self.assertIn(b"time limit", err)
+            calls.clear()
+
+            def outer(args):  # the attestation hand-over: every CLI call inside an expired scope is refused before it starts
+                result = inproc._hand_off_cli(["learning-status"], "")
+                seen["inner"] = result[0]
+                return 0
+            inproc.guarded(outer, [], scope=0.0)
+            self.assertEqual([], calls)
+            self.assertNotEqual(0, seen["inner"])
+
+        runs: list = []  # prepare-bytecode (a nested package installer) is checked the same way
+        with mock.patch.dict(inproc.SCOPES, {"installer": 0.0}), mock.patch.object(inproc, "run_nested", lambda a: runs.append(a) or 0):
+            status, _out, err = inproc.real("nested", ["/x/install.py", "prepare-bytecode"], scope="installer")
+        self.assertNotEqual(0, status)
+        self.assertIn(b"time limit", err)
+
+        step = inproc.checkpointed(lambda: runs.append("step"))  # a CLI step that follows an earlier one checks the deadline first
+        runs.clear()
+
+        def phases(args):
+            step()
+            return 0
+        status, _out, err = inproc.guarded(phases, [], scope=0.0)
+        self.assertEqual([], runs)
+        self.assertNotEqual(0, status)
+
+    @requirements('ONE-3', why_not_scenario='A child Python runs the real attest.py sign, observe and record path in-process under the self-logging start counter.')
+    def test_a_real_billing_hand_off_adds_no_python_start(self):
+        import subprocess
+        import tempfile
+        shim = str(Path(__file__).resolve().parent / "inproc_shim.py")
+        driver = str(Path(__file__).resolve().parent / "billing_handoff_driver.py")
+        from inproc_shim import count_starts, unknown_starts
+        with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+            base = Path(folder)
+            env = {"PATH": os.environ["PATH"], "HOME": folder, "TMPDIR": folder, "COCOLO_SHIM_BASE": folder,
+                   "COCOLO_SKIP_REAL_PODMAN": "1"}
+            done = subprocess.run([sys.executable, "-I", "-B", shim, "--audit", driver, folder], env=env,
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+            self.assertIn("attested", done.stdout)
+            self.assertEqual([], unknown_starts(base))
+            starts = count_starts(base / "starts.log")
+            self.assertEqual(1, len(starts), (base / "starts.log").read_text())  # the driver itself, no hand-off start
+
+    @requirements('ONE-6', why_not_scenario='A child Python runs the preload and the persisting operations; the in-process modules are inspected.')
+    def test_the_preload_covers_claude_packaging_and_loads_every_application_module_from_source(self):
+        import subprocess
+        code = (ROOT / "tests" / "preload_probe.py").read_text()
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(ROOT / "scripts"), str(ROOT)],
+                              capture_output=True, text=True, timeout=120, cwd=str(ROOT))
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("ok", done.stdout)
+
 
 def load_tests(loader, tests, pattern):
     """Only this module's own tests: the inherited tests run in their own modules."""

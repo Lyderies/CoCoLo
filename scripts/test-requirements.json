@@ -3070,6 +3070,7 @@
  },
  "ONE-3": {
   "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_real_billing_hand_off_adds_no_python_start",
    "root:test_setup_w13_starts.InProcessOperationTests.test_attestation_cli_calls_run_in_process_with_the_grant_on_stdin_and_the_signature_through_a_descriptor",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_at_most_twice",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_an_update_adds_at_most_one_python_start"
@@ -3092,6 +3093,7 @@
  "ONE-6": {
   "checks": [
    "root:test_setup_w13_starts.InProcessOperationTests.test_after_the_source_preload_no_later_call_imports_an_application_module",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_the_preload_covers_claude_packaging_and_loads_every_application_module_from_source",
    "root:test_setup_w13_starts.InProcessOperationTests.test_the_project_is_marked_unproven_before_an_in_process_cli_call_or_the_call_does_not_start"
   ],
   "source": "tests/requirements/one-exe-u1a.json#ONE-6",
@@ -3152,6 +3154,7 @@
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_deadline_that_passes_during_the_final_package_blocks_the_settings_write_and_success",
    "root:test_setup_w13_starts.InProcessOperationTests.test_an_expired_commit_deadline_stops_before_the_branch_moves",
    "root:test_setup_w13_starts.InProcessOperationTests.test_an_expired_installer_deadline_fails_and_rolls_back_before_the_next_step",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_every_protected_kind_receives_the_scope_deadline_at_its_safe_boundaries",
    "root:test_setup_w13_starts.InProcessOperationTests.test_every_protected_scope_has_a_documented_bounded_deadline"
   ],
   "source": "tests/requirements/one-exe-u1b.json#ONE-9b",
