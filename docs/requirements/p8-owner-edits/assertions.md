@@ -103,3 +103,13 @@ My own round-1 test test_R2_H3_more_than_one_page_... now looks over several pas
 their key for the readers, and the keys of a project are deleted with its released capacity rows (new _forget_project_capacity_locked, used by the
 project deletion path; the delete trigger removes the rest in the same transaction). Tests (red -> green): test_CR_1_reconciliation_work_does_not_scale_with_released_claims
 (statement count equal with 0 and 8 released claims: was 13 vs 21), test_CR_1_a_deleted_projects_boot_keys_go_with_its_capacity_rows. Release-then-read test still green.
+
+Round 2 item 4 (real mixed-state test): NOT DELIVERED. I built it end to end (real service, real capacity pressure by a small real ResultCapacity,
+real orchestration owner) and it could not be completed because the real service never ends such an orchestration unattended while it holds a
+written result: B6-2 (test_B6_2_a_recorded_result_whose_reservation_is_still_held_blocks_the_unattended_close_not_the_primarys) shows the
+unattended close is blocked until the result's reservation hold is released, so in the shipped flow an unattended-closed orchestration with a
+live written result is reachable only through the C2 test hook (test_deadlines_retention `unattended()`), not by waiting (the service never closed it
+in 60 s even with a 3 s idle time and 0.5 s back-off). The earlier claim "the mixed state is covered by C1/C2" is therefore corrected: C1 (normal
+close expires) and C2 (hooked unattended close keeps to retention) are separate single-result tests with a mocked closed_for; the wording
+qualification rests on them and on project_history._unattended_close, and a real two-result store test needs a two-run store fixture that does not
+exist. Needs a primary decision (build that fixture, or accept C1/C2).
