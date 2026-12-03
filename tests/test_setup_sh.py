@@ -999,7 +999,7 @@ class WizardTerminalTests(unittest.TestCase):
             'case "$6" in */scripts/setup-wizard.py) shift 5;'
             f' exec "{TRUSTED_PY}" -I -B -S -X pycache_prefix=/dev/null "{Path(__file__).resolve().parent / "inproc_shim.py"}" "$@";; esac\n'
             # ONE-3: every other script start logs the Python launches it makes itself (audit hook, any path).
-            'case "$1 $2 $3 $4 $5 $6" in "-I -B -S -X pycache_prefix=/dev/null "*.py) shift 5;'
+            'case "$1 $2 $3 $4 $5 $6" in "-I -B -S -X pycache_prefix=/dev/null "*.py|"-I -B -S -X pycache_prefix=/dev/null -c") shift 5;'
             f' exec "{TRUSTED_PY}" -I -B -S -X pycache_prefix=/dev/null "{Path(__file__).resolve().parent / "inproc_shim.py"}" --audit "$@";; esac\n'
             f'exec "{TRUSTED_PY}" "$@"\n')
         (self.fakes / "python3.real").symlink_to(TRUSTED_PY)
