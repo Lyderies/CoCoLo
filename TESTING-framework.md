@@ -34,9 +34,15 @@ CI budget policy (`scripts/test-budget-policy.json`, T-FAST 2026-12-03): GitHub 
 noisy, so an enforcing run compares each module with its layer budget or debt ceiling times
 `ci_factor` (2.0, measured CI/local seconds of the modules that flapped). One run fails a module only
 above `fail_once_over` (1.5) times that limit; a module merely over the limit is reported
-(`OVER CI LIMIT (reported ...)`) and recorded. The requirements job keeps the run's over-limit list as
-the `budget-history` artifact and reads the previous completed CI run's list for the branch
-(`--budget-history`, `--budget-history-out`): a module over the limit in two consecutive CI runs fails.
+(`OVER CI LIMIT (reported ...)`) and recorded. The requirements job judges every enforced record
+(`--budget-records`: both systems, every ci-profile stage; the release-replay job keeps the soak
+profile's own `budget-history-soak`), with shard records first combined
+into whole-module totals, under keys that keep platform and profile (`Linux/ci:codex:tests.test_x`).
+It keeps the run's over-limit list as the `budget-history` artifact; `scripts/budget_history.py` fetches
+the newest earlier completed run on the branch that kept one (looking back 20 runs), failing closed on
+any gh error; an empty history is written only for a verified bootstrap, which the gate prints
+(`BUDGET HISTORY: ...`). A missing or malformed history file fails the gate. A key over the limit in
+two consecutive CI runs fails.
 Weekly (Monday's nightly run) the same job passes `--suite-target`: the total job seconds of the
 unit, integration and e2e records must stay under `suite_job_seconds_target`; other runs report it
 (`SUITE JOB SECONDS: ...`).

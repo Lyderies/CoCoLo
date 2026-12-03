@@ -291,6 +291,9 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read  # T-FAST review r1 finding 3: the soak profile's own two-strike budget history
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.0.0
@@ -304,10 +307,22 @@ jobs:
       # any requirement still marked planned.
       - name: Release-gate replays (soak profile, every soak module)
         run: python scripts/parallel_tests.py --profile soak --enforce-budgets --module codex:tests.test_reply_shape_live --module codex:tests.test_merge_library_soak --save-timings "$RUNNER_TEMP/soak.json"
+      - name: Previous CI run's soak budget over-limit list (fails closed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: python scripts/budget_history.py --artifact budget-history-soak --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --workflow ci.yml --current-run "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/previous-budget-history.json"
       - name: Enforce every soak-linked requirement check
         env:
           RELEASE: ${{ startsWith(github.ref, 'refs/tags/') && '--release' || '' }}
-        run: python scripts/parallel_tests.py --requirement-gate "$RUNNER_TEMP/soak.json.run.json" $RELEASE
+        run: python scripts/parallel_tests.py --requirement-gate "$RUNNER_TEMP/soak.json.run.json" $RELEASE --budget-history "$RUNNER_TEMP/previous-budget-history.json" --budget-history-out "$RUNNER_TEMP/budget-history.json"
+      - name: Keep this run's soak budget over-limit list for the next run
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: budget-history-soak
+          path: ${{ runner.temp }}/budget-history.json
+          if-no-files-found: ignore
       - name: Retain soak run evidence
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -463,20 +478,29 @@ jobs:
           pattern: integration-timings-*
           path: gate
           merge-multiple: true
+      # T-FAST review r1 finding 3: the budget history takes every enforced record of the ci profile (both systems,
+      # every stage) in its own folder per artifact; the requirement combiner above keeps its own records only. The
+      # soak profile keeps its own history in the release-replay job (budget-history-soak).
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          pattern: gate-[ue]*
+          path: budget
+      - uses: actions/download-artifact@v7.0.0
+        with:
+          pattern: integration-timings-*
+          path: budget
       # Decision 420: this gate judges each check only in the profile that selects its layer. The ci profile never
       # selects soak checks, so a requirement whose only unrun checks are soak-layer is reported "awaiting soak gate"
       # (listed, not a pass; the release-replay job's soak gate must prove it). Requirements marked planned are listed
       # in their own list; tags add --release, which fails on any planned requirement.
       # T-FAST: CI budgets are the layer budgets/ceilings x ci_factor (scripts/test-budget-policy.json). A module over
       # that limit fails at once only above fail_once_over x the limit; otherwise it fails when the previous completed
-      # CI run of this branch was over too. A missing previous list counts as none.
-      - name: Previous CI run's budget over-limit list
+      # CI run of this branch was over too (the previous list is fetched failing closed).
+      - name: Previous CI run's budget over-limit list (fails closed; see scripts/budget_history.py)
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$BRANCH" --status completed --limit 1 --json databaseId --jq '.[0].databaseId' || true)
-          if [ -n "$id" ]; then gh run download "$id" -R "$GITHUB_REPOSITORY" --name budget-history --dir "$RUNNER_TEMP/previous" || true; fi
+        run: python scripts/budget_history.py --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --workflow ci.yml --current-run "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/previous-budget-history.json"
       - name: Enforce every requirement from complete run evidence
         env:
           RELEASE: ${{ startsWith(github.ref, 'refs/tags/') && '--release' || '' }}
@@ -485,7 +509,7 @@ jobs:
           SUITE=""
           # Weekly (Monday's nightly run): total suite job seconds against suite_job_seconds_target.
           if [ "$EVENT_NAME" = schedule ] && [ "$(date -u +%u)" = 1 ]; then SUITE=--suite-target; fi
-          python scripts/parallel_tests.py --requirement-gate gate/*.run.json $RELEASE $SUITE --budget-history "$RUNNER_TEMP/previous/budget-history.json" --budget-history-out "$RUNNER_TEMP/budget-history.json"
+          python scripts/parallel_tests.py --requirement-gate gate/*.run.json $RELEASE $SUITE --budget-records budget/*/*.run.json --budget-history "$RUNNER_TEMP/previous-budget-history.json" --budget-history-out "$RUNNER_TEMP/budget-history.json"
       - name: Keep this run's budget over-limit list for the next run
         if: always()
         uses: actions/upload-artifact@v7.0.2

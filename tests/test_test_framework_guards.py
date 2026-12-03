@@ -303,6 +303,12 @@ class ReaperTests(unittest.TestCase):
                 parallel_tests.reap_worker_group(self.Running())
 
 
+def mock_stderr():
+    import contextlib
+    import io
+    return contextlib.redirect_stderr(io.StringIO())
+
+
 class RunnerIntegrationTests(unittest.TestCase):
     def run_fixture(self, body='self.assertEqual(2, 1 + 1)', tagged=True, timeout='600', extra_module=False, malformed=False, layer='scenario', extra_args=(), siblings=False, module_import='', interrupt=False, fixture_source=None, fixture_checks=None, estimates=None, budget=None, env=None, ci_only=None, select_args=('--module', 'root:test_probe')):
         with tempfile.TemporaryDirectory(prefix='tf-run-') as folder:
@@ -423,30 +429,101 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertEqual(200., ceiling['budget_over_limit'][0]['limit'])  # a debt ceiling x the factor
         self.assertEqual([], ceiling['budget_failures'])
         self.assertEqual(['root:m'], [r['module'] for r in fw.measurements(rows(61.), **options)['budget_failures']])  # no policy: unchanged
-        self.assertEqual((['root:m'], []), fw.budget_strikes([report], []))
-        self.assertEqual((['root:m'], ['root:m']), fw.budget_strikes([report], ['root:m', 'root:gone']))
+
+    @staticmethod
+    def shard_records(seconds, system='Linux', profile='ci'):
+        """Complete records of one module split over two shards (review r1 finding 2), CI policy applied."""
+        import test_framework as fw
+        policy = {'ci_factor': 2.0, 'fail_once_over': 1.5}
+        records = []
+        for index in (1, 2):
+            rows = [{'suite': 'root', 'unit': f'm#{index - 1}', 'names': [f'test_m.C.test_{index}'], 'seconds': seconds,
+                     'returncode': 0}]
+            record = fw.measurements(rows, {'root:m': 'scenario'}, {'root:m': 'integration'}, jobs=1, elapsed=1.,
+                                     selection=['root:m'], part=(index, 2), profile=profile, budget_policy=policy,
+                                     invocation_id='fixture-run', expected_fragments={'root:m': ['m#0', 'm#1']})
+            record['platform'] = system
+            records.append(record)
+        return records
+
+    @requirements('TF-8', why_not_scenario='Review r1 findings 2-3: strikes judge combined shard totals per platform/profile.')
+    def test_T_FAST_strikes_use_combined_shard_totals_per_platform_and_profile(self):
+        import test_framework as fw
+        linux = self.shard_records(70.)  # 70 s per shard: each under the 120 s limit, 140 s combined over it
+        self.assertEqual([], [row for record in linux for row in record['budget_over_limit']])
+        self.assertEqual((['Linux/ci:root:m'], []), fw.budget_strikes(linux, []))
+        self.assertEqual((['Linux/ci:root:m'], ['Linux/ci:root:m']), fw.budget_strikes(linux, ['Linux/ci:root:m']))
+        darwin = self.shard_records(70., 'Darwin')
+        current, strikes = fw.budget_strikes(linux + darwin, ['Darwin/ci:root:m'])
+        self.assertEqual(['Darwin/ci:root:m', 'Linux/ci:root:m'], current)
+        self.assertEqual(['Darwin/ci:root:m'], strikes)
+        soak = self.shard_records(70., 'Darwin', 'soak')
+        self.assertEqual(['Darwin/soak:root:m'], fw.budget_strikes(soak, [])[0])
+        with self.assertRaises(ValueError):  # an incomplete shard group is never judged on a part
+            fw.budget_strikes(linux[:1], [])
 
     @requirements('TF-8', why_not_scenario='Verify the requirement gate applies the two-strike history and the weekly suite target.')
     def test_T_FAST_gate_fails_a_module_over_the_ci_limit_in_two_consecutive_runs(self):
         from unittest import mock
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            record = root / 'unit.json.run.json'
-            record.write_text(json.dumps({'job_seconds': 20000., 'budget_over_limit': [{'module': 'root:m', 'seconds': 130., 'limit': 120.}]}))
+            records = []
+            for index, record in enumerate(self.shard_records(70.)):
+                record['job_seconds'] = 10000.
+                path = root / f'shard-{index}.json.run.json'
+                path.write_text(json.dumps(record))
+                records.append(str(path))
             previous, out = root / 'previous.json', root / 'out.json'
+
             def gate(*more):
-                return parallel_tests.main(['--requirement-gate', str(record), '--budget-history', str(previous),
-                                            '--budget-history-out', str(out), *more])
+                return parallel_tests.main(['--requirement-gate', *records, '--budget-records', *records,
+                                            '--budget-history', str(previous), '--budget-history-out', str(out), *more])
             with mock.patch.object(parallel_tests.framework, 'combine_run_records', return_value={'requirements': {'TF-8': 'passed'}}), \
                     mock.patch('builtins.print'):
-                self.assertEqual(0, gate())  # first time over: reported, no previous list
-                self.assertEqual({'over_limit': ['root:m']}, json.loads(out.read_text()))
-                previous.write_text(json.dumps({'over_limit': ['root:other']}))
-                self.assertEqual(0, gate())
-                previous.write_text(json.dumps({'over_limit': ['root:m']}))
+                self.assertEqual(1, gate())  # review r1 finding 1: no history file is a failure, never an empty history
+                previous.write_text(json.dumps({'over_limit': [], 'source': 'bootstrap: fixture'}))
+                self.assertEqual(0, gate())  # first time over: reported
+                self.assertEqual(['Linux/ci:root:m'], json.loads(out.read_text())['over_limit'])
+                previous.write_text(json.dumps({'over_limit': ['Darwin/ci:root:m'], 'source': 'run 1'}))
+                self.assertEqual(0, gate())  # over before on another platform only
+                previous.write_text(json.dumps({'over_limit': ['Linux/ci:root:m'], 'source': 'run 1'}))
                 self.assertEqual(1, gate())  # over in two consecutive CI runs
-                previous.unlink()
+                previous.write_text(json.dumps({'source': 'run 1'}))
+                self.assertEqual(1, gate())  # a malformed history fails
+                previous.write_text(json.dumps({'over_limit': [], 'source': 'run 1'}))
                 self.assertEqual(1, gate('--suite-target'))  # 20000 job seconds > the weekly target
+
+    @requirements('TF-8', why_not_scenario='Review r1 finding 1: the previous-run history fetch fails closed.')
+    def test_T_FAST_budget_history_fetch_fails_closed_and_bootstraps_only_when_verified(self):
+        import budget_history
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'previous.json'
+
+            def fake(runs, artifacts, fail=None):
+                def run(*arguments):
+                    if fail is not None and arguments[0] == fail:
+                        raise subprocess.CalledProcessError(1, ['gh', *arguments])
+                    if arguments[:2] == ('run', 'list'):
+                        return json.dumps([{'databaseId': run_id} for run_id in runs])
+                    if arguments[0] == 'api':
+                        run_id = arguments[1].split('/')[-2]
+                        return 'budget-history\n' if int(run_id) in artifacts else ''
+                    if arguments[:2] == ('run', 'download'):
+                        target = Path(arguments[arguments.index('--dir') + 1])
+                        (target / 'budget-history.json').write_text(json.dumps({'over_limit': [f'Linux/ci:{arguments[2]}']}))
+                        return ''
+                    raise AssertionError(arguments)
+                return run
+            fetch = lambda run: budget_history.fetch('o/r', 'b', 'ci.yml', '9', out, run=run)  # noqa: E731
+            self.assertIn('bootstrap: no earlier', fetch(fake([9], set())))
+            self.assertEqual([], json.loads(out.read_text())['over_limit'])
+            self.assertEqual('run 7', fetch(fake([9, 8, 7], {7})))  # 8 kept none: looks further back, no reset
+            self.assertEqual(['Linux/ci:7'], json.loads(out.read_text())['over_limit'])
+            with mock_stderr():
+                self.assertIn('WARNING', fetch(fake([8, 7], set())))
+            for step in ('run', 'api'):
+                with self.subTest(failing=step), self.assertRaises(subprocess.CalledProcessError):
+                    fetch(fake([8], {8}, fail=step))
 
     @requirements('TF-24', 'TF-8', why_not_scenario='Verify exclusive campaigns are queued as one block, using isolated framework fixtures.')
     def test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block(self):
