@@ -254,6 +254,34 @@ class CodexTransport(Adapter):
             return {"known": False, "turn_id": tid, "invalid": not missing, "reason": why, "source": source}
         return dict(clean, known=True, turn_id=tid, source=source)
 
+    OBSERVED_MAX = 4096     # item ids remembered for the replay rule; past it the transport stops observing (CH-11)
+
+    def _observe_item(self, it):
+        """CH-2, CH-4: a completed `file_change` item becomes one `files_changed` event and a `command_execution` item
+        one `command_observed` event (no command text), once per item id. Only ids and the item's own `changes` are
+        read; the unit is this session (the runner attributes it), never event content."""
+        kind = it.get("type")
+        if kind not in ("file_change", "command_execution"):
+            return
+        if kind == "file_change" and it.get("status") != "completed":
+            return
+        iid = it.get("id")
+        if not isinstance(iid, str) or not iid or len(iid.encode("utf-8", "replace")) > 200:
+            self.events.put({"type": "changes_unreadable"})
+            return
+        seen = self.__dict__.setdefault("_observed", set())
+        if iid in seen:
+            return
+        if len(seen) >= self.OBSERVED_MAX:
+            self.events.put({"type": "changes_unreadable"})
+            return
+        seen.add(iid)
+        if kind == "command_execution":
+            self.events.put({"type": "command_observed"})
+        else:
+            rows = it.get("changes")
+            self.events.put({"type": "files_changed", "changes": rows if isinstance(rows, list) else None})
+
     def _emit_assistant(self, texts, out_tokens, usage):
         ctx = self._turn_context(usage)
         self._turns += 1
@@ -284,6 +312,8 @@ class CodexTransport(Adapter):
                     it = ev["item"]
                     if it.get("type") == "agent_message" and it.get("text"):
                         texts.append(it["text"])
+                    else:
+                        self._observe_item(it)
                 elif t == "turn.failed" or t == "error":
                     e = ev.get("error") if isinstance(ev.get("error"), dict) else {}
                     error = str(e.get("message") or ev.get("message") or "turn failed")
