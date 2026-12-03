@@ -3001,6 +3001,14 @@
   "source": "tests/requirements/u4.json#O0C-U4-4",
   "statement": "After past-cap probe history a normal claim and billing probe succeed through the CLI and product services."
  },
+ "ONE-3": {
+  "checks": [
+   "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_at_most_twice",
+   "root:test_setup_w13_starts.SetupPythonStartsTests.test_an_update_adds_at_most_one_python_start"
+  ],
+  "source": "tests/requirements/one-exe-u1b.json#ONE-3",
+  "statement": "Counted over every CoCoLo Python launch from the setup process and its children, whatever the interpreter path (long-lived collector, project service and core service entry points excluded by name): a first-run set-up starts at most 2 (the setup process and the fresh-process bytecode proof); an update adds at most 1 (the proof)."
+ },
  "ONE-4": {
   "checks": [
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_call_keeps_its_exit_status_its_streams_and_leaves_no_state_behind",
@@ -3008,8 +3016,7 @@
    "root:test_setup_w13_starts.InProcessOperationTests.test_modules_loaded_from_an_installed_runtime_or_another_checkout_stop_the_call",
    "root:test_setup_w13_starts.InProcessOperationTests.test_the_start_counter_counts_each_launch_once_whatever_call_flags_or_path_made_it",
    "root:test_setup_w13_starts.InProcessOperationTests.test_the_start_counter_follows_a_three_generation_launch_chain_by_absolute_path",
-   "root:test_setup_w13_starts.SetupPythonStartsTests.test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python",
-   "root:test_setup_w13_starts.SetupPythonStartsTests.test_the_true_start_count_follows_every_descendant_launch"
+   "root:test_setup_w13_starts.SetupPythonStartsTests.test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python"
   ],
   "source": "tests/requirements/one-exe-u1a.json#ONE-4",
   "statement": "In the setup engine's process the attest owner tools, this clone's CLI operations and the path helper run in-process with today's arguments, exit statuses, streams and replies; none of them is a Python start. (U1a: installer operations and nested package installers follow in U1b.)"
@@ -3031,6 +3038,15 @@
   ],
   "source": "tests/requirements/one-exe-u1a.json#ONE-9a",
   "statement": "Engine-mode adapters keep the engine cancellation handler throughout each call; a tool's termination never becomes an ordinary return code and never lets another step run."
+ },
+ "ONE-9b": {
+  "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_inside_a_protected_scope_waits_for_the_writes_then_stops",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_an_expired_installer_deadline_fails_and_rolls_back_before_the_next_step",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_every_protected_scope_has_a_documented_bounded_deadline"
+  ],
+  "source": "tests/requirements/one-exe-u1b.json#ONE-9b",
+  "statement": "Protected scopes (the installer transaction, commit and index reconciliation, records and service hand-over) latch a cancellation instead of raising it; each has an end-to-end monotonic deadline and a bounded reconciliation path: on expiry the operation fails and reconciles (the installer rolls back through its journal) before the cancellation is honoured; nothing kills a writing transaction asynchronously."
  },
  "P4-REPORT": {
   "checks": [],
@@ -8992,17 +9008,16 @@
  "S37-W13": {
   "checks": [],
   "source": "tests/requirements/s37i.json#S37-W13",
-  "statement": "PLANNED, NOT MET, deferred: one full set-up run starts COCOLO's Python at most 5 times. Measured 17 through the real terminal driver (18 before S37i). No passing check is linked to this requirement until at most 5 is proved; the unmet check is an expected failure kept off it. Reaching 5 needs the design change in docs/requirements/s37i/STATUS.md."
+  "statement": "SUPERSEDED by ONE-3 (at most 2, met in U1b); was: one full set-up run starts COCOLO's Python at most 5 times. Measured 17 through the real terminal driver (18 before S37i). No passing check is linked to this requirement until at most 5 is proved; the unmet check is an expected failure kept off it. Reaching 5 needs the design change in docs/requirements/s37i/STATUS.md."
  },
  "S37-W13r": {
   "checks": [
-   "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_no_more_often_than_the_measured_floor",
    "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_older_python_is_refused_plainly_by_the_wizard_before_anything_else_loads",
    "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_the_launcher_starts_python_only_to_run_the_wizard",
    "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_the_version_guard_comes_before_the_bootstrap_in_the_wizard_file"
   ],
   "source": "tests/requirements/s37i.json#S37-W13r",
-  "statement": "Ratchet, not the target: one full set-up run through the real terminal driver (setup.sh in a pty, the stand-in python3 logging every real start) starts Python at most 17 times, so no start is added; the launcher's version check is the wizard's own first step."
+  "statement": "The launcher's version check is the wizard's own first step (no Python start of its own). The start count itself is superseded by ONE-3 (at most 2 for a first-run set-up, counted through every descendant)."
  },
  "S38-1": {
   "checks": [

@@ -488,11 +488,27 @@ def _python() -> str:
         raise InstallRefused(str(exc)) from None
 
 
+# ONE-4/ONE-9b: set by the setup engine for the length of one in-process installer call. RUNNER(kind, argv) runs a nested
+# package installer or the owner CLI inside the engine's own process and returns (status, stdout, stderr); DEADLINE_CHECK()
+# says the protected scope's end-to-end deadline has passed. Both stay None when this file runs as its own process.
+RUNNER = None
+DEADLINE_CHECK = None
+
+
+def _deadline_passed() -> bool:
+    return DEADLINE_CHECK is not None and bool(DEADLINE_CHECK())
+
+
 def _run(installer: Path, operation: str, target: Path, apply: bool, extra: list[str]) -> dict:
     command = [_python(), *attest.PYTHON_FLAGS, str(installer), operation, "--target", str(target), *extra]
     if apply:
         command.append("--apply")
-    result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if RUNNER is not None:  # the same trust check ran above; the program itself runs in this process
+        status, out, err = RUNNER("nested", command[1 + len(attest.PYTHON_FLAGS):])
+        result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
+                                             err.decode("utf-8", "replace"))
+    else:
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -1052,7 +1068,11 @@ def _owner_cli(target: Path, args: list[str], *, needs_install: bool = True) -> 
         command = attest.cli_command(target, args)
     except attest.AttestError as exc:
         raise InstallRefused(str(exc)) from None
-    result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if RUNNER is not None:  # `command` was built (and its trust checks made) above; it runs in this process
+        status, out, err = RUNNER("cli", command[1 + len(attest.PYTHON_FLAGS) + 1:])
+        result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"), "")
+    else:
+        result = subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -1744,6 +1764,11 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
             return summary
     records: dict = {}
     for installer, name, op, extra in order:
+        if _deadline_passed():  # ONE-9b: fail and reconcile through the journal; never kill a writing step
+            summary[name] = {"error": "the install transaction's deadline passed before the " + name + " step; it was rolled back"}
+            summary["ok"] = False
+            summary["rollback"] = _roll_back(applied, target, records)
+            return summary
         record = records[name] = {"use": False}
         try:
             record["snapshot"] = _snapshot(target, name, previews[name])

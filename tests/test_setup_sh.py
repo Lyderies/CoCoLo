@@ -984,16 +984,6 @@ class WizardTerminalTests(unittest.TestCase):
             f'echo "$PYTHONDONTWRITEBYTECODE" >> "{self.py_log}"\n'
             f'echo "$1 $2 $3 $4 $5" >> "{self.py_args}"\n'
             f'printf "%s\\n" "$*" >> "{self.py_full}"\n'
-            'if [ -n "$FAKE_PLANT" ]; then case "$*" in *install.py*--apply*)'
-            ' "$0.real" "$@"; rc=$?; git -C "$FAKE_PLANT" config filter.planted.clean "$FAKE_PLANT_SCRIPT";'
-            ' exit $rc;; esac; fi\n'
-            'if [ -n "$FAKE_FAIL" ]; then case "$*" in *install.py*--apply*)'
-            ' echo \'{"error": "boom ' + TOKEN + ' user@example.invalid"}\'; echo ' + TOKEN + ' >&2; exit 2;; esac; fi\n'
-            f'if [ -n "$FAKE_SLOW" ]; then case "$*" in *install.py*install*)'
-            f' echo $$ > "{self.slow_pid}"; exec sleep 60;; esac; fi\n'
-            'if [ -n "$FAKE_ATTEST" ]; then case "$*" in *"attest.py --"*)'
-            ' n=$(cat "$FAKE_ATTEST" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_ATTEST";'
-            ' echo "attest stub run $n"; [ "$n" -le "${FAKE_ATTEST_FAILS:-0}" ] && exit 1; exit 0;; esac; fi\n'
             # ONE-4: the owner tools, the clone's CLI operations and the path helper run inside the wizard's own
             # process now; their FAKE_* branches live in inproc_shim.py, which the wizard's one start goes through.
             'case "$6" in */scripts/setup-wizard.py) shift 5;'
@@ -1014,7 +1004,7 @@ class WizardTerminalTests(unittest.TestCase):
         self.env.update(
             PATH=f"{self.fakes}:{os.environ['PATH']}", HOME=str(self.home), TERM="xterm",
             FAKE_RULE_LOG=str(self.rule_log), FAKE_CLIENT_DIRS=str(self.fakes),
-            COCOLO_SHIM_BASE=str(self.base), COCOLO_SHIM_FAKES=str(self.fakes),
+            COCOLO_SHIM_BASE=str(self.base), COCOLO_SHIM_FAKES=str(self.fakes), COCOLO_SHIM_TOKEN=TOKEN,
             # The learning state stays under the test's home, wherever the runtime places it.
             XDG_STATE_HOME=str(self.home / ".local" / "state"),
             TMPDIR=str(self.tmpdir), GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
@@ -1042,6 +1032,19 @@ class WizardTerminalTests(unittest.TestCase):
         self.screen = ""
         self.transcript = ""
 
+    def ops_lines(self) -> list[str]:
+        """ONE-4: every in-process operation's argument text, in order (the observer's ops.log)."""
+        try:
+            return (self.base / "ops.log").read_text().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def apply_count(self) -> int:
+        """How many times the wizard asked the installer (or prepare-bytecode) to write: top-level --apply operations."""
+        return sum(1 for line in self.ops_lines()
+                   if "--apply" in line and (str(SETUP.parent / "scripts" / "install.py") + " " in line
+                                             or " prepare-bytecode " in line))
+
     def scratch_entries(self) -> set[str]:
         """The private working folders this test's wizards created, never another run's: the
         per-user cache folder that holds them is shared with every other checkout's tests."""
@@ -1062,8 +1065,8 @@ class WizardTerminalTests(unittest.TestCase):
         for line in lines:
             self.assertEqual(line, "-I -B -S -X pycache_prefix=/dev/null", line)
 
-    def start(self, cwd: Path, extra_env: dict | None = None, *, direct: bool = False) -> None:
-        """Start the wizard in a pty: `bash setup.sh`, or with `direct` as `./setup.sh` would
+    def start(self, cwd: Path, extra_env: dict | None = None, *, direct: bool = False, argv: list[str] | None = None) -> None:
+        """Start the wizard in a pty: `bash setup.sh [ARGV]`, or with `direct` as `./setup.sh` would
         start it, through its own first line."""
 
         import fcntl
@@ -1077,7 +1080,7 @@ class WizardTerminalTests(unittest.TestCase):
             os.chdir(cwd)
             if direct:
                 os.execve(str(SETUP), [str(SETUP)], env)
-            os.execvpe("bash", ["bash", str(SETUP)], env)
+            os.execvpe("bash", ["bash", str(SETUP), *(argv or [])], env)
         fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
         self.addCleanup(self._reap)
 
@@ -1730,7 +1733,8 @@ class WizardTerminalTests(unittest.TestCase):
         self.assert_python_isolated()
         self.assert_no_working_files_left()
         # Preview and install read one private snapshot of the chosen checks file, never the file.
-        installs = [line for line in self.py_full.read_text().splitlines() if "install.py install" in line]
+        # ONE-4 (U1b): the installer runs inside the wizard; its argument text is in ops.log (top-level installer only).
+        installs = [line for line in self.ops_lines() if str(SETUP.parent / "scripts" / "install.py") + " install" in line]
         self.assertEqual(len(installs), 2)
         for line in installs:
             self.assertNotIn(str(checks), line)
@@ -2096,7 +2100,7 @@ class WizardTerminalTests(unittest.TestCase):
         self.expect("Back to the main menu")
         self.send("\r")  # Exit
         self.assertEqual(self.finish(), 0)
-        handoffs = [line for line in self.py_full.read_text().splitlines() if "attest.py --" in line]
+        handoffs = [line for line in self.ops_lines() if "attest.py --" in line]  # ONE-4 (U1b): in-process hand-offs
         self.assertEqual(2, len(handoffs))
         self.assertTrue(all(line.endswith("scripts/attest.py --change-passphrase") for line in handoffs), handoffs)
 
@@ -2285,7 +2289,7 @@ class WizardTerminalTests(unittest.TestCase):
         self.expect("(type or paste the full path)")
         self.send(f"{ROOT}\r")
         self.expect("this orchestrator's own folder")
-        self.assertFalse(any("install.py" in line for line in self.py_full.read_text().splitlines()))
+        self.assertFalse(any("install.py" in line for line in self.py_full.read_text().splitlines() + self.ops_lines()))
 
     def test_question_mark_shows_what_ran_in_the_step(self) -> None:
         project, _ = self.make_project("first")

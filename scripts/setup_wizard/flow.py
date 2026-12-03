@@ -23,6 +23,8 @@ ATTEST = CLONE / "scripts" / "attest.py"
 PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
 # S13H-S9h: the exit proof's wall-clock limit; a proof that reaches it is stopped and "could not be checked".
 PROOF_SECONDS = 300
+# ONE-9b: the CLI commands that hand records or the service over; each runs in the "handover" protected scope.
+HANDOVER_OPS = frozenset({"learning-register", "learning-update-takeover", "learning-start-project-service"})
 TIMED_OUT = 124
 _RECORDS: list = []
 
@@ -300,7 +302,20 @@ class Wizard:
         return [self.git, *(["-C", project] if project is not None else []), *GIT_SAFE, *args]
 
     def run_installer(self, label: str, *args: str, draw=None) -> int:
-        return self.run(label, self.python_argv(str(INSTALLER), *args), draw=draw)
+        """This clone's installer, inside this process (ONE-4); an --apply is a protected scope (ONE-9b)."""
+        self.note_persisting(self.python_argv(str(INSTALLER), *args))
+        return self.run_inproc_op(label, "installer", args, draw=draw, scope="installer" if "--apply" in args else None)
+
+    def run_inproc_op(self, label: str, kind: str, args, *, fixed: bool = False, draw=None, scope=None, environ=None) -> int:
+        """The one way an in-process operation with a spinner-less step line runs: its logs are the step's private
+        logs, its reply is kept for the step's checks, `scope` names the protected scope it runs in (ONE-9b)."""
+        self.last_fixed = fixed
+        status = self.t.run_inproc(label, lambda out, err: inproc.execute(kind, args, out_path=out, err_path=err,
+                                                                          environ=environ, scope=scope),
+                                   logdir=self.logdir, reason=lambda path: steps.reason(_load(path), fixed), draw=draw)
+        self.last_reply = _load(self.t.last_out)
+        self.last_fixed = fixed
+        return status
 
     def record_operation(self, record: dict) -> None:
         """ONE-4/ONE-10: one step-log line per in-process operation (name, argument text without secrets, outcome,
@@ -313,14 +328,9 @@ class Wizard:
 
     def run_owner_cli(self, label: str, *args: str, draw=None) -> int:
         """This clone's own orchestrator CLI, inside this process (ONE-4); the project's copy never runs (W1.6)."""
-        self.last_fixed = True
         self.note_persisting(self.python_argv(str(CLONE_CLI), *args))  # ONE-6: marked unproven first, or no start
-        status = self.t.run_inproc(label, lambda out, err: inproc.execute("cli", args, out_path=out, err_path=err,
-                                                                          environ={"COCOLO_PHASES": "1"}),
-                                   logdir=self.logdir, reason=lambda path: steps.reason(_load(path), True), draw=draw)
-        self.last_reply = _load(self.t.last_out)
-        self.last_fixed = True
-        return status
+        scope = "handover" if args[:1] and args[0] in HANDOVER_OPS else None
+        return self.run_inproc_op(label, "cli", args, fixed=True, draw=draw, scope=scope, environ={"COCOLO_PHASES": "1"})
 
     def owner_tool(self, *args: str) -> subprocess.CompletedProcess:
         """setup.sh's owner_tool: one of attest.py's owner checks, inside this process (ONE-4)."""
@@ -411,6 +421,9 @@ class Wizard:
 
     def run_foreground(self, argv: list[str]) -> int:
         """attest.py in the foreground with the terminal; its exit status (a signal is 128 + its number)."""
+        prefix = self.python_argv(str(ATTEST))
+        if argv[:len(prefix)] == prefix:  # attest.py's own hand-off runs in this process, on the terminal (ONE-4)
+            return inproc.execute("handoff", argv[len(prefix):])[0]
         status = subprocess.run(argv).returncode
         return status if status >= 0 else 128 - status
 
@@ -687,9 +700,10 @@ class Wizard:
     def prepare_bytecode_update(self) -> bool:
         """S13H-U2: compilation and persisted verification precede all service changes."""
         native = CLONE / 'packages' / 'codex-agents' / 'scripts' / 'install.py'
-        done = self.run('Preparing the new runtime bytecode',
-                        self.python_argv(str(native), 'prepare-bytecode', '--target', self.project, '--apply'),
-                        draw=self.t.render)
+        self.note_persisting(self.python_argv(str(native), 'prepare-bytecode', '--target', self.project, '--apply'))
+        done = self.run_inproc_op('Preparing the new runtime bytecode', 'nested',
+                                  [str(native), 'prepare-bytecode', '--target', self.project, '--apply'],
+                                  draw=self.t.render, scope='installer')
         if done == 0:
             return True
         self.t.list_add('fail', steps.get(self.last_reply, 'error') or 'Bytecode preparation failed; the update stopped.')
@@ -1322,8 +1336,8 @@ class Wizard:
             return False
         # As setup.sh: the installer's git tool, under the runner. It prints only its own fixed refusal
         # sentence (Git's own output stays inside it), which is shown for a refusal.
-        status = self.run("Committing", effects.owner_git_argv(self.py, "commit", project, COMMIT_MSG_1, COMMIT_MSG_2,
-                                                               *self.commit_paths))
+        status = self.run_inproc_op("Committing", "git", ["commit", project, COMMIT_MSG_1, COMMIT_MSG_2,
+                                                           *self.commit_paths], scope="git")
         state, line = steps.commit_status(status)
         if state == "committed":
             self.commit_state = "committed_stale" if line else "committed"

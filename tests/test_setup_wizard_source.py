@@ -419,7 +419,10 @@ class WizardSourceTests(unittest.TestCase):
                     words = {arg.value for arg in node.args if isinstance(arg, ast.Constant)}
                     self.assertFalse(words & {"status", "add", "commit", "diff"}, (name, words))
         self.assertIn("sys.exit(module.git_tool(sys.argv[2:]))", SOURCES["effects.py"])
-        self.assertIn('effects.owner_git_argv(self.py, "commit"', SOURCES["flow.py"])
+        # ONE-4 (U1b): the commit goes through the same git tool, run inside the wizard (was: its argv built for a process).
+        self.assertIn('run_inproc_op("Committing", "git", ["commit", project', SOURCES["flow.py"])
+        self.assertIn("effects.OWNER_GIT, str(INSTALLER), *args", SOURCES["inproc.py"])
+        self.assertIn("_git_tool(list(args))", SOURCES["inproc.py"])
 
     @requirements('E1-WS')
     def test_every_git_call_with_paths_is_literal(self) -> None:
