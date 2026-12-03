@@ -3181,6 +3181,7 @@
  },
  "ONE-3": {
   "checks": [
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_launch_that_passes_through_popen_and_posix_spawn_is_recorded_once",
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_real_billing_hand_off_adds_no_python_start",
    "root:test_setup_w13_starts.InProcessOperationTests.test_attestation_cli_calls_run_in_process_with_the_grant_on_stdin_and_the_signature_through_a_descriptor",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_at_most_twice",

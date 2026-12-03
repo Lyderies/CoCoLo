@@ -442,6 +442,35 @@ class InProcessOperationTests(unittest.TestCase):
             self.assertEqual(4, len(found), (folder / "starts.log").read_text())  # g1 + three leaves, none twice
             self.assertEqual(1, len(unknown_starts(folder)), self.start_logs(folder))  # `-m` cannot be rewritten: counted as unknown, never missed
 
+    @requirements('ONE-3', why_not_scenario='One audit child with a Popen stand-in that spawns through the wrapped os.posix_spawn, as CPython 3.13+ on Linux does.')
+    def test_a_launch_that_passes_through_popen_and_posix_spawn_is_recorded_once(self):
+        """Run 9 R8-2: on Linux one `-m` launch is rewritten by the Popen wrapper and again by the posix_spawn wrapper under it."""
+        import subprocess
+        import tempfile
+        from inproc_shim import unknown_starts
+        from test_setup_sh import TRUSTED_PY
+        if TRUSTED_PY is None:
+            self.skipTest("no trusted Python")
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "g1.py").write_text(
+                "import os, subprocess, sys\n"
+                f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+                "def nested(self, args, *a, **k):\n"  # stands in for Popen's own posix_spawn call
+                "    pid = os.posix_spawn(args[0], list(args), os.environ)\n"
+                "    os.waitpid(pid, 0)\n"
+                "subprocess.Popen.__init__ = nested\n"
+                "import inproc_shim\n"
+                "inproc_shim.instrument(__import__('pathlib').Path(os.environ['COCOLO_SHIM_BASE']) / 'starts.log', inproc_shim.__file__)\n"
+                "with open(os.devnull, 'w') as sink:\n"
+                "    sys.stdout = sink\n"
+                "    subprocess.Popen([sys.executable, '-I', '-m', 'this'], stdout=subprocess.DEVNULL)\n")
+            env = dict(os.environ, COCOLO_SHIM_BASE=str(folder))
+            env.pop("COCOLO_SHIM_GEN", None)
+            subprocess.run([TRUSTED_PY, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(folder / "g1.py")],
+                           check=True, env=env)
+            self.assertEqual(1, len(unknown_starts(folder)), self.start_logs(folder))
+
 
     @requirements('ONE-9b', why_not_scenario='A protected call is run under the wrapper with a signal sent to this process.')
     def test_a_cancellation_inside_a_protected_scope_waits_for_the_writes_then_stops(self):

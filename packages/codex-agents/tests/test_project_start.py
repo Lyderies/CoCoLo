@@ -314,6 +314,18 @@ class StarterBase(unittest.TestCase):
         left = self.host_pids()
         if left:
             raise AssertionError('project hosts still running after 20 s: %s' % left)
+        # run 9 R8-3: a spawned start child (or its process group) outside the host pattern can still write under the
+        # temp folder while it is removed: stop every recorded group and wait until each is gone.
+        spawned = sorted({int(row['pid']) for row in self.events('spawned') if row.get('pid')})
+        for pid in spawned:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pid, signal.SIGKILL)
+        end = time.monotonic() + 20
+        while any(group_alive(pid) for pid in spawned) and time.monotonic() < end:
+            time.sleep(0.05)
+        alive = [pid for pid in spawned if group_alive(pid)]
+        if alive:
+            raise AssertionError('spawned start groups still alive after 20 s: %s' % alive)
 
     def root(self, name):
         return self.projects[name][0]

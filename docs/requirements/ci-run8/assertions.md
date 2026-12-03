@@ -1,2 +1,5 @@
 # CI run 8
 No assertion changed. Message-only changes: test_setup_w13_starts unknown-start assertion (adds unknown.log/starts.log text); test_engine_session second-start version_case assertion (adds why_differs text). Budget changes (the CI factor applies on GitHub runners only; factor is 1 locally): test_s13_budgets check_due `maximum_batch_ms < batch_limit_ms` -> `< batch_limit_ms * ci_factor()`; check_b6_budget `max(batch_ms) < 50` -> `< 50 * ci_factor()` (run-8 RS-10 99 ms stall on a loaded runner). Driver interpreter: billing hand-off test sys.executable -> TRUSTED_PY (R8-1). stop_all gains a bounded wait (R8-3), no assertion.
+
+# CI run 9
+No assertion changed or removed. Diagnostic message change: test_engine_session version_case 'equal' message now carries a lazy why_differs (adds interpreter keys). Harness changes: second-start passthrough python3 `exec -a "$0" TRUSTED_PY` -> `exec TRUSTED_PY` (same interpreter identity on both starts); stop_all also kills and waits for the 'spawned' groups (no assertion, adds a failure naming survivors). New test: test_a_launch_that_passes_through_popen_and_posix_spawn_is_recorded_once (ONE-3).
