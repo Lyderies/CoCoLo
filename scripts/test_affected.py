@@ -114,23 +114,10 @@ def import_referrers(index, names):
     return found
 
 
-# T-FAST review r1 (finding 4): a static import graph is complete only for files nothing reads as a directory.
-# Product and script code is copied, packaged, hashed and scanned as folders, so an unrecorded file there forces a
-# full run. Inside the tests folders only tests read files: an unrecorded one selects the test modules that
-# import it and every test module that scans directories at all (any of these calls in its source).
-DIRECTORY_READS = re.compile(r'\b(?:glob|rglob|iterdir|walk|listdir|scandir|copytree)\(')
-
-
-def in_tests_folder(name):
-    parts = PurePosixPath(name).parts
-    return bool(parts) and (parts[0] == 'tests' or (len(parts) > 2 and parts[0] == 'packages' and parts[2] == 'tests'))
-
-
-def scans_directories(path):
-    try:
-        return bool(DIRECTORY_READS.search(Path(path).read_text(errors='replace')))
-    except OSError:
-        return False
+# T-FAST review r2: correct over narrow. A static import graph cannot prove what reads files as folders (test
+# helpers that list test names, installers copying the package, hash manifests, source guards), so a never-recorded
+# Python file anywhere forces the full set. The one exception is a brand-new test module file that nothing imports:
+# no other test can be affected by it, so it runs itself (if anything imports it, the full set runs).
 
 
 def python_files(root):
@@ -221,9 +208,7 @@ def affected(root, base, sources):
     seen = {name for files in modules.values() for name in files}
     uncertain, unrecorded, named = [], [], {}
     for name in sorted(changed):
-        if name.endswith('.py') and name not in seen and not in_tests_folder(name):
-            uncertain.append('changed Python file was never recorded: ' + name)
-        elif name.endswith('.py') and name not in seen:
+        if name.endswith('.py') and name not in seen:
             unrecorded.append(name)
         elif name.endswith('.py') or metadata_change(name):
             continue
@@ -238,13 +223,20 @@ def affected(root, base, sources):
             uncertain.append('changed non-Python file: ' + name)
     if uncertain:
         return {module: ['full run: ' + reason for reason in uncertain] for module in sources}, uncertain
-    # New or never-recorded Python files: the files that import them (static import graph, transitively).
-    importers = {}
+    # New or never-recorded Python files: only a brand-new test module nothing imports runs alone (see above).
+    test_sources = set(sources.values())
     if unrecorded:
-        index = reference_index(root, [name for name in python_files(root) if in_tests_folder(name)])
+        index = reference_index(root, python_files(root))
         for name in unrecorded:
-            for referrer in import_referrers(index, [name]):
-                importers.setdefault(referrer, []).append(name)
+            importers = import_referrers(index, [name]) - {name}
+            if name in test_sources and not importers:
+                continue  # selected below as 'changed or new test module'
+            reason = 'changed Python file was never recorded: ' + name
+            if importers:
+                reason += ' (imported by ' + ', '.join(sorted(importers)[:3]) + ')'
+            uncertain.append(reason)
+    if uncertain:
+        return {module: ['full run: ' + reason for reason in uncertain] for module in sources}, uncertain
     python_changed = any(name.endswith('.py') for name in changed)
     # A child process runs product or script code, never another test module: a change to test modules
     # alone does not select the reduced-environment modules (T-FAST 1(b)).
@@ -267,12 +259,6 @@ def affected(root, base, sources):
                     for name in reads_metadata(root / source, sorted(filter(metadata_change, changed)))]
         reasons += ['names changed ' + ('workflow' if workflow_change(name) else 'document') + ': ' + name
                     for name, tokens in sorted(named.items()) if readers(root / source, tokens)]
-        recorded = set(modules.get(module, [])) | {source}
-        reasons += [f'imports new or unrecorded {new} (through {importer})'
-                    for importer, news in sorted(importers.items()) if importer in recorded for new in news]
-        if unrecorded and source not in changed and scans_directories(root / source):
-            reasons.append('scans directories, so may read the new or unrecorded test-folder file(s): '
-                           + ', '.join(unrecorded))
         if reasons:
             selected[module] = reasons
     return selected, []

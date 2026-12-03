@@ -272,25 +272,28 @@ class AffectedTests(unittest.TestCase):
         self.changed = ['.github/workflows/ci.yml']
         self.assertEqual(({self.other: ['names changed workflow: .github/workflows/ci.yml']}, []), self.select())
 
-    def test_T_FAST_new_test_folder_file_selects_its_importers_and_every_directory_scanner(self):
-        """Review r1 finding 4: an import graph proves reachability only where nothing reads folders. A new helper
-        in a tests folder selects the test modules importing it plus every test module that scans directories;
-        a new product or script file forces a full run (test_unseen_python_forces_full_run...)."""
-        helper = 'packages/codex-agents/tests/new_support.py'
+    def test_T_FAST_unrecorded_files_force_the_full_set_except_an_unimported_new_test_module(self):
+        """Review r2 (correct over narrow): a never-recorded file anywhere, even in a tests folder, forces the full
+        set; test_holds_report reaches files through a helper (guard.test_names() scans test sources), which no
+        import of the new file shows. Only a brand-new test module that nothing imports runs alone."""
+        helper = 'packages/codex-agents/tests/guard.py'
         (self.root / helper).parent.mkdir(parents=True, exist_ok=True)
-        (self.root / helper).write_text('VALUE = 1\n')
-        self.write_source(self.holds, 'from tests.new_support import VALUE\n')
-        self.write_source(self.other, "FOUND = sorted(ROOT.glob('tests/*.py'))\n")
-        self.write_source(self.context, 'VALUE = 2\n')
-        self.untracked = [helper]
+        (self.root / helper).write_text("def test_names():\n    return sorted(TESTS.glob('test_*.py'))\n")
+        self.write_source(self.holds, 'from tests import guard\nNAMES = guard.test_names()\n')
+        new_test = 'packages/codex-agents/tests/test_new_rule.py'
+        (self.root / new_test).write_text('import unittest\n')
+        for untracked in ([helper], ['packages/codex-agents/tests/new_support.py']):
+            with self.subTest(untracked=untracked):
+                self.untracked = untracked
+                self.assert_full('changed Python file was never recorded: ' + untracked[0])
+        self.sources['codex:tests.test_new_rule'] = new_test
+        self.untracked = [new_test]
         selected, reasons = self.select()
         self.assertEqual([], reasons)
-        self.assertEqual({self.holds, self.other}, set(selected))
-        self.assertIn(f'imports new or unrecorded {helper} (through {self.sources[self.holds]})', selected[self.holds])
-        self.assertIn('scans directories, so may read the new or unrecorded test-folder file(s): ' + helper,
-                      selected[self.other])
-        self.untracked = [helper, 'packages/codex-agents/native-package/.codex/orchestration/codex_agents/new_feature.py']
-        self.assert_full('changed Python file was never recorded: packages/codex-agents/native-package')
+        self.assertEqual({'codex:tests.test_new_rule': ['changed or new test module: ' + new_test]}, selected)
+        self.write_source(self.context, 'from tests.test_new_rule import unittest\n')
+        self.assert_full('changed Python file was never recorded: ' + new_test + ' (imported by '
+                         + self.sources[self.context])
 
     def test_git_failure_forces_full_run(self):
         with mock.patch.object(dependencies, 'changed_files', side_effect=subprocess.CalledProcessError(128, ['git'])):
