@@ -1,4 +1,18 @@
-# S52 early pass — decision 925, batch 0.8.83, round 1
+# S52 early pass — decision 925, batch 0.8.83, round 2
+
+## Confirm review (Sonnet) NOT ACCEPT — final fix round 2
+
+Worktree: fix/publish-hygiene at e4bba395. No commit. The new HIGH is reproduced and fixed; all three round-1 fixes remain unchanged. No existing assertion changed or removed; no new module or requirement ID.
+
+- ONE-A / missing download helper: added packages/codex-agents/scripts/package_files.py to build_download_layout.PACKAGE_FILES. The helper ships explicitly, independently of the engine's preload scan.
+- test_every_path_loaded_helper_is_in_the_download_manifest calls the builder's shipped_files(ROOT), discovers every spec_from_file_location call in the installer and attestation source AST, resolves its location expression with that source module's namespace, and checks membership. Helper paths are not hard-coded, so future file-based imports are checked too.
+- test_installer_and_attest_import_from_a_built_download lays out the real tracked source with fixture terminal bytes, then loads each entry point in a separate isolated Python process, outside the repository, with a clean environment. Neither process can fall back to the source checkout.
+- Red: 2 tests / 0.574 s, 4 failing subcases: both manifest omissions and both built-download FileNotFoundError imports (r2-layout-red.log). Green after the single manifest addition: 2 tests / 0.559 s (r2-layout-green.log).
+- Required sequential root run: tests.test_download_layout + tests.test_attest, 141 tests / 250.471 s (r2-root-verification.log). All download tests pass. Attest has 7 failures and 9 errors: private-cache/getconf and scratch restrictions, denied cache writes and Unix socket bind, and six real-ssh terminal timeouts. The exact failing test names all occur in r1-root-verification.log; no new failing names. Primary native rerun remains needed for those previously documented failures.
+- Required sequential Codex run: tests.test_installer, 18 tests / 17.296 s, 3 existing readiness/collector failures (r2-installer-verification.log). All three failing names occur in r1-installer-verification.log; the shared-list publishing regressions pass.
+- Both required runs used the prescribed cocolo-tfvenv Python with -B, TMPDIR=/tmp/claude-501/pubhyg, COCOLO_SKIP_REAL_PODMAN=1, and PYTHONPATH=scripts:tests at root or ../../scripts:tests in packages/codex-agents. Named modules only, per brief; no full/affected run.
+- Catalogue regenerated twice and compared byte-for-byte: e46e2fb34d6fc8383b356af39374b1bd3b0998823c9bd631c14a9bfa39e1940e (r2-catalogue-first.sha256, r2-catalogue-second.sha256). Only the two new ONE-A checks were added. tests.test_generate_test_metadata: 5 tests / 7.694 s, passes (r2-metadata-verification.log).
+- Ruff clean (0.06 s; r2-ruff.log); git diff --check clean. All invoked processes completed and test child cleanups finished; nothing left in flight. Evidence logs replace the account home prefix with <home>.
 
 ## Review 0883 section B — fix round 1
 
