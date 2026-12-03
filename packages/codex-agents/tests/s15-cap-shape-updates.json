@@ -1217,6 +1217,17 @@
     "test": "test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut",
     "kind": "bytes"
    }
+  },
+  "health_workspaces.py::_owner": {
+   "new": null,
+   "old": {
+    "checks": 1,
+    "ends": "HM-2a: MAX_MARKER_BYTES is a size check on one owner marker read (not a count); a larger file is not a marker, so its folder is only reported",
+    "test": "test_HM2A_1_an_oversized_marker_is_not_owner_proof",
+    "kind": "bytes"
+   },
+   "moved_to": "health_workspaces.py::_marker_value",
+   "reason": "HG-3 (fix/hg-cleanup 2a777fe8): the owner-marker read was renamed _owner -> _marker_value; same MAX_MARKER_BYTES check, same test, entry unchanged"
   }
  },
  "decision": 383

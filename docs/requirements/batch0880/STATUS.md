@@ -9,3 +9,9 @@
 - test_engine_session#2: failed under load, passes alone.
 - Still red, need the primary: root:test_setup_foreign_interpreter (never saw project question; setup now in-process after one/int, the foreign-interpreter simulation no longer matches), codex:tests.test_setup_bytecode_exit_proof_2 (screen.timeouts [None,300] expected [300]; ONE change), codex:tests.test_health_holds test_unrelated_lifetime_caps_bytes_are_preserved (pins health_workspaces.py::_owner, renamed _marker_value by fix/hg-cleanup).
 - root:test_identifiers_parity test_an_empty_provisioned_denylist: fails identically on 13bc0c7a (pre-existing).
+
+## Merge-red fixes (debugger)
+- test_health_holds: relocation record `_owner` -> `_marker_value` in s15-cap-shape-updates.json (fix/hg-cleanup rename). Green.
+- test_setup_bytecode_exit_proof_2: stand-in Screen notes `run_inproc` starts (one/int ONE-4). Green; assertions unchanged.
+- test_setup_foreign_interpreter: direct driver runs owner tools through the owner_tool loader under the foreign simulation (one/int ONE-4). Green.
+- No product file changed, digest unchanged. Modules green via parallel_tests --module (metadata_errors []); test-requirements.json regenerated twice, unchanged.
