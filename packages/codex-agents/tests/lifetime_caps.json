@@ -1147,10 +1147,10 @@
    "test": "test_HM2A_1_an_oversized_marker_is_not_owner_proof",
    "kind": "bytes"
   },
-  "health_workspaces.py::_clean": {
+  "health_workspaces.py::_scan_scratch": {
    "checks": 1,
-   "ends": "HG-3: MAX_CLEANUP_FOLDERS bounds the folders one cleanup run lists (nothing is kept between runs); a listing that hits it is incomplete, so --apply refuses and removes nothing (the dry run lists what it saw and says more)",
-   "test": "test_HG3_truncated_discovery_deletes_nothing_and_says_incomplete",
+   "ends": "HG-3: MAX_CLEANUP_FOLDERS bounds the folders one cleanup run lists (nothing is kept between runs); a listing that hits it is reported incomplete (the dry run lists what it saw and says more); nothing is ever removed",
+   "test": "test_HG3_truncated_discovery_says_incomplete_and_removes_nothing",
    "kind": "count"
   },
   "health_workspaces.py::_pass": {
@@ -1179,7 +1179,7 @@
   },
   "health_workspaces.py::services_live": {
    "checks": 2,
-   "ends": "HG-3: MAX_ENTRIES_SCANNED and MAX_JOURNAL_NAMES bound the liveness proof's reads of the state's projects and launch folders (read only, nothing kept); past either limit the proof is 'unknown', so nothing is removed and the owner is told",
+   "ends": "HG-3: MAX_ENTRIES_SCANNED and MAX_JOURNAL_NAMES bound the liveness proof's reads of the state's projects and launch folders (read only, nothing kept); past either limit the proof is 'unknown', so nothing is listed as unused and the owner is told",
    "test": "test_HG3_a_state_folder_with_too_many_entries_proves_nothing",
    "kind": "count"
   },
