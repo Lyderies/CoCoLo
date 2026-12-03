@@ -81,12 +81,25 @@ before LIMIT 16; stable cursors ((time, id) after) with wraparound for stalled r
 (<=64 each) and rechecked by id each pass. New tests (red -> green): test_R2_H3_missing_or_invalid_local_records_do_not_hide_the_ledger_evidence,
 test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported (17th orchestration, 20 stalled runs, a fixed one drops).
 lifetime_caps.json: `health_spiral.py::read` (4 read_only checks) REPLACED by `_ledger_runs` (2), `stalled_page` (1), `unclosed_page` (1) with ends + test
-(the guard's sites moved with the code). No existing test assertion changed. Limit: more than 64 stalled runs at once keep only the newest 64 pages' findings.
+(the guard's sites moved with the code). No existing test assertion changed. [CORRECTED in round 2: the kept bound is enforced at 64 per kind (16 page + 48 kept) and what exceeds it is counted and stated, never dropped silently; see below.]
 
 ## Review round 1 fix 4 (wording, MED) and 5 (records, LOW)
 Fix 4: results of orchestrations closed as `interrupted_unattended` stay readable until retention and that orchestration cannot be closed again
-(project_history._unattended_close; pinned by test_deadlines_retention C1 normal close -> expired, C2 unattended close -> kept: the mixed state).
+(project_history._unattended_close; C1/C2 in test_deadlines_retention test the two cases separately, with mocked closed_for; the real mixed-state test is added in round 2).
 The busy text now says "close still-open finished orchestrations ... unattended closes wait for retention" (refusal_steps.py, cli.py,
 docs/troubleshooting.md). My own two new wording tests were updated to the new phrases (red first); no pre-existing assertion changed.
 Fix 5: s35/assertions.md, s35/STATUS.md and s38/STATUS.md now say the changes are applied under decision 670, the old notes are marked
 historical, and C4 is resolved.
+
+## Round 2 fixes 1-3 (confirm review: 3 MED)
+1+2 (S35): the monitor keeps 16 findings per check, so _ledger_runs now shows a ROTATING window of 10 details per pass plus one
+`run_findings_more` finding stating the total outstanding ("N need attention in all"; counted in SQL, so exact beyond the kept bound). The kept
+findings are bounded for real: 16 page + 48 kept = 64 per kind, never 80; ids beyond are not retained but are counted and reach their turn through
+the wrapping cursors. Tests (red -> green): test_R2_H3_findings_beyond_the_monitors_cut_rotate_into_view_with_the_outstanding_count (20 findings, 6 passes
+through the monitor's own cut), test_R2_H3_more_than_the_kept_bound_is_reported_as_a_total_and_still_rotates_into_view (96 > 80, 40 passes).
+My own round-1 test test_R2_H3_more_than_one_page_... now looks over several passes instead of one (details rotate). lifetime_caps: `_ledger_runs` 3 checks,
+`read` re-listed (count, ends, test). No pre-existing assertion changed.
+3 (CR-1): _note_boot_locked now reads only UNRELEASED claimed rows joined to their own boot key by the key's primary-key range; released claims keep
+their key for the readers, and the keys of a project are deleted with its released capacity rows (new _forget_project_capacity_locked, used by the
+project deletion path; the delete trigger removes the rest in the same transaction). Tests (red -> green): test_CR_1_reconciliation_work_does_not_scale_with_released_claims
+(statement count equal with 0 and 8 released claims: was 13 vs 21), test_CR_1_a_deleted_projects_boot_keys_go_with_its_capacity_rows. Release-then-read test still green.

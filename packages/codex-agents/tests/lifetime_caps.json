@@ -3877,10 +3877,16 @@
    "test": "test_R2_H3_review_rounds_come_from_the_review_runner_records"
   },
   "health_spiral.py::_ledger_runs": {
-   "checks": 2,
+   "checks": 3,
    "kind": "count",
    "ends": "Findings of earlier ledger pages are kept per project (at most 64 of each kind) and rechecked by id every pass; one that no longer qualifies is dropped, and the cursor wraps around after the last page.",
    "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
+  },
+  "health_spiral.py::read": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "At most 64 findings of earlier pages are kept per kind (16 page + 48 kept); anything beyond is not dropped silently: the outstanding totals are counted in SQL and stated by run_findings_more, and the cursors reach it in turn.",
+   "test": "test_R2_H3_more_than_the_kept_bound_is_reported_as_a_total_and_still_rotates_into_view"
   },
   "health_spiral.py::stalled_page": {
    "checks": 1,

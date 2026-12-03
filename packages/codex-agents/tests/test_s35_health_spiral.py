@@ -646,6 +646,10 @@ class Round2Tests(unittest.TestCase):
         self.assertIn('orc:one', text)  # the orchestration waiting on the stalled run is named
         self.assertIn('close', text)
 
+    def settings_fn(self):
+        from codex_agents import user_settings
+        return lambda: user_settings.load(self.state)
+
     def ledger_check(self, db, check=None):
         from codex_agents import user_settings
         check = check or self.spiral.SpiralCheck(self.records, PROJECT, settings=lambda: user_settings.load(self.state),
@@ -680,16 +684,65 @@ class Round2Tests(unittest.TestCase):
         for i in range(20):
             bind(db, 'run:s%02d' % i, 'orc:idle00', 'pending', NOW - (30 + i) * MINUTE)
         check, found = self.ledger_check(db)
-        self.assertIn(('run_unclosed', 'orc:done'), [(f.reason_code, f.subject) for f in found])
-        for _ in range(3):
+        seen = {(f.reason_code, f.subject) for f in found}
+        for _ in range(3):  # the details rotate through the monitor's cut (round 2), so look over a few passes
             check, found = self.ledger_check(db, check)
-        stalled = {f.subject for f in found if f.reason_code == 'run_stalled'}
+            seen |= {(f.reason_code, f.subject) for f in found}
+        self.assertIn(('run_unclosed', 'orc:done'), seen)
+        stalled = {subject for reason, subject in seen if reason == 'run_stalled'}
         self.assertEqual({'run:s%02d' % i for i in range(20)}, stalled)
         db.execute("UPDATE host_run_bindings SET binding_state='terminal' WHERE run_id='run:s19'")
-        for _ in range(2):
+        seen = set()
+        for _ in range(4):
             check, found = self.ledger_check(db, check)
-        self.assertNotIn('run:s19', {f.subject for f in found})
-        self.assertEqual(19, len([f for f in found if f.reason_code == 'run_stalled']))
+            seen |= {f.subject for f in found if f.reason_code == 'run_stalled'}
+        self.assertNotIn('run:s19', seen)
+        self.assertEqual(19, len(seen))
+
+    def visible(self, check, db, passes):
+        """What the monitor shows per pass: its own per-check cut applied to the check's findings."""
+        from codex_agents.health_monitor import HealthMonitor
+        shown = []
+        for _ in range(passes):
+            _, found = self.ledger_check(db, check)
+            shown.append(HealthMonitor._checked(check.name, found)[1])
+        return shown
+
+    @requirements('S35-R2-H3')
+    def test_R2_H3_findings_beyond_the_monitors_cut_rotate_into_view_with_the_outstanding_count(self):
+        """Review P8 round 2 MED: 20 stalled runs; the monitor keeps 16 per check, so the check pages its details and
+        every pass says how many more are outstanding. All 20 appear over repeated passes."""
+        db = ledger_db()
+        for i in range(20):
+            bind(db, 'run:s%02d' % i, 'orc:one', 'pending', NOW - (30 + i) * MINUTE)
+        check = self.spiral.SpiralCheck(self.records, PROJECT, settings=self.settings_fn(),
+                                        ledger=self.spiral.ledger_reader(FakeOwner(db)))
+        passes = self.visible(check, db, 6)
+        seen = {f.subject for shown in passes for f in shown if f.reason_code == 'run_stalled'}
+        self.assertEqual({'run:s%02d' % i for i in range(20)}, seen)
+        for shown in passes:
+            self.assertLessEqual(len(shown), 16)
+            more = [f for f in shown if f.reason_code == 'run_findings_more']
+            self.assertEqual(1, len(more))
+            self.assertIn('20 need attention', more[0].text)
+
+    @requirements('S35-R2-H3')
+    def test_R2_H3_more_than_the_kept_bound_is_reported_as_a_total_and_still_rotates_into_view(self):
+        """Review P8 round 2 MED: 96 eligible orchestrations (above the 64 kept): never a silent drop; the total is stated
+        and every one is shown over repeated passes."""
+        db = ledger_db()
+        for i in range(96):
+            orchestrate(db, 'orc:%03d' % i)
+            bind(db, 'w%03d' % i, 'orc:%03d' % i, 'terminal', NOW - 20 * MINUTE)
+            bind(db, 'v%03d' % i, 'orc:%03d' % i, 'terminal', NOW - 15 * MINUTE)
+        check = self.spiral.SpiralCheck(self.records, PROJECT, settings=self.settings_fn(),
+                                        ledger=self.spiral.ledger_reader(FakeOwner(db)))
+        passes = self.visible(check, db, 40)
+        seen = {f.subject for shown in passes for f in shown if f.reason_code == 'run_unclosed'}
+        self.assertEqual({'orc:%03d' % i for i in range(96)}, seen)
+        self.assertTrue(all('96 need attention' in f.text for shown in passes for f in shown
+                            if f.reason_code == 'run_findings_more'))
+        self.assertLessEqual(max(len(check._ledger_state['unclosed']), len(check._ledger_state['stalled'])), 64)
 
     @requirements('S35-R2-H3')
     def test_R2_H3_a_stalled_primary_triggers_S7_from_the_runner_records(self):
