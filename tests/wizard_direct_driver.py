@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:  # After the standard library, as setup-wizard.py adds it.
     sys.path.append(str(ROOT / "scripts"))
 
-from setup_wizard import effects, flow, terminal  # noqa: E402
+from setup_wizard import effects, flow, inproc, terminal  # noqa: E402
 from test_setup_sh import KEPT_TERMINAL_RUNS, TOKEN, TRUSTED_PY  # noqa: E402
 
 _EOF = object()
@@ -189,8 +189,18 @@ class DirectDriverMixin:
         with mock.patch.dict(os.environ, env, clear=True):
             return self._wrapper(argv[1:])
 
-    def _wrapper(self, args: list[str]) -> tuple[int, bytes, bytes]:
-        self._log_launch(args)
+    def _ops_hook(self, kind, argv, source):
+        """ONE-4: the wizard's in-process operations as the observer sees them: the argument text goes to ops.log (and
+        the callable's provenance to ops-sources.log), then the same FAKE_* branches answer; None runs it for real
+        (an operation with no branch of its own is run as the process the driver always ran, see `_real`)."""
+        self._append(self.base / "ops.log", " ".join(argv))
+        self._append(self.base / "ops-sources.log", f"{kind} {source.__module__}.{source.__qualname__} "
+                     f"{getattr(source, '__code__', None) and source.__code__.co_filename}")
+        return self._wrapper(argv, launch=False)
+
+    def _wrapper(self, args: list[str], launch: bool = True) -> tuple[int, bytes, bytes]:
+        if launch:
+            self._log_launch(args)
         joined = " ".join(args)
         env = os.environ
 
@@ -304,8 +314,8 @@ class DirectDriverMixin:
             return self._in_process(effects.installer().main, rest[1:])
         if rest[:2] == ["-c", effects.OWNER_GIT] and rest[2:3] == [str(flow.INSTALLER)]:
             return self._in_process(effects.installer().git_tool, rest[3:])
-        if rest[:2] == ["-c", flow.OWNER_TOOL] and rest[2:3] == [str(flow.ATTEST)]:
-            return self._in_process(effects.attest().owner_tool, rest[3:])
+        if rest[:1] == [str(flow.ATTEST)] and rest[1:2] and not rest[1].startswith("--"):  # an owner tool, not a hand-off
+            return self._in_process(effects.attest().owner_tool, rest[1:])
         if rest[:2] == [str(ROOT / "scripts" / "setup-wizard.py"), "--helper"]:
             return self._helper(rest[2:])
         return self._process([TRUSTED_PY, *args], dict(os.environ))
@@ -392,7 +402,9 @@ class DirectDriverMixin:
                                       trusted_inventory) if foreign_interpreter() else None
         if inventory is not None:
             inventory.start()
-        self._undo = [trusted.stop, *([inventory.stop] if inventory is not None else []), lambda: os.chdir(here), *shared, environment.stop]
+        hook = mock.patch.object(inproc, "hook", self._ops_hook)
+        hook.start()
+        self._undo = [hook.stop, trusted.stop, *([inventory.stop] if inventory is not None else []), lambda: os.chdir(here), *shared, environment.stop]
         self.thread = None
         self.addCleanup(self._reap)  # Registered at once: a start that fails later is still undone.
         # Simulated, not evidence of isolation: the line setup.sh's launcher would log before the

@@ -387,7 +387,11 @@ class WizardSourceTests(unittest.TestCase):
                     with self.subTest(launch=first):
                         self.assertIn(first, ("self.py", "self.git"))
         # Owner commands run this clone's CLI, never the project's copy.
-        self.assertIn("self.python_argv(str(CLONE_CLI), *args)", SOURCES["flow.py"])
+        self.assertIn("self.python_argv(str(CLONE_CLI), *args)", SOURCES["flow.py"])  # the argv the ONE-6 gate reads
+        # ONE-4 (U1a), added: the call itself is in-process, and its callable is loaded from this clone's cli.py.
+        self.assertIn('inproc.execute("cli", args', SOURCES["flow.py"])
+        self.assertIn('CLONE_CLI = ORCH_DIR / "cli.py"', SOURCES["inproc.py"])
+        self.assertIn('spec_from_file_location("cocolo_clone_cli", CLONE_CLI)', SOURCES["inproc.py"])
         self.assertNotIn('".codex", "orchestration", "cli.py")]', ALL)
 
     @requirements('E1-WS')
@@ -415,7 +419,10 @@ class WizardSourceTests(unittest.TestCase):
                     words = {arg.value for arg in node.args if isinstance(arg, ast.Constant)}
                     self.assertFalse(words & {"status", "add", "commit", "diff"}, (name, words))
         self.assertIn("sys.exit(module.git_tool(sys.argv[2:]))", SOURCES["effects.py"])
-        self.assertIn('effects.owner_git_argv(self.py, "commit"', SOURCES["flow.py"])
+        # ONE-4 (U1b): the commit goes through the same git tool, run inside the wizard (was: its argv built for a process).
+        self.assertIn('run_inproc_op("Committing", "git", ["commit", project', SOURCES["flow.py"])
+        self.assertIn("effects.OWNER_GIT, str(INSTALLER), *args", SOURCES["inproc.py"])
+        self.assertIn("_git_tool(list(args))", SOURCES["inproc.py"])
 
     @requirements('E1-WS')
     def test_every_git_call_with_paths_is_literal(self) -> None:

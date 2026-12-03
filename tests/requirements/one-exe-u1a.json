@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/one-exe-u1a.md",
+ "requirements": [
+  {
+   "id": "ONE-4",
+   "statement": "In the setup engine's process the attest owner tools, this clone's CLI operations and the path helper run in-process with today's arguments, exit statuses, streams and replies; none of them is a Python start. (U1a: installer operations and nested package installers follow in U1b.)",
+   "source": "tests/requirements/one-exe-u1a.json#ONE-4"
+  },
+  {
+   "id": "ONE-6",
+   "statement": "Before every in-process operation that can persist bytecode, the project is durably marked unproven; if marking fails the operation does not start.",
+   "source": "tests/requirements/one-exe-u1a.json#ONE-6"
+  },
+  {
+   "id": "ONE-9a",
+   "statement": "Engine-mode adapters keep the engine cancellation handler throughout each call; a tool's termination never becomes an ordinary return code and never lets another step run.",
+   "source": "tests/requirements/one-exe-u1a.json#ONE-9a"
+  }
+ ]
+}
