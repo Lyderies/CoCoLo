@@ -1613,12 +1613,14 @@
  },
  "HG-1": {
   "checks": [
-   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_forward_wall_clock_jump_does_not_demote_a_recent_restart",
-   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_restart_from_before_a_reboot_is_as_old_as_the_time_since_that_boot",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_different_boot_is_bounded_by_uptime_and_counters_are_not_compared",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_record_without_an_identity_is_proven_a_different_boot_only_by_a_counter_ahead_of_this_boot",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_a_wall_clock_jump_forward_of_3_days_does_not_demote_a_1_hour_old_restart",
    "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_an_unknown_lane_or_a_future_time_stays_attention",
-   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_counters_from_another_boot_never_look_current_or_old",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_an_unreadable_current_identity_or_bad_counters_stay_attention",
    "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_exactly_24_hours_is_attention_one_millisecond_more_is_history",
    "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_malformed_records_give_one_generic_warning_and_never_vanish_or_raise",
+   "codex:tests.test_health_hygiene.RestartCutTests.test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read",
    "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention",
    "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven",
    "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning"

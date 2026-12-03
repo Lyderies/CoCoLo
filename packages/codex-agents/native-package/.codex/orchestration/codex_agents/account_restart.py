@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sys
 
 LANES = ('signature', 'claims', 'observations', 'ingress', 'billing', 'probe_worker')
 _LANE_KEYS = {'faulted', 'kept', 'busy', 'queued', 'last_failure', 'held_since_ms'}
@@ -149,7 +150,31 @@ def _children(answer):
     return sorted(name for name, items in answer.items() if items), processes[:16]
 
 
-def record_restart(state_root, *, lane, cause, now_ms, mono_ns) -> bool:
+_BOOT = re.compile(r'[0-9A-Fa-f-]{16,64}')
+
+
+def boot_identity():
+    """HG-1: this machine's boot-session identity from the operating system (macOS kern.bootsessionuuid, Linux
+    boot_id): it does not move when the wall clock is corrected. None when it cannot be read."""
+    try:
+        if sys.platform == 'darwin':
+            import ctypes
+            import ctypes.util
+            libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+            buffer = ctypes.create_string_buffer(64)
+            size = ctypes.c_size_t(64)
+            if libc.sysctlbyname(b'kern.bootsessionuuid', buffer, ctypes.byref(size), None, 0) != 0:
+                return None
+            value = buffer.value.decode('ascii')
+        else:
+            with open('/proc/sys/kernel/random/boot_id', encoding='ascii') as handle:
+                value = handle.read().strip()
+        return value if _BOOT.fullmatch(value) else None
+    except Exception:
+        return None
+
+
+def record_restart(state_root, *, lane, cause, now_ms, mono_ns, boot=None) -> bool:
     """C4: keep this self-restart (time, lane, fixed cause) durably before stopping; False if it could
     not be kept, and then the restart does not happen."""
     try:
@@ -158,7 +183,10 @@ def record_restart(state_root, *, lane, cause, now_ms, mono_ns) -> bool:
             return False
         target = Path(state_root) / RECORD_NAME
         temporary = target.with_name(f'.{target.name}.{os.getpid()}.{secrets.token_hex(8)}')
-        data = json.dumps({'at_ms': now_ms, 'mono_ns': mono_ns, 'lane': lane, 'cause': cause}, sort_keys=True).encode()
+        fields = {'at_ms': now_ms, 'mono_ns': mono_ns, 'lane': lane, 'cause': cause}
+        if type(boot) is str and _BOOT.fullmatch(boot):
+            fields['boot'] = boot  # HG-1: the boot session the monotonic reading belongs to
+        data = json.dumps(fields, sort_keys=True).encode()
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
         try:
             try:
@@ -206,7 +234,8 @@ def last_restart(state_root):
         if len(raw) > 4096:
             return 'unreadable'
         record = json.loads(raw)
-        if (type(record) is dict and set(record) == {'at_ms', 'mono_ns', 'lane', 'cause'}
+        if (type(record) is dict and set(record) - {'boot'} == {'at_ms', 'mono_ns', 'lane', 'cause'}
+                and (record.get('boot') is None or (type(record['boot']) is str and _BOOT.fullmatch(record['boot'])))
                 and type(record['at_ms']) is int and type(record['mono_ns']) is int
                 and record['lane'] in LANES and type(record['cause']) is str and _CODE.fullmatch(record['cause'])):
             return record

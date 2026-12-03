@@ -161,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
                                                  read_children=account.unended_children,
                                                  read_held=getattr(account, 'held_processes', None))
                 if decision["action"] == "restart" and not account_restart.record_restart(
-                        state.root, lane=decision["lane"], cause=decision["cause"], now_ms=now_ms, mono_ns=mono_ns):
+                        state.root, lane=decision["lane"], cause=decision["cause"], now_ms=now_ms, mono_ns=mono_ns,
+                        boot=account_restart.boot_identity()):
                     decision = {**decision, "action": "suppressed", "reason": "unrecorded"}  # C4/D6
                 server.account_restart = decision
                 if decision["action"] == "restart":

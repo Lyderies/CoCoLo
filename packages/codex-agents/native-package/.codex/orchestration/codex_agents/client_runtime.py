@@ -858,43 +858,24 @@ HISTORY_RESTART_MS = 24 * 3600 * 1000  # HG-1
 INFO_ONLY_CHECKS = frozenset({'hold_unverified_takeover', 'run_unclosed_legacy'})  # HG-2: the check's own text says nothing needs doing
 
 
-def _boot_time_ms():
-    """When this machine started, from the operating system itself (never inferred from counter order); None when
-    it cannot be read."""
-    try:
-        if sys.platform == 'darwin':
-            import ctypes
-            import ctypes.util
-            libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
-            buffer = (ctypes.c_int64 * 2)()
-            size = ctypes.c_size_t(ctypes.sizeof(buffer))
-            if libc.sysctlbyname(b'kern.boottime', ctypes.byref(buffer), ctypes.byref(size), None, 0) != 0:
-                return None
-            return int(buffer[0]) * 1000 + int(buffer[1]) // 1000
-        with open('/proc/stat', encoding='ascii') as stat:
-            for line in stat:
-                if line.startswith('btime '):
-                    return int(line.split()[1]) * 1000
-    except Exception:
-        return None
-    return None
-
-
 def _restart_age_ms(last):
-    """Elapsed time since the restart that is PROVEN, or None. The same boot (the machine started before the record
-    was written): the monotonic counters. A later boot: no older than the time since that boot. Never the wall clock
-    alone (a forward jump would age a recent restart)."""
+    """A PROVEN lower bound of the time since the restart, or None. Monotonic counters are compared only within one
+    boot session: the stored boot identity (OS boot-session id, which wall-clock corrections cannot move) must equal
+    this machine's now. A different boot is bounded below by the time since this boot began (the monotonic clock). A
+    record without an identity is a different boot only when its counter is ahead of this boot's clock (a counter
+    never goes backwards within a boot); otherwise the age is unproven. The wall clock is never evidence."""
+    from . import account_restart
     recorded = last.get('mono_ns')
-    if type(recorded) is not int or recorded < 0:
+    if type(recorded) is not int or isinstance(recorded, bool) or recorded < 0:
         return None
-    boot, now_mono, now_wall = _boot_time_ms(), time.monotonic_ns(), time.time() * 1000
-    if type(boot) is not int:
+    now_mono, current, stored = time.monotonic_ns(), account_restart.boot_identity(), last.get('boot')
+    if current is None:
         return None
-    if boot <= last['at_ms']:  # same boot
-        return (now_mono - recorded) / 1e6 if 0 <= recorded <= now_mono else None
-    if boot > last['at_ms'] + 2000:  # a reboot since the restart: at least this old
-        return now_wall - boot
-    return None
+    if type(stored) is str:
+        if stored == current:
+            return (now_mono - recorded) / 1e6 if recorded <= now_mono else None
+        return now_mono / 1e6  # another boot: at least the time since this boot began
+    return now_mono / 1e6 if recorded > now_mono else None
 
 
 def _restart_is_history(last, lanes):
