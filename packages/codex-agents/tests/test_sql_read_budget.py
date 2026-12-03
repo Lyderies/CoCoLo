@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
+from tests.support import settle  # noqa: E402
 import tempfile
 import time
 import unittest
@@ -433,7 +434,7 @@ class SQLReadBudgetTests(unittest.TestCase):
 
             thread = threading.Thread(target=foreign_fetch)
             thread.start()
-            thread.join(2)
+            settle(thread)
             self.assertFalse(thread.is_alive())
             with mock.patch("codex_agents.sql_read_budget.os.getpid", return_value=os.getpid() + 1):
                 self.assert_fixed("sql_read_wrong_owner", view.fetchone)
@@ -478,7 +479,7 @@ class SQLReadBudgetTests(unittest.TestCase):
 
         thread = threading.Thread(target=attempt)
         thread.start()
-        thread.join(2)
+        settle(thread)
         self.assertFalse(thread.is_alive())
         self.assertEqual(1, len(failures))
         self.assertIs(type(failures[0]), SQLReadError)

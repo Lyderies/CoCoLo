@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 import tempfile
 import threading
+from tests.support import settle  # noqa: E402
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -101,7 +102,7 @@ class LearningOutcomePageTests(unittest.TestCase):
                     errors.append(error.reason_code)
         thread = threading.Thread(target=foreign)
         thread.start()
-        thread.join(2)
+        settle(thread)
         self.assertEqual(['history_wrong_owner'] * 2, errors)
         with self.store._transaction():
             with self.assertRaisesRegex(HistoryError, '^history_result_unavailable$'):
