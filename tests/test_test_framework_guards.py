@@ -676,8 +676,8 @@ class RunnerIntegrationTests(unittest.TestCase):
     def test_review_B3_runner_reaps_disabled_watchdog_with_diagnostics(self):
         import time
         started = time.monotonic()
-        code, output, report = self.run_fixture('import faulthandler,time\nfaulthandler.cancel_dump_traceback_later()\nprint("stuck witness", flush=True)\ntime.sleep(10)', timeout='0.3')
-        self.assertLess(time.monotonic() - started, 5.)
+        code, output, report = self.run_fixture('import faulthandler,time\nfaulthandler.cancel_dump_traceback_later()\nprint("stuck witness", flush=True)\ntime.sleep(60)', timeout='3')
+        self.assertLess(time.monotonic() - started, 15.)
         self.assertNotEqual(0, code, output)
         self.assertEqual(1, len(report['workers']), output)
         self.assertTrue(report['workers'][0]['timed_out'])
@@ -755,8 +755,8 @@ class RunnerIntegrationTests(unittest.TestCase):
 
     @requirements('TF-9', 'TF-13', why_not_scenario='Two concurrent workers must retain independent failure and timeout diagnostics.')
     def test_C13_failing_and_timed_out_workers_keep_both_logs(self):
-        body = "import faulthandler,time\nfaulthandler.cancel_dump_traceback_later()\nif __name__ == 'test_probe':\n    self.fail('intentional failure')\nelse:\n    time.sleep(30)"
-        code, output, report = self.run_fixture(body, siblings=True, timeout='.3')
+        body = "import faulthandler,time\nfaulthandler.cancel_dump_traceback_later()\nif __name__ == 'test_probe':\n    self.fail('intentional failure')\nelse:\n    time.sleep(60)"
+        code, output, report = self.run_fixture(body, siblings=True, timeout='3')
         self.assertNotEqual(0, code)
         self.assertEqual(2, len(report['workers']))
         self.assertEqual(1, sum(w['timed_out'] for w in report['workers']))

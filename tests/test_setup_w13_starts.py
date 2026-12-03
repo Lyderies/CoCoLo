@@ -98,7 +98,12 @@ class SetupPythonStartsTests(WizardTerminalTests):
     to_fresh_choice = SetupStraightSupport.to_fresh_choice
     straight_set_up = SetupStraightSupport.straight_set_up
     plain = SetupUpdateSupport.__dict__["plain"]
-    installed = SetupUpdateSupport.installed
+    real_install = SetupUpdateSupport.real_install
+
+    def installed(self):
+        """A REAL install, never the run's snapshot (TFAST3-B-2): this test counts Python starts of the update, so the
+        project it starts from must be exactly what a wizard install leaves, not a copy rewritten by the snapshot."""
+        return self.real_install()
 
     def starts(self):
         """The argument lists of every Python start of one full straight set-up (one entry per start)."""
