@@ -823,12 +823,12 @@ def _account_health(report, this_project=None):
         health = None
     if health is not None:
         try:
-            last_line = _last_restart_attention(last)
-            if last_line and _restart_is_history(last, health.get('lanes')):  # HG-1: shown, not an alert
-                health.setdefault('info', []).extend(last_line)
-                last_line = []
-            health['attention'] += (_restart_attention(restart, this_project) + last_line
+            last_attention, last_info = _last_restart_lines(last, health.get('lanes'))
+            health.setdefault('info', []).extend(last_info)
+            health['attention'] += (_restart_attention(restart, this_project) + last_attention
                                     + _ledger_waits_attention(waits))
+            if health['attention'] and health.get('state') == 'ok':
+                health['state'] = 'degraded'  # HG-5: ok never carries an action item
             if type(restart) is dict and restart.get('action') == 'suppressed':
                 health['reasons'] = [*health['reasons'], 'account_restart_suppressed']  # C6
         except Exception:
@@ -858,11 +858,37 @@ INFO_ONLY_CHECKS = frozenset({'hold_unverified_takeover'})  # HG-2: the check's 
 
 
 def _restart_is_history(last, lanes):
-    """HG-1: a self-restart older than 24 h whose lane is not faulted now is history, not an alert."""
+    """HG-1: history only on validated elapsed time: the lane is known and not faulted, the wall clock says more than
+    24 h, and, when the recorded monotonic reading is from this boot, the monotonic clock agrees (a wall-clock jump
+    forward never demotes a recent restart). After a reboot the monotonic reading is not comparable: wall age alone."""
     lane = lanes.get(last['lane']) if type(lanes) is dict else None
     if type(lane) is not dict or lane.get('faulted') is not False:
         return False  # the lane state is unknown or faulted: keep it an alert
-    return time.time() * 1000 - last['at_ms'] > HISTORY_RESTART_MS
+    if not time.time() * 1000 - last['at_ms'] > HISTORY_RESTART_MS:
+        return False  # exactly 24 h, a future time or anything unproven stays attention
+    recorded, now = last.get('mono_ns'), time.monotonic_ns()
+    if type(recorded) is int and not isinstance(recorded, bool) and recorded <= now:
+        return (now - recorded) > HISTORY_RESTART_MS * 1_000_000
+    return True
+
+
+_RESTART_UNREADABLE = ("the account's record of its last self-restart could not be read; "
+                       "restart the collector to refresh it")
+
+
+def _last_restart_lines(last, lanes):
+    """HG-1: (attention, info) lines for the last self-restart. A malformed record is a generic warning, never silent."""
+    if last is None:
+        return [], []
+    try:
+        if type(last) is not dict or not account_integer(last.get('at_ms')):
+            return [_RESTART_UNREADABLE], []
+        line = _last_restart_attention(last)
+        if not line:
+            return [_RESTART_UNREADABLE], []
+        return ([], line) if _restart_is_history(last, lanes) else (line, [])
+    except Exception:
+        return [_RESTART_UNREADABLE], []
 
 
 def _summarize_health(report):

@@ -15,6 +15,7 @@ and counts, never review text or result content.
 from collections import defaultdict
 from dataclasses import fields, replace
 import os
+import re
 from pathlib import Path
 import time
 
@@ -39,6 +40,9 @@ def _minutes(ms):
 
 def _subject(value, fallback):
     return value if type(value) is str and SUBJECT.fullmatch(value) else fallback
+
+
+ORCHESTRATION_ID = re.compile(r'orc:[0-9a-f]{64}')
 
 
 def _short(value):
@@ -286,7 +290,7 @@ class SpiralCheck(Check):
         state['unclosed'] = {row[0]: row for row in (*kept_u, *page_u) if type(row[0]) is str}
         stalled = sorted(state['stalled'].values(), key=lambda row: (row[2], row[0]))
         unclosed = [(row[0], 2, 0) for row in sorted(state['unclosed'].values(), key=lambda row: (row[1], row[0]))]
-        found = []
+        found, pairs = [], 0
         for run_id, orchestration, progress in stalled:
             if type(run_id) is not str or type(progress) is not int:
                 continue
@@ -295,14 +299,28 @@ class SpiralCheck(Check):
                          f'Run {_short(run_id)}: no recorded progress for {_minutes(context.now_ms - progress)} min '
                          f'(alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){waits}.'))
         for orchestration, terminal, pending in unclosed:
-            if type(orchestration) is str and terminal >= 2 and pending == 0:
-                found.append(self.finding(_subject(orchestration, 'orchestration'), 'run_unclosed',
-                             f'Orchestration {orchestration} is done, not closed. '  # HG-4: the full id, commands that work
-                             'Read: learning-orchestration-report --orchestration-id <id>. '
-                             'Close: learning-close-orchestration --orchestration-handle <orc_ handle>.'))
+            if type(orchestration) is not str or terminal < 2 or pending != 0:
+                continue
+            subject = _subject(orchestration, 'orchestration')
+            if ORCHESTRATION_ID.fullmatch(orchestration) is None:
+                # HG-4 (review MED): a ledger string that is not a real id is never printed into a command.
+                found.append(self.finding(subject, 'run_unclosed',
+                             'An orchestration has results but is not closed, and its stored id is not valid, so no '
+                             'command can name it. Run learning-orchestration-report --project-root <project> '
+                             'for this project and check its records.'))
+                continue
+            # HG-4: complete commands (each parses), bounded to the 240-character finding, so it is two findings.
+            found.append(self.finding(subject, 'run_unclosed',
+                         f'Orchestration {orchestration} is done, not closed. Read it: learning-orchestration-report '
+                         '--project-root <project> --orchestration-id <id> (<id> is the id shown here).'))
+            pairs += 1
+            found.append(self.finding(subject, 'run_unclosed_close',
+                         f'Close {orchestration}: learning-close-orchestration --project-root <project> '
+                         '--orchestration-handle <handle> --status completed; <handle> is its secret orc_ handle, '
+                         'not the id.'))
         # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of the details and say how many
         # need attention in all, so none is permanently behind the others.
-        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u > len(found):
+        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u + pairs > len(found):
             start = state.get('rotate', 0) % max(1, len(found))
             window = (found[start:] + found[:start])[:MAX_DETAIL_FINDINGS]
             state['rotate'] = start + MAX_DETAIL_FINDINGS
