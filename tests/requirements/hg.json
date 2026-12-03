@@ -24,7 +24,7 @@
   {
    "id": "HG-6",
    "source": "tests/requirements/hg.json#HG-6",
-   "statement": "CoCoLo closes a leftover orchestration as interrupted when it can prove nothing runs under it: a reservation left releasing and unverified by an old update's takeover, whose run has a terminal record and no live lease, no longer blocks the idle close; an unproven one stays open and the refusal reason is shown (orchestration_close_blocked)."
+   "statement": "CoCoLo closes a leftover orchestration as interrupted when it can prove nothing runs under it: a reservation left releasing and unverified by an old update's takeover, whose run has a terminal record and no live lease, no longer blocks the idle close; an unproven one stays open and the refusal reason is shown (orchestration_close_blocked). Amended: the account ledger's unclosed-orchestration record is legacy bookkeeping; one the project store reports closed or does not know as open is shown once as history (run_unclosed_legacy, info), not attention; an unreadable store keeps attention."
   }
  ]
 }

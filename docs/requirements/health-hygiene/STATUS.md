@@ -25,3 +25,8 @@
 'unreadable' kept through collector_host, honest generic text, invalid id named only when letters/digits (never an orc_
 handle), no command in the fallback, rotation by whole entity groups with entity counts, real holds tests (harmless and
 actionable, via status classification, holds report and capacity report).
+
+## HG-6 account half (amended, no new account op)
+The collector already reads each project's store read-only. SpiralCheck asks it (`open_orchestration_ids`): a ledger
+orchestration its project reports closed or does not know as open is shown once as `run_unclosed_legacy` (info:
+"Nothing to do"), not attention. Unreadable store: attention (fail closed).

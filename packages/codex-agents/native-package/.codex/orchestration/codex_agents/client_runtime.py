@@ -855,7 +855,7 @@ def _ledger_waits_attention(waits):
 
 
 HISTORY_RESTART_MS = 24 * 3600 * 1000  # HG-1
-INFO_ONLY_CHECKS = frozenset({'hold_unverified_takeover'})  # HG-2: the check's own text says nothing needs doing
+INFO_ONLY_CHECKS = frozenset({'hold_unverified_takeover', 'run_unclosed_legacy'})  # HG-2: the check's own text says nothing needs doing
 
 
 def _boot_time_ms():
