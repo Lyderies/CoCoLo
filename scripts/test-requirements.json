@@ -3508,6 +3508,15 @@
   "source": "tests/requirements/prep-cleanup.json#PREPCLEAN-4",
   "statement": "A pending folder removal never blocks service replacement or an update: it is recorded durably in the preparation hold row (folder path, removal pending) and survives the stop, release or crash of the service that owned it. The successor loads the records, keeps retrying with the same capped backoff and keeps the warning until the folder is observed absent, then records the removal as proven. Only this host's own preparation folders are ever removed."
  },
+ "PY-MIN": {
+  "checks": [
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_every_pyproject_and_workflow_names_python_3_14",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_standalone_owner_commands_refuse_an_older_python_before_their_bootstrap"
+  ],
+  "source": "tests/requirements/ci-0878.json#PY-MIN",
+  "statement": "CoCoLo requires Python 3.14 or newer (owner decision PY-MIN, 2026-12-03): every pyproject says requires-python >=3.14, every CI job tests on Python 3.14, and an older interpreter is refused by the setup wizard with: CoCoLo needs Python 3.14 or newer; this computer has X. Install Python 3.14, then run setup again."
+ },
  "RECOV-1": {
   "checks": [
    "codex:tests.test_recovery_line.RecoveryTests.test_future_and_null_deadlines_and_clean_stop_are_preserved",
@@ -6988,6 +6997,7 @@
  "S21-5a": {
   "checks": [
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_directory_sizes_of_the_filesystem_never_count_as_bytes",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_pre_build_reservation_alone_refuses_before_writing",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit"
@@ -9542,6 +9552,13 @@
   ],
   "source": "tests/requirements/s14f.json#S9-WAIT",
   "statement": "Exclusive maintenance waits at most MAINTENANCE_READER_WAIT_S for health-copy readers; a stalled worker fails the attempt with a plain LedgerError, leaves the store unchanged and the reader registered, and a later attempt succeeds once the worker ends."
+ },
+ "SETUP-FOREIGN-PY": {
+  "checks": [
+   "root:test_setup_foreign_interpreter.ForeignInterpreterSetupTests.test_a_straight_set_up_installs_and_verifies_when_the_test_process_is_not_the_trusted_interpreter"
+  ],
+  "source": "tests/requirements/ci-0878.json#SETUP-FOREIGN-PY",
+  "statement": "A project's verified bytecode belongs to one interpreter: the setup wizard, installer and bytecode inventory of an in-process setup test run under the trusted interpreter even when the test process is another interpreter (CI toolcache Python), so a straight set-up installs and verifies with no extra-file or ignored-file failure."
  },
  "SK-2": {
   "checks": [

@@ -10,8 +10,9 @@ the standard library (W1.8); nothing is imported from the project or the current
 # newer than the syntax of this file loads, so an older python3 is refused in plain words.
 if __name__ == '__main__':
     import sys as _v_sys
-    if _v_sys.version_info < (3, 11):
-        _v_sys.stderr.write("python3 is older than 3.11. Fix: install Python 3.11 or later and put it first on PATH.\n")
+    if _v_sys.version_info < (3, 14):  # PY-MIN
+        _v_sys.stderr.write("CoCoLo needs Python 3.14 or newer; this computer has %d.%d.%d. "
+                            "Install Python 3.14, then run setup again.\n" % tuple(_v_sys.version_info[:3]))
         raise SystemExit(1)
 
 # S13H-2: entry-only activation; importing an owner tool performs no cache I/O.

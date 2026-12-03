@@ -12,7 +12,7 @@ details. `NO_COLOR=1` gives plain output. Paths accept a leading `~`,
 ## Steps
 
 1. **Checks.** The welcome screen names COCOLO and what the wizard does, then checks the OS (macOS or Linux; on Linux, verify reports not ready because operational checks need
-   macOS), bash, a trusted `python3` 3.11 or later, a trusted Git, both sign-ins, and that no
+   macOS), bash, a trusted `python3` 3.14 or later, a trusted Git, both sign-ins, and that no
    `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. Each client is found and run only as the orchestrator
    runs it (from `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin` or `~/.local/bin`, its file
    checked first); one elsewhere on your `PATH` is reported, never run. It also scans Codex's session

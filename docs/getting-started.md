@@ -7,7 +7,7 @@ the setup wizard and one request in Claude Code or Codex.
 
 - **System:** macOS, or Linux (WSL counts) without operational QA yet. Windows is not supported.
 - **Git:** from the Command Line Tools, Xcode or Homebrew (`/usr/bin/git` on Linux).
-- **Python:** 3.11 or later from a trusted install such as Homebrew or python.org, first on `PATH`. Not a
+- **Python:** 3.14 or later from a trusted install such as Homebrew or python.org, first on `PATH`. Not a
   virtual environment, and not macOS's `/usr/bin/python3` shim.
 - **Clients:** Claude Code 2.1.x, Codex CLI 0.164.0 to 0.169.x, or both, signed in with their
   subscriptions. Other versions are refused until they have been reviewed.

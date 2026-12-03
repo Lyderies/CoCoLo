@@ -218,14 +218,14 @@ esac
 
 if [ -z "$PY" ]; then
   if [ "$PY_PROBLEM" = missing ]; then
-    echo "python3 not found. Fix: install Python 3.11 or later." >&2
+    echo "python3 not found. Fix: install Python 3.14 or newer." >&2
   else
     echo "python3 cannot be trusted. $(python_problem_text)" >&2
     echo "Fix: put a system Python, such as Homebrew's or python.org's, first on PATH." >&2
   fi
   exit 1
 fi
-# The Python 3.11 version check is the wizard's own first step (scripts/setup-wizard.py, S37-W13): no start here.
+# The Python 3.14 version check is the wizard's own first step (scripts/setup-wizard.py, S37-W13): no start here.
 
 # The wizard itself (scripts/setup_wizard), in the trusted Python, isolated.
 COCOLO_PYTHON=$PY COCOLO_OWNER_PATH=$OWNER_PATH COCOLO_BASH_VERSION=${BASH_VERSION%%(*} \
