@@ -710,8 +710,9 @@ def matrix_core(scene):
     write_records(core.records, USAGE)
     (core.records / "activity.jsonl").write_text(jsonl([{"ts": 1, "unit_id": "U-0001", "kind": "tool", "name": "Edit", "text": "edit a.py"},
                                                         {"ts": 2, "unit_id": "U-0001", "kind": "output", "text": "done"}]))
-    (core.records / "changes.json").write_text(json.dumps({"worktrees": [{"name": "w", "branch": "b", "files": [
-        {"path": "a.py", "status": "M"}], "commits": [{"id": "abc", "summary": "a change"}]}]}))
+    (core.records / "changes.json").write_text(json.dumps({"v": 2, "agents": [{"unit_id": "U-0001", "files": [
+        {"path": "a.py", "kind": "edited", "ts": 1}], "commands": 0, "outside": 0, "unreadable": 0, "more": 0}],
+        "dropped_agents": {"count": 0, "files": 0, "commands": 0, "outside": 0, "unreadable": 0}}))
     (core.records / "diffs.jsonl").write_text(jsonl([{"path": "a.py", "diff": "@@ -1 +1 @@\n-a\n+b\n"}]))
     (core.records / "messages.jsonl").write_text(jsonl([{"id": "M-1", "ts": 1, "role": "orchestrator", "text": "hi", "unit_id": "U-0001"}]))
     (core.records / "routing.json").write_text(json.dumps({"profile": "p", "providers": ["a"], "rows": [], "set_by": "owner", "ts": 1}))
