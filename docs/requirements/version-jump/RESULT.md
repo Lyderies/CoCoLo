@@ -3,7 +3,7 @@
 Verdict: WORKS. A project installed from the 0.8.74 source updates straight to int/p7-runahead b7deafd9 (0.8.77) in one
 `setup.sh --answers` run with records consent. No intermediate 0.8.75 or 0.8.76 install is needed.
 
-## What was proven (throwaway World under /tmp/claude-501/vjump; live install and services untouched)
+## What was proven (throwaway World under <scratch> live install and services untouched)
 - From: commit 46ee2492 (all 275 files of the live install-manifest.json 0.8.74 match this commit byte for byte; e047001a
   differs in store_fence.py, so it is NOT the installed source). To: b7deafd9 (VERSION 0.8.77).
 - 0.8.74's own `setup.sh --answers` installed the project; run lifecycle (open orchestration, route, dispatch, close) ran on it.
@@ -31,6 +31,6 @@ Verdict: WORKS. A project installed from the 0.8.74 source updates straight to i
 - VJ-6 records store version rises (18 -> 19) and a ledger copy exists.
 - Test: tests/test_e2e_version_jump.py, modules `JudgeTests` (red scenes: old version kept, lost row, planted pycache) and
   `VersionJumpTests` (real World, about 60 s). Run by name:
-  `TMPDIR=/tmp/claude-501/vjump COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_e2e_version_jump`
+  `TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_e2e_version_jump`
 - Result: 4 tests OK in 76 s. To adopt: register the module in scripts/test-layers.json, test-stages.json, test-timings.json and
   the requirement ids in tests/requirements/ (not done: proposal only). FROM ref is overridable with COCOLO_JUMP_FROM.

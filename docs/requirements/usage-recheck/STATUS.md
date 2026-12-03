@@ -29,7 +29,7 @@ State: BUILT (option A + bounded re-check), rebased onto b6eb186e (0.8.59). Owne
     `tests/test_cli_status_client_boundary.py:131,294` (`['account.owner_key'] == requests`). Built, red->green, then
     reverted: `_provider_usage` (snapshot due merged with the route's reservation) + a live test. Options: change
     those two assertions to allow the read, or have the status reply carry the usage from an existing request.
-- Tests: PYTHONPATH=<repo>/scripts, TMPDIR=/tmp/claude-501/ur, from packages/codex-agents:
+- Tests: PYTHONPATH=<repo>/scripts, TMPDIR=<scratch> from packages/codex-agents:
   `$PY -B -m unittest tests.test_usage_recheck tests.test_usage_recheck_live ...`
 - No existing assertion changed (assertions.md not needed). Option A narrowed to far resets (> 1 h) so test_providers.py:1171-1173 holds.
 - Green modules: usage_recheck(+live), admission_metadata, route_exhausted(+live,+open), route_live_root, provider_restrictions, providers, refusal_steps, billing_gate, billing_rejudge, account_billing_admission, billing_probe_worker, cli_billing_runtime, owner_terminal_flow, test_bridge.ClaudeHostReviewTests.

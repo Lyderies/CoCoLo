@@ -116,7 +116,7 @@ Assertion changes in sections 5-6: none (one fixture helper line, one new module
 
 ## Proof (merge/batch-0859 at the S3 merge)
 - Lifecycle: `python3 -I -B scripts/e2e_lifecycle.py --flows L6,L7,L8,L9,L10,L11,L13,L14,L15 --jobs 3 --report
-  /tmp/claude-501/batch4/r.json` (282 s): every S1 (L6.1, L6.2, L7.1-L7.3, L9.1-L9.3), S2 (L8.1-L8.3, L14.1,
+  <scratch> (282 s): every S1 (L6.1, L6.2, L7.1-L7.3, L9.1-L9.3), S2 (L8.1-L8.3, L14.1,
   L15.1) and S3 (L10.1, L10.2, L10.3, L11.1, L13.1, L13.2) ID PASSES, G1-G5, G8, G9 pass. L10.3 is green with expfix
   (red by design on the S3 branch alone, decision 211); L11.1 is green with bkfix (same). Runner exit 1 only from
   L11.2 `no_check` (no slice has a check for it; not an S1/S2/S3 ID).
@@ -144,7 +144,7 @@ Assertion changes in sections 5-6: none (one fixture helper line, one new module
   rsf_s1_ingress, event_retention, launch_journal, lifetime_cap_guard) 396 tests 67 s OK.
   test_lost_run_settlement alone 26 tests 77 s OK; test_project_driver alone 99 tests 248 s OK.
 - Root: test_test_stages + test_e2e_* (5) + test_rsd_budget 226 tests 7 s OK. Metadata: 0 errors.
-- Lifecycle: `--flows L6,L7,L8,L9,L10,L11,L13,L14,L15 --jobs 3 --report /tmp/claude-501/batch4/r2.json` (280 s):
+- Lifecycle: `--flows L6,L7,L8,L9,L10,L11,L13,L14,L15 --jobs 3 --report <scratch> (280 s):
   every S1/S2/S3 ID PASSES; runner exit 1 only from L11.2 `no_check` (unchanged).
 - Release 0.8.59: VERSION, runtime-releases.json 0.8.59 = 5b7d2289...b7ee (refreshed for decision 219) (0.8.55-0.8.58 untouched),
   previous-releases.json 0.8.58 record (source 1c293c44, same bundle eb34209d), packaging.py comment, catalogue

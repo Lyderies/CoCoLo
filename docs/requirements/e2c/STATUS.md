@@ -2,7 +2,7 @@
 
 Worktree ~/Code/temp/cocolo-e2c, branch feat/rse-e2c, base b124a345 (0.8.59 + RS-E E2a).
 Requirements: docs/requirements/e2c/requirements.md (E2c-1..11). Test module: tests/test_project_start.py.
-Run: tfvenv python, `env -i PATH=... HOME=$HOME TMPDIR=/tmp/claude-501/e2c PYTHONPATH=<wt>/scripts python -B -m unittest`.
+Run: tfvenv python, `env -i PATH=... HOME=$HOME TMPDIR=<scratch> PYTHONPATH=<wt>/scripts python -B -m unittest`.
 Not blocked.
 
 ## Steps

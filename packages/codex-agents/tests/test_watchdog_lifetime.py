@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import io
 import os
+import selectors
 import subprocess
 import sys
 import tempfile
@@ -201,13 +202,16 @@ class WatchdogOwnershipTests(unittest.TestCase):
         for raw, expected in ((b"", "watchdog_unavailable"), (b"CANARY-INVALID\n", "unparseable_stream")):
             with self.subTest(raw=raw):
                 child = mock.Mock(pid=424242, returncode=0)
+                child.stdout.fileno.return_value = 12
                 tree = mock.Mock(root_birth="fixture-birth")
                 tree.identify.return_value = True
                 tree.root_exited.return_value = True
                 owner = mock.Mock()
                 owner.reap.return_value = False
                 selector = mock.MagicMock()
-                selector.__enter__.return_value.select.return_value = [(None, None)]
+                # select() returns (SelectorKey, ready-event mask), even at stdout EOF.
+                key = selectors.SelectorKey(child.stdout, child.stdout.fileno(), selectors.EVENT_READ, None)
+                selector.__enter__.return_value.select.return_value = [(key, selectors.EVENT_READ)]
                 active = {}
                 with mock.patch.object(bridge, "tracking_available", return_value=True), \
                         mock.patch.object(bridge, "ProcessTree", return_value=tree), \

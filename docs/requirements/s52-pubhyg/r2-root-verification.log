@@ -188,13 +188,13 @@ children stop there until you sign again. This project is signed next. The old k
 stays where it is. If you did not expect to be here, stop: a program may have sent you.
 Owner key now: ssh-ed25519 SHA256:ojrMoaALzYkyq8BtSbzsEMdv5Xo4AEm+T7NJwOdZBE4
 Type REPLACE to continue: REPLACE
-Creating the new owner key at /private/tmp/claude-501/pubhyg/attest-retry-1jt8krmj/home/.ssh/codex-agents-owner-2
+Creating the new owner key at <scratch>
 ssh-keygen will now ask for a passphrase. Choose one and remember it.
 Generating public/private ed25519 key pair.
-Enter passphrase for "/private/tmp/claude-501/pubhyg/attest-retry-1jt8krmj/home/.ssh/codex-agents-owner-2" (empty for no passphrase): New-Horse-3
+Enter passphrase for "<scratch>" (empty for no passphrase): New-Horse-3
 Enter same passphrase again: New-Horse-3
-Your identification has been saved in /private/tmp/claude-501/pubhyg/attest-retry-1jt8krmj/home/.ssh/codex-agents-owner-2
-Your public key has been saved in /private/tmp/claude-501/pubhyg/attest-retry-1jt8krmj/home/.ssh/codex-agents-owner-2.pub
+Your identification has been saved in <scratch>
+Your public key has been saved in <scratch>
 The key fingerprint is:
 SHA256:+u/YSPvBgAT+tesOQOfCxMXoi06eHzncnS7pagmbmSk codex-agents-owner
 The key's randomart image is:

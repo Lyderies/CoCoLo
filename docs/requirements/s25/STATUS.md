@@ -77,7 +77,7 @@ in the primary's socket-enabled environment with a short clean TMPDIR, from
 packages/codex-agents (prescribed durable PY):
 
 ```
-TMPDIR=/tmp/claude-501/s25 PYTHONPATH=../../scripts COCOLO_SKIP_REAL_PODMAN=1 \
+TMPDIR=<scratch> PYTHONPATH=../../scripts COCOLO_SKIP_REAL_PODMAN=1 \
   ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest \
   tests.test_result_lifetime tests.test_result_read_api tests.test_history_api \
   tests.test_project_service tests.test_project_host_result tests.test_upgrade_handover

@@ -55,5 +55,5 @@ podman machine is running and python:3.12-slim is present. Rounds 2 and 3 ran th
 container, no volume and only the `podman` network). Rerun those modules only with COCOLO_SKIP_REAL_PODMAN=1 while the
 owner is away.
 
-Rerun: cd packages/codex-agents; PYTHONPATH=../../scripts TMPDIR=/tmp/claude-501/s19 $PY -B -m unittest tests.test_container_machine tests.test_health_vm tests.test_health_resources; cd ../..; $PY -B -m unittest tests.test_setup_vm_step
+Rerun: cd packages/codex-agents; PYTHONPATH=../../scripts TMPDIR=<scratch> $PY -B -m unittest tests.test_container_machine tests.test_health_vm tests.test_health_resources; cd ../..; $PY -B -m unittest tests.test_setup_vm_step
 Proof: $PY -B scripts/parallel_tests.py --module codex:tests.test_container_machine --module codex:tests.test_health_vm --module codex:tests.test_health_resources --module root:test_setup_vm_step

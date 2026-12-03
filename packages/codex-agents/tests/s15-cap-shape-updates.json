@@ -161,6 +161,21 @@
    "new": null,
    "moved_to": "adapters/claude.py::on_frame"
   },
+  "bridge.py::run_child": {
+   "old": {
+    "checks": 4,
+    "ends": "An actual complete child-output line is MAX_LINE_BYTES+1; line reader refuses it. Child stream bytes end on rejection and cleanup.",
+    "kind": "bytes",
+    "test": "test_line_cap_applies_to_complete_lines"
+   },
+   "new": {
+    "checks": 5,
+    "ends": "An actual complete child-output line is MAX_LINE_BYTES+1; line reader refuses it. Child stream bytes end on rejection and cleanup. Owner 927: stdin is separately bounded to 1 MiB per launch, drained/closed or discarded on refusal; it does not accumulate across launches. Stdin past-bound test: test_stdin_size_bound_refuses_before_spawn.",
+    "kind": "bytes",
+    "test": "test_line_cap_applies_to_complete_lines"
+   },
+   "decision": 927
+  },
   "bridge.py::run_codex": {
    "old": {
     "checks": 1,
@@ -267,6 +282,19 @@
     "kind": "bytes",
     "test": "test_P11_client_health_never_fills_and_drops_the_oldest_project"
    }
+  },
+  "container_runtime.py::_spec_problems": {
+   "old": {
+    "checks": 1,
+    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",
+    "kind": "validation"
+   },
+   "new": {
+    "checks": 2,
+    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR Owner 927: stdin is separately bounded to 1 MiB per launch, drained/closed or discarded on refusal; it does not accumulate across launches. Stdin past-bound test: test_container_input_bound_refuses_before_create_then_accepts_a_new_task.",
+    "kind": "validation"
+   },
+   "decision": 927
   },
   "container_runtime.py::_timeout_backstop": {
    "new": {

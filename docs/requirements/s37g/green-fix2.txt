@@ -1,7 +1,7 @@
 # Fix round 2 verification: 29 named modules (16 socket/service list minus test_reply_shape_live, both S37g modules, all 10 test_b4t modules, lifetime-cap guard) + root:test_generate_test_metadata; --jobs 3; native, sockets allowed, COCOLO_SKIP_REAL_PODMAN=1
 [60s] 8/35 units done, 0 failed; running: codex:tests.test_project_service_startup 16s, codex:tests.test_learning_cli_keys_upgrade 12s, codex:tests.test_cli_observation_runtime#1 3s
 [120s] 23/35 units done, 0 failed; running: codex:tests.test_learning_store#0 11s, codex:tests.test_b4t_takeover 1s, codex:tests.test_dispatch_client_runtime 0s
-RUN RECORD: /tmp/claude-501/s37g/cocolo-test-record-534akddt/run.json
+RUN RECORD: <scratch>
 {
  "elapsed_seconds": 150.3,
  "jobs": 3,

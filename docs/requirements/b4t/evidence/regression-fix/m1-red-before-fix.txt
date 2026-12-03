@@ -37,7 +37,7 @@ BUDGET DEBT: root:test_setup_straight ceiling=293.120s not_measured seconds=None
 BUDGET DEBT: root:test_setup_update ceiling=275.000s not_measured seconds=None
 BUDGET DEBT: root:test_setup_wizard_direct ceiling=282.080s not_measured seconds=None
 OVER BUDGET: codex:tests.test_host_slots integration/scenario 78.522s > 60.000s (2 fragments)
-RUN RECORD: /tmp/claude-501/b4t/cocolo-test-record-vxvvgag_/run.json
+RUN RECORD: <scratch>
 {
  "elapsed_seconds": 51.1,
  "jobs": 4,

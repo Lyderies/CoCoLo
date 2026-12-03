@@ -40,7 +40,7 @@ BUDGET DEBT: root:test_setup_sh ceiling=203.640s not_measured seconds=None
 BUDGET DEBT: root:test_setup_straight ceiling=293.120s not_measured seconds=None
 BUDGET DEBT: root:test_setup_update ceiling=275.000s not_measured seconds=None
 BUDGET DEBT: root:test_setup_wizard_direct ceiling=282.080s not_measured seconds=None
-RUN RECORD: /tmp/claude-501/b4t/cocolo-test-record-dtprcos7/run.json
+RUN RECORD: <scratch>
 {
  "elapsed_seconds": 85.2,
  "jobs": 4,

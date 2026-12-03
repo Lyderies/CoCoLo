@@ -66,8 +66,8 @@ an imported TestCase alias; it was changed to a module import before any test ex
 `git diff --check` passes. Exact rerun from the repository root:
 
 ```sh
-PY=$(ls -d /private/tmp/claude-501/*/bbfe95e0*/scratchpad/tfvenv/bin/python | head -1)
-TMPDIR=/tmp/claude-501/s13b "$PY" -B scripts/parallel_tests.py --jobs 2 \
+PY=$(ls -d <scratch> | head -1)
+TMPDIR=<scratch> "$PY" -B scripts/parallel_tests.py --jobs 2 \
   --module codex:tests.test_s13b_due_drain --module codex:tests.test_s13_budgets \
   --module codex:tests.test_s13a_lease_pass --module codex:tests.test_result_leases \
   --module codex:tests.test_project_history

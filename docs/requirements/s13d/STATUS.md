@@ -217,7 +217,7 @@ Decisions:
   pass; due-mark wait added; `GitExecutableTests` call-site helper; E2c-3
   unchanged).
 
-Final checks (unsandboxed, TMPDIR under /tmp/claude-501/):
+Final checks (unsandboxed, TMPDIR under <scratch>
 - `tests.test_idle_cpu_budget` 3x: OK, OK, OK (15.4-15.5 s each).
 - Named `--module` run of test_lost_run_settlement, test_s13d_regressions,
   test_project_start, test_project_service_startup, test_collector_exit:

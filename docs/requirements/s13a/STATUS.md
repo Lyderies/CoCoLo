@@ -37,7 +37,7 @@ order: insertion order; fairness: retried before due. Each requirement below had
 | S13A-ORDER | `test_due_rows_are_selected_...` | earliest due first, future rows skipped |
 | S13A-FAIR | `test_blocked_row_is_retried_...` | retry progresses despite 64 new blocked arrivals per step |
 
-Registered `parallel_tests.py --jobs 2` run (test venv, `-B`, `TMPDIR=/tmp/claude-501/s13a`):
+Registered `parallel_tests.py --jobs 2` run (test venv, `-B`, `TMPDIR=<scratch>
 `metadata_errors: []`, `failed_units: []`, `requirement_failures: []`, 77 tests.
 Modules: `codex:tests.test_s13a_lease_pass` 7.8 s; `codex:tests.test_s13_budgets` 7.6 s;
 `codex:tests.test_result_leases` 2.1 s; `codex:tests.test_project_history` 1.3 s.
@@ -65,7 +65,7 @@ Primary must rerun socket modules: `codex:tests.test_project_hold_register`,
 No schema migration/copy-format change, so the schema-change-wide backup/restore rerun is not triggered.
 
 Run registered checks from the repository root with the specified venv Python, `-B`,
-and `TMPDIR=/tmp/claude-501/s13a`:
+and `TMPDIR=<scratch>
 
 ```sh
 $PY -B scripts/parallel_tests.py --jobs 2 --module codex:tests.test_s13a_lease_pass --module codex:tests.test_s13_budgets --module codex:tests.test_result_leases --module codex:tests.test_project_history

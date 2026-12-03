@@ -5,7 +5,7 @@
   "review": "reviews/040-s9-r2c/RESULT-claude.md (primary repo): READY, static review, one MED/two LOW",
   "runtime_or_test_edits_in_finish_pass": false,
   "assertions_changed": [],
-  "tmpdir": "/tmp/claude-501/s9",
+  "tmpdir": "<scratch>",
   "red": {
     "tests": 5,
     "seconds": 0.369,
@@ -21,7 +21,7 @@
     }
   },
   "unittest": {
-    "command": "TMPDIR=/tmp/claude-501/s9 PYTHONPATH=../../scripts python -B -m unittest tests.test_health_ledger_fix tests.test_health_ledger tests.test_health_holds tests.test_lifetime_cap_guard",
+    "command": "TMPDIR=<scratch> PYTHONPATH=../../scripts python -B -m unittest tests.test_health_ledger_fix tests.test_health_ledger tests.test_health_holds tests.test_lifetime_cap_guard",
     "cwd": "packages/codex-agents",
     "tests": 83,
     "seconds": 5.404,
@@ -51,7 +51,7 @@
   "metadata_runner_failed_units": [],
   "metadata_initial_environment_error": "system Python lacks hypothesis; retried successfully with handoff test venv",
   "learning_store": {
-    "command": "TMPDIR=/tmp/claude-501/s9 PYTHONPATH=../../scripts python -B -m unittest tests.test_learning_store",
+    "command": "TMPDIR=<scratch> PYTHONPATH=../../scripts python -B -m unittest tests.test_learning_store",
     "tests": 100,
     "passed": 95,
     "seconds": 13.84,

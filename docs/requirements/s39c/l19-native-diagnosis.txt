@@ -12,7 +12,7 @@ Verdict: SLOW, not a hang; not caused by S39c; no product or harness defect. No 
 - Prior G timings (reviews/040-l1-timing in the control project): G1..G9 alone 624 s / 930 s jobs 1
   (G6 266-285 s, G5 78-131 s, each G7 42-75 s). 900 s cannot hold G + L19 at jobs 1.
 
-Measured (TMPDIR=/tmp/claude-501/l19, COCOLO_SKIP_REAL_PODMAN=1, tfvenv python, faulthandler
+Measured (TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1, tfvenv python, faulthandler
 dump_traceback_later, hard 300 s cap):
 - L19 checks alone on 820eb62c (`--execute l19_1..,l19_2..,l19_3..`): all PASS, 29.7 s wall;
   l19_1 27.259 s (incl. the one-time core_api scene setup), l19_2 0.840 s, l19_3 0.822 s

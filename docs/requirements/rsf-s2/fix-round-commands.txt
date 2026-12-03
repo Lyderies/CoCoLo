@@ -14,11 +14,11 @@ PY=<tmp>
 "$PY" -B scripts/parallel_tests.py --jobs 1 --module codex:tests.test_rsf_s2_regressions
 
 # REQUIRED PRIMARY RERUN: owner shell, unsandboxed; real collector sockets and native supervision.
-mkdir -p /tmp/claude-501/rsf-s2-primary
-TMPDIR=/tmp/claude-501/rsf-s2-primary COCOLO_WORKER_TIMEOUT=180 "$PY" -B scripts/parallel_tests.py --jobs 3 --module codex:tests.test_upgrade_handover --module codex:tests.test_project_start --module codex:tests.test_project_execution_processes --module codex:tests.test_cleanup_custody --module codex:tests.test_rsf_s2_fence
+mkdir -p <scratch>
+TMPDIR=<scratch> COCOLO_WORKER_TIMEOUT=180 "$PY" -B scripts/parallel_tests.py --jobs 3 --module codex:tests.test_upgrade_handover --module codex:tests.test_project_start --module codex:tests.test_project_execution_processes --module codex:tests.test_cleanup_custody --module codex:tests.test_rsf_s2_fence
 
 # Existing mixed store/migration modules need the same owner facilities (see prior owner-retry-commands.txt).
-TMPDIR=/tmp/claude-501/rsf-s2-primary COCOLO_WORKER_TIMEOUT=180 "$PY" -B scripts/parallel_tests.py --jobs 3 --module codex:tests.test_learning_store --module codex:tests.test_learning_migration
+TMPDIR=<scratch> COCOLO_WORKER_TIMEOUT=180 "$PY" -B scripts/parallel_tests.py --jobs 3 --module codex:tests.test_learning_store --module codex:tests.test_learning_migration
 
 # Runtime digest bookkeeping remains the primary's merge task. No VERSION/catalogue changes here.
 

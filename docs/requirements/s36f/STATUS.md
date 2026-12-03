@@ -57,7 +57,7 @@ Decision 601 also broke test_s36d_goal_engine.py:410, :413 and :453; the primary
 ## Validation (round 2)
 
 `scripts/parallel_tests.py --jobs 2` with 46 named codex modules + root:test_generate_test_metadata, clean env,
-TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1: 53 units, 933 tests, 172 s wall; metadata_errors [],
+TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1: 53 units, 933 tests, 172 s wall; metadata_errors [],
 budget_failures [], over_budget []; failed only test_s36d_goal_engine (the decision-606 assertions, then not yet applied).
 After decision 606: test_s36d_goal_engine, test_s36f_goal_ledger, test_goal_ledger, test_orch_16_goal, test_s36a_pending,
 root:test_generate_test_metadata: exit 0, 51 s wall, failed_units [], metadata_errors [], requirement_failures []; catalogue
@@ -84,7 +84,7 @@ still listed only `promotion`, so `install.py verify` refused "learning producer
 authority" (root:test_setup_wizard_direct_f, _j, _m). Fix: the declaration lists the same three types for lifecycle
 (additive). Red -> green: `InstallerProducerMatrix.test_the_shipped_producer_matrix_matches_the_enforced_authority`
 (S36F-VOCAB). No existing assertion changed. packages/PROVENANCE.json (historical 0.2.x digests, unchecked) untouched.
-Runs (clean env, TMPDIR=/tmp/claude-501/s36f, COCOLO_SKIP_REAL_PODMAN=1, 2 jobs):
+Runs (clean env, TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1, 2 jobs):
 - every root setup_wizard_direct module (13), root test_generate_test_metadata, codex validation, b5a_validation_privacy,
   validation_cli_client_boundary, s17c_installed_catalogue, goal_ledger, s36f_goal_ledger: 25 units, 149 tests, exit 0,
   140 s; metadata_errors [], budget_failures [].

@@ -1420,7 +1420,7 @@ class HostVerificationTests(DriverHarness):
         placed = invocation['reserved_inputs']['worker-result.json']
         self.assertEqual(worker_result, json.loads(placed['content']))
         self.assertEqual('0o400', placed['mode'])  # Read-only, and the prompt names it.
-        self.assertIn('.orchestration-input/worker-result.json', invocation['argv'][-1])
+        self.assertIn('.orchestration-input/worker-result.json', invocation['stdin'])
         observation = self.write('verifier-observation.json', {'run_handle': opened['run_handle'], 'result_attempts': [
             {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
         recorded = self.cli('learning-record-host-result', *context, '--route', route_path,

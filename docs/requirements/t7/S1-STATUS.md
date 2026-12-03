@@ -67,7 +67,7 @@ nine IDs).
 
 ## Fix round 1 (Codex review t7s1 NOT-READY, scratchpad t7s1-review-result.md), 2026-11-25
 Every HIGH and MED fixed in the harness/checks only; strictness unit tests in tests/test_e2e_run_control.py (red on
-1ea7bf8b: 17 failures/errors, list in /tmp/claude-501/t7s1/red-first.txt; green after).
+1ea7bf8b: 17 failures/errors, list in <scratch> green after).
 - HIGH L6.1 / L6.2: see Product findings (both red by design). Assertion changes listed in assertions.md.
 - HIGH G5: close all three orchestrations, then ONE probe, its launch read in the account ledger (exactly one
   `probe_admission` pass of that account after the close, its `provider_billing` reading), then the eight reads.
@@ -79,16 +79,16 @@ Every HIGH and MED fixed in the harness/checks only; strictness unit tests in te
   note: for the primary to read). Comparison `fault_isolated(normal, fault)` over every requirement ID.
 - MED L9.3: exact run IDs per project. MED G8: capacity_read catches TimeoutExpired, captures partial output
   (timed_out) and answers `capacity_read_timed_out`.
-Evidence: normal /tmp/claude-501/t7s1/r2.json (L6.1, L6.2 red; everything else green, G1 green); inherited variable
-only (E2E_T7S1_FAULT set, no --fault) /tmp/claude-501/t7s1/r2-envonly.json: same verdicts as normal; fault
-/tmp/claude-501/t7s1/fault2.json: L7.1, L7.2, L7.3, L9.2, L9.3, G5 newly red, L6.1/L6.2 stay red, G1 and every
+Evidence: normal <scratch> (L6.1, L6.2 red; everything else green, G1 green); inherited variable
+only (E2E_T7S1_FAULT set, no --fault) <scratch> same verdicts as normal; fault
+<scratch> L7.1, L7.2, L7.3, L9.2, L9.3, G5 newly red, L6.1/L6.2 stay red, G1 and every
 other ID unchanged, `fault_isolated` true. L9.1 stays green under the release fault by construction (it judges the
 refusals while the six slots are held for the first time, before any release; FAULT_TARGETS).
 
 ## Fix round 2 (decision 157), 2026-11-25
 New HIGH (refuses only on expected refusals; G1 judges the rest), L9.3 (scheduled runs, 4/3/1), fault isolation (all
 subprocesses strip E2E_*; comparator accepts only declared red IDs: S1 targets + G1), L6.2 (expected refusal reason).
-Evidence: normal --flows L6,L7,L9 --jobs 2 (/tmp/claude-501/t7s1/r4.json): only L6.1, L6.2 red. Fault run
+Evidence: normal --flows L6,L7,L9 --jobs 2 (<scratch> only L6.1, L6.2 red. Fault run
 (fault3.json): L7.1-3, L9.2, L9.3, G5, G1 newly red, L9.1 green, fault_isolated true. One earlier normal run (r3) had
 L9.2/G5 red on a per-run capacity read "not released" under load (passed alone and on rerun): possible flake, watch it.
 Assertion changes: assertions.md, "fix round 2".

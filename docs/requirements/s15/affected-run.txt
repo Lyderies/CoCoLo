@@ -977,7 +977,7 @@ RETIRE BUDGET DEBT: codex:tests.test_result_lifetime is now within its layer bud
 RETIRE BUDGET DEBT: codex:tests.test_session_guard is now within its layer budget
 OVER BUDGET: codex:tests.test_project_start integration/scenario 186.132s > 60.000s (11 fragments)
 OVER BUDGET: codex:tests.test_run_retention_scale integration/scenario 69.544s > 60.000s (1 fragments)
-RUN RECORD: /tmp/claude-501/s15aff/cocolo-test-record-nny95c72/run.json
+RUN RECORD: <scratch>
 {
  "elapsed_seconds": 607.3,
  "jobs": 16,

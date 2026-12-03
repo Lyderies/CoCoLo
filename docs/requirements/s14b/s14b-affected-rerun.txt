@@ -760,7 +760,7 @@ RETIRE BUDGET DEBT: codex:tests.test_container_stop is now within its layer budg
 RETIRE BUDGET DEBT: codex:tests.test_result_lifetime is now within its layer budget
 RETIRE BUDGET DEBT: codex:tests.test_session_guard is now within its layer budget
 RETIRE BUDGET DEBT: codex:tests.test_trial_run_driver_bugs is now within its layer budget
-RUN RECORD: /tmp/claude-501/s14b/cocolo-test-record-dq38qjhd/run.json
+RUN RECORD: <scratch>
 {
  "elapsed_seconds": 932.9,
  "jobs": 6,
