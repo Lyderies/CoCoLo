@@ -879,6 +879,14 @@ def run_child(
                     selector.register(process.stdin, selectors.EVENT_WRITE)
                 else:
                     process.stdin.close()
+
+            def stop_input():
+                nonlocal pending
+                selector.unregister(process.stdin)
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+                pending = memoryview(b"")
+
             while True:
                 check_running()
                 remaining = deadline - time.monotonic()
@@ -901,20 +909,24 @@ def run_child(
                         written = os.write(process.stdin.fileno(), pending[:65_536])
                     except BlockingIOError:
                         continue
-                    except OSError as exc:
-                        raise _Abort("launch_failed") from exc
+                    except OSError:
+                        # A started child can reject its arguments or close stdin before
+                        # consuming the task. Its frames and exit status still decide the
+                        # outcome; failure to deliver input is not failure to launch it.
+                        stop_input()
+                        continue
                     if written <= 0:
-                        raise _Abort("launch_failed")
+                        stop_input()
+                        continue
                     pending = pending[written:]
                     if not pending:
-                        selector.unregister(process.stdin)
-                        process.stdin.close()
+                        stop_input()
                 if not output_ready:
                     continue
                 chunk = os.read(process.stdout.fileno(), 65_536)
                 if not chunk:
                     if pending:
-                        raise _Abort("launch_failed")
+                        stop_input()
                     break
                 received += len(chunk)
                 if received > MAX_STREAM_BYTES:

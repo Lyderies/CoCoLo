@@ -19,7 +19,7 @@ from tests.test_container_runtime import RuntimeCase
 class PromptStdinTests(unittest.TestCase):
     __why_not_scenario__ = "Real stdin pipes with fake providers and mocked custody; no owner services or provider calls."
 
-    def launch(self, provider, *, prompt=None, writer=None, child=None, deadline=3):
+    def launch(self, provider, *, prompt=None, writer=None, child=None, deadline=3, deliver_stdin=True):
         marker = "OWNER_927_UNIQUE_STDIN_MARKER_8ca57 --settings=owner-input"
         assigned = assignment()
         assigned['objective'] = marker
@@ -40,6 +40,10 @@ class PromptStdinTests(unittest.TestCase):
 
         def run(arguments, **kwargs):
             kwargs['on_frame'] = frames.append
+            if not deliver_stdin:
+                # Pre-927 transport: the child had DEVNULL stdin. Compare classifications
+                # against that transport without changing either adapter's result handling.
+                kwargs.pop('stdin_data')
             outcome = run_child(arguments, **kwargs, popen=popen)
             outcomes.append(outcome)
             return outcome
@@ -60,7 +64,7 @@ class PromptStdinTests(unittest.TestCase):
             if provider == 'claude':
                 options.update(run_handle='probe', max_turns=1)
             with mock.patch.object(bridge.os, 'write', side_effect=writer or os.write):
-                getattr(bridge, 'run_' + provider)(**options)
+                _, self.last_report = getattr(bridge, 'run_' + provider)(**options)
         self.assertTrue(all(process.returncode is not None for process in processes))
         return expected, argv, frames, outcomes
 
@@ -105,6 +109,55 @@ class PromptStdinTests(unittest.TestCase):
         _, _, _, outcomes = self.launch('codex', prompt='x' * 100_000,
             child='import time; time.sleep(30)', deadline=0.1)
         self.assertEqual(outcomes[0]['abort'], 'timed_out')
+
+    @requirements('PROMPT-STDIN-927')
+    def test_early_exit_preserves_status_frames_and_adapter_outcome(self):
+        for provider in ('codex', 'claude'):
+            for read in ('', 'sys.stdin.buffer.read(1); '):
+                with self.subTest(provider=provider, read=bool(read)):
+                    child = ("import sys; " + read +
+                        "print('{\"exiting\":true}',flush=True); sys.exit(23)")
+                    options = dict(prompt='x' * 500_000, child=child)
+                    _, _, old_frames, old_outcomes = self.launch(provider, **options, deliver_stdin=False)
+                    old_report = self.last_report['outcome']
+                    _, _, frames, outcomes = self.launch(provider, **options)
+                    self.assertEqual(old_outcomes, [{'returncode': 23, 'abort': None}])
+                    self.assertEqual(outcomes, old_outcomes)
+                    self.assertEqual(frames, old_frames)
+                    self.assertEqual(self.last_report['outcome'], old_report)
+                    self.assertEqual(old_report, 'child_reported_error' if provider == 'codex' else 'missing_result')
+
+    @requirements('PROMPT-STDIN-927')
+    def test_successful_exit_with_closed_stdin_preserves_status_and_frames(self):
+        for provider in ('codex', 'claude'):
+            with self.subTest(provider=provider):
+                child = "import os; os.close(0); print('{\"completed\":true}',flush=True)"
+                options = dict(prompt='x' * 500_000, child=child)
+                _, _, old_frames, old_outcomes = self.launch(provider, **options, deliver_stdin=False)
+                old_report = self.last_report['outcome']
+                _, _, frames, outcomes = self.launch(provider, **options)
+                self.assertEqual(old_outcomes, [{'returncode': 0, 'abort': None}])
+                self.assertEqual(outcomes, old_outcomes)
+                self.assertEqual(frames, old_frames)
+                self.assertEqual(self.last_report['outcome'], old_report)
+
+    @requirements('PROMPT-STDIN-927')
+    def test_stdout_eof_before_input_delivery_preserves_child_exit(self):
+        for provider in ('codex', 'claude'):
+            with self.subTest(provider=provider):
+                _, _, _, outcomes = self.launch(provider, prompt='x' * 500_000,
+                    child='import os,time,sys; os.close(1); time.sleep(0.05); sys.exit(23)')
+                self.assertEqual(outcomes, [{'returncode': 23, 'abort': None}])
+
+    @requirements('PROMPT-STDIN-927')
+    def test_failure_to_spawn_remains_launch_failed(self):
+        with mock.patch.object(bridge, 'tracking_available', return_value=True), \
+                mock.patch.object(bridge, '_WatchdogOwner') as watchdog:
+            watchdog.return_value.reap.return_value = True
+            outcome = bridge.run_child(['/fake/provider', '-'], environment={}, cwd=Path('/tmp'),
+                deadline_seconds=1, on_frame=lambda _: None, stdin_data=b'task',
+                popen=mock.Mock(side_effect=FileNotFoundError('no client')))
+        self.assertEqual(outcome, {'returncode': None, 'abort': 'launch_failed'})
 
     @requirements('PROMPT-STDIN-927')
     def test_stdin_size_bound_refuses_before_spawn(self):

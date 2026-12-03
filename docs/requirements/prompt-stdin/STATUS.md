@@ -1,5 +1,41 @@
 # PROMPT-STDIN-927 status
 
+## Fix brief round 1 (head 2d377815, 2026-12-04)
+
+Cause: `bridge.run_child` treated stdin write errors, zero writes, and stdout EOF
+with pending input as `launch_failed`, masking the already-started child's frames
+and exit status. Shared delivery now unregisters/closes stdin and drains output;
+both adapters retain their existing classification and cleanup/deadline fences.
+Container and gated paths use inherited temporary files, not this pipe writer;
+the existing container/gated tests remain green. No existing assertions changed,
+no new outcome codes, no commit.
+
+Added four checks under the existing requirement: error exits before reading or
+after a partial read (both providers, compared with pre-927 DEVNULL transport),
+successful exit with stdin closed, stdout EOF before input delivery, and genuine
+spawn failure. Red: 17 tests / 0.496 s, eight failing subtests across both providers
+(`fix-r1-red.log`). Green: 17 / 2.017 s (`fix-r1-green.log`), including unchanged
+successful full delivery, partial writes/EAGAIN, timeout, container and gate checks.
+The catalogue was regenerated twice byte-identically (`fix-r1-catalogue.txt`).
+Metadata proof via `parallel_tests.py --jobs 1 --module codex:tests.test_prompt_stdin
+--module root:test_generate_test_metadata`: 22 passed / 18.0 s worker time,
+`metadata_errors: []`, `failed_units: []` (`fix-r1-metadata.log`).
+
+Requested run: `tests.test_prompt_stdin`, the unchanged installed-schema test,
+and `tests.test_claude_structured_output`: 31 / 14.348 s, 15 failure records and
+15 errors from sandbox-denied process tracking/`ps` (`fix-r1-requested.log`).
+The schema test was also attempted before the fix: 1 / 0.872 s, blocked at its
+first assertion by `process_tracking_unavailable`, with denied `ps` in teardown;
+the primary's native red remains the reproduction of its second assertion.
+Primary must rerun the exact requested command natively to verify that assertion
+and structured-output checks. No permission workaround or broader test run used.
+
+Ruff root and explicit hidden `bridge.py` checks passed. All test jobs completed;
+the fake providers were reaped. Global `ps` is denied, so native process inventory
+remains a primary check. Changes are uncommitted as requested.
+
+## Original implementation evidence
+
 Base/head: 5fbd9d0a (0.8.82), branch fix/prompt-stdin. Round 1 of 2.
 Implementation and local checks complete; changes are uncommitted as requested.
 Primary live-provider and native process/socket verification remain outstanding.
