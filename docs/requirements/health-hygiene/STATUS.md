@@ -14,3 +14,9 @@
 - HG-1 history needs wall age > 24 h, lane known and not faulted, and (same boot) monotonic agreement; malformed record -> generic attention line; no silent vanish.
 - HG-5 ok -> degraded whenever attention is non-empty (after all lines are assembled).
 - HG-2 tests use the real HoldsCheck on a real store. No new assertion changes beyond assertions.md.
+
+## HG-U4 (HG-6) part A: project store (committed separately)
+- orchestration_store `_unattended_block`: a reservation left `releasing` + unverified by an old update's takeover, whose run has a terminal record and no held lease, no longer blocks the idle close; anything else open blocks (fail closed).
+- end_idle records the refusal reason in the register row evidence (`refused`); HoldsCheck shows `orchestration_close_blocked` in plain words.
+- NOT done: closing the account ledger's (legacy) orchestration record. The ledger `open_orchestration` is never called in 0.8.x, so only old records remain there, and the project service has no account operation to close one (needs a new `account.*` op: decision).
+- Pinned behaviour changed: none (tests/test_b6 "recorded result whose reservation is still HELD blocks" unchanged; only unverified releasing is new).

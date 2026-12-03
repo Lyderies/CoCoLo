@@ -29,6 +29,13 @@ READ_PAGE_ROWS = 64
 SQL_PROGRESS_OPS = 1000
 UNVERIFIED_TEXT = ('A run ended by the last update is still counted because its records could not be checked. It is '
                    'harmless, takes no run slot, and will not clear by itself. Nothing needs doing.')
+CLOSE_REFUSED_WORDS = {  # HG-6: why the unattended close refused, in plain words (never record content)
+    'reservation_open': 'a run under it still holds a slot that CoCoLo cannot prove is finished',
+    'run_setup_open': 'a run under it is still being set up',
+    'history_orchestration_pending': 'a run under it is not finished, or its records could not be checked',
+    'record_unverifiable': 'its saved record could not be verified',
+    None: 'CoCoLo could not check it',
+}
 _ROOT = re.compile(r'\bFROM ([a-z_]+)(?: ([a-z])\b)?(?: INDEXED BY [a-z_]+)?')
 
 
@@ -241,6 +248,17 @@ class HoldsCheck(Check):
             + ' LIMIT 1', (project_id,)).fetchone()
         if unverified:
             findings.append(_finding(project_id, 'hold_unverified_takeover', UNVERIFIED_TEXT))
+        # HG-6: an old orchestration CoCoLo tried to close by itself and could not says why (plain words).
+        refused = connection.execute(
+            "SELECT json_extract(evidence,'$.refused') FROM project_holds INDEXED BY project_holds_orchestration_check "
+            "WHERE project_id=? AND kind='orchestration' AND state='held' AND next_check_ms>0 "
+            "AND json_valid(evidence) AND json_extract(evidence,'$.refused') IS NOT NULL LIMIT 17",
+            (project_id,)).fetchall()
+        if refused:
+            reasons = sorted({CLOSE_REFUSED_WORDS.get(row[0], CLOSE_REFUSED_WORDS[None]) for row in refused})
+            count = f'{len(refused)}' if len(refused) < 17 else 'more than 16'
+            findings.append(_finding(project_id, 'orchestration_close_blocked',
+                                     f'{count} old orchestration(s) could not be closed by CoCoLo: {"; ".join(reasons)}.'[:240]))
         return findings
 
     def check_account(self, connection, context, project_id=None):
