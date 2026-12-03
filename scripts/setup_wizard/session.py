@@ -398,7 +398,8 @@ class Session:
                 or not os.path.isabs(script) or Path(script).parts[-len(CORE_SUFFIX):] != CORE_SUFFIX \
                 or lease.get("python") != (argv[0] if argv else None):
             return False
-        head = [lease["python"], *PYF, script, "--records", records, "--socket", socket_path, "--project", str(project)]
+        python = lease.get("python")
+        head = [python, *PYF, script, "--records", records, "--socket", socket_path, "--project", str(project)]
         tail = argv[len(head):]
         return argv[:len(head)] == head and (tail == [] or (len(tail) == 2 and tail[0] == "--state-root")) \
             and lease.get("records") == records and lease.get("socket") == socket_path and lease.get("project") == str(project)
