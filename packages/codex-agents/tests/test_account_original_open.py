@@ -410,13 +410,15 @@ class OriginalAccountOpenJobTests(unittest.TestCase):
         state = {'scope': None, 'evidence': None, 'terminal': None}
         token = object()
         operations = frozenset({'account.open_host_run', 'account.claim_launch', 'account.open_provenance',
-            'account.register_execution', 'account.run_provenance', 'account.submit_terminal', 'account.close_denied_attempt'})
+            'account.register_execution', 'account.run_provenance', 'account.submit_terminal', 'account.close_denied_attempt',
+            'account.release_capacity'})
         def authorize(request, supplied):
             if supplied is not token:
                 return None
             source = 'host' if request.operation in {'account.open_host_run', 'account.claim_launch'} else 'project'
             return AccountAuthorization(request.project_id, request.runtime_digest, account_request_digest(request),
-                source, operations, 'a'*64, state['scope'], state['evidence'], state['terminal'], p.context)
+                source, operations, 'a'*64, state['scope'], state['evidence'], state['terminal'], p.context,
+                cleanup_evidence=state.get('cleanup'))
         service = AccountService(p.base.scope.runtime_digest, self.jobs._views, authorizer=authorize,
             claim_jobs=self.jobs, run_provenance_work_limits=p.work, open_provenance_work_limits=p.work)
         self.addCleanup(service.close)
@@ -442,6 +444,79 @@ class OriginalAccountOpenJobTests(unittest.TestCase):
         p.base.store.arm_result_lease(scope)
         state.update(scope=scope, evidence=p.base.store.attest_pending_result_lease(scope))
         return client, state, launch
+
+    @requirements('STALE-BINDING-908', why_not_scenario='In-process account API and real stores; synthetic native enrollment, no sockets.')
+    def test_managed_cleanup_release_replays_original_receipt_and_consumes_binding_once(self):
+        from codex_agents import signature_execution
+        from codex_agents.cleanup_contracts import CleanupEvidence, encode_cleanup_evidence
+        from codex_agents.learning_contracts import keyed_digest
+        from tests.test_bridge import result
+
+        # Synthetic fixed verifier return; the real owner still captures, decodes,
+        # checks freshness and writes the original managed open/claim receipts.
+        def signatures(inputs, *args):
+            return signature_execution.SignatureExecutionResult('signature_execution_completed',
+                tuple(range(len(inputs.rows))), time.monotonic_ns(), len(inputs.rows) + 1, False)
+        self.enterContext(mock.patch('socket.socket', side_effect=AssertionError('release test opened a socket')))
+        self.enterContext(mock.patch.object(signature_execution, '_execute_signature_job', side_effect=signatures))
+        client, state, launch = self.managed_lifecycle()
+        p, scope = self.reference, state['scope']
+        store = p.base.store
+        opened = OpenProvenanceInput(scope.run_handle, p.base.assignment['assignment_id'], p.base.worker.digest)
+        store.record_host_open(scope, opened, client.open_provenance(opened, request_id='cleanup-open-proof'),
+            assignment=p.base.assignment, task=p.base.task, route=p.base.route, before_commit=lambda: None)
+        claimed = client.claim_launch(launch.run_handle, launch.identity_digest, request_id=scope.claim_request_id)
+        binding = AttemptBinding(**{n: getattr(scope, n) for n in LEASE_SCOPE_FIELDS},
+            claim_id=claimed['bridge_run_id'], claim_digest=claimed['receipt_digest'])
+        store.bind_result_lease(scope, binding, p.base.assignment, hard_deadline_at_ms=claimed['deadline_at_ms'])
+        state['evidence'] = store.attest_bound_result_lease(scope)
+        registration = ExecutionRegistrationInput(scope.run_handle, binding.claim_id, binding.claim_digest,
+            scope.claim_request_id, launch.identity_digest)
+        grant = checked_execution_grant(client.register_execution(**registration.payload(), request_id='cleanup-register')['grant'])
+        provenance = client.run_provenance(RunProvenanceInput(registration, grant.registration_digest,
+            p.base.assignment['assignment_id']), request_id='cleanup-run-proof')
+        store.consume_execution_grant(binding, grant.encode(), task=p.base.task, route=p.base.route, provenance=provenance)
+        body = canonical_json({**result(), 'assignment_id': p.base.assignment['assignment_id']})
+        delivery = store.publish_result(binding, p.base.assignment, body,
+            ResultObservation(binding.claim_id, store._result_clock(), False, True, None))
+        state['terminal'] = store.attest_terminal_delivery(binding)
+        submission = TerminalSubmissionInput(registration, grant.registration_digest, delivery.record_id,
+            delivery.record_content_digest, delivery.result_digest)
+        terminal = client.submit_terminal(submission, request_id='cleanup-terminal')
+        store.acknowledge_account_terminal(binding, canonical_json(terminal))
+        state['cleanup'] = encode_cleanup_evidence(self.ledger.state.digest_key(),
+            CleanupEvidence(scope, grant, delivery, terminal['receipt_digest']))
+        handle = keyed_digest(self.ledger.state.digest_key(), scope.run_handle)
+        db = self.ledger._connection
+        others = [tuple(row) for row in db.execute('SELECT * FROM host_run_bindings WHERE handle_digest<>?', (handle,))]
+        before = tuple(db.execute("SELECT state,generation FROM run_holds WHERE project_id=? AND kind='binding' AND identity=?",
+            (scope.project_id, handle)).fetchone())
+        first = client.release_capacity(submission, request_id='original-capacity-release')
+        self.assertEqual('released', first['state'])
+        self.assertFalse(first['known'])
+        host = tuple(db.execute('SELECT * FROM host_run_bindings WHERE project_id=? AND handle_digest=?',
+            (scope.project_id, handle)).fetchone())
+        hold = tuple(db.execute("SELECT * FROM run_holds WHERE project_id=? AND kind='binding' AND identity=?",
+            (scope.project_id, handle)).fetchone())
+        changes = db.total_changes
+        with mock.patch.object(self.ledger, '_clock_ms', side_effect=AssertionError('release replay clock')):
+            for _ in range(2):
+                self.assertEqual({**first, 'known': True},
+                    client.release_capacity(submission, request_id='original-capacity-release'))
+                self.assertEqual(host, tuple(db.execute('SELECT * FROM host_run_bindings WHERE project_id=? AND handle_digest=?',
+                    (scope.project_id, handle)).fetchone()))
+                self.assertEqual(hold, tuple(db.execute("SELECT * FROM run_holds WHERE project_id=? AND kind='binding' AND identity=?",
+                    (scope.project_id, handle)).fetchone()))
+            self.assertEqual(changes, db.total_changes)
+            self.assertTrue(client.open_host_run(p.request, request_id='original-account-open')['known'])
+        self.assertEqual(('held', 1), before)
+        self.assertEqual(('terminal', first['released_at_ms']), tuple(db.execute(
+            'SELECT binding_state,consumed_at_ms FROM host_run_bindings WHERE project_id=? AND handle_digest=?',
+            (scope.project_id, handle)).fetchone()))
+        self.assertEqual(('released', 'consumed', 2), tuple(db.execute(
+            "SELECT state,release_kind,generation FROM run_holds WHERE project_id=? AND kind='binding' AND identity=?",
+            (scope.project_id, handle)).fetchone()))
+        self.assertEqual(others, [tuple(row) for row in db.execute('SELECT * FROM host_run_bindings WHERE handle_digest<>?', (handle,))])
 
     def test_managed_api_open_claim_registration_and_return_need_no_central_orchestration_or_history_copy(self):
         client, state, launch = self.managed_lifecycle()

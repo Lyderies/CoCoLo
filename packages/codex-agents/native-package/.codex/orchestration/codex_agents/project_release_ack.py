@@ -89,13 +89,19 @@ def record_account_release(store, binding, raw, *, registry, custody):
     The trusted frontend must separately authenticate its original account
     peer/current authority. A shared-key receipt is only a binding check.
     """
-    from .project_cleanup import _current_cleanup, _state_seal
+    from .project_cleanup import _current_cleanup
+    return _record_account_release(store, binding, raw, check=lambda evidence: _current_cleanup(registry, custody, evidence))
+
+
+def _record_account_release(store, binding, raw, *, check):
+    """Shared journal write: live custody, or the offline update's verified existing account release."""
+    from .project_cleanup import _state_seal
     if type(raw) is not bytes or not 0 < len(raw) <= MAX_ACCOUNT_RELEASE_ACK_BYTES:
         raise HistoryError('history_invalid_input')
     with store._transaction():
         lease = store._lease_row(binding)
         evidence, receipt = _verified_ack(store, binding, raw)
-        _current_cleanup(registry, custody, evidence)
+        check(evidence)
         reservation = store._connection.execute('SELECT * FROM project_cleanup_reservations '
             'WHERE project_id=? AND run_handle=? AND attempt=?',
             (binding.project_id, binding.run_handle, binding.attempt)).fetchone()
@@ -112,15 +118,15 @@ def record_account_release(store, binding, raw, *, registry, custody):
             store._connection.execute('INSERT INTO project_cleanup_acknowledgements VALUES(?,?,?,?,?,?)',
                 (binding.project_id, binding.run_handle, binding.attempt, raw, digest,
                  _journal_seal(store, lease, cleanup_digest, digest)))
-            _current_cleanup(registry, custody, evidence)
+            check(evidence)
             store._connection.execute('UPDATE project_cleanup_reservations SET account_release_digest=?,state_digest=? '
                 'WHERE project_id=? AND run_handle=? AND attempt=? AND account_release_digest IS NULL',
                 (digest, _state_seal(store, lease.cleanup_reservation_digest, cleanup_digest, account_release_digest=digest),
                  binding.project_id, binding.run_handle, binding.attempt))
-            _current_cleanup(registry, custody, evidence)
+            check(evidence)
             if read_account_release(store, binding) != raw:
                 raise HistoryError('history_incompatible')
-            _release_obligation(store, lease, digest)
-        _current_cleanup(registry, custody, evidence)
-    _current_cleanup(registry, custody, evidence)
+        _release_obligation(store, lease, keyed_digest(store._result_key, raw))
+        check(evidence)
+    check(evidence)
     return raw

@@ -185,6 +185,7 @@ RUNTIME_FILES = (
     "codex_agents/owner_key_contracts.py",
     "codex_agents/owner_record_payload.py",
     "codex_agents/patch_out.py",
+    "codex_agents/pending_binding_reconcile.py",
     "codex_agents/phase_report.py",
     "codex_agents/preparation_reasons.py",
     "codex_agents/prepared_dispatch.py",

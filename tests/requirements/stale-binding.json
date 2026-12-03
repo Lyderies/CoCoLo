@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/stale-binding/requirements.md",
+ "requirements": [
+  {
+   "id": "STALE-BINDING-908",
+   "source": "tests/requirements/stale-binding.json#STALE-BINDING-908",
+   "statement": "Normal project account release consumes the pending binding atomically. A drained update reconciles stale pending bindings in bounded pages only from the exact project's recorded terminal and verified original account cleanup release, retaining the consumed reason and terminal evidence and recovering the project release acknowledgement so unattended close succeeds. A live run, an unknown run or unverifiable evidence stays pending and still alarms; replay is idempotent."
+  }
+ ]
+}

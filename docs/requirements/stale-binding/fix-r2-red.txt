@@ -1,0 +1,27 @@
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:618: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-jnqhjt1g/launcher' mode='r' encoding='UTF-8'>
+  _LAUNCHER_CONTENT = open(path).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-jnqhjt1g/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+E~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-jnqhjt1g/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.
+======================================================================
+ERROR: test_managed_cleanup_release_replays_original_receipt_and_consumes_binding_once (tests.test_account_original_open.OriginalAccountOpenJobTests.test_managed_cleanup_release_replays_original_receipt_and_consumes_binding_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_account_original_open.py", line 503, in test_managed_cleanup_release_replays_original_receipt_and_consumes_binding_once
+    client.release_capacity(submission, request_id='original-capacity-release'))
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/account_api.py", line 686, in release_capacity
+    return decode_account_response(raw, request)
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/account_api.py", line 471, in decode_account_response
+    raise AccountError(reason)
+codex_agents.account_api.AccountError: claim_storage_invalid
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.600s
+
+FAILED (errors=1)

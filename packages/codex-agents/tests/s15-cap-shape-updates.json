@@ -1237,6 +1237,16 @@
     "test": "test_shared_settings_byte_cap_rejects_valid_json_one_byte_over",
     "kind": "bytes"
    }
+  },
+  "project_release_ack.py::record_account_release": {
+   "old": {
+    "checks": 1,
+    "ends": "Actual three-byte release evidence exceeds reduced two-byte ACK capture limit and refuses before transaction/authority work, leaving SQL changes unchanged. This proves capture bounds only, never a fabricated cleanup or account receipt.",
+    "kind": "bytes",
+    "test": "test_release_ack_and_claim_preflight_refuse_oversized_bytes_before_authority_work"
+   },
+   "new": null,
+   "moved_to": "project_release_ack.py::_record_account_release"
   }
  },
  "decision": 383

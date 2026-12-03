@@ -1,0 +1,17 @@
+{
+  "base": "58260601",
+  "executed": false,
+  "full_run_reasons": [
+    "changed Python file was never recorded: packages/codex-agents/native-package/.codex/orchestration/codex_agents/pending_binding_reconcile.py (imported by docs/p6-integration/diag_r8b_all.py, docs/requirements/b4t/evidence/fix-round/mutation_witnesses.py, docs/requirements/s23/measure_peak.py)",
+    "changed Python file was never recorded: scripts/build_download_layout.py (imported by tests/test_download_layout.py)",
+    "changed Python file was never recorded: scripts/setup_wizard/engine.py (imported by scripts/setup-wizard.py, tests/test_cancel_effects.py, tests/test_engine_session.py)",
+    "changed Python file was never recorded: scripts/setup_wizard/inproc.py (imported by packages/codex-agents/tests/bytecode_takeover_native_support.py, packages/codex-agents/tests/test_b4t_native.py, packages/codex-agents/tests/test_b4t_native_audit_p66.py)",
+    "changed Python file was never recorded: scripts/setup_wizard/session.py (imported by packages/codex-agents/tests/bytecode_takeover_native_support.py, packages/codex-agents/tests/test_b4t_native.py, packages/codex-agents/tests/test_b4t_native_audit_p66.py)",
+    "changed Python file was never recorded: tests/billing_handoff_driver.py (imported by tests/test_setup_w13_starts.py)",
+    "changed Python file was never recorded: tests/inproc_shim.py (imported by packages/codex-agents/tests/bytecode_takeover_native_support.py, packages/codex-agents/tests/test_b4t_native.py, packages/codex-agents/tests/test_b4t_native_audit_p66.py)",
+    "changed Python file was never recorded: tests/preload_probe.py (imported by tests/test_setup_w13_starts.py)",
+    "changed Python file was never recorded: tests/test_engine_session.py (imported by tests/test_cancel_effects.py)"
+  ],
+  "reason": "Coverage-map preflight falls back to every module; builder rules forbid full runs. Used brief-named modules and required audits.",
+  "selected_modules": 639
+}

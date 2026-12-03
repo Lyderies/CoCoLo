@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
+from test_framework import requirements
 from codex_agents import learning_store
 from codex_agents.account_open_contracts import AccountOpenInput, OpenError, checked_account_open_reply, decode_account_open_input
 from codex_agents.learning_contracts import canonical_json
@@ -68,6 +69,34 @@ class AccountOpenSchemaTests(unittest.TestCase):
         self.assertEqual('legacy', db.execute('SELECT history_owner FROM host_run_bindings').fetchone()[0])
         for table in ('account_open_receipts', 'account_open_requests'):
             self.assertEqual(0, db.execute('SELECT COUNT(*) FROM '+table).fetchone()[0])
+
+    @requirements('STALE-BINDING-908', why_not_scenario='Real schema creation, same-version reopen and backed-up schema-9 migration require direct SQLite query-plan inspection.')
+    def test_pending_binding_cursor_index_is_additive_on_fresh_current_and_old_upgrade(self):
+        def assert_index():
+            db = self.ledger._connection
+            row = db.execute("SELECT sql FROM sqlite_master WHERE name='host_run_bindings_pending_cursor'").fetchone()
+            self.assertIsNotNone(row)
+            self.assertIn("(project_id, handle_digest) WHERE binding_state='pending'", row[0])
+            from codex_agents import pending_binding_reconcile
+            from tests.test_s14g_hold_queries import query, plan
+            sql = query(pending_binding_reconcile, 'SELECT h.handle_digest,h.run_id,a.bridge_run_id')
+            steps = plan(db, sql, (self.project, '', 64))
+            self.assertTrue(any('host_run_bindings_pending_cursor (project_id=? AND handle_digest>?)' in s
+                                for s in steps), steps)
+            self.assertFalse(any('TEMP B-TREE' in s or s.startswith('SCAN h') for s in steps), steps)
+        assert_index()
+        # Same-schema reopen takes the existing additive-index path, with no version bump or record rewrite.
+        self.ledger._connection.execute('DROP INDEX host_run_bindings_pending_cursor')
+        self.close()
+        self.ledger = LearningLedger(self.state)
+        assert_index()
+        self.ledger._connection.execute('DROP INDEX host_run_bindings_pending_cursor')
+        self.old_nine()
+        self.ledger = LearningLedger(self.state, allow_schema_upgrade=True)
+        assert_index()
+        self.close()
+        self.ledger = LearningLedger(self.state)
+        assert_index()
 
     def test_ordinary_old_open_refuses_before_database_writes_even_with_valid_backup(self):
         self.old_nine()
