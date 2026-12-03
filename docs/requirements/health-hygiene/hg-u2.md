@@ -23,5 +23,5 @@ Assertions changed (requirement changed, owner rule 670):
 | test_host_commands OWNER_COMMANDS | set without the command | set gains `cleanup-leftover-folders` |
 | lifetime_caps.json | `_owner` site | `_marker_value` (moved), plus `_clean` and `services_live` with past-the-limit tests |
 
-Do NOT run the command against the live install without the owner: it removes folders. 253 leftovers on the control project are
-mostly unmarked or marker-of-other-root folders: the command lists exactly which it can and cannot prove.
+Do NOT run the command against the live install without the owner: it removes folders. How many of the control project's 253 leftovers it can prove is unknown until the dry run is made
+(owner): the command lists exactly which it can and cannot prove.
