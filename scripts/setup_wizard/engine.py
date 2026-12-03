@@ -205,11 +205,12 @@ class Channel:
 
 class Engine:
     def __init__(self, rfd: int = 3, wfd: int = 4, *, stall_seconds: float = STALL_SECONDS, reviewed=None,
-                 preload=None) -> None:
+                 preload=None, session=None) -> None:
         self.channel = Channel(rfd, wfd, stall_seconds)
         self.state = "starting"  # starting -> ready -> running <-> handover; cancelling; ready again after a run
         self.reviewed = reviewed
         self.preload = inproc.preload if preload is None else preload
+        self._session = session  # U2c's Session (session.open / close, update lifecycle); built on first use
         self.init_end = None  # absolute monotonic deadline of `initialize`, preload included
         self.channel.on_loss = self.latch_loss
         self.channel.service = lambda: self.pump(0)
@@ -237,9 +238,18 @@ class Engine:
     def reply(self, ident, result: dict) -> None:
         self.channel.push({"jsonrpc": "2.0", "id": ident, "result": result})
 
-    def error(self, ident, code: str, text: str) -> None:
+    def error(self, ident, code: str, text: str, action: str = "") -> None:
+        data = {"code": code, **({"action": action} if action else {})}
         self.channel.push({"jsonrpc": "2.0", "id": ident, "error": {
-            "code": RPC_CODES.get(code, APP_ERROR), "message": text, "data": {"code": code}}})
+            "code": RPC_CODES.get(code, APP_ERROR), "message": text, "data": data}})
+
+    @property
+    def session(self):
+        """The window's session with the project's core (ONE-14): one per engine, built on first use."""
+        if self._session is None:
+            from .session import Session
+            self._session = Session(python=os.environ.get("COCOLO_PYTHON") or sys.executable)
+        return self._session
 
     def set_state(self, state: str) -> None:
         self.state = state
@@ -316,9 +326,34 @@ class Engine:
             self.reply(ident, {})
             self.closing = True
             return None
+        if method in ("session.open", "session.close"):
+            if self.state != "ready" or self.run_queue:
+                return self.error(ident, "busy", "a run is in progress")
+            return self.serve_session(ident, method, params)
         if self.state != "ready":
             return self.error(ident, "busy", "a run is in progress")
         return self.error(ident, "method_not_found", method)
+
+    def serve_session(self, ident, method: str, params: dict) -> None:
+        """session.open {project} -> {version_case, action, release, installed[, socket, session_id, token]}; refusals are errors
+        with data {code, action}; session.close {} ends this session's token only (ONE-13, ONE-13b, ONE-14)."""
+        from .session import Refusal
+        try:
+            if method == "session.close":
+                if params:
+                    return self.error(ident, "invalid_params", "session.close takes no parameters")
+                return self.reply(ident, self.session.close())
+            problem = self.params_problem("update.run", params)
+            if problem:
+                return self.error(ident, "invalid_params", problem)
+            return self.reply(ident, self.session.open(params["project"]))
+        except Refusal as refusal:
+            return self.error(ident, refusal.code, refusal.message, refusal.action)
+        except TerminalLost:
+            raise
+        except Exception as exc:  # noqa: BLE001 - plain words out, never a traceback
+            return self.error(ident, "internal_error", "The session could not be opened (%s)." % type(exc).__name__,
+                              "Close this window and open CoCoLo again.")
 
     def check_init(self) -> None:
         if self.init_end is not None and time.monotonic() >= self.init_end:
@@ -453,6 +488,9 @@ class Engine:
         except SystemExit as leave:
             return leave.code if isinstance(leave.code, int) else 130
         finally:
+            if self._session is not None:  # this session's token goes; no other
+                with contextlib.suppress(Exception):
+                    self._session.close()
             for number, handler in saved.items():
                 with contextlib.suppress(Exception):
                     signal.signal(number, handler)
@@ -577,6 +615,10 @@ class Engine:
         if method == "install.reviewed":
             return self.reviewed_run(params["project"])
         start = params.get("project") or os.getcwd()
+        updating = method == "update.run"
+        if updating:  # ONE-13a: no terminal traffic to the core while the runtime changes
+            with contextlib.suppress(Exception):
+                self.session.begin_update()
         term = JsonTerminal(self)
         wizard = EngineWizard(term, start=start, python=os.environ.get("COCOLO_PYTHON") or sys.executable,
                               owner_path=os.environ.get("COCOLO_OWNER_PATH", ""),
@@ -600,6 +642,12 @@ class Engine:
             finally:
                 with self.hold():
                     wizard.cleanup()
+        session_note = ""
+        if updating:  # verify the core against the resulting runtime (or the rolled-back one), replacing an outdated one
+            if lost is not None:
+                self.session.paused = False
+            else:
+                session_note = self.finish_session(start)
         if lost is not None:
             raise lost
         if status is None:
@@ -613,8 +661,21 @@ class Engine:
         if status != "done" and changed != "none":
             summary.append(CHANGED_TEXT)
         summary.extend(self.scope_summary())
+        if session_note:
+            summary.append(session_note)
         return {"status": status, "changed": changed, "project": wizard.project, "providers": wizard.providers_chosen,
                 "protected": self.scope_outcomes, "summary": [shown(line)[:300] for line in summary][:40]}
+
+    def finish_session(self, project: str) -> str:
+        """After an update (done, stopped or rolled back): the session reopens on what is installed now; a refusal is told, plainly."""
+        from .session import Refusal
+        try:
+            self.session.finish_update(project)
+        except Refusal as refusal:
+            return (refusal.message + " " + refusal.action).strip()
+        except Exception as exc:  # noqa: BLE001
+            return "The session could not be reopened (%s); close this window and open CoCoLo again." % type(exc).__name__
+        return ""
 
     def scope_summary(self) -> list:
         """Which protected changes finished before a stop took effect, and how (ONE-9)."""
