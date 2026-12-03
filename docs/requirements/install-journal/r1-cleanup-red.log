@@ -1,0 +1,23 @@
+FF
+======================================================================
+FAIL: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-unlink')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 335, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 73 != 1 : b'Traceback (most recent call last):\n  File "<string>", line 7, in <module>\n    remaining = int(sys.argv[3])\nValueError: invalid literal for int() with base 10: \'obsolete-unlink\'\n'
+
+======================================================================
+FAIL: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-rmdir')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 335, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 73 != 1 : b'Traceback (most recent call last):\n  File "<string>", line 7, in <module>\n    remaining = int(sys.argv[3])\nValueError: invalid literal for int() with base 10: \'obsolete-rmdir\'\n'
+
+----------------------------------------------------------------------
+Ran 1 test in 5.201s
+
+FAILED (failures=2)

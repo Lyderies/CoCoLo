@@ -198,7 +198,8 @@ def git_helpers(project) -> list[str] | None:
         return None
 
 
-def git_changes(project, paths: list[str], why: list | None = None, *, resume_install: bool = False) -> list[str] | None:
+def git_changes(project, paths: list[str], why: list | None = None, *, resume_install: bool = False,
+                refusal_codes: list | None = None) -> list[str] | None:
     """W5.1, W5.2: the paths under `paths` with uncommitted changes (a rename's both names), literal
     paths only; None when Git could not answer or must not run (a helper named, W1.4). `why`, when
     given, receives the installer's reason (a fixed sentence) for a None."""
@@ -209,6 +210,8 @@ def git_changes(project, paths: list[str], why: list | None = None, *, resume_in
         changes = install.install_changes if resume_install else install.project_changes
         return changes(Path(project), list(paths))
     except install.InstallRefused as exc:
+        if refusal_codes is not None and exc.code in install.INSTALL_REFUSAL_CODES:
+            refusal_codes.append(exc.code)
         if why is not None:
             why.append(str(exc))
         return None
