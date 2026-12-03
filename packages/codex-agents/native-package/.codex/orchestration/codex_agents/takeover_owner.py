@@ -370,15 +370,15 @@ class OwnerOperations:
                         backup_before_upgrade=behind is not None, takeover=journal)) as ledger:
                     if journal.get('project_id') is None:
                         return False  # Ledger-only maintenance has no project history to reconcile.
-                    from .pending_binding_reconcile import reconcile_page
+                    from .pending_binding_reconcile import reconcile_update
                     from .project_service import open_offline_history
-                    # The update already excluded the predecessor; these two exclusive owners protect every proof.
-                    with closing(open_offline_history(self.state, journal['project_id'], takeover=journal)) as history:
-                        cursor = ''
-                        while True:
-                            cursor = reconcile_page(ledger, history, after=cursor)
-                            if cursor is None:
-                                break
+                    # The ledger migration above must finish even when historical repair is unavailable.
+                    # Both exclusive owners still protect every proof; a refused/corrupt row stays pending.
+                    try:
+                        with closing(open_offline_history(self.state, journal['project_id'], takeover=journal)) as history:
+                            reconcile_update(ledger, history)
+                    except Exception:
+                        pass  # Best effort only: no missing evidence is permission to consume a binding.
             except LedgerError:
                 if _lock_held(self.state.lock):
                     return True  # an old start passed its marker check before J2

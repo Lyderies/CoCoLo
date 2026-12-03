@@ -1,5 +1,9 @@
 """Decision 908: real project/account transactions, synthetic native enrollment only."""
 from contextlib import ExitStack, contextmanager
+from copy import copy
+import hashlib
+import json
+from pathlib import Path
 import shutil
 import time
 from unittest import mock
@@ -29,6 +33,48 @@ class StaleBindingTests(rc.RecordedContextFixture):
         self.key = self.fixture.key
         self.handle_digest = keyed_digest(self.key, self.binding.run_handle)
 
+    def sibling(self):
+        """A second real recorded run in these same account/project stores."""
+        from tests import test_account_claim_operation as operations
+        from codex_agents.account_service import AccountOwnerViews
+        original = self.fixture.base
+
+        def shared_account(case):
+            case.fixture = copy(original.fixture)
+            case.fixture.assignment = {**original.fixture.assignment, "assignment_id": "sibling-assignment"}
+            case.ledger, case.project, case.stamp = self.ledger, original.project, original.stamp
+            case.handle, case.launch = original.handle, original.launch
+            case.request = lambda identity, payload=None: operations.AccountClaimOperationTests.request(
+                case, "sibling-" + identity, payload)
+            case.token = object()
+            case.views = AccountOwnerViews(case.ledger)
+            case.service = case.make_service()
+
+        mkdir = Path.mkdir
+        def shared_directory(path, *args, **kwargs):
+            if path != self.directory:
+                return mkdir(path, *args, **kwargs)
+
+        sibling = StaleBindingTests(methodName='runTest')
+        with mock.patch.object(operations.AccountClaimOperationTests, 'setUp', shared_account), \
+                mock.patch.object(rc, 'seven_day_store', return_value=self.store), \
+                mock.patch.object(self.store, '_allow_legacy_orchestration_reference', True), \
+                mock.patch.object(Path, 'mkdir', shared_directory):
+            sibling.setUp()
+        self.addCleanup(sibling.doCleanups)
+        return sibling
+
+    def adopt_again(self):
+        self.store.close()
+        self.ledger.close()
+        with self.successor():
+            self.operations.adopt_ledger(self.intent)
+            self.fixture.store = project_history.ProjectHistory(self.target, self.binding.project_id,
+                result_key=self.key, result_capacity=self.capacity, orchestration_limits=self.orchestration_limits,
+                result_clock_ms=lambda: self.fixture.base.stamp)
+            self.ledger = learning_store.LearningLedger(self.operations.state)
+            self.addCleanup(self.ledger.close)
+
     def binding_state(self):
         return self.ledger._connection.execute('SELECT binding_state FROM host_run_bindings WHERE handle_digest=?',
                                                 (self.handle_digest,)).fetchone()[0]
@@ -51,11 +97,11 @@ class StaleBindingTests(rc.RecordedContextFixture):
                 self.store.record_account_release(self.fixture.scope, canonical_json(released), registry=None, custody=None)
         return released
 
-    def close_completed(self):
+    def close_completed(self, *, request_id='fixture-close'):
         scope = OrchestrationScope(**{name: getattr(self.binding, name) for name in SCOPE_FIELDS})
         owner = self.store._orchestration_owner()
         snapshot = owner._current(scope, self.binding.orchestration_handle)['snapshot']
-        request = OrchestrationRequest(1, 'orchestration.close', 'fixture-close', scope,
+        request = OrchestrationRequest(1, 'orchestration.close', request_id, scope,
             dict(orchestration_handle=self.binding.orchestration_handle, expected_sequence=snapshot['sequence'],
                  status='completed', goal_tokens_used=None, goal_time_used_seconds=None))
         owner.apply(request, client_version=self.host_class, before_commit=lambda: None)
@@ -78,6 +124,7 @@ class StaleBindingTests(rc.RecordedContextFixture):
             yield
 
     def update(self, *, empty_project=False):
+        self.capacity, self.orchestration_limits = self.store._result_capacity, self.store._orchestration_limits
         state = self.ledger.state
         target = state.root / 'projects' / self.binding.project_id
         self.store.close()
@@ -97,6 +144,7 @@ class StaleBindingTests(rc.RecordedContextFixture):
             predecessor_service=dict(version='0.8.78', digest=self.old_digest, entry_b64='b2xkL2NsaS5weQ=='),
             successor=dict(version=collector_client.PACKAGE_VERSION, digest='b' * 64), runs=[])
         operations = takeover_owner.OwnerOperations(state, __file__, state.root, lambda: None)
+        self.operations, self.intent, self.target = operations, intent, target
         with self.successor():
             operations.adopt_project(intent)
             operations.adopt_ledger(intent)
@@ -106,7 +154,7 @@ class StaleBindingTests(rc.RecordedContextFixture):
             self.ledger = learning_store.LearningLedger(state)
             self.addCleanup(self.ledger.close)
 
-    def findings(self):
+    def findings(self, *, all_runs=False):
         from codex_agents import health_holds, health_spiral
         self.fixture.base.stamp += 86_400_001
         context = CheckContext(time.monotonic() + 5, self.fixture.base.stamp, 60_000)
@@ -115,7 +163,7 @@ class StaleBindingTests(rc.RecordedContextFixture):
         found = check.run(context)
         found += health_holds.HoldsCheck(None, sweep_interval_seconds=60).check_project(
             self.store._connection, self.binding.project_id, context, self.key)
-        return [f for f in found if f.reason_code != 'run_stalled' or f.subject == self.binding.run_id]
+        return [f for f in found if all_runs or f.reason_code != 'run_stalled' or f.subject == self.binding.run_id]
 
     @requirements('STALE-BINDING-908')
     def test_recorded_project_result_and_normal_account_release_consume_the_binding(self):
@@ -201,3 +249,89 @@ class StaleBindingTests(rc.RecordedContextFixture):
             "WHERE kind='binding' AND identity=?", (self.handle_digest,)).fetchone()
         self.assertEqual(('released', 'consumed'), tuple(row)[:2])
         self.assertIn(self.delivery.record_id, row['evidence'])
+
+    @requirements('STALE-BINDING-908')
+    def test_corrupt_project_record_does_not_block_neighbor_repair_and_still_alarms(self):
+        self.recorded()
+        self.release(acknowledge=True)
+        self.close_completed()
+        self.legacy_pending()
+        corrupt = self.sibling()
+        def sibling_request(version, op, request_id, *args):
+            return OrchestrationRequest(version, op, "sibling-" + request_id, *args)
+        result = {**rc.result(), "assignment_id": corrupt.assigned["assignment_id"]}
+        with mock.patch.object(rc.provenance, "OrchestrationRequest", side_effect=sibling_request), \
+                mock.patch.object(rc, "result", return_value=result):
+            corrupt.recorded()
+        corrupt.release(acknowledge=True)
+        corrupt.close_completed(request_id='corrupt-close')
+        corrupt.legacy_pending()
+        good, corrupt = sorted((self, corrupt), key=lambda case: case.handle_digest, reverse=True)
+        self.assertLess(corrupt.handle_digest, good.handle_digest)
+        from codex_agents.service_record import _receipt_id
+        receipt_id = _receipt_id(self.store, corrupt.binding)
+        receipt = json.loads(self.store.record(receipt_id).content)
+        # A valid record of the wrong kind at the admission identity reaches the receipt decoder's KeyError.
+        wrong = json.loads(self.store.record(receipt['event_record_id']).content)
+        wrong['record_id'] = receipt_id
+        raw = canonical_json(wrong)
+        self.store._connection.execute('UPDATE records SET record_type=?,content=?,content_digest=? WHERE record_id=?',
+            (wrong['record_type'], raw, hashlib.sha256(raw).hexdigest(), receipt_id))
+        good.update()
+        self.assertEqual('terminal', good.binding_state())
+        self.assertEqual('pending', good.ledger._connection.execute(
+            'SELECT binding_state FROM host_run_bindings WHERE handle_digest=?', (corrupt.handle_digest,)).fetchone()[0])
+        self.assertIn(corrupt.binding.run_id, {f.subject for f in good.findings(all_runs=True) if f.reason_code == 'run_stalled'})
+        self.assertNotIn(good.binding.run_id, {f.subject for f in good.findings(all_runs=True) if f.reason_code == 'run_stalled'})
+
+    @requirements('STALE-BINDING-908')
+    def test_busy_offline_history_skips_repair_without_blocking_ledger_adoption(self):
+        from codex_agents.history_contracts import HistoryError
+        from codex_agents import project_service
+        self.recorded()
+        self.release(acknowledge=True)
+        self.close_completed()
+        self.legacy_pending()
+        original = project_service.open_offline_history
+        calls = []
+        def busy_only_during_ledger(*args, **kwargs):
+            calls.append(None)
+            if len(calls) == 2:
+                raise HistoryError('history_writer_busy')
+            return original(*args, **kwargs)
+        with mock.patch.object(project_service, 'open_offline_history', side_effect=busy_only_during_ledger):
+            self.update()
+        self.assertEqual(2, len(calls))
+        self.assertEqual('pending', self.binding_state())
+        self.assertIn('run_stalled', {f.reason_code for f in self.findings()})
+        self.assertEqual(learning_store.LEDGER_SCHEMA_VERSION,
+                         self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])
+
+    @requirements('STALE-BINDING-908')
+    def test_update_row_budget_resumes_after_unrepairable_rows_and_replay_is_idempotent(self):
+        from codex_agents import pending_binding_reconcile
+        self.recorded()
+        self.release()
+        self.close_completed()
+        self.legacy_pending()
+        # Two unrepairable rows sort before the real repairable one.
+        for digest in ('0' * 64, '0' * 63 + '1'):
+            self.ledger._connection.execute(
+                'INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,route_digest,'
+                'configuration_digest,client_version,created_at_ms,expires_at_ms,binding_state) '
+                "VALUES(?,?,?, ?,?,?,?, ?,0,9999999999999,'pending')",
+                (self.binding.project_id, digest, 'unknown-' + digest, 'a' * 64, 'b' * 64, 'c' * 64, 'd' * 64, 'bridge-v1'))
+        self.assertLess('0' * 63 + '1', self.handle_digest)
+        with mock.patch.object(pending_binding_reconcile, 'MAX_UPDATE_ROWS', 2, create=True):
+            self.update()
+            self.assertEqual('pending', self.binding_state())
+            self.assertFalse(self.store._orchestration_owner()._account_released(self.binding))
+            self.adopt_again()
+            self.assertEqual('terminal', self.binding_state())
+            original = self.store.account_release_receipt(self.fixture.scope)
+            self.adopt_again()
+            self.assertEqual('terminal', self.binding_state())
+            self.assertEqual(original, self.store.account_release_receipt(self.fixture.scope))
+        self.assertEqual(2, self.ledger._connection.execute(
+            "SELECT COUNT(*) FROM host_run_bindings WHERE binding_state='pending' AND handle_digest IN (?,?)",
+            ('0' * 64, '0' * 63 + '1')).fetchone()[0])

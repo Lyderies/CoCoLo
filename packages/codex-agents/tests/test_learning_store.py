@@ -337,6 +337,8 @@ class LearningStoreTests(unittest.TestCase):
             self.ledger._connection.execute("DROP TABLE orchestration_checkpoints")
             # O0b B0-1 (requirement): 0.4.0's additive index on binding_state is newer than schema five.
             self.ledger._connection.execute("DROP INDEX IF EXISTS host_run_bindings_live")
+            # Decision 908: the pending-cursor index also postdates this exact prior layout.
+            self.ledger._connection.execute("DROP INDEX IF EXISTS host_run_bindings_pending_cursor")
             # O0b RS-A (requirement): so is schema 15's register, whose triggers read those columns.
             from codex_agents.run_holds_schema import RUN_HOLDS_OBJECTS
             for kind, name, _ in RUN_HOLDS_OBJECTS:

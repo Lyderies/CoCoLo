@@ -1,0 +1,4 @@
+Catalogue regenerated twice byte-identical: 5089c027281715f0cec5c4d6d72808d1b234713f3b3fc3bed30b7e86723ce1d3
+runtime_files.py: sorted, unchanged
+Existing test assertions unchanged: 483 AST assertion calls/statements compared in changed test files.
+Ruff check .: passed; git diff --check: passed.
