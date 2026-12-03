@@ -43,6 +43,7 @@ def _subject(value, fallback):
 
 
 ORCHESTRATION_ID = re.compile(r'orc:[0-9a-f]{64}')
+SAFE_BAD_ID = re.compile(r'orc:[A-Za-z0-9]{1,64}')  # letters and digits only: never an orc_ handle
 
 
 def _short(value):
@@ -290,44 +291,52 @@ class SpiralCheck(Check):
         state['unclosed'] = {row[0]: row for row in (*kept_u, *page_u) if type(row[0]) is str}
         stalled = sorted(state['stalled'].values(), key=lambda row: (row[2], row[0]))
         unclosed = [(row[0], 2, 0) for row in sorted(state['unclosed'].values(), key=lambda row: (row[1], row[0]))]
-        found, pairs = [], 0
+        groups = []  # one group per affected run or orchestration: a read/close pair is never split across passes
         for run_id, orchestration, progress in stalled:
             if type(run_id) is not str or type(progress) is not int:
                 continue
             waits = f'; orchestration {_short(orchestration)} waits on it' if type(orchestration) is str else ''
-            found.append(self.finding(_subject(run_id, 'run'), 'run_stalled',
-                         f'Run {_short(run_id)}: no recorded progress for {_minutes(context.now_ms - progress)} min '
-                         f'(alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){waits}.'))
+            groups.append([self.finding(_subject(run_id, 'run'), 'run_stalled',
+                           f'Run {_short(run_id)}: no recorded progress for {_minutes(context.now_ms - progress)} min '
+                           f'(alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){waits}.')])
         for orchestration, terminal, pending in unclosed:
             if type(orchestration) is not str or terminal < 2 or pending != 0:
                 continue
-            subject = _subject(orchestration, 'orchestration')
             if ORCHESTRATION_ID.fullmatch(orchestration) is None:
-                # HG-4 (review MED): a ledger string that is not a real id is never printed into a command.
-                found.append(self.finding(subject, 'run_unclosed',
-                             'An orchestration has results but is not closed, and its stored id is not valid, so no '
-                             'command can name it. Run learning-orchestration-report --project-root <project> '
-                             'for this project and check its records.'))
+                # HG-4: a ledger string that is not a real id is never printed (text) and is named by its subject only
+                # when it cannot be a handle or carry anything but letters and digits; no command can name it.
+                subject = orchestration if SAFE_BAD_ID.fullmatch(orchestration) else 'orchestration'
+                groups.append([self.finding(subject, 'run_unclosed',
+                               'An orchestration has results but is not closed, and its stored id is not valid, so no '
+                               "command can name it. The account's record of it needs inspection.")])
                 continue
+            subject = _subject(orchestration, 'orchestration')
             # HG-4: complete commands (each parses), bounded to the 240-character finding, so it is two findings.
-            found.append(self.finding(subject, 'run_unclosed',
-                         f'Orchestration {orchestration} is done, not closed. Read it: learning-orchestration-report '
-                         '--project-root <project> --orchestration-id <id> (<id> is the id shown here).'))
-            pairs += 1
-            found.append(self.finding(subject, 'run_unclosed_close',
-                         f'Close {orchestration}: learning-close-orchestration --project-root <project> '
-                         '--orchestration-handle <handle> --status completed; <handle> is its secret orc_ handle, '
-                         'not the id.'))
-        # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of the details and say how many
-        # need attention in all, so none is permanently behind the others.
-        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u + pairs > len(found):
-            start = state.get('rotate', 0) % max(1, len(found))
-            window = (found[start:] + found[:start])[:MAX_DETAIL_FINDINGS]
-            state['rotate'] = start + MAX_DETAIL_FINDINGS
+            groups.append([
+                self.finding(subject, 'run_unclosed',
+                             f'Orchestration {orchestration} is done, not closed. Read it: learning-orchestration-report '
+                             '--project-root <project> --orchestration-id <id> (<id> is the id shown here).'),
+                self.finding(subject, 'run_unclosed_close',
+                             f'Close {orchestration}: learning-close-orchestration --project-root <project> '
+                             '--orchestration-handle <handle> --status completed; <handle> is its secret orc_ handle, '
+                             'not the id.')])
+        found = [item for group in groups for item in group]
+        # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of whole groups (within the row
+        # budget) and say how many entities need attention in all, so none is permanently behind the others.
+        if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u > len(groups):
+            start = state.get('rotate', 0) % max(1, len(groups))
+            window, shown = [], 0
+            for offset in range(len(groups)):
+                group = groups[(start + offset) % len(groups)]
+                if window and len(window) + len(group) > MAX_DETAIL_FINDINGS:
+                    break
+                window.extend(group)
+                shown += 1
+            state['rotate'] = start + shown
             found = window + [self.finding(
                 'runs', 'run_findings_more',
                 f'{total_s + total_u} need attention in all (stalled runs and unclosed orchestrations); '
-                f'{len(window)} are shown this pass and the others in turn.')]
+                f'{shown} are shown this pass and the others in turn.')]
         return found
 
 

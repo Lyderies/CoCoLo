@@ -239,10 +239,15 @@ class StatusCliClientBoundaryTests(unittest.TestCase):
         text = ' '.join(report['account_health']['attention'])
         self.assertIn('could not record', text)
         self.assertNotIn('less than an hour ago', text)
-        info = ' '.join(report['account_health']['info'])  # HG-1 (decision 799): this 2023 restart is old and its lane is fine
-        self.assertNotIn('restarted itself at', text)
-        self.assertIn('restarted itself at', info)
-        self.assertIn('ingress_cleanup_failed', info)
+        # HG-1 (decision 799): this 2023 restart is old and its lane is fine; it is history once this machine's uptime
+        # proves it over 24 h old (a reboot since), and attention while that is unproven.
+        from codex_agents import client_runtime
+        boot = client_runtime._boot_time_ms()
+        proven = boot is not None and time.time() * 1000 - boot > 86_400_000 + 60_000
+        shown = ' '.join(report['account_health']['info' if proven else 'attention'])
+        self.assertIn('restarted itself at', shown)
+        self.assertIn('ingress_cleanup_failed', shown)
+        self.assertEqual(proven, 'restarted itself at' not in text)
         self.collector.account_restart_last = None
         self.collector.account_restart = ['malformed']
         code, report = self.status_with(faulted)

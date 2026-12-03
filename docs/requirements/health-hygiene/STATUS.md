@@ -20,3 +20,8 @@
 - end_idle records the refusal reason in the register row evidence (`refused`); HoldsCheck shows `orchestration_close_blocked` in plain words.
 - NOT done: closing the account ledger's (legacy) orchestration record. The ledger `open_orchestration` is never called in 0.8.x, so only old records remain there, and the project service has no account operation to close one (needs a new `account.*` op: decision).
 - Pinned behaviour changed: none (tests/test_b6 "recorded result whose reservation is still HELD blocks" unchanged; only unverified releasing is new).
+
+## Fix round 2 (Codex confirm): boot-aware restart age from the OS boot time (no counter-order guess), sentinel
+'unreadable' kept through collector_host, honest generic text, invalid id named only when letters/digits (never an orc_
+handle), no command in the fallback, rotation by whole entity groups with entity counts, real holds tests (harmless and
+actionable, via status classification, holds report and capacity report).
