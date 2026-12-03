@@ -264,6 +264,10 @@ def model_prefix_checks(source):
 
 
 class ProviderAdapterTests(unittest.TestCase):
+    # Seconds one test may take. The whole-tree AST scan sets its own larger limit: its work grows with the tree
+    # and shared CI runners take 3-4x the local 0.8 s (ubuntu 3.2 s, macos 2.8 s in run 47034712517).
+    time_limit = 2.0
+
     def setUp(self):
         # Assert per-test elapsed time without sleeps or a background timeout thread.
         self.started = time.monotonic()
@@ -272,7 +276,8 @@ class ProviderAdapterTests(unittest.TestCase):
         self.directory = Path(temporary.name)
 
     def tearDown(self):
-        self.assertLess(time.monotonic() - self.started, 2.0, "S17c test exceeded two seconds")
+        self.assertLess(time.monotonic() - self.started, self.time_limit,
+                        f"S17c test exceeded {self.time_limit:g} seconds")
 
     def api(self, *consumers):
         missing = [f"codex_agents.{name}" for name in ("provider_registry", "model_catalogue")
@@ -811,6 +816,7 @@ class ProviderAdapterTests(unittest.TestCase):
 
     @requirements("PP-6.2")
     def test_shared_ast_has_no_model_prefix_provider_inference(self):
+        self.time_limit = 10.0  # whole-tree scan; 2.0 -> 10.0, see time_limit above
         paths = sorted(ORCHESTRATION_ROOT.rglob("*.py"))
         paths += sorted((ROOT / "scripts" / "setup_wizard").rglob("*.py"))
         paths += [ROOT / "scripts" / "setup-wizard.py"]

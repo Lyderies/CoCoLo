@@ -257,7 +257,10 @@ class LauncherTests(StateCase):
             self.assertEqual([], recorded)
             self.assertFalse(stopped.gone, reason)  # nothing is ever proven gone without a machine
             self.assertIsNone(launcher.runtime.machine)
-            self.assertIsNone(launcher.watchdog_config(container_launch.StartedContainer('t', 'n', 'i', '')))
+            # Test isolation (CI 0.8.78): a container started with no machine is unbound off a Mac, so the answer
+            # depends on the real platform; the Mac rule is what is pinned here, on any host.
+            with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')):
+                self.assertIsNone(launcher.watchdog_config(container_launch.StartedContainer('t', 'n', 'i', '')))
 
     @requirements('S19b-2a')
     def test_off_a_mac_with_no_machine_the_runtime_is_unbound_and_the_switch_off_gives_none(self):

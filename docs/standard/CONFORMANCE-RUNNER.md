@@ -1,6 +1,6 @@
 # Run CoCoLo 0.1 conformance (C3 / L20.1)
 
-From the repository root, using Python 3.11 or newer:
+From the repository root, using Python 3.14 or newer:
 
 ```sh
 COCOLO_SKIP_REAL_PODMAN=1 python3 -B scripts/cocolo_conformance.py
