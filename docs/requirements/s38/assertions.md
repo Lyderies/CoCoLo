@@ -25,3 +25,10 @@ The new production fencing test `tests.test_s38_usage_recovery.UsageProductBound
 
 - No existing assertion changed or removed. New tests only (tests.test_s38_usage_recovery, S38-6..12). test_bridge#5 (C4)
   untouched (owner question 670).
+
+## Decision 669 (C4) — applied 2026-12-03 on int/p8-owner-edits (owner decision 670)
+tests/test_bridge.py `test_schema_valid_child_axes_always_leave_a_committable_result`:
+OLD `if execution_state == "timed_out":` -> invalid_result / `child_set_timeout`.
+NEW `if execution_state in {"timed_out", "usage_exhausted"}:` -> invalid_result with `child_set_timeout` (timed_out) or
+`contract_validation_failed` (usage_exhausted). Reason: a usage_exhausted child result is not committable under the current
+result contract (the test was red on b7deafd9 as test_bridge#5); all other execution states unchanged.

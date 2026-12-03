@@ -2815,9 +2815,10 @@ class BridgeLifecycleTests(CliTestCase):
                     self.frames("codex", frames)
                     (self.tools / "codex-last-message.json").write_text(json.dumps(null_filled(candidate)))
                     output = self.dispatch(route, assigned, handle)
-                    if candidate["execution_state"] == "timed_out":
+                    if candidate["execution_state"] in {"timed_out", "usage_exhausted"}:
                         self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
-                        self.assertEqual("child_set_timeout", output["bridge_report"]["result_validation_reason_code"])
+                        self.assertEqual({"timed_out": "child_set_timeout", "usage_exhausted": "contract_validation_failed"}[
+                            candidate["execution_state"]], output["bridge_report"]["result_validation_reason_code"])
                     else:
                         expected_verdict = "not-applicable" if rerouted else candidate["semantic_verdict"]
                         self.assertEqual("result", output["bridge_report"]["outcome"])
