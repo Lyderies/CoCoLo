@@ -173,6 +173,46 @@ class RebootClockTests(unittest.TestCase):
         self.assertIsNotNone(by[old["handle_digest"]]["released_at_ms"])
         self.assertEqual(2, len(by))
 
+    # CR-1 readers (owner decision 670, proposal in docs/requirements/s47/assertions.md): the read-only readers
+    # that release nothing are bound to the boot too, so uptime passing the old reading cannot count a slot again.
+    def claimed_under(self, boot):
+        with self.booted(boot):
+            self.case.claim()
+        return self.rows()[0]
+
+    @requirements('CR-1', why_not_scenario='Each reader is separate evidence; one campaign would hide which reader failed.')
+    def test_CR_1_machine_idle_does_not_count_a_slot_of_an_earlier_boot_past_its_day(self):
+        row = self.claimed_under("boot-aaaaaaaa")
+        later = (row["deadline_at_ms"] + learning_store.LEGACY_RUN_MAX_MS + learning_store.CRASHED_CLAIM_GRACE_MS + 1)
+        mono = row["clock_reference_ns"] + 1  # uptime has passed the old reading: the clocks alone say "still counted"
+        for boot, counted in (("boot-aaaaaaaa", True), ("boot-bbbbbbbb", False), (None, True)):
+            with self.subTest(boot=boot), self.booted(boot), \
+                    mock.patch.object(learning_store.time, "time_ns", return_value=later * 1_000_000), \
+                    mock.patch.object(learning_store.time, "monotonic_ns", return_value=mono):
+                self.assertEqual(counted, row["project_id"] in self.ledger.machine_idle()["run_slots"])
+
+    @requirements('CR-1', why_not_scenario='Each reader is separate evidence; one campaign would hide which reader failed.')
+    def test_CR_1_account_slot_health_does_not_hold_a_slot_of_an_earlier_boot(self):
+        row = self.claimed_under("boot-aaaaaaaa")
+        wall = (row["deadline_at_ms"] + 1) * 1_000_000
+        mono = row["execution_deadline_ns"] + 1  # past its deadline on both clocks, inside the grace: held, past deadline
+        for boot, past in (("boot-aaaaaaaa", 1), ("boot-bbbbbbbb", 0), (None, 1)):
+            with self.subTest(boot=boot), self.booted(boot), \
+                    mock.patch.object(learning_store.time, "time_ns", return_value=wall), \
+                    mock.patch.object(learning_store.time, "monotonic_ns", return_value=mono):
+                self.assertEqual(past, self.ledger.account_slot_health(row["project_id"])["runs_past_deadline"])
+
+    @requirements('CR-1', why_not_scenario='Each reader is separate evidence; one campaign would hide which reader failed.')
+    def test_CR_1_the_account_holds_status_counts_a_slot_of_an_earlier_boot_as_due(self):
+        row = self.claimed_under("boot-aaaaaaaa")
+        for boot, due in (("boot-aaaaaaaa", 0), ("boot-bbbbbbbb", 1), (None, 0)):
+            with self.subTest(boot=boot), self.booted(boot), \
+                    mock.patch.object(self.ledger, "_clock_ms", return_value=row["claimed_at_ms"] + 1), \
+                    mock.patch.object(self.ledger, "_capacity_clock_reference",
+                                      return_value=row["clock_reference_ns"] + 1):
+                status = self.ledger.account_holds_status(row["project_id"])
+                self.assertEqual((1, due), (status["run_slot"]["held"], status["run_slot"]["past_due"]))
+
 
 if __name__ == "__main__":
     unittest.main()

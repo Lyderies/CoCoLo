@@ -417,13 +417,16 @@
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_reused_project_and_handle_never_inherits_the_old_claims_boot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_after_a_reboot_never_counts_again_as_uptime_passes_its_old_reading",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_a_slot_of_the_same_boot_is_never_freed_by_a_boot_check",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_account_slot_health_does_not_hold_a_slot_of_an_earlier_boot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_admission_after_a_reboot_is_accepted_and_frees_the_old_boots_slot",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_an_unreadable_boot_keeps_the_uptime_inference",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_machine_idle_does_not_count_a_slot_of_an_earlier_boot_past_its_day",
+   "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_account_holds_status_counts_a_slot_of_an_earlier_boot_as_due",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_capacity_check_inside_the_read_only_scope_writes_nothing",
    "codex:tests.test_cr1_reboot_clock.RebootClockTests.test_CR_1_the_release_is_written_once_with_both_boots_and_both_clock_readings"
   ],
   "source": "tests/requirements/s47.json#CR-1",
-  "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot)."
+  "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
  },
  "E1-1": {
   "checks": [
