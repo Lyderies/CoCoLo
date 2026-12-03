@@ -28,10 +28,20 @@ CLONE_CLI = ORCH_DIR / "cli.py"
 ATTEST = CLONE / "scripts" / "attest.py"
 WIZARD = CLONE / "scripts" / "setup-wizard.py"
 PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
+INSTALLER = CLONE / "scripts" / "install.py"
+# ONE-9b: protected scopes. Cancellation is latched, never raised, while one runs; the call finishes (or rolls back through
+# its own journal) and the engine's cancellation is delivered afterwards. Each scope has an END-TO-END monotonic deadline
+# (seconds from the start of the call). Nothing kills a writing transaction when it passes: the transaction checks it
+# between its steps (`expired()`), and on expiry it FAILS and RECONCILES (the installer rolls back through its journal;
+# a commit leaves the index as git_tool reports) before the cancellation is honoured. A single step is bounded by its own
+# timeouts, so the worst case is deadline + the longest step. Seconds: installer transaction 900, commit and index
+# reconciliation 120, records/service hand-over 600 (the hand-over commands have their own shorter timeouts).
+SCOPES = {"installer": 900.0, "git": 120.0, "handover": 600.0}
 # The only CLI commands that run in-process. `learning-serve` replaces its process (os.execv): never here.
 CLI_OPS = frozenset({
     "learning-register", "learning-status", "learning-start-project-service", "learning-update-check",
-    "learning-update-takeover", "provider-observe", "codex-session-scan", "host-command", "install-codex-rule"})
+    "learning-update-takeover", "provider-observe", "codex-session-scan", "host-command", "install-codex-rule",
+    "remove-codex-rule"})
 CANCEL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
 # Test observer (None in production): hook(kind, argv, source) -> None (run for real) or (status, stdout, stderr).
 # `argv` is the argument text the replaced process had after the interpreter (flags first); `source` the callable.
@@ -41,7 +51,11 @@ _CLI: list = []
 
 def observer_argv(kind: str, args) -> list[str]:
     """The argument list the replaced process would have had after the interpreter."""
-    script = {"cli": str(CLONE_CLI), "tool": str(ATTEST)}.get(kind)
+    script = {"cli": str(CLONE_CLI), "tool": str(ATTEST), "handoff": str(ATTEST), "installer": str(INSTALLER)}.get(kind)
+    if kind == "nested":  # args[0] is the package installer's own path
+        return [*PYF, *args]
+    if kind == "git":  # setup.sh's owner_git argument text: the loader program, install.py, then the git tool's own
+        return [*PYF, "-c", effects.OWNER_GIT, str(INSTALLER), *args]
     if kind == "helper":
         return [*PYF, str(WIZARD), "--helper", *args]
     return [*PYF, script, *args]
@@ -71,6 +85,14 @@ class Contaminated(Stop):
 
 
 _LATCHED: list = []  # signals that arrived during the running call
+_DEPTH = [0]  # nested guarded calls
+_PROTECTED = [0]  # protected scopes running (nested calls inherit it)
+_DEADLINE: list = []  # monotonic deadline of the outermost protected scope
+
+
+def expired() -> bool:
+    """The running protected scope's end-to-end deadline has passed (checked between steps; never an interruption)."""
+    return bool(_DEADLINE) and time.monotonic() >= _DEADLINE[-1]
 ORIGINS: dict = {}  # module name -> file, of the CLI and its package as loaded (recorded after each CLI call)
 sink = None  # production operation log: sink(record dict) (set by the wizard); None = not recorded
 
@@ -122,7 +144,8 @@ def _redirect(out_path, err_path, undo):
     return streams
 
 
-def guarded(function, args, *, out_path=None, err_path=None, environ=None, patches=()) -> tuple[int, bytes, bytes]:
+def guarded(function, args, *, out_path=None, err_path=None, environ=None, patches=(), scope=None,
+            passthrough=False) -> tuple[int, bytes, bytes]:
     """function(args) as `sys.exit(function(args))` in a process of its own: (status, stdout, stderr).
     Output goes to the two files when given (also at descriptor level), else to memory. Cancellation signals are held
     while state is set up and put back; during the call they raise `Cancelled` (a BaseException) and are latched, so
@@ -135,7 +158,13 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
     undo: list = []
     memory = captured = None
     status = 1
-    _LATCHED.clear()
+    if not _DEPTH[0]:
+        _LATCHED.clear()
+    _DEPTH[0] += 1
+    protected = scope is not None
+    if protected:
+        _PROTECTED[0] += 1
+        _DEADLINE.append(time.monotonic() + float(scope))
     cancelled = None
     failures: list = []
     try:
@@ -155,7 +184,8 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
 
                 def latch(signum, frame):
                     _LATCHED.append(signum)
-                    raise Cancelled(signum)
+                    if not _PROTECTED[0]:  # inside a protected scope it is only recorded: the call finishes first
+                        raise Cancelled(signum)
                 if callable(previous):
                     signal.signal(number, latch)
                     undo.append(lambda number=number, previous=previous: signal.signal(number, previous))
@@ -163,7 +193,9 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
             old = getattr(target, name)
             setattr(target, name, value)
             undo.append(lambda target=target, name=name, old=old: setattr(target, name, old))
-        if out_path is not None:
+        if passthrough:
+            pass  # the terminal itself (an interactive hand-off): streams and descriptors stay as they are
+        elif out_path is not None:
             sys.stdin, sys.stdout, sys.stderr = _redirect(out_path, err_path, undo)
         else:
             memory = (io.BytesIO(), io.BytesIO())
@@ -195,6 +227,10 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
     finally:
         pending: list = []
         try:
+            if protected:
+                _PROTECTED[0] -= 1
+                _DEADLINE.pop()
+            _DEPTH[0] -= 1
             if main_thread and before is not None:
                 mask(signal.SIG_BLOCK)
             for stream in (sys.stdout, sys.stderr):
@@ -219,8 +255,9 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
                         failures.append(error)
             if _CLI and str(ORCH_DIR) not in sys.path:
                 sys.path.append(str(ORCH_DIR))  # lazy imports of the loaded CLI keep working in later calls
-            pending = list(_LATCHED)
-            _LATCHED.clear()
+            pending = [] if _DEPTH[0] else list(_LATCHED)  # a nested call leaves it to the outer one
+            if not _DEPTH[0]:
+                _LATCHED.clear()
         finally:
             if main_thread and before is not None:  # always: a signal held meanwhile reaches the engine's handler now
                 signal.pthread_sigmask(signal.SIG_SETMASK, before)
@@ -234,6 +271,8 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
         raise Stop(130)
     if memory is not None:
         return status, captured[0], captured[1]
+    if passthrough:
+        return status, b"", b""
     return status, Path(out_path).read_bytes(), Path(err_path).read_bytes()
 
 
@@ -300,11 +339,56 @@ def _paths_helper(args):
     return 0
 
 
+_NESTED: dict = {}
+
+
+def run_nested(args):
+    """A package installer (codex-agents install.py, claude-agents package.py), loaded once from its path, its `main()`
+    reading `args[1:]` as its command line; the same arguments, status and JSON reply as the process it replaces."""
+    import importlib.util
+    path = str(args[0])
+    if path not in _NESTED:
+        if not os.path.realpath(path).startswith(os.path.realpath(CLONE / "packages") + os.sep):
+            raise ValueError("not one of this clone's package installers")
+        spec = importlib.util.spec_from_file_location("cocolo_nested_" + str(abs(hash(path))), path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _NESTED[path] = module
+    sys.argv = [path, *args[1:]]
+    return _NESTED[path].main()
+
+
+def _runner(kind: str, argv):
+    """What install.py calls instead of starting a process (its RUNNER): (status, stdout, stderr)."""
+    return execute(kind, argv)
+
+
+def _installer_main(args):
+    install = effects.installer()
+    return install.main(list(args))
+
+
+def _git_main(args):
+    return effects.installer()._git_tool(list(args))  # not git_tool: its own signal handlers would replace the engine's
+
+
+def _handoff_main(args):
+    return effects.attest().main(list(args))
+
+
 def _source(kind: str):
     if kind == "tool":
         return effects.attest().owner_tool
     if kind == "helper":
         return _paths_helper
+    if kind == "installer":
+        return _installer_main
+    if kind == "git":
+        return _git_main
+    if kind == "nested":
+        return run_nested
+    if kind == "handoff":
+        return _handoff_main
     return _cli_main
 
 
@@ -329,13 +413,15 @@ def _emit(record: dict) -> None:
             sink(dict(record))
 
 
-def execute(kind: str, args, *, out_path=None, err_path=None, environ=None) -> tuple[int, bytes, bytes]:
+def execute(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=None) -> tuple[int, bytes, bytes]:
     """One in-process operation: kind "cli" (this clone's cli.py), "tool" (attest.py owner_tool) or "helper"
     (the path helper). The test observer sees the argument text and the callable first."""
     args = [str(item) for item in args]
     if kind == "cli" and (not args or args[0] not in CLI_OPS):
         raise ValueError("not an operation that runs in the wizard's own process")
     if kind == "helper" and args[:1] != ["paths"]:
+        raise ValueError("not an operation that runs in the wizard's own process")
+    if kind not in ("cli", "tool", "helper", "installer", "git", "nested", "handoff"):
         raise ValueError("not an operation that runs in the wizard's own process")
     record = {"op": kind + " " + (args[0] if args else ""), "argv": sanitized(args), "outcome": "started",
               "seconds": 0.0}
@@ -350,7 +436,7 @@ def execute(kind: str, args, *, out_path=None, err_path=None, environ=None) -> t
                 Path(err_path).write_bytes(replaced[2])
             result = replaced
         else:
-            result = real(kind, args, out_path=out_path, err_path=err_path, environ=environ)
+            result = real(kind, args, out_path=out_path, err_path=err_path, environ=environ, scope=scope)
         record["outcome"] = f"exit {result[0]}"
         return result
     finally:
@@ -358,7 +444,7 @@ def execute(kind: str, args, *, out_path=None, err_path=None, environ=None) -> t
         _emit(record)
 
 
-def real(kind: str, args, *, out_path=None, err_path=None, environ=None) -> tuple[int, bytes, bytes]:
+def real(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=None) -> tuple[int, bytes, bytes]:
     """The operation itself, never the observer's stand-in."""
     args = [str(item) for item in args]
     function = _source(kind)
@@ -366,4 +452,12 @@ def real(kind: str, args, *, out_path=None, err_path=None, environ=None) -> tupl
     if kind == "tool":  # attest's own signal handlers would replace the wizard's: never during a call (ONE-9a)
         attest = effects.attest()
         patches = ((attest, "_install_handlers", lambda: {}), (attest, "_restore_handlers", lambda previous: None))
-    return guarded(function, args, out_path=out_path, err_path=err_path, environ=environ, patches=patches)
+    passthrough = kind == "handoff"
+    if kind in ("tool", "handoff"):
+        attest = effects.attest()
+        patches = ((attest, "_install_handlers", lambda: {}), (attest, "_restore_handlers", lambda previous: None))
+    if kind == "installer":  # its nested installers and owner-CLI calls run in this process too (ONE-4)
+        install = effects.installer()
+        patches = ((install, "RUNNER", _runner), (install, "DEADLINE_CHECK", expired))
+    return guarded(function, args, out_path=out_path, err_path=err_path, environ=environ, patches=patches,
+                   scope=SCOPES[scope] if scope else None, passthrough=passthrough)
