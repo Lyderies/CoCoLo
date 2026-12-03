@@ -438,12 +438,22 @@ def _read_below(root_fd: int, relative: str, limit: int = 8 * 1024 * 1024) -> by
         os.close(descriptor)
 
 
+CORE_SOCKET = "core.sock"
+
+
+def _is_cores_socket(info: os.stat_result) -> bool:
+    """A socket (never a file, link or other type) owned by this user and closed to every other account."""
+
+    return stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077
+
+
 def _unexpected_entry(root_fd: int, folder: str, allowed: set[str]) -> bool:
     """Whether `folder` under root_fd holds anything but `allowed` files and their folders.
 
     Any symlink (with or without an extension, to a file or a folder), any folder that
     holds no allowed file (a package, __pycache__) and any other file counts. Finder's
-    .DS_Store, a regular file nothing imports, is ignored.
+    .DS_Store, a regular file nothing imports, is ignored; so is the core service's own
+    `core.sock` when it is a socket this user owns that no other account can open.
     """
 
     folders = {"/".join(item.split("/")[:index]) for item in allowed for index in range(1, item.count("/") + 1)}
@@ -462,7 +472,13 @@ def _unexpected_entry(root_fd: int, folder: str, allowed: set[str]) -> bool:
                     if relative not in folders:
                         return True
                     pending.append(relative)
-                elif relative not in allowed and not (name == ".DS_Store" and stat.S_ISREG(info.st_mode)):
+                elif relative in allowed:
+                    continue
+                elif name == ".DS_Store" and stat.S_ISREG(info.st_mode):
+                    continue
+                elif not here and name == CORE_SOCKET and _is_cores_socket(info):
+                    continue  # the project's own running core service (ONE-13a): exactly this socket, nothing else
+                else:
                     return True
         finally:
             os.close(fd)
@@ -898,6 +914,13 @@ def _pipe_with(data: bytes) -> int:
     return read_end
 
 
+# ONE-3/ONE-4: set by the setup engine for the length of an in-process hand-off. CLI_RUNNER(args, stdin_text) runs this
+# repository's CLI inside the engine's own process and returns (status, stdout bytes, stderr bytes); None = a process.
+CLI_RUNNER = None
+# ONE-9b: set by the engine with the running scope's end-to-end deadline; DEADLINE_CHECK() is true once it has passed.
+DEADLINE_CHECK = None
+
+
 def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: str | None = None,
             files: dict[str, bytes] | None = None) -> dict:
     """Run this repository's CLI for the project, isolated.
@@ -907,6 +930,8 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
     """
 
     command = cli_command(target, args)
+    if DEADLINE_CHECK is not None and DEADLINE_CHECK():  # ONE-9b: no further CLI call starts after the deadline
+        raise AttestError("the time limit for this step passed before " + args[0] + " started; nothing was changed by it")
     descriptors: list[int] = []
     try:
         for option, data in (files or {}).items():
@@ -915,8 +940,13 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
             command += [option, f"/dev/fd/{descriptor}"]
         if state_root is not None:
             command += ["--state-root", str(state_root)]
-        result = subprocess.run(command, capture_output=True, text=True, pass_fds=tuple(descriptors),
-                                input=stdin if stdin is not None else "")
+        if CLI_RUNNER is not None:  # the trust checks of cli_command ran above; the CLI runs in this process
+            status, out, err = CLI_RUNNER(command[1 + len(PYTHON_FLAGS) + 1:], stdin if stdin is not None else "")
+            result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
+                                                 err.decode("utf-8", "replace"))
+        else:
+            result = subprocess.run(command, capture_output=True, text=True, pass_fds=tuple(descriptors),
+                                    input=stdin if stdin is not None else "")
     finally:
         for descriptor in descriptors:
             os.close(descriptor)

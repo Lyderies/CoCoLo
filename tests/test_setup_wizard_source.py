@@ -58,7 +58,15 @@ def launches(source: str):
 # subprocess, and each passes its argument list through unchanged; every launch in the flow takes its
 # list from a builder that adds the isolation flags or Git's safety settings.
 SUBPROCESS_USERS = {("terminal.py", "Terminal", "run_cmd"), ("terminal.py", "Terminal", "call"),
-                    ("effects.py", None, "git_commit"), ("flow.py", "Wizard", "run_foreground")}  # S1: handoff passes its list on
+                    ("effects.py", None, "git_commit"), ("flow.py", "Wizard", "run_foreground"),  # S1: handoff passes its list on
+                    # ONE-14 (U2c), owner PERM-1 (2026-12-03): the session's process-identity read and the managed core service start,
+                    # each with an exact argv shape checked below (SESSION_LAUNCHES)
+                    ("session.py", None, "_ps_sample"), ("session.py", "Session", "_start_core")}
+SESSION_LAUNCHES = {
+    ("session.py", None, "_ps_sample"): ("list", ['"/bin/ps"', '"-ww"', '"-o"', '"lstart="', '"-o"', '"command="', '"-p"', "str(pid)"]),
+    ("session.py", "Session", "_start_core"): ("command", ["self.python", "*PYF", "str(script)", '"--records"', "str(records)", '"--socket"',
+                                                           "socket_path", '"--project"', "str(project)"]),
+}
 BUILDERS = {"self.python_argv", "self.git_argv", "effects.owner_git_argv"}
 # S19b-4 (decision 85): the one launch that is not Python or Git is CoCoLo's own machine creation, `podman machine init`.
 # Its list is exactly podman's fixed path (effects.podman_path(), Darwin only) followed by the planned command
@@ -125,6 +133,19 @@ def launch_problems(source: str, name: str = "flow.py") -> list[str]:
                         and isinstance(inner.func.value, ast.Name) and inner.func.value.id == "subprocess"
                         and inner.func.attr in starters):
                     given = next((k.value for k in inner.keywords if k.arg == "args"), inner.args[0] if inner.args else None)
+                    shape = SESSION_LAUNCHES.get((name, owner, function))
+                    if shape is not None:  # PERM-1: an exact argv, built in this function, never a name or a free list
+                        kind, wanted = shape
+                        if kind == "list":
+                            elements = [segment(source, e) for e in given.elts] if isinstance(given, ast.List) else None
+                        else:  # the isolated interpreter and flags, then the core's own fixed arguments
+                            built = [a.value for a in ast.walk(node) if isinstance(a, ast.Assign) and isinstance(a.value, ast.List)
+                                     and any(isinstance(t, ast.Name) and t.id == "command" for t in a.targets)]
+                            elements = ([segment(source, e) for e in built[0].elts]
+                                        if isinstance(given, ast.Name) and given.id == "command" and len(built) == 1 else None)
+                        if elements != wanted:
+                            problems.append(f"{owner}.{function} launches something other than its exact argv")
+                        continue
                     plain_argv = isinstance(given, ast.Name) and given.id == "argv"
                     git_tool = (isinstance(given, ast.Call)
                                 and segment(source, given.func) == "owner_git_argv")
@@ -367,6 +388,7 @@ class WizardSourceTests(unittest.TestCase):
         self.assertGreaterEqual(SOURCES["flow.py"].count("self.python_argv("), 8)
         self.assertEqual(["[self.py, *PYF, *args]"], re.findall(r"\[self\.py\b[^\]]*\]", ALL))
         self.assertIn('PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]', SOURCES["flow.py"])
+        self.assertIn('PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]', SOURCES["session.py"])  # PERM-1: the core start is isolated
         self.assertIn('exec "$PY" "${PYF[@]}" "$ROOT_DIR/scripts/setup-wizard.py" "$@"', LAUNCHER)
         self.assertIn("PYF=(-I -B -S -X pycache_prefix=/dev/null)", LAUNCHER)
         for line in ALL.splitlines():
@@ -377,7 +399,7 @@ class WizardSourceTests(unittest.TestCase):
         self.assertNotRegex(ALL, r"\[\s*sys\.executable")
         # Every launch call's argument list starts with the trusted interpreter, git or a variable
         # (handoff's argv is built from [self.py, *PYF, ...] above).
-        for source in SOURCES.values():
+        for source_name, source in SOURCES.items():
             tree = ast.parse(source)
             for node in ast.walk(tree):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
@@ -385,9 +407,14 @@ class WizardSourceTests(unittest.TestCase):
                         and isinstance(node.args[0], ast.List) and node.args[0].elts):
                     first = segment(source, node.args[0].elts[0])
                     with self.subTest(launch=first):
-                        self.assertIn(first, ("self.py", "self.git"))
+                        # PERM-1: session.py's `ps` read is the one fixed system program (its whole argv is pinned in SESSION_LAUNCHES)
+                        self.assertIn(first, ("self.py", "self.git") + (('"/bin/ps"',) if source_name == "session.py" else ()))
         # Owner commands run this clone's CLI, never the project's copy.
-        self.assertIn("self.python_argv(str(CLONE_CLI), *args)", SOURCES["flow.py"])
+        self.assertIn("self.python_argv(str(CLONE_CLI), *args)", SOURCES["flow.py"])  # the argv the ONE-6 gate reads
+        # ONE-4 (U1a), added: the call itself is in-process, and its callable is loaded from this clone's cli.py.
+        self.assertIn('inproc.execute("cli", args', SOURCES["flow.py"])
+        self.assertIn('CLONE_CLI = ORCH_DIR / "cli.py"', SOURCES["inproc.py"])
+        self.assertIn('spec_from_file_location("cocolo_clone_cli", CLONE_CLI)', SOURCES["inproc.py"])
         self.assertNotIn('".codex", "orchestration", "cli.py")]', ALL)
 
     @requirements('E1-WS')
@@ -415,7 +442,10 @@ class WizardSourceTests(unittest.TestCase):
                     words = {arg.value for arg in node.args if isinstance(arg, ast.Constant)}
                     self.assertFalse(words & {"status", "add", "commit", "diff"}, (name, words))
         self.assertIn("sys.exit(module.git_tool(sys.argv[2:]))", SOURCES["effects.py"])
-        self.assertIn('effects.owner_git_argv(self.py, "commit"', SOURCES["flow.py"])
+        # ONE-4 (U1b): the commit goes through the same git tool, run inside the wizard (was: its argv built for a process).
+        self.assertIn('run_inproc_op("Committing", "git", ["commit", project', SOURCES["flow.py"])
+        self.assertIn("effects.OWNER_GIT, str(INSTALLER), *args", SOURCES["inproc.py"])
+        self.assertIn("_git_tool(list(args))", SOURCES["inproc.py"])
 
     @requirements('E1-WS')
     def test_every_git_call_with_paths_is_literal(self) -> None:

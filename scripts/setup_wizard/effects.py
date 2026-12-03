@@ -1,6 +1,8 @@
 """The wizard's effects (S5): the only code that reads or writes files or runs anything. Each ports
 setup.sh exactly; `steps` decides what they mean."""
 
+import contextlib
+import importlib.machinery
 import importlib.util
 import os
 import stat
@@ -13,6 +15,42 @@ CLONE = Path(__file__).resolve().parents[2]
 PROFILE_READ_LIMIT = 65536  # One byte past it is read, so a larger file shows as larger.
 ROUTING_READ_LIMIT = 1024 * 1024  # A routing file is read whole up to this; a larger one is refused.
 HASH_LIMIT = 256 * 1024 * 1024  # A planned file larger than this is not hashed (it counts as changed).
+
+
+class SourceOnly(importlib.machinery.SourceFileLoader):
+    """ONE-6: a source loader that compiles the file itself. `bytecode_runtime.activate` replaces the ordinary source
+    loader's `get_code` (the verified-bytecode cache, which can persist or read bytecode); modules the engine loads before
+    its first persisting operation use this one, so they are loaded from SOURCE whatever was activated."""
+
+    def get_code(self, fullname):
+        path = self.get_filename(fullname)
+        return compile(self.get_data(path), path, "exec", dont_inherit=True)
+
+
+@contextlib.contextmanager
+def source_only():
+    """For the length of a load, every ordinary source loader compiles its file itself: modules the loaded file in turn
+    loads by their own spec (install.py loads attest.py, attest.py loads host_paths.py) are source-loaded too (ONE-6)."""
+    loader = importlib.machinery.SourceFileLoader
+    present = "get_code" in loader.__dict__  # False until something (the cache loader) replaces the inherited one
+    saved = loader.__dict__.get("get_code")
+    loader.get_code = SourceOnly.get_code
+    try:
+        yield
+    finally:
+        if present:
+            loader.get_code = saved
+        else:
+            del loader.get_code
+
+
+def load_from_source(name: str, path):
+    """The module at `path` (not on sys.path), loaded from source by `SourceOnly`; not entered in sys.modules."""
+    spec = importlib.util.spec_from_file_location(name, path, loader=SourceOnly(name, str(path)))
+    module = importlib.util.module_from_spec(spec)
+    with source_only():
+        spec.loader.exec_module(module)
+    return module
 
 
 class EffectRefused(RuntimeError):
@@ -146,10 +184,7 @@ def installer():
     sys.path, so nothing from the project or the current folder can stand in for it."""
     global _INSTALLER
     if _INSTALLER is None:
-        spec = importlib.util.spec_from_file_location("agent_orchestration_install", CLONE / "scripts" / "install.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _INSTALLER = module
+        _INSTALLER = load_from_source("agent_orchestration_install", CLONE / "scripts" / "install.py")
     return _INSTALLER
 
 
@@ -217,10 +252,7 @@ def attest():
     """W1.8: this clone's scripts/attest.py, loaded by its path, never found on sys.path."""
     global _ATTEST
     if _ATTEST is None:
-        spec = importlib.util.spec_from_file_location("agent_orchestration_attest", CLONE / "scripts" / "attest.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _ATTEST = module
+        _ATTEST = load_from_source("agent_orchestration_attest", CLONE / "scripts" / "attest.py")
     return _ATTEST
 
 

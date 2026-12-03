@@ -577,7 +577,7 @@ class Terminal:
                 else:
                     self.write("\r\033[K")  # Too narrow for a frame: still erase the last one (S3-P9b).
                 frame += 1
-                time.sleep(0.15)
+                self._idle()
         except BaseException:
             self.stop_active()
             raise
@@ -587,6 +587,30 @@ class Terminal:
         self.last_rc = status
         self.write("\r\033[K")
         self.show_cursor()
+        self.log_step(label, status, reason(self.last_out) if reason and status and not quiet else "")
+        return status
+
+    def run_inproc(self, label: str, execute, *, logdir, quiet: bool = False, reason=None, draw=None) -> int:
+        """run_cmd for an operation that runs inside this process (ONE-4): `execute(out_path, err_path)` returns
+        (status, stdout, stderr) and writes the same private logs. One thread means no spinner while it runs: the
+        label is shown once, and Stop (a cancellation) leaves the call at once, as it left a child run."""
+        self.command_count = getattr(self, "command_count", 0) + 1
+        self.last_timed_out = False
+        if quiet:
+            self.last_out = self.last_err = None
+        else:
+            self.last_out = str(Path(logdir) / f"cmd{self.command_count}.out")
+            self.last_err = str(Path(logdir) / f"cmd{self.command_count}.err")
+        if draw is not None:
+            draw()
+        self.hide_cursor()
+        self.write(f"\r\033[K  {self.c['cyan']}*{self.c['reset']} {label} ")
+        try:
+            status = execute(self.last_out, self.last_err)[0]
+        finally:
+            self.write("\r\033[K")
+            self.show_cursor()
+        self.last_rc = status
         self.log_step(label, status, reason(self.last_out) if reason and status and not quiet else "")
         return status
 
@@ -610,6 +634,17 @@ class Terminal:
         self.active = None
         status = process.returncode if process.returncode >= 0 else 128 - process.returncode
         return subprocess.CompletedProcess(argv, status, stdout, stderr)
+
+    def _idle(self) -> None:
+        """Between two frames of a waited command: the engine's terminal services its pipe here (ONE-7a)."""
+        time.sleep(0.15)
+
+    confirms_preview = False  # the engine's terminal always asks the preview question (ONE-7)
+
+    def handover(self, why: str):
+        """The real terminal is already the wizard's own (setup.sh): nothing to hand over."""
+        import contextlib
+        return contextlib.nullcontext()
 
     def stop_active(self) -> None:
         """Stop the running command's whole process group, then reap it. Termination signals wait until

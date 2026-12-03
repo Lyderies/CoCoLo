@@ -225,6 +225,13 @@ if [ -z "$PY" ]; then
   fi
   exit 1
 fi
+# ONE-2: `--engine` is the terminal program's long-lived engine: fds 3 and 4 must be pipes (the protocol); fds 0-2 stay the terminal.
+if [ "${1:-}" = --engine ]; then
+  if ! { [ -p /dev/fd/3 ] && [ -p /dev/fd/4 ]; } 2>/dev/null; then
+    echo "setup.sh --engine needs descriptors 3 and 4 to be pipes; it is started by the cocolo program." >&2
+    exit 2
+  fi
+fi
 # The Python 3.14 version check is the wizard's own first step (scripts/setup-wizard.py, S37-W13): no start here.
 
 # The wizard itself (scripts/setup_wizard), in the trusted Python, isolated.

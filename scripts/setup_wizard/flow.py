@@ -8,9 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from . import effects, login_start, steps
+from . import effects, inproc, login_start, steps
 from .terminal import Stop
 
 CLONE = effects.CLONE
@@ -22,6 +23,8 @@ ATTEST = CLONE / "scripts" / "attest.py"
 PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
 # S13H-S9h: the exit proof's wall-clock limit; a proof that reaches it is stopped and "could not be checked".
 PROOF_SECONDS = 300
+# ONE-9b: the CLI commands that hand records or the service over; each runs in the "handover" protected scope.
+HANDOVER_OPS = frozenset({"learning-register", "learning-update-takeover", "learning-start-project-service"})
 TIMED_OUT = 124
 _RECORDS: list = []
 
@@ -50,12 +53,6 @@ COMMIT_MSG_1 = "Install COCOLO"
 COMMIT_MSG_2 = "Adds the managed Codex and Claude agent packages and the provider routing configuration."
 PROFILE_CONTENT = 'sandbox_mode = "workspace-write"\n\n[sandbox_workspace_write]\nnetwork_access = true'
 MANAGED = (".agents", ".claude", ".codex")
-# setup.sh's owner_tool loader, word for word: attest.py loaded by path, its owner_tool run.
-OWNER_TOOL = ("import importlib.util, sys\n"
-              "spec = importlib.util.spec_from_file_location(\"agent_orchestration_attest\", sys.argv[1])\n"
-              "module = importlib.util.module_from_spec(spec)\n"
-              "spec.loader.exec_module(module)\n"
-              "sys.exit(module.owner_tool(sys.argv[2:]))")
 
 
 def _load(path):
@@ -94,6 +91,7 @@ class Wizard:
     def __init__(self, term, *, start: str, python: str, owner_path: str, bash_version: str,
                  update: bool = False, answers: dict | None = None) -> None:
         self.t = term
+        inproc.sink = self.record_operation
         # S1: `./setup.sh --update PROJECT` (or the menu's "Update this project"): every step with no menu,
         # each question answered as DESIGN-0.4.0-S1-update.md says; only attest.py asks, for the passphrase.
         # `--answers FILE` (S1-U3) runs the same way, its checked answers deciding where they are given.
@@ -115,9 +113,11 @@ class Wizard:
         self.bytecode_unproven: set[str] = set()
         self.reset_attempt()
 
-    def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False) -> int:
+    def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False, preview: bool = False) -> int:
         """A menu; in update mode no menu: `update` is the answer, or the fixed reason the update stops.
         S4: in Set up mode an implied question (do it now, or a pause) takes its first answer."""
+        if preview and self.t.confirms_preview:  # the engine: apply only on the answer to the current preview (ONE-7), updates too
+            return self.t.menu(0, items)
         if self.straight and implied and not self.update:
             self.t.render()
             return 0
@@ -304,18 +304,45 @@ class Wizard:
         return [self.git, *(["-C", project] if project is not None else []), *GIT_SAFE, *args]
 
     def run_installer(self, label: str, *args: str, draw=None) -> int:
-        return self.run(label, self.python_argv(str(INSTALLER), *args), draw=draw)
+        """This clone's installer, inside this process (ONE-4); an --apply is a protected scope (ONE-9b)."""
+        self.note_persisting(self.python_argv(str(INSTALLER), *args))
+        return self.run_inproc_op(label, "installer", args, draw=draw, scope="installer" if "--apply" in args else None)
 
-    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:
-        """This clone's own orchestrator CLI; the project's copy never runs (W1.6)."""
-        status = self.run(label, self.python_argv(str(CLONE_CLI), *args), fixed=True, draw=draw)
-        self.last_fixed = True
+    def run_inproc_op(self, label: str, kind: str, args, *, fixed: bool = False, draw=None, scope=None, environ=None) -> int:
+        """The one way an in-process operation with a spinner-less step line runs: its logs are the step's private
+        logs, its reply is kept for the step's checks, `scope` names the protected scope it runs in (ONE-9b)."""
+        self.last_fixed = fixed
+        status = self.t.run_inproc(label, lambda out, err: inproc.execute(kind, args, out_path=out, err_path=err,
+                                                                          environ=environ, scope=scope),
+                                   logdir=self.logdir, reason=lambda path: steps.reason(_load(path), fixed), draw=draw)
+        self.last_reply = _load(self.t.last_out)
+        self.last_fixed = fixed
         return status
 
+    def record_operation(self, record: dict) -> None:
+        """ONE-4/ONE-10: one step-log line per in-process operation (name, argument text without secrets, outcome,
+        monotonic seconds); a "started" line with no later outcome line means the operation may have changed things."""
+        if record["outcome"] == "started":
+            line = f"{record['op']} {record['argv']}: started"
+        else:
+            line = f"{record['op']} {record['argv']}: {record['outcome']} ({record['seconds']}s)"
+        self.t.step_log.append(time.strftime("%H:%M:%S") + "  " + line)
+
+    def run_owner_cli(self, label: str, *args: str, draw=None) -> int:
+        """This clone's own orchestrator CLI, inside this process (ONE-4); the project's copy never runs (W1.6)."""
+        self.note_persisting(self.python_argv(str(CLONE_CLI), *args))  # ONE-6: marked unproven first, or no start
+        scope = "handover" if args[:1] and args[0] in HANDOVER_OPS else None
+        return self.run_inproc_op(label, "cli", args, fixed=True, draw=draw, scope=scope, environ={"COCOLO_PHASES": "1"})
+
     def owner_tool(self, *args: str) -> subprocess.CompletedProcess:
-        """setup.sh's owner_tool: one of attest.py's owner checks, in the trusted Python, isolated. A
-        process, as in setup.sh, so the argv the tests intercept is the same."""
-        return self.t.call(self.python_argv("-c", OWNER_TOOL, str(ATTEST), *args))
+        """setup.sh's owner_tool: one of attest.py's owner checks, inside this process (ONE-4)."""
+        status, out, err = inproc.execute("tool", args)
+        return subprocess.CompletedProcess(["attest.py", *args], status, out, err)
+
+    def owner_cli_reply(self, *args: str) -> subprocess.CompletedProcess:
+        """A clone CLI operation whose reply the wizard reads itself, without a step line (ONE-4)."""
+        status, out, err = inproc.execute("cli", args)
+        return subprocess.CompletedProcess(["cli.py", *args], status, out, err)
 
     def client_status(self, name: str, top: str | None) -> tuple[int, bytes]:
         """W1.5: a client's sign-in status as the runtime runs it (attest.py client-status)."""
@@ -338,7 +365,7 @@ class Wizard:
 
     def session_scan(self):
         """W2.1: the runtime's scan of recent Codex sessions (this clone's codex-session-scan)."""
-        done = self.t.call(self.python_argv(str(CLONE_CLI), "codex-session-scan", "--clone-root", str(CLONE)))
+        done = self.owner_cli_reply("codex-session-scan", "--clone-root", str(CLONE))
         if done.returncode != 0:
             return None
         try:
@@ -396,6 +423,11 @@ class Wizard:
 
     def run_foreground(self, argv: list[str]) -> int:
         """attest.py in the foreground with the terminal; its exit status (a signal is 128 + its number)."""
+        prefix = self.python_argv(str(ATTEST))
+        if argv[:len(prefix)] == prefix:  # attest.py's own hand-off runs in this process, on the terminal (ONE-4)
+            # ONE-6: its CLI calls (owner key, billing record) can persist bytecode; the project is marked unproven first
+            self.note_persisting(self.python_argv(str(CLONE_CLI), "hand-off", "--project-root", self.project))
+            return inproc.execute("handoff", argv[len(prefix):])[0]
         status = subprocess.run(argv).returncode
         return status if status >= 0 else 128 - status
 
@@ -405,7 +437,8 @@ class Wizard:
         self.t.write("\033[H\033[2J")
         # In the foreground and the wizard's own group, as setup.sh: attest.py needs the terminal for its
         # passphrase prompts, so it cannot run in a group of its own (review 040-s5-wizard c).
-        status = self.run_foreground(argv)
+        with self.t.handover("attest"):  # ONE-8: the engine's terminal stops reading and releases the screen first
+            status = self.run_foreground(argv)
         if self.update or self.straight:  # S1-U1, S4: nothing but attest.py's own prompt
             self.t.write(f"\n  attest.py finished (exit code {status}).\n")
             return status
@@ -652,7 +685,7 @@ class Wizard:
         refusal's (code, plain sentence). Decision 265: it fails closed. A child running while the collector or the
         project's service must be replaced refuses, and so does any answer that is not a readable `refused: false` (a
         ledger that exists but could not be evaluated says so itself)."""
-        done = self.t.call(self.python_argv(str(CLONE_CLI), "learning-update-check", "--project-root", folder))
+        done = self.owner_cli_reply("learning-update-check", "--project-root", folder)
         try:
             reply = json.loads(done.stdout)
         except ValueError:
@@ -672,9 +705,10 @@ class Wizard:
     def prepare_bytecode_update(self) -> bool:
         """S13H-U2: compilation and persisted verification precede all service changes."""
         native = CLONE / 'packages' / 'codex-agents' / 'scripts' / 'install.py'
-        done = self.run('Preparing the new runtime bytecode',
-                        self.python_argv(str(native), 'prepare-bytecode', '--target', self.project, '--apply'),
-                        draw=self.t.render)
+        self.note_persisting(self.python_argv(str(native), 'prepare-bytecode', '--target', self.project, '--apply'))
+        done = self.run_inproc_op('Preparing the new runtime bytecode', 'nested',
+                                  [str(native), 'prepare-bytecode', '--target', self.project, '--apply'],
+                                  draw=self.t.render, scope='installer')
         if done == 0:
             return True
         self.t.list_add('fail', steps.get(self.last_reply, 'error') or 'Bytecode preparation failed; the update stopped.')
@@ -1027,6 +1061,7 @@ class Wizard:
         if choice == 2:
             raise Stop(0, "Stopped.")
         self.codex_primary = codex == "on" or bridge == "on"
+        self.providers_chosen = {"codex": codex, "claude": claude, "bridge": bridge}  # ONE-16: setup.run reports them
         self.mark_step(3, "ok", f"codex={codex} claude={claude} bridge={bridge}")
         return True
 
@@ -1088,11 +1123,12 @@ class Wizard:
         t.body("This adds or updates files under .codex, .agents and .claude, then writes "
                ".codex/orchestration/provider-routing.json. Nothing outside the project is touched.")
         while True:
-            choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"], implied=True)
+            choice = self.ask(["Install now", "Show the full list of files", "Skip the install", "Quit"], implied=True, preview=True)
             if choice == 1:
                 self.view_plan()
                 continue
-            break
+            if choice in (0, 2, 3):
+                break  # anything else is not an answer to this preview: ask again, never install
         if choice == 2:
             self.remember_accepted()  # nothing is written, so nothing can refuse it
             self.mark_step(4, "skip", "install skipped")
@@ -1262,8 +1298,9 @@ class Wizard:
         apply_file, plan_file = self.logdir / "apply.json", self.logdir / "plan-paths.nul"
         apply_file.write_text(json.dumps(applied if isinstance(applied, dict) else {}))
         plan_file.write_bytes(b"".join(rel.encode("utf-8") + b"\0" for rel in self.planned))
-        done = self.t.call(self.python_argv(str(CLONE / "scripts" / "setup-wizard.py"), "--helper", "paths",
-                                            str(apply_file), self.project, str(plan_file), self.git or "git"))
+        status, out, _err = inproc.execute("helper", ["paths", str(apply_file), self.project, str(plan_file),
+                                                      self.git or "git"])
+        done = subprocess.CompletedProcess([], status, out, b"")
         if done.returncode != 0:
             return [], done.returncode
         return [item.decode("utf-8", "surrogateescape") for item in done.stdout.split(b"\0") if item], 0
@@ -1306,8 +1343,8 @@ class Wizard:
             return False
         # As setup.sh: the installer's git tool, under the runner. It prints only its own fixed refusal
         # sentence (Git's own output stays inside it), which is shown for a refusal.
-        status = self.run("Committing", effects.owner_git_argv(self.py, "commit", project, COMMIT_MSG_1, COMMIT_MSG_2,
-                                                               *self.commit_paths))
+        status = self.run_inproc_op("Committing", "git", ["commit", project, COMMIT_MSG_1, COMMIT_MSG_2,
+                                                           *self.commit_paths], scope="git")
         state, line = steps.commit_status(status)
         if state == "committed":
             self.commit_state = "committed_stale" if line else "committed"
