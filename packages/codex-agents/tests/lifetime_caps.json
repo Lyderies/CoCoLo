@@ -4025,6 +4025,12 @@
    "kind": "count",
    "ends": "At most PAGE_ROWS bindings examined per page; the stable handle cursor advances past live/unknown rows, including with PAGE_ROWS=1, and resets on a later update. No records deleted and no lifetime admission limit.",
    "test": "test_one_row_pages_advance_past_unknown_runs_and_replay_keeps_the_same_release"
+  },
+  "pending_binding_reconcile.py::reconcile_update": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Each update examines at most MAX_UPDATE_ROWS pending bindings. A persisted per-project keyset cursor advances past live or corrupt rows; the next update repairs the remainder, and replay preserves the original release receipt.",
+   "test": "test_update_row_budget_resumes_after_unrepairable_rows_and_replay_is_idempotent"
   }
  }
 }

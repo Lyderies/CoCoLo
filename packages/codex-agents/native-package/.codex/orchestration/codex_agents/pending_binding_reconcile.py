@@ -3,22 +3,23 @@
 Both exclusive store owners must be held. No terminal, cleanup, process-exit or capacity-release fact is invented.
 Each page bounds rows examined, with a keyset cursor so unknown/live rows never starve the rows behind them.
 """
-from .account_claim_contracts import ClaimError
 from .history_contracts import HistoryError
 from .learning_contracts import canonical_json, keyed_digest
 
 PAGE_ROWS = 64
+MAX_UPDATE_ROWS = 256
+_CURSOR_PREFIX = "pending-binding-reconcile:"
 
 
-def reconcile_page(ledger, history, *, after=''):
+def reconcile_page(ledger, history, *, after='', row_limit=None):
     from .account_cleanup import consume_released_binding, original_journal
-    from .cleanup_contracts import CleanupError, verify_cleanup_evidence
-    from .learning_store import LedgerError
+    from .cleanup_contracts import verify_cleanup_evidence
     from .project_cleanup import read_cleanup
     from .project_release_ack import _record_account_release
     from .release_contracts import release_receipt
     from .service_record import _receipt_id
 
+    limit = PAGE_ROWS if row_limit is None else min(PAGE_ROWS, row_limit)
     history._require_owner()
     with ledger._held():
         rows = ledger._connection.execute(
@@ -26,7 +27,7 @@ def reconcile_page(ledger, history, *, after=''):
             'LEFT JOIN active_run_capacity a ON a.project_id=h.project_id AND a.handle_digest=h.handle_digest '
             "AND a.run_id=h.run_id WHERE h.project_id=? AND h.handle_digest>? AND h.binding_state='pending' "
             'AND h.consumed_at_ms IS NULL ORDER BY h.handle_digest LIMIT ?',
-            (history.project_id, after, PAGE_ROWS)).fetchall()
+            (history.project_id, after, limit)).fetchall()
     for handle, run_id, claim_id in rows:
         try:
             row = history._connection.execute('SELECT * FROM result_reservations WHERE project_id=? AND claim_id=?',
@@ -73,6 +74,32 @@ def reconcile_page(ledger, history, *, after=''):
                 checked_release(evidence)
                 consume_released_binding(ledger, history.project_id, handle, released['released_at_ms'],
                                          reservation.terminal_record_id)
-        except (HistoryError, ClaimError, CleanupError, LedgerError):
+        except Exception:
             continue  # unverifiable/live is retained and continues to alarm; never a reason to release capacity
-    return rows[-1][0] if len(rows) == PAGE_ROWS else None
+    return rows[-1][0] if len(rows) == limit else None
+
+
+def reconcile_update(ledger, history):
+    """Bound all examined rows per update; persist progress past corrupt/live rows for the next update.
+
+    The additive marker is only a scan cursor, never release evidence. Commit it after the page so interruption
+    replays that page safely. Reaching the end removes the cursor, allowing future updates to retry skipped rows.
+    """
+    prefix = _CURSOR_PREFIX + history.project_id + ':'
+    with ledger._held():
+        row = ledger._connection.execute(
+            'SELECT feature_key FROM additive_migrations WHERE feature_key>=? AND feature_key<? ORDER BY feature_key',
+            (prefix, prefix + 'g')).fetchone()
+    cursor = '' if row is None else row[0][len(prefix):]
+    examined = 0
+    while examined < MAX_UPDATE_ROWS:
+        limit = min(PAGE_ROWS, MAX_UPDATE_ROWS - examined)
+        cursor = reconcile_page(ledger, history, after=cursor, row_limit=limit)
+        with ledger._account_transaction():
+            ledger._connection.execute('DELETE FROM additive_migrations WHERE feature_key>=? AND feature_key<?',
+                                       (prefix, prefix + 'g'))
+            if cursor is not None:
+                ledger._connection.execute('INSERT INTO additive_migrations VALUES(?)', (prefix + cursor,))
+        if cursor is None:
+            break
+        examined += limit
