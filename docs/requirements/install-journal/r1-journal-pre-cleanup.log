@@ -1,0 +1,32 @@
+.......FFF.......
+======================================================================
+FAIL: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-unlink')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 347, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 73 != 2 : b'{\n  "ready": false,\n  "error": "/private/tmp/claude-501/instj/tmpoy48ejcr/target/.codex/orchestration holds files the orchestrator does not install: .cocolo-bytecode; remove them and run ./setup.sh again",\n  "writes": [],\n  "folders_created": [],\n  "folders_removed": []\n}\n'
+
+======================================================================
+FAIL: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-cache-unlink')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 347, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 73 != 2 : b'{\n  "ready": false,\n  "error": "/private/tmp/claude-501/instj/tmpoy48ejcr/target/.codex/orchestration holds files the orchestrator does not install: .cocolo-bytecode; remove them and run ./setup.sh again",\n  "writes": [],\n  "folders_created": [],\n  "folders_removed": []\n}\n'
+
+======================================================================
+FAIL: test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal (tests.test_install_journal.InstallJournalTests.test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal) (point='obsolete-rmdir')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 347, in test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal
+    self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 73 != 2 : b'{\n  "ready": false,\n  "error": "/private/tmp/claude-501/instj/tmpoy48ejcr/target/.codex/orchestration holds files the orchestrator does not install: .cocolo-bytecode; remove them and run ./setup.sh again",\n  "writes": [],\n  "folders_created": [],\n  "folders_removed": []\n}\n'
+
+----------------------------------------------------------------------
+Ran 15 tests in 60.194s
+
+FAILED (failures=3)

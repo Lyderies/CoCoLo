@@ -147,6 +147,53 @@ still refuses before any write, with `update_check_unavailable`; check that the
 state folder is readable by this account and run the update again. The pre-check
 is repeated immediately before hand-over and installation.
 
+## Interrupted package update
+
+`codex_install_pending` means `.codex/orchestration/install-pending.json` records
+an unfinished Codex package update. The refusal names its version and the original
+Python. From a download of that **same version**, put that Python's `bin` directory
+first on `PATH` and run `./setup.sh --update` again, choosing the same project.
+For example, with the original Python installed under `/opt/python/3.14/bin`, run
+`PATH="/opt/python/3.14/bin:$PATH" ./setup.sh --update`. Setup checks the Python
+before using it. An invalid marker is refused before any package write.
+
+The marker binds both the rendered hooks and compiled manifest to the original
+Python. A different trusted Python cannot prove those same bytes, so retrying
+unchanged with that Python will keep refusing. If the download is gone, obtain a
+fresh official copy of the version named in the refusal and use it as above.
+If the original Python is gone, or the marker is damaged, recover as follows:
+
+1. Close project agent sessions and stop any setup currently running. Save a full
+   copy of the project's `.codex`, `.agents`, and
+   `.claude/skills/agent-orchestration` folders outside the project, including
+   ignored and untracked files. Keep this copy until recovery finishes.
+2. In the project, use `git log -- .codex/orchestration/install-manifest.json`
+   to find the last successful, complete install commit. Usually it is `HEAD`.
+   Substitute that commit for `GOOD_COMMIT` below:
+   ```sh
+   git restore --source=GOOD_COMMIT --staged --worktree -- .codex .agents .claude/skills/agent-orchestration
+   git clean -ndx -- .codex .agents .claude/skills/agent-orchestration
+   ```
+   The second command only previews untracked/ignored files left by the update,
+   including its marker, local hooks and bytecode. Move any of your own files
+   in that preview outside these folders. Once the remaining preview contains
+   only saved package output, remove it with:
+   ```sh
+   git clean -fdx -- .codex .agents .claude/skills/agent-orchestration
+   ```
+3. Restore your own work from the saved copy and commit your own files. Keep
+   installed package files at the bytes of the successful install. From the
+   same unfinished version's fresh download, run `./setup.sh --update` with your
+   current trusted Python; it now creates fresh hooks and bytecode for that Python.
+   Configuration files remain project-owned: save and commit their intended
+   contents before retrying.
+
+These steps recover the project files. Keep the account's takeover journal and
+authorization records: the same version's setup resumes that hand-over. If the
+unfinished version itself can no longer be obtained, retain the saved folders
+and ask for recovery help with the version and refusal text; using another
+version cannot resume its account takeover authority.
+
 ## Update hand-over
 
 An update can proceed while a child runs. The updated project's old child ends
