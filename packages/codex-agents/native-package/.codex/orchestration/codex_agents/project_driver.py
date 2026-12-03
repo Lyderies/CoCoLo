@@ -422,6 +422,9 @@ class _Run:
     record_due: bool = False
     commit: str | None = None
     released_at: float | None = None
+    # fix/m11b (M11-2): when the run entered `cleanup_unconfirmed` (its duty ended); a held run whose result is not
+    # yet recorded counts as record-due for PUBLISHED_VIEW_SECONDS from then.
+    held_at: float | None = None
     recorder: object = None
     claim_sent: bool = False  # Set before the claim is first handed to the account; never cleared.
     withdrawing: bool = False  # The lease's release is queued on the writer.
@@ -2433,6 +2436,7 @@ class RunDriver:
             except HistoryError:
                 if self._cleanup_unconfirmed(run):
                     run.state, run.reason = 'cleanup_unconfirmed', 'run_cleanup_unconfirmed'
+                    run.held_at = self._clock()
                 return  # The tracked tree is not yet confirmed clean.
             lane.prepare_cleanup(run.persistence)
             run.state = 'cleanup'
@@ -3406,7 +3410,11 @@ class RunDriver:
         now = self._clock()
         for key in [key for key, (_, _, until) in self._record_due.items() if now >= until]:
             del self._record_due[key]
-        return len(self._record_due)
+        # fix/m11b: a held run (cleanup unconfirmed) is not busy and stays in `_runs`; its unrecorded result is due too.
+        held = sum(1 for run in self._runs.values()
+                   if run.state in _HELD and run.held_at is not None and now < run.held_at + PUBLISHED_VIEW_SECONDS
+                   and (not run.result_admitted or run.record_due))
+        return len(self._record_due) + held
 
     def exhausted(self):
         """No room for another run; preserve the live cleanup custodian before replacement. A result still to be
