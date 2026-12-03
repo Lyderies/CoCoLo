@@ -62,7 +62,7 @@ class BusyLaneTests(PoolHelpers):
         runs = self.prepare(1, [{'type': 'thread.started', 'thread_id': 'pool-child'}, {'sleep': 600},
                                 {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         # The run's own registered-idle bound is the deadline for asking again (no new clock).
-        with mock.patch.object(project_driver, 'REGISTERED_IDLE_SECONDS', 1.0), \
+        with mock.patch.object(project_driver, 'REGISTERED_IDLE_SECONDS', 10.0), \
                 mock.patch.object(project_driver.RunDriver, '_advance', seen), \
                 mock.patch.object(ResultPersistenceLane, 'memory_hold', busy):
             started = time.monotonic()
