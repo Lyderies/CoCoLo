@@ -279,9 +279,10 @@ class CutReadsAreUnknown(Helpers, CoreCase):
         self.pad("diffs.jsonl", [{"path": "a.py", "diff": "+x\n", "ts": 1}]
                  + [{"path": "b%d.py" % i, "diff": "+" + "d" * 60, "ts": 1} for i in range(100)])
         client = self.client("read")
+        # C6 (owner decision 670): the change view is off; stored diffs are never read, so a cut record changes nothing.
         with mock.patch.object(self.mod, "READ_MAX_BYTES", 3000):
-            self.assertEqual("unavailable", self.error_code(client, "changes.diff", {"path": "a.py"}))
-        self.assertEqual("not_found", self.error_code(client, "changes.diff", {"path": "zz.py"}))
+            self.assertEqual("unknown", client.call("changes.diff", {"path": "a.py"})["diff"])
+        self.assertEqual("unknown", client.call("changes.diff", {"path": "zz.py"})["diff"])
 
 
 class CutReadsRefuseMutationsAsUnavailable(Helpers, CoreCase):

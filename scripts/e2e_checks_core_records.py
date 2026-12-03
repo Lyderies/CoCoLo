@@ -754,7 +754,7 @@ def api19_each_scope_may_call_exactly_its_methods_and_the_rest_is_forbidden(phas
     ok = {(r["caller"].split(":")[0], r["method"]) for r in core.audit("commands.jsonl") if r.get("outcome") == "ok"}
     phase.expect(set(expected_changes) <= ok, "every change a scope made is an ok line of commands.jsonl under its own caller")
     reader = core.wire(tokens["read"])
-    phase.expect(reader.call("changes.diff", {"path": "a.py"})["diff"].startswith("@@ -1 +1 @@"), "an allowed read answers with the record")
+    phase.expect(reader.call("changes.diff", {"path": "a.py"})["diff"] == "unknown", "an allowed read answers the fixed unavailable state (change view off, C6)")
     phase.expect(reader.call("decisions.list")["decisions"][0]["answer"] == "yes", "the owner's decision answer is on record")
     # The core's own declaration agrees with what was observed: every method names the least scope that may call it.
     schema = reader.call("schema.get")["methods"]

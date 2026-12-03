@@ -134,29 +134,33 @@ class ChangesTests(CoreCase):
         (self.records / "changes.json").write_text(json.dumps(self.LIST))
         jsonl(self.records / "diffs.jsonl", [{"path": "a.py", "diff": "old", "ts": 1}, {"path": "a.py", "diff": "+new", "ts": 2}])
         client = self.client("agent")
-        listed = client.call("changes.list")["worktrees"]
-        self.assertEqual([{"path": "a.py", "status": "M"}], listed[0]["files"])
-        self.assertEqual([{"id": "abc", "summary": "Fix"}], listed[0]["commits"])
-        self.assertEqual("+new", client.call("changes.diff", {"path": "a.py"})["diff"])
+        # C6 (owner decision 670): the change view is off, so stored lists and diffs are never served.
+        listed = client.call("changes.list")
+        self.assertEqual(("unknown", "Changes are not available yet in this version."),
+                         (listed["worktrees"], listed["reason"]))
+        got = client.call("changes.diff", {"path": "a.py"})
+        self.assertEqual(("unknown", "Changes are not available yet in this version."), (got["diff"], got["reason"]))
+        self.assertNotIn("+new", json.dumps(got))
 
     def test_decision_674_a_repository_the_runner_would_not_read_shows_its_plain_reason(self):
         reason = "CoCoLo cannot show changes for this repository safely"
         (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": reason}))
+        fixed = "Changes are not available yet in this version."
         listed = self.client("read").call("changes.list")
-        self.assertEqual(("unknown", reason), (listed["worktrees"], listed["reason"]))
+        # C6 (owner decision 670): the core states its own fixed reason; a stored reason is not passed on.
+        self.assertEqual(("unknown", fixed), (listed["worktrees"], listed["reason"]))
         (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": "x\ny"}))
         listed = self.client("read").call("changes.list")
-        self.assertEqual("unknown", listed["worktrees"])
-        self.assertNotIn("reason", listed)  # only a plain single line is passed on
+        self.assertEqual(("unknown", fixed), (listed["worktrees"], listed["reason"]))
 
     def test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut(self):
         client = self.client("read")
         self.assertEqual("unknown", client.call("changes.list")["worktrees"])
-        self.assertEqual("not_found", self.error_code(client, "changes.diff", {"path": "zzz"}))
+        # C6 (owner decision 670): no stored diff is served, so there is no not_found and no cut: any path answers unknown.
+        self.assertEqual("unknown", client.call("changes.diff", {"path": "zzz"})["diff"])
         jsonl(self.records / "diffs.jsonl", [{"path": "big", "diff": "x" * 200000, "ts": 1}])
         got = client.call("changes.diff", {"path": "big"})
-        self.assertTrue(got["truncated"])
-        self.assertLessEqual(len(got["diff"].encode()), 65536)
+        self.assertEqual(("unknown", False), (got["diff"], got["truncated"]))
         self.assertEqual("invalid_params", self.error_code(client, "changes.diff", {"path": "a\nb"}))
 
 
