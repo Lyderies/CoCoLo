@@ -3954,6 +3954,7 @@
  "root:test_install_d.UmbrellaInstallTests.test_repository_helper_programs_refuse_before_any_write": 1.02,
  "root:test_install_d.UmbrellaInstallTests.test_the_destination_is_compared_again_right_before_the_rename": 0.92,
  "root:test_install_d.UmbrellaInstallTests.test_user_settings_are_kept_and_only_added_entries_are_removed": 2.12,
+ "root:test_install_journal": 49.17,
  "root:test_install_report_validation": 0.59,
  "root:test_linux_limits_check": 0.47,
  "root:test_linux_limits_probes": 4.05,

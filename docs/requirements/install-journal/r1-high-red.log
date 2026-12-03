@@ -1,0 +1,15 @@
+F
+======================================================================
+FAIL: test_the_project_file_list_matches_the_runtime (tests.test_attest.ProjectRuntimeTests.test_the_project_file_list_matches_the_runtime)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_attest.py", line 1963, in test_the_project_file_list_matches_the_runtime
+    self.assertEqual(set(attest.PROJECT_FILES), set(PROJECT_FILES))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'install-pending.json'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.003s
+
+FAILED (failures=1)
