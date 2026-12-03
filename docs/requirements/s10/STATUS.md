@@ -11,7 +11,7 @@ timings, requirements; metadata_errors []).
 Not done (deferred by plan): the primary wiring of health_resources.register(monitor, state, workspace_root)
 (like S8/S9), VM-disk rows (S19).
 
-Rerun: cd packages/codex-agents; PYTHONPATH=../../scripts TMPDIR=/tmp/claude-501/s10 $PY -B -m unittest tests.test_health_resources
+Rerun: cd packages/codex-agents; PYTHONPATH=../../scripts TMPDIR=<scratch> $PY -B -m unittest tests.test_health_resources
 Proof: $PY -B scripts/parallel_tests.py --module codex:tests.test_health_resources
 
 Modules run green after the change: test_lifetime_cap_guard, test_health_ledger (31), test_health_ledger_fix (15),

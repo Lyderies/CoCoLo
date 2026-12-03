@@ -33,18 +33,18 @@ First differing element 0:
 - (0, 'ready')
 + (1, '') : Traceback (most recent call last):
   File "<string>", line 2, in <module>
-    runpy.run_path('/private/tmp/claude-501/pubhyg/tmpfkk3tc7t/download/packages/codex-agents/scripts/install.py')
+    runpy.run_path('<scratch>
     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "<frozen runpy>", line 294, in run_path
   File "<frozen runpy>", line 98, in _run_module_code
   File "<frozen runpy>", line 88, in _run_code
-  File "/private/tmp/claude-501/pubhyg/tmpfkk3tc7t/download/packages/codex-agents/scripts/install.py", line 49, in <module>
+  File "<scratch>", line 49, in <module>
     _PACKAGE_SPEC.loader.exec_module(package_files)
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
   File "<frozen importlib._bootstrap_external>", line 755, in exec_module
   File "<frozen importlib._bootstrap_external>", line 892, in get_code
   File "<frozen importlib._bootstrap_external>", line 950, in get_data
-FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/claude-501/pubhyg/tmpfkk3tc7t/download/packages/codex-agents/scripts/package_files.py'
+FileNotFoundError: [Errno 2] No such file or directory: '<scratch>
 
 
 ======================================================================
@@ -63,18 +63,18 @@ First differing element 0:
 - (0, 'ready')
 + (1, '') : Traceback (most recent call last):
   File "<string>", line 2, in <module>
-    runpy.run_path('/private/tmp/claude-501/pubhyg/tmpfkk3tc7t/download/scripts/attest.py')
+    runpy.run_path('<scratch>
     ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "<frozen runpy>", line 294, in run_path
   File "<frozen runpy>", line 98, in _run_module_code
   File "<frozen runpy>", line 88, in _run_code
-  File "/private/tmp/claude-501/pubhyg/tmpfkk3tc7t/download/scripts/attest.py", line 112, in <module>
+  File "<scratch>", line 112, in <module>
     _PACKAGE_SPEC.loader.exec_module(package_files)
     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
   File "<frozen importlib._bootstrap_external>", line 755, in exec_module
   File "<frozen importlib._bootstrap_external>", line 892, in get_code
   File "<frozen importlib._bootstrap_external>", line 950, in get_data
-FileNotFoundError: [Errno 2] No such file or directory: '/private/tmp/claude-501/pubhyg/tmpfkk3tc7t/download/packages/codex-agents/scripts/package_files.py'
+FileNotFoundError: [Errno 2] No such file or directory: '<scratch>
 
 
 ----------------------------------------------------------------------

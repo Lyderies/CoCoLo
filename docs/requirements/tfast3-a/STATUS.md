@@ -13,4 +13,4 @@ Changes (scripts/parallel_tests.py, scripts/test-timings.json, tests/test_test_f
    so changing it needs an assertion edit (not allowed in lane A). Left unchanged.
 
 Results: run 1 (16 jobs, new code) 716 s with load average ~23 from other lanes: not comparable. Failures there: guards#0/#1 (0.3 s timeout tests, load), lost_run_settlement_b#0 and
-s17c (load; pass alone); identifiers_parity fails on the base too (not caused by this change). Clean A/B runs: /tmp/claude-501/tf3a/j18.log, j16.log (in flight at hand-off).
+s17c (load; pass alone); identifiers_parity fails on the base too (not caused by this change). Clean A/B runs: <scratch> j16.log (in flight at hand-off).

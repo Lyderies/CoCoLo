@@ -1,6 +1,6 @@
 # Named validation — S52 install journal, round 1
 
-All commands ran from the repository root with `COCOLO_SKIP_REAL_PODMAN=1`, `TMPDIR=/tmp/claude-501/instj`, and the read-only `~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest`. Root modules used `PYTHONPATH=scripts:tests`; Codex modules added `:packages/codex-agents` so their `tests` package resolves from the root.
+All commands ran from the repository root with `COCOLO_SKIP_REAL_PODMAN=1`, `TMPDIR=<scratch> and the read-only `~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest`. Root modules used `PYTHONPATH=scripts:tests`; Codex modules added `:packages/codex-agents` so their `tests` package resolves from the root.
 
 | Log | Tests | Seconds | Result |
 |---|---:|---:|---|
@@ -42,4 +42,4 @@ The sandbox also denied `ps`; external process enumeration was unavailable and w
 
 ## Final serial registry proof
 
-`PYTHONPATH=scripts:tests COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=/tmp/claude-501/instj ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --jobs 1 --module root:test_install_journal --module root:test_generate_test_metadata --module root:test_test_framework` passed all 50 tests. The four sequential workers took 64.304 s total; `metadata_errors: []`, no budget failures. [registered.json](registered.json) retains outcomes/log tails without depending on temporary files.
+`PYTHONPATH=scripts:tests COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/parallel_tests.py --jobs 1 --module root:test_install_journal --module root:test_generate_test_metadata --module root:test_test_framework` passed all 50 tests. The four sequential workers took 64.304 s total; `metadata_errors: []`, no budget failures. [registered.json](registered.json) retains outcomes/log tails without depending on temporary files.

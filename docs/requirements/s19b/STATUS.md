@@ -48,6 +48,6 @@ Not done / for the primary or owner:
 - codex:tests.test_project_driver (577 s, over the 5-min single-run budget) was not run; the driver change only adds
   `vm=vm_disk(...)`, which is None without a file read while the switch is off. The primary's --affected run covers it.
 
-Rerun: PY=~/Code/temp/cocolo-tfvenv/bin/python; COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=/tmp/claude-501/s19b $PY -B
+Rerun: PY=~/Code/temp/cocolo-tfvenv/bin/python; COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> $PY -B
 scripts/parallel_tests.py --module codex:tests.test_container_machine_wiring --module root:test_setup_vm_flow ...
 (the module lists in reviews/040-s19b/RESULT.md of the primary repo).

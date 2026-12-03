@@ -51,11 +51,11 @@ Normal-run reds are product findings, not harness faults. See Evidence.
    records `collector_kept` or `collector_replaced` and holds either way.
 
 ## Evidence (2026-11-25, `--flows L8,L14,L15 --jobs 2`)
-Normal (/tmp/claude-501/t7s2/r.json): L8.1 green, L8.2 green, L8.3 RED (finding 1; its second check, another project's setup
+Normal (<scratch> L8.1 green, L8.2 green, L8.3 RED (finding 1; its second check, another project's setup
 mid-dispatch, is green with `collector_kept`), L14.1 RED (finding 2, first failing: orchestrations_active), L15.1 RED (finding 3,
 last expectation; ledger, other-project-untouched and own-store expectations pass), G1-G4, G8, G9 green. Seconds per check
 group: rec_service about 72 s, rec_collector about 110 s (the L5/G scenes run beside them; whole run about 3 min).
-Fault `recovery_broken` (/tmp/claude-501/t7s2/fault.json): L8.1 and L8.2 newly red, L8.3, L14.1, L15.1 red (already red),
+Fault `recovery_broken` (<scratch> L8.1 and L8.2 newly red, L8.3, L14.1, L15.1 red (already red),
 every other ID unchanged, `fault_isolated` true. Note L8.3, L14.1, L15.1 are red in the normal run for product reasons, so the
 fault cannot "turn" them: it fails them at an earlier expectation (L14.1 at the next-run count, L15.1 at the deletion itself,
 L8.3 second check at the slot read).
@@ -75,7 +75,7 @@ collector check judges both outcomes (reason `service_replaced` or `service_unto
 stimulus that forces a replacement.
 A completed run's binding row stays `pending`; the harness reads it as terminal from completion evidence (consumed binding or a
 released completion row, the rule `learning-status` counts host_runs_terminal by).
-Evidence (/tmp/claude-501/t7s2r2/n.json, f.json): normal L8.1 green, L8.2 green (reason completed), L8.3 red (service scene: close
+Evidence (<scratch> f.json): normal L8.1 green, L8.2 green (reason completed), L8.3 red (service scene: close
 refuses, product finding 1; collector scene green), L14.1 red (findings 2), L15.1 red (finding 3: the deleted project's service
 stays), G1 red (the close and orchestration reads that now must succeed; same in the fault run). Fault: L8.1, L8.2 newly red, L8.3
 collector scene newly red, `fault_isolated` true (changed: L8.1, L8.2 only; the others were already red). Tests: tests.test_e2e_recovery
@@ -89,7 +89,7 @@ record `execution_state == completed` (`persisted_outcome`), `status_agrees` mak
 running fails), L8.1 reads the next child's outcome again; (3) L14.1 `MIGRATION_PHASES` + `migration_phases_judged` guard, docs
 say idle collects the lifecycle status only; (4) assertions.md rows corrected, decision 178 DECIDED. Existing tests edited (listed
 old -> new in assertions.md, "S2 final fix").
-Evidence: `--flows L8,L14,L15 --jobs 2` (/tmp/claude-501/t7s2/r2.json, 206 s): L8.1, L8.2 green (outcome read works live), L8.3
+Evidence: `--flows L8,L14,L15 --jobs 2` (<scratch> 206 s): L8.1, L8.2 green (outcome read works live), L8.3
 second check green (service_untouched), L8.3 first, L14.1, L15.1 red (product findings 1-3 unchanged); G1 red because the
 product's refused close in the L14.1/L8.3 service scene is an expected-success step (finding 1), G2-G4, G8, G9 green. Fault run
 (fault2.json, 313 s): L8.1, L8.2 newly red, all S2 IDs red, others unchanged. Tests: test_e2e_recovery (65 incl. strictness and

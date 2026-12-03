@@ -73,7 +73,7 @@ Key identity (§9): PROVED (KeyIdentityTests). No schema step (20 stays); the de
 - RS-B-B4-9 RC-3: met in the r1 fix round (see above).
 - B0-2 stays skipped by spec.
 - Affected run: stopped by the primary (too broad). The primary runs the affected/full set before merge.
-Rerun: scratchpad t.sh (env -i allowlist, TMPDIR=/tmp/claude-501/b4s) tests.test_account_settlement
+Rerun: scratchpad t.sh (env -i allowlist, TMPDIR=<scratch> tests.test_account_settlement
 tests.test_account_settlement_wire tests.test_account_settlement_driver tests.test_lifetime_cap_guard
 tests.test_lost_run_settlement tests.test_publication_replay tests.test_deadlines_retention tests.test_hold_lifecycle
 r1 also: test_project_holds_schema test_project_hold_register test_run_holds test_launch_journal

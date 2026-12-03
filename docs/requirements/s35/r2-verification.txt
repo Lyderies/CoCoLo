@@ -11,7 +11,7 @@ requirement_failures ["HM-S3", "HM-S5", "S34b-WRITERS", "S35-LIMITS", "S35-RECOR
 budget_failures []
 over_budget []
 
-# Socket/process modules (env -i, TMPDIR=/tmp/claude-501/s35, COCOLO_SKIP_REAL_PODMAN=1, --jobs 4):
+# Socket/process modules (env -i, TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1, --jobs 4):
 # test_learning_store test_collector_first_response test_collector_read_scope test_collector_stale test_s7_owner_load test_s32_runner_socket
 elapsed_seconds 14.2
 job_seconds 39.317

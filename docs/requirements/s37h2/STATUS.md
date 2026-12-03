@@ -25,4 +25,4 @@ and the service-path copy). docs/troubleshooting.md updated. The test for the se
 reachable from a plain command line here; it uses the same constants.
 
 ## Rerun
-`cd packages/codex-agents && TMPDIR=/tmp/claude-501/s37h2 COCOLO_SKIP_REAL_PODMAN=1 PYTHONPATH=../../scripts ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_s37h2_pool_proof tests.test_s37h2_plain_input_errors`
+`cd packages/codex-agents && TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1 PYTHONPATH=../../scripts ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_s37h2_pool_proof tests.test_s37h2_plain_input_errors`

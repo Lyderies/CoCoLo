@@ -30,7 +30,7 @@ view of the cancelled result).
 - Assertions changed: none.
 
 ## Rerun
-`cd packages/codex-agents && TMPDIR=/tmp/claude-501/s37h COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_s37h_project_pool`
+`cd packages/codex-agents && TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_s37h_project_pool`
 
 ## Modules run natively on the unchanged base code (COCOLO_SKIP_REAL_PODMAN=1, short TMPDIR), 2026-11-29
 - tests.test_s37h_project_pool: 3 tests OK, 21 s (three runs).

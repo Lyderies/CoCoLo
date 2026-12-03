@@ -34,7 +34,7 @@ by the targeted follow-up relative to `856c91b7`.
 
 ## Current final verification (independent finish pass)
 
-- From `packages/codex-agents`, `TMPDIR=/tmp/claude-501/s9 PYTHONPATH=../../scripts
+- From `packages/codex-agents`, `TMPDIR=<scratch> PYTHONPATH=../../scripts
   python -B -m unittest tests.test_health_ledger_fix tests.test_health_ledger
   tests.test_health_holds tests.test_lifetime_cap_guard`: **83 PASS, 5.404 s**.
   The 300 MiB copy completed in **9/80** busy passes, max pass **0.151 s**,

@@ -1,7 +1,7 @@
 # T-FAST: where a local full run's time goes, and the cuts
 
 Branch test/t-fast (worktree ~/Code/temp/cocolo-tfast), from version/0.4.0 3810ca84.
-Source data: the 0.8.79 full run (`/tmp/claude-501/b79full/timings.json.run.json`, 16 jobs, 18 cores =
+Source data: the 0.8.79 full run (`<scratch> 16 jobs, 18 cores =
 6 performance + 12 efficiency): 885 s wall, 10 375 job-seconds, 756 units, 629 modules.
 
 ## What the numbers say

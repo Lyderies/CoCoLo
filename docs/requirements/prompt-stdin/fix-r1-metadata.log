@@ -15,7 +15,7 @@ BUDGET DEBT: codex:tests.test_write_merge ceiling=113.400s not_measured seconds=
 BUDGET DEBT: codex:tests.test_write_merge_sweeps ceiling=134.310s not_measured seconds=None
 BUDGET DEBT: root:test_e2e_version_jump ceiling=139.700s not_measured seconds=None
 BUDGET DEBT: root:test_setup_sh ceiling=269.610s not_measured seconds=None
-RUN RECORD: /tmp/claude-501/pstdin/cocolo-test-record-7le2oomi/run.json
+RUN RECORD: <scratch>
 {
  "elapsed_seconds": 18.0,
  "jobs": 1,

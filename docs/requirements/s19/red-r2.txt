@@ -66,7 +66,7 @@ AssertionError: Tuples differ: ('/private/tmp/tmpnmdd4cqo/base/ws',) != ('/Users
 Ran 16 tests in 0.010s
 FAILED (failures=12, errors=1)
 FAIL: test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime
-AssertionError: '/private/tmp/claude-501/s19/tmphdt95ehi/base/ws:/private/tmp/claude-501/s19/tmphdt95ehi/base/ws' not found in ('machine', 'init', '--cpus', '2', '--memory', '4096', '--disk-size', '30
+AssertionError: '<scratch> not found in ('machine', 'init', '--cpus', '2', '--memory', '4096', '--disk-size', '30
 FAIL: test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base
 AssertionError: ChoiceError not raised : /Users/example
 Ran 2 tests in 0.001s

@@ -2,7 +2,7 @@
 
 Findings from feat/t7-s2 (scripts/e2e_checks_recovery.py, docs/requirements/t7/S2-STATUS.md). Checks unchanged.
 Base evidence: the S2 flows (`--flows L8,L14,L15 --jobs 2`) run on this base in a scratch copy with the S2 scripts
-(/tmp/claude-501/s2fix/tree): L8.1, L8.2, both L8.3 GREEN already (B4s settles the lost run, the first close
+(<scratch> L8.1, L8.2, both L8.3 GREEN already (B4s settles the lost run, the first close
 succeeds); L14.1 RED (orchestrations_active 0), L15.1 RED (deleted project's service still running).
 
 1. L8.3 close after a settled lost run: already met by B4s on this base (existing test
@@ -23,9 +23,9 @@ succeeds); L14.1 RED (orchestrations_active 0), L15.1 RED (deleted project's ser
    Test: test_project_service_startup.ProjectServiceStartupTests.test_L15_1_... (red -> green).
 
 Changed assertion: one (assertions.md), op-set pin in test_b2_service_outcome.AuthorityTests. Needs primary decision.
-Red evidence: /tmp/claude-501/s2fix/red1.txt, red2.txt. Runtime digest NOT refreshed.
+Red evidence: <scratch> red2.txt. Runtime digest NOT refreshed.
 
-## Runs (final code, named modules, clean env, TMPDIR=/tmp/claude-501/s2fix/t)
+## Runs (final code, named modules, clean env, TMPDIR=<scratch>
 - refusal_steps, reply_shape_compatibility, b2_service_outcome, holds_report, history_api, contracts,
   lifetime_cap_guard: 180 tests 24 s (only the pin failed before its listed change).
 - b2_service_outcome(+_hosts,+_paths), project_orchestration, open_withdrawal_successor, cli_status_client_boundary,
@@ -36,7 +36,7 @@ Red evidence: /tmp/claude-501/s2fix/red1.txt, red2.txt. Runtime digest NOT refre
   test_trusted_host_lifecycle_opens_and_records_exact_assignment fails on the base too (KeyError reason_code);
   LostRunAfterCrashTests.test_a_crashed_hosts_child_that_still_runs... failed once under load, 2/2 green alone (27 s).
 - test_project_driver alone: 99 tests 257 s OK.
-- e2e S2 flows in the scratch copy with the fix (/tmp/claude-501/s2fix/fixed.json): L8.1, L8.2, L8.3 x2, L14.1,
+- e2e S2 flows in the scratch copy with the fix (<scratch> L8.1, L8.2, L8.3 x2, L14.1,
   L15.1, G1-G5, G8, G9 all green, 257 s.
 
 ## Round 2 (Codex review NOT-READY, 2026-11-25), each test red first, then the fix
@@ -57,10 +57,10 @@ Red evidence: /tmp/claude-501/s2fix/red1.txt, red2.txt. Runtime digest NOT refre
    (`project_service.remove_project_history`: under its writer lock, no symlink followed) once its service is
    stopped; a store still held is `ready: false`, `project_history_removed: false`. Tombstone and path-free provider
    observations (the ledger) are all that stays. Tests: test_project_service_startup test_L15_1_* (4 new).
-- e2e S2 flows round 2 (scratch copy, /tmp/claude-501/s2fix/fixed2.json): L8.1, L8.2, L8.3 x2, L14.1, L15.1, G1-G5, G8, G9 all green, 255 s. Named modules round 2: holds_report/b2/refusal/history_api/contracts/project_orchestration/cli_status/lifetime guard 249 tests 36 s; settlement_driver+lost_run+learning_cli+host_commands+holds_socket+service_host+host_result+open_withdrawal 209 tests 302 s (1 known base failure KeyError reason_code); project_service_startup 12 tests 23 s; test_project_driver 99 tests 248 s OK.
+- e2e S2 flows round 2 (scratch copy, <scratch> L8.1, L8.2, L8.3 x2, L14.1, L15.1, G1-G5, G8, G9 all green, 255 s. Named modules round 2: holds_report/b2/refusal/history_api/contracts/project_orchestration/cli_status/lifetime guard 249 tests 36 s; settlement_driver+lost_run+learning_cli+host_commands+holds_socket+service_host+host_result+open_withdrawal 209 tests 302 s (1 known base failure KeyError reason_code); project_service_startup 12 tests 23 s; test_project_driver 99 tests 248 s OK.
 
 ## Round 3 (decision 185, 4 fixed-scope fixes; accepted on red -> green)
-1. Counts subject-scoped: service_host `_authorize_history` puts history.orchestration_counts with the other project reads (any enrolled primary of THIS project, or owner); cli learning-status asks with its real label. Tests: test_b2_service_outcome_hosts.OrchestrationCountsAccessTests (red /tmp/claude-501/s2fix/red3-1.txt).
+1. Counts subject-scoped: service_host `_authorize_history` puts history.orchestration_counts with the other project reads (any enrolled primary of THIS project, or owner); cli learning-status asks with its real label. Tests: test_b2_service_outcome_hosts.OrchestrationCountsAccessTests (red <scratch>
 2. Closed-row scan: no status column exists (project_orchestrations has only handle/scope/sequence/digest); bounding needs a new indexed column = schema step -> rides B6 (decision 131). Skipped measurement test test_holds_report.OrchestrationCountsCostTests with the cause. NOT fixed.
 3. Store deletion: project_service._safe_store_directory opens state root -> projects -> project id per component, no-follow, each a directory of this user; history.lock is kept (never unlinked while held). Tests: tests/test_project_store_removal.py (red3-2.txt).
 4. Cleanup retry: marker file <state>/pending-history-cleanup/<project id> (not a ledger column: that would be a schema step) written at deletion, cleared when removal succeeds; learning-delete-project with the same --confirm-project-id and root resumes; learning-status says `project_cleanup_pending`. Test: test_project_service_startup ..._busy_history_writer_leaves_a_pending_cleanup... (collector-sweep retry not added).

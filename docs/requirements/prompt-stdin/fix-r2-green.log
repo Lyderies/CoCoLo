@@ -1,0 +1,8 @@
+......................~/Code/temp/cocolo-batch0883/packages/codex-agents/native-package/.codex/orchestration/codex_agents/ledger_owner.py:181: ResourceWarning: unclosed database in <codex_agents.health_holds._Reader object at 0x10a31f0c0>
+  def offer(self, operation, *, project_id=SYSTEM_PROJECT, caller='ledger', deadline_ns=None, contain_errors=False,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..................................................
+----------------------------------------------------------------------
+Ran 72 tests in 3.881s
+
+OK

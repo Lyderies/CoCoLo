@@ -19,11 +19,13 @@ from tests.test_container_runtime import RuntimeCase
 class PromptStdinTests(unittest.TestCase):
     __why_not_scenario__ = "Real stdin pipes with fake providers and mocked custody; no owner services or provider calls."
 
-    def launch(self, provider, *, prompt=None, writer=None, child=None, deadline=3, deliver_stdin=True):
+    def launch(self, provider, *, prompt=None, writer=None, child=None, deadline=3, deliver_stdin=True,
+               worker_result_path=None):
         marker = "OWNER_927_UNIQUE_STDIN_MARKER_8ca57 --settings=owner-input"
         assigned = assignment()
         assigned['objective'] = marker
-        expected = prompt if prompt is not None else bridge.child_prompt(assigned)
+        child_prompt = bridge.child_prompt
+        expected = prompt if prompt is not None else child_prompt(assigned, worker_result_path=worker_result_path)
         frames, processes, argv = [], [], []
 
         def popen(arguments, **kwargs):
@@ -54,12 +56,14 @@ class PromptStdinTests(unittest.TestCase):
                 mock.patch.object(bridge, '_track'), \
                 mock.patch.object(bridge, '_WatchdogOwner') as watchdog, \
                 mock.patch.object(bridge, 'run_child', side_effect=run), \
-                mock.patch.object(bridge, 'child_prompt', return_value=expected):
+                mock.patch.object(bridge, 'child_prompt',
+                    **({'return_value': expected} if prompt is not None else {'wraps': child_prompt})):
             watchdog.return_value.reap.return_value = True
             root = Path(directory)
             options = dict(ledger=object(), project_id='probe', route={'model': 'fixture', 'effort': 'high'},
                 assignment=assigned, role_prompt='verified package role', export=root, control=root,
                 environ={}, deadline_seconds=deadline, executable='/fake/provider',
+                worker_result_path=worker_result_path,
                 schema=(ORCHESTRATION_ROOT / 'schemas/result.schema.json').read_bytes())
             if provider == 'claude':
                 options.update(run_handle='probe', max_turns=1)
@@ -85,6 +89,20 @@ class PromptStdinTests(unittest.TestCase):
         self.assertEqual(json.loads(frames[0]['stdin']),
             {'type': 'user', 'message': {'role': 'user', 'content': expected}})
         self.assertEqual(outcomes, [{'returncode': 0, 'abort': None}])
+
+    @requirements('PROMPT-STDIN-927')
+    def test_verifier_worker_result_path_reaches_both_providers_on_stdin(self):
+        path = bridge.VERIFIER_WORKER_RESULT_PATH
+        for provider in ('codex', 'claude'):
+            with self.subTest(provider=provider):
+                expected, argv, frames, outcomes = self.launch(provider, worker_result_path=path)
+                self.assertIn(path, expected)
+                prompt = frames[0]['stdin']
+                if provider == 'claude':
+                    prompt = json.loads(prompt)['message']['content']
+                self.assertEqual(expected, prompt)
+                self.assertNotIn(path, ' '.join(argv))
+                self.assertEqual(outcomes, [{'returncode': 0, 'abort': None}])
 
     @requirements('PROMPT-STDIN-927')
     def test_partial_writes_and_eagain_preserve_utf8_while_draining_output(self):

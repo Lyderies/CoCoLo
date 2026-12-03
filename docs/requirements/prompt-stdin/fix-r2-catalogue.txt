@@ -1,0 +1,3 @@
+Catalogue twice byte-identical
+SHA256 2f9fafd783de5cc82de53731945e7eee3dae317cdc86b820c14165ef45fa4c29
+Elapsed 7.402 s

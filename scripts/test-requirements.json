@@ -3852,7 +3852,8 @@
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_prompt_bound_applies_to_utf8_and_encoded_claude_message",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_stdin_size_bound_refuses_before_spawn",
    "codex:tests.test_prompt_stdin.PromptStdinTests.test_stdout_eof_before_input_delivery_preserves_child_exit",
-   "codex:tests.test_prompt_stdin.PromptStdinTests.test_successful_exit_with_closed_stdin_preserves_status_and_frames"
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_successful_exit_with_closed_stdin_preserves_status_and_frames",
+   "codex:tests.test_prompt_stdin.PromptStdinTests.test_verifier_worker_result_path_reaches_both_providers_on_stdin"
   ],
   "source": "tests/requirements/prompt-stdin.json#PROMPT-STDIN-927",
   "statement": "Provider task text is absent from argv and delivered through bounded stdin, closed after complete nonblocking delivery; Codex uses exec -, Claude uses one stream-json user message with stream-json output. Preserve launch fences and supply an adapter-based live probe."

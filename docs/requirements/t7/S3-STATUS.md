@@ -1,7 +1,7 @@
 # T7 S3 status: learning, backup, guard (L10.1, L10.2, L10.3, L11.1, L13.1, L13.2)
 
 Branch feat/t7-s3, base 6a1ea9da (0.8.57, includes T7 S0 and S1, not S2). Module scripts/e2e_checks_learning_guard.py; guard
-tests tests/test_e2e_learning_guard.py (red first: /tmp/claude-501/t7s3/red-first.txt, ModuleNotFoundError). Nothing pushed,
+tests tests/test_e2e_learning_guard.py (red first: <scratch> ModuleNotFoundError). Nothing pushed,
 nothing installed, no product code changed.
 
 ## Scenes (two Worlds, so two parallel processes under --jobs)
@@ -26,10 +26,10 @@ the event (L10.1), client_runtime's full cycle report comes back with proposal_s
 `fault_isolated(normal, fault)` over every requirement ID: every S3 ID red, nothing outside S3 changes (G1 may not change).
 
 ## Results (2026-11-25, `--flows L10,L11,L13 --jobs 2`, whole run 4m12 because the every-flow G scenes run beside it)
-Normal (/tmp/claude-501/t7s3/r.json): L10.1 green (2 checks), L10.2 green, L13.1 green, L13.2 green, L10.3 RED, L11.1 RED. L11.2 red
+Normal (<scratch> L10.1 green (2 checks), L10.2 green, L13.1 green, L13.2 green, L10.3 RED, L11.1 RED. L11.2 red
 (no check: slice S5). G8 red (finding 1); G1-G5, G9 green. Seconds: learn scene about 110 s (hooks 30 s, migrate 5 s, short backup
 64 s of which 61 s is waiting for real time), guard scene 50 s.
-Fault `learning_guard_broken` (/tmp/claude-501/t7s3/fault.json, 4m09): L10.1, L10.2, L13.1, L13.2 newly red, L10.3 and L11.1 red as
+Fault `learning_guard_broken` (<scratch> 4m09): L10.1, L10.2, L13.1, L13.2 newly red, L10.3 and L11.1 red as
 before (their expectations fail one step earlier: raw events missing; digest not the file's), G1 unchanged, every other ID unchanged,
 `fault_isolated` true. A first fault attempt patched `collector_client.learning_migration` for L10.2: the legacy cycle path then
 exited non-zero and turned G1 red (rejected by the comparator), so the fault now returns the cycle report unfinished (exit 0).
@@ -55,13 +55,13 @@ test_e2e_run_control green.
 
 ## Decision 193 (2026-11-25)
 Scene `retain` (group retain, about 35 s): World with `retention_patch` (raw-event window 8 s); five hook events, wait past expiry,
-`learning-expire --now-ms now`. Normal (/tmp/claude-501/t7s3/r2.json): the raw-removal check passes its first seven expectations
+`learning-expire --now-ms now`. Normal (<scratch> the raw-removal check passes its first seven expectations
 (events expired, removed by learning-expire) and FAILS the last: `learning-expire` keeps NO event summary (summaries come only from the
 collector's background sweep, `sweep_event_retention`); L10.3 stays red = product finding. Fault run (fault2.json): isolated true.
 Tests 133 green (RawRetentionTests, BootHookTests red first). Decision 192: the G8 check stays strict until fix/backup-path merges.
 
 ## Fix round (Codex review NOT-READY, 2026-11-25; harness and checks only, no product code)
-Red first: /tmp/claude-501/t7s3/red-first-fixround.txt (15 failures, 6 errors). Every changed assertion: assertions.md "S3 fix round".
+Red first: <scratch> (15 failures, 6 errors). Every changed assertion: assertions.md "S3 fix round".
 - L10.2: store identity read from the stores' own identity rows and matched to the ledger's project for THIS checkout (canonical_root);
   the cycle's mined cases and proposed candidates are compared with what newly persisted in the ledger/store; store sound after.
   Limit: a fresh project has no outcomes, so the cycle persists nothing (0 = 0); real moved history needs S4.
@@ -82,6 +82,6 @@ learn scene `migrate` section first makes real history through the installed pro
 each step). L10.2 now asserts: the run's records (a dispatch_result among them) are in the project store before the cycle and unchanged (id and content
 sha256) after; the cycle's analysis counts exactly that one trial; its case was mined (kept after the cycle); mined case ids and proposed candidate
 digests equal what newly persisted (ids, not counts). Finding: the case is mined at record time, so the cycle reports mined_case_ids [] and proposes none.
-Red first: /tmp/claude-501/t7s3/red-first-207.txt (6 failures, RealHistoryTests and exact-id tests). Tests 175 green. Run `--flows L10,L11,L13 --jobs 2`
+Red first: <scratch> (6 failures, RealHistoryTests and exact-id tests). Tests 175 green. Run `--flows L10,L11,L13 --jobs 2`
 (4m27, r3.json): L10.1, L10.2, L13.1, L13.2 green; L10.3, L11.1 (G8) red as before. Fault learning_guard_broken (f3.json): isolated true.
 assertions.md: two rows corrected (candidate comparison; fault isolation defaults to selected flows) plus the decision 207 section.

@@ -477,8 +477,8 @@ Restored deferred B0-2 `test-checks` entry with 132/377 reason. No requirement
 removed. Assertion history is in `assertions.md`.
 
 ```sh
-PY=/private/tmp/claude-501/-<user>-Code-temp-orchestrator-child-liveness/bbfe95e0-9740-406f-9285-5f684a8bf0f1/scratchpad/tfvenv/bin/python
-TMPDIR=/tmp/claude-501/s15 "$PY" -B scripts/parallel_tests.py \
+PY=<scratch>
+TMPDIR=<scratch> "$PY" -B scripts/parallel_tests.py \
   --module codex:tests.test_s15_reservation_recovery \
   --module codex:tests.test_s15_settlement_matrix \
   --module codex:tests.test_s15_memory_matrix \

@@ -4,7 +4,7 @@ Base: `6ccc826c`, branch `fix/install-journal`. No commit or version bump.
 All test processes run serially. Environment, from the repository root:
 
 ```sh
-PYTHONPATH=scripts:tests COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=/tmp/claude-501/instj \
+PYTHONPATH=scripts:tests COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> \
   ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest MODULES
 ```
 

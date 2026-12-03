@@ -17,7 +17,7 @@
   "codex:tests.test_s13a_lease_pass": 10.361345040961169,
   "codex:tests.test_s13b_due_drain": 2.47473124996759
  },
- "command": "TMPDIR=/tmp/claude-501/s13b \"$PY\" -B scripts/parallel_tests.py --jobs 2 --module codex:tests.test_s13b_due_drain --module codex:tests.test_s13_budgets --module codex:tests.test_s13a_lease_pass --module codex:tests.test_result_leases --module codex:tests.test_project_history",
+ "command": "TMPDIR=<scratch> \"$PY\" -B scripts/parallel_tests.py --jobs 2 --module codex:tests.test_s13b_due_drain --module codex:tests.test_s13_budgets --module codex:tests.test_s13a_lease_pass --module codex:tests.test_result_leases --module codex:tests.test_project_history",
  "failed_units": [],
  "tests": 84,
  "requirements": {
