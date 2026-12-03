@@ -2,6 +2,72 @@
  "note": "Every count-based limit in the runtime: file::function -> checks, how what it counts ends, and its past-the-limit test. Maintained by hand; see test_lifetime_cap_guard.py.",
  "schema": 1,
  "sites": {
+  "adapters/codex_runner.py::_observe_item": {
+   "checks": 2,
+   "ends": "CH-U1: OBSERVED_MAX bounds the item ids one Codex transport remembers to skip repeated items, and PATH_BYTES_MAX bounds one reported path; the memory lives only in one running transport (nothing is stored between runs), and past the limit an item is counted as unreadable, never listed",
+   "test": "test_the_transports_replay_state_stops_at_its_bound_and_reports_incomplete",
+   "kind": "count"
+  },
+  "core_api.py::_changes_view": {
+   "checks": 1,
+   "ends": "CH-U1: the changes record is read only (nothing kept); more than 16 agents or 200 files in a stored record makes it unreadable and the Changes screen says so",
+   "test": "test_newest_200_files_per_agent_and_16_agents",
+   "kind": "count"
+  },
+  "runner_core_records.py::_add": {
+   "checks": 1,
+   "ends": "CH-U1: FILES_MAX keeps the newest 200 files per agent; the oldest leave the list and are counted in the agent's dropped totals",
+   "test": "test_newest_200_files_per_agent_and_16_agents",
+   "kind": "count"
+  },
+  "runner_core_records.py::_agent": {
+   "checks": 1,
+   "ends": "CH-U1: AGENTS_MAX keeps 16 agents per record; the oldest agent leaves and its counts go to the dropped totals",
+   "test": "test_newest_200_files_per_agent_and_16_agents",
+   "kind": "count"
+  },
+  "runner_core_records.py::_codex": {
+   "checks": 1,
+   "ends": "CH-U1: at most CHANGES_PER_EVENT (64) rows per Codex event are applied; the rest are counted as dropped (one event, nothing kept)",
+   "test": "test_unknown_kinds_shapes_and_more_than_64_changes",
+   "kind": "count"
+  },
+  "runner_core_records.py::_observe": {
+   "checks": 1,
+   "ends": "CH-7: at most CHANGES_PER_EVENT (64) actions per Claude event are applied; the rest are counted as dropped (one event, nothing kept)",
+   "test": "test_one_claude_event_applies_at_most_64_actions",
+   "kind": "count"
+  },
+  "runner_core_records.py::_remember": {
+   "checks": 1,
+   "ends": "CH-U1: REPLAY_MAX bounds the replay state of one transport run; at the bound the record is reported incomplete and the state ends with the run",
+   "test": "test_the_transports_replay_state_stops_at_its_bound_and_reports_incomplete",
+   "kind": "count"
+  },
+  "runner_core_records.py::_tool_use": {
+   "checks": 1,
+   "ends": "CH-U1: PENDING_MAX bounds the pending tool-use ids per session, oldest dropped and counted; the state ends with the session",
+   "test": "test_pending_ids_are_bounded_per_session_oldest_dropped_and_counted",
+   "kind": "count"
+  },
+  "runner_core_records.py::_valid_id": {
+   "checks": 1,
+   "ends": "CH-U1: ID_MAX_BYTES is a size check on one identifier (not a count); a longer id is counted as unreadable, never stored",
+   "test": "test_identifier_bytes_and_replay_state_are_bounded",
+   "kind": "bytes"
+  },
+  "runner_core_records.py::document": {
+   "checks": 1,
+   "ends": "CH-U1: BYTES_MAX (1 MiB) bounds the final record bytes; the oldest files are dropped into the totals until it fits, and the record is rewritten each time",
+   "test": "test_one_mib_on_the_final_bytes_and_dropped_totals_keep_counts",
+   "kind": "bytes"
+  },
+  "runner_core_records.py::touched_path": {
+   "checks": 1,
+   "ends": "CH-U1: PATH_MAX_BYTES is a size check on one path (not a count); a longer path is counted as unreadable, never named",
+   "test": "test_identifier_bytes_and_replay_state_are_bounded",
+   "kind": "bytes"
+  },
   "account_api.py::__init__": {
    "checks": 1,
    "ends": "audited 2026-11-21 (ANALYSIS-0.4.0-lifetime-caps.md); BOUNDED unless listed there as LIFETIME or UNCLEAR",

@@ -611,6 +611,7 @@ EXCLUDED_CONSTANTS = {
                  'NEUTRAL_DECISION_KEYS': 'read-reply record keys; not in 0.1',
                  'MONEY_WORDS': 'the money filter (STD-32), not a vocabulary',
                  'UNKNOWN_STATE_KEYS': 'internal', 'EVENT_TEXT_FIELDS': 'the event text filter (STD-14, STD-32)',
+                 'CHANGE_KINDS': 'file kinds in the changes record; read shapes are not in 0.1',
                  'HEALTH_STORES': 'internal', 'PUSH_KINDS': 'context.push parameters; not in 0.1'},
     'liveness_clock': {'CLOCK_REASON_CODES': 'internal; mapped to monitor_unavailable'},
     'orchestration_api': {'HISTORY_REASON_CODES': 'orchestration message shapes are not in 0.1',
