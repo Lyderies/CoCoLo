@@ -619,6 +619,7 @@
  "codex:tests.test_s37h2_pool_busy": "integration",
  "codex:tests.test_s37h2_plain_input_errors": "integration",
  "root:test_setup_w13_starts": "integration",
+ "root:test_engine_session": "integration",
  "codex:tests.test_cand1_stop_alert": "integration",
  "codex:tests.test_cand1_cancel_release": "integration",
  "codex:tests.test_qa1_preupdate_close": "integration",

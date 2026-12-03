@@ -2939,6 +2939,24 @@
   "source": "tests/requirements/u4.json#O0C-U4-4",
   "statement": "After past-cap probe history a normal claim and billing probe succeed through the CLI and product services."
  },
+ "ONE-11": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_the_states_refuse_what_does_not_belong_and_a_malformed_line_leaves_the_run_untouched",
+   "root:test_engine_session.EngineUnitTests.test_a_repeated_mutating_request_is_refused_not_run_again",
+   "root:test_engine_session.EngineUnitTests.test_an_oversize_line_is_refused_and_the_next_request_still_works",
+   "root:test_engine_session.EngineUnitTests.test_no_initialize_in_time_ends_the_session",
+   "root:test_engine_session.EngineUnitTests.test_the_writer_is_bounded_and_a_stalled_terminal_is_lost_after_its_deadline"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-11",
+  "statement": "The protocol is JSON-RPC 2.0 lines on fds 3/4 only: explicit states, one mutating run at a time, a bounded serialized writer, deadlines, a line cap, mutating requests never retried."
+ },
+ "ONE-15": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_reviewed_install_is_its_own_method_with_only_the_project_and_the_pythons_own_recheck"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-15",
+  "statement": "Reviewed install is its own engine method install.reviewed {project}; the engine runs terminal_actions.dispatch with its authoritative recheck; no gate booleans from the terminal."
+ },
  "ONE-3": {
   "checks": [
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_at_most_twice",
@@ -2966,6 +2984,28 @@
   "source": "tests/requirements/one-exe-u1a.json#ONE-6",
   "statement": "Before every in-process operation that can persist bytecode, the project is durably marked unproven; if marking fails the operation does not start."
  },
+ "ONE-7": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs",
+   "root:test_engine_session.EngineUnitTests.test_a_preview_answer_is_refused_when_the_plan_changed_after_the_question"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-7",
+  "statement": "Apply runs only on the owner's answer to this run's current preview question. Question ids are run scoped and single use; the preview id is bound to the plan's digest; stale, duplicate, unknown or invalid answers never authorise apply."
+ },
+ "ONE-8": {
+  "checks": [
+   "root:test_engine_session.EngineUnitTests.test_a_prompt_runs_only_after_the_terminal_acknowledged_the_hand_over_and_the_screen_always_comes_back"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-8",
+  "statement": "Interactive prompts read and write the terminal directly (fds 0-2); the protocol uses fds 3 and 4. A prompt runs only after the terminal acknowledged tty.handover, and tty.done goes out on every exit. No secret reaches the protocol."
+ },
+ "ONE-9": {
+  "checks": [
+   "root:test_engine_session.EngineSessionTests.test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind"
+  ],
+  "source": "tests/requirements/one-exe-u2.json#ONE-9",
+  "statement": "Cancel is SIGTERM to the engine; end of input or a write stalled over 10 s is treated the same; the run's reply says stopped and whether changes may have completed; nothing is left behind."
+ },
  "ONE-9a": {
   "checks": [
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_during_a_call_is_never_an_ordinary_return_or_a_next_step",
@@ -2985,6 +3025,11 @@
   ],
   "source": "tests/requirements/one-exe-u1b.json#ONE-9b",
   "statement": "Protected scopes (the installer transaction, commit and index reconciliation, records and service hand-over) latch a cancellation instead of raising it; each has an end-to-end monotonic deadline and a bounded reconciliation path: on expiry the operation fails and reconciles (the installer rolls back through its journal) before the cancellation is honoured; nothing kills a writing transaction asynchronously."
+ },
+ "ONE-9c": {
+  "checks": [],
+  "source": "tests/requirements/one-exe-u2.json#ONE-9c",
+  "statement": "Each run has fresh wizard and cancellation state; the engine's handlers are restored in an outer finally; setup, update and cancel run in the same engine process."
  },
  "P4-REPORT": {
   "checks": [],
