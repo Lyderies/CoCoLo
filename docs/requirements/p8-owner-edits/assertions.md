@@ -51,3 +51,19 @@ Existing assertions changed (test_project_driver.py, four variants of the cancel
 Reason: the confirmed-cancel run is retired at once, so the live view no longer exists.
 Not done (finding in the proposal, still open): a cancelled run's recorded result keeps its result-space bytes, so a new run beside two
 running ones can still get result_capacity_busy after the slot is freed.
+
+C6 also: tests/s15-cap-shape-updates.json (the approved old -> new fixture read by test_health_holds
+test_unrelated_lifetime_caps_bytes_are_preserved) gains `core_api.py::changes_diff`: old = its 95ebe3a5 entry (a 65536-byte per-call
+diff cut), new = null (site removed: the core serves no diff while the change view is off). The test's own code is unchanged.
+
+## result_capacity_busy wording (owner decision 670; proposal ANALYSIS-0.4.0-result-space-after-cancel.md 'Wording gap')
+PROOF first that closing frees written bytes in the cancelled-run state: new test_result_lifetime
+`test_RC_1_wording_proof_closing_the_orchestration_frees_a_cancelled_runs_written_result` (a real cancelled run, its cancelled report recorded
+-> result `committed` (written); learning-close-orchestration -> result `expired`; green). Code reading agrees: expire_results selects a
+committed row of a closed (not interrupted_unattended) orchestration (`owned` clause + _custody_ended_by_close). So the "close" wording is used.
+New text (same reason code, no logic change): refusal_steps `result_capacity_busy`, cli.py dispatch error, docs/troubleshooting.md section,
+CHANGELOG 0.4.0 line. New tests, red -> green: test_refusal_steps `test_RC_1_busy_step_says_running_children_reserve_room_and_closing_helps`,
+test_result_lifetime `test_RC_1_busy_error_says_running_children_reserve_room_and_closing_helps`.
+Existing assertions changed: NONE. The old pins still hold because the new text keeps their words: test_refusal_steps
+`('result_capacity_busy', 'running')` (step contains 'running'), test_result_lifetime `assertIn('running', error)` / `assertNotIn('full', error)`.
+The docs sentence "Closing orchestrations does not help here." is removed (it was untested and is now false for kept written results).

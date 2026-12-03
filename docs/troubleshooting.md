@@ -507,9 +507,12 @@ results: those of open orchestrations, and those still inside their seven-day re
 
 ## A dispatch refused with `result_capacity_busy`
 
-Nothing is full: children still running in this project hold the space their results may need (about
-two at once). Wait for them to finish, then dispatch again. `learning-status` shows
-`project_capacity.results_in_flight` against how many fit. Closing orchestrations does not help here.
+The space for results is used up, not the store's count: children still running in this project reserve the
+room their results may need (about two at once), and finished results you have not closed are kept, each at
+its written size. This is also the case right after you cancel a run: its small recorded result stays until you
+close its orchestration. Wait for a running child to finish, or close the orchestrations you have finished with
+(`learning-close-orchestration`; their results retire within seconds, including a cancelled run's), then
+dispatch again. `learning-status` shows `project_capacity.results_in_flight` against how many fit.
 
 ## A run's open refused with `open_capacity_full` (or `open_busy` before 0.4.0)
 

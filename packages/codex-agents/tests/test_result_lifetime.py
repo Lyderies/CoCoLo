@@ -90,6 +90,41 @@ class ResultLifetimeTests(ResultLifetimeTestsBase):
         self.wait_for(lambda: self.result_states() == ['expired'], seconds=90)
 
 
+    def test_RC_1_wording_proof_closing_the_orchestration_frees_a_cancelled_runs_written_result(self):
+        """Proof for the result_capacity_busy wording (owner decision 670): the result a CANCELLED run leaves is a
+        written, committed result; closing its orchestration retires it, which frees its written bytes. The words
+        'close finished orchestrations' are therefore true for this state."""
+        context, route_path, orchestration, run_handle = self.open_run()
+        self.frames('codex', [{'type': 'thread.started', 'thread_id': 'quiet-child'}, {'sleep': 30},
+                              {'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
+        (self.tools / 'codex-last-message.json').write_text(json.dumps(null_filled(result())))
+        process = self.separate_dispatch(context, route_path, run_handle)
+        self.wait_for(lambda: [i for i in self.invocations('codex') if 'exec' in i['argv']], seconds=30)
+        self.cli('learning-cancel-run', '--orchestration-handle', orchestration, '--run-handle', run_handle)
+        output, errors = process.communicate(timeout=30)
+        self.assertEqual(0, process.returncode, (output + errors).decode(errors='replace'))
+        dispatched = json.loads(output)
+        self.assertEqual('cancelled', dispatched['bridge_report']['terminal_state'])
+        self.record(context, route_path, run_handle, dispatched)
+        self.wait_for(lambda: self.result_states() == ['committed'], seconds=60)
+        self.cli('learning-close-orchestration', '--orchestration-handle', orchestration, '--status', 'completed')
+        self.wait_for(lambda: self.result_states() == ['expired'], seconds=90)
+        self.assertEqual(['expired'], self.result_states())
+
+    def test_RC_1_busy_error_says_running_children_reserve_room_and_closing_helps(self):
+        """Owner decision 670: the printed refusal states the cause and both ways out (see the proof above)."""
+        from codex_agents import project_history
+        from codex_agents.history_contracts import HistoryError
+        context, route_path, _, run_handle = self.open_run()
+        with mock.patch.object(project_history.ProjectHistory, '_check_result_capacity',
+                               side_effect=HistoryError('history_result_capacity_busy')):
+            refused = self.cli('dispatch', *context, '--route', route_path, '--run-handle', run_handle, expected=2)
+        self.assertEqual('result_capacity_busy', refused['reason_code'], refused)
+        for text in (refused['error'], refused['next_step']):
+            self.assertIn('used up', text)
+            self.assertIn('running children reserve room', text)
+            self.assertIn('learning-close-orchestration', text)
+
     def test_RC_1_space_held_by_running_results_says_to_wait(self):
         """O10 RC-1: a run refused because running results hold the space is told to wait for them,
         not that the store is full."""
