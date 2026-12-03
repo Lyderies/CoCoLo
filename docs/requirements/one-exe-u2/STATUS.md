@@ -11,3 +11,11 @@ Green: test_engine_session 10 tests ~10 s. Red proof: with engine.py and the flo
 Not in U2: session.open and version cases (U2c: ONE-13/13a/13b), Go client (U3a). protected-scope live flag in `run.state` is reported at state
 changes only. A long in-process call or a spinner-less helper child is not pumped (documented in engine.py).
 Assertions changed: none (docs/requirements/one-exe-u2/assertions.md).
+
+## Fix round 1 (Codex review: 4 HIGH, 3 MED)
+H1 timer-driven pump on every path (Engine.servicing, 0.25 s, no re-entry, off in hand-over) + writer backpressure keeps reading;
+H2/H3 Channel.lose defers inside a protected scope (latches SIGTERM; Stop after the scope) and inside Engine.hold (final proof, cleanup);
+H4 update.run asks the digest-bound preview question too (flow.ask: preview before the update shortcut);
+M5 inproc.scope_hook -> run.state {scope, event, protected, outcome}, reply `protected` + summary line; M6 handover cleanup covers the
+whole transition; M7 initialize deadline is absolute through preload checkpoints; follow-ups: malformed error envelope, line cap 1 MiB.
+Tests: 7 new unit tests + the update preview in the real-pipes test; 17 tests green.

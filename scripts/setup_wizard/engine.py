@@ -4,12 +4,15 @@
 prompts read and write it directly); the protocol is newline-delimited JSON-RPC 2.0 on descriptor 3 (requests in) and
 descriptor 4 (replies and notifications out). The engine has ONE thread and no reader thread: a cooperative event pump
 (`Engine.pump`) drains the bounded writer, detects end of input, dispatches answers and refuses concurrent mutations.
-It runs in the initialization wait, in every question wait and in every bounded child wait (`Terminal._idle`).
+It runs in the initialization wait, in every question wait, in every child wait (`Terminal._idle`) and, through ONE interval
+timer (`Engine.servicing`), while an in-process operation or a spinner-less helper child blocks.
 
-Maximum servicing interval: SERVICE_INTERVAL (0.25 s) in those waits. While an in-process operation runs (one call,
-bounded by its scope deadline in inproc.SCOPES) or a helper child is waited on without a spinner (`Terminal.call`,
-bounded by that child's own deadline), the pump does not run: requests wait in the pipe and notifications wait in the
-queue; both are serviced right after the call. Cancellation does not need the pipe: it is SIGTERM (ONE-9)."""
+Maximum servicing interval (ONE-7a): SERVICE_INTERVAL (0.25 s) on EVERY path of a run: the timer's signal handler runs
+between bytecodes on the main thread (a blocking system call is interrupted for it and resumed), skips itself when the pump,
+a write or a dispatch is already running (no re-entry), and is off during a tty hand-over. The only time it cannot run is a
+single long C call that makes no system call and never returns to the interpreter. Writer backpressure waits (a full queue)
+keep reading into the input buffer and are bounded by the 10 s stall deadline. Cancellation does not need the pipe: it is
+SIGTERM (ONE-9). A lost terminal inside a protected scope or in the final proof/cleanup never unwinds them (see `Channel.lose`)."""
 
 import contextlib
 import hashlib
@@ -26,7 +29,7 @@ from . import effects, flow, inproc
 from .terminal import NO_COLOURS, Stop, Terminal, _UNSHOWN_IN_BODY, shown
 
 PROTOCOL = 1
-LINE_CAP = 65536  # one request line, newline included
+LINE_CAP = 1 << 20  # one request line, newline included (the core API's default request line cap is 1 MiB)
 QUEUE_LIMIT = 64  # messages waiting for fd 4
 STALL_SECONDS = 10.0  # a write that cannot make progress for this long = the terminal is lost
 INIT_SECONDS = 10.0  # `initialize` (with the source preload) must arrive in this time
@@ -63,23 +66,59 @@ class Channel:
         self.inbuf = b""
         self.discarding = False
         self.dead = False
+        self.busy = 0  # a write, read or dispatch is running: the timer's pump must not re-enter
+        self.hold = 0  # > 0: final proof / cleanup: a loss is noted, never raised
+        self.on_loss = None
+        self.lost_why = ""
+
+    def deferred(self) -> bool:
+        return self.hold > 0 or inproc._PROTECTED[0] > 0
 
     def lose(self, why: str):
+        """The terminal is gone (end of input, a failed or stalled write). Inside a protected scope or the final proof/
+        cleanup nothing is raised: the channel is marked dead, UI writes are dropped, and (in a scope) the cancellation is
+        latched so the scope finishes or rolls back through its own journal first (ONE-9). Anywhere else it is raised."""
+        first = not self.dead
         self.dead = True
+        self.lost_why = self.lost_why or why
         self.queue.clear()
         self.partial = b""
+        if self.deferred():
+            if first and self.on_loss is not None:
+                self.on_loss()
+            return
         raise TerminalLost(why)
 
     def push(self, message: dict) -> None:
         if self.dead:
             return
         data = json.dumps(message, separators=(",", ":")).encode() + b"\n"
-        while len(self.queue) >= QUEUE_LIMIT:  # overflow: wait for room, bounded by the stall deadline
-            import select
-            select.select([], [self.wfd], [], 0.05)
-            self.flush()
-        self.queue.append(data)
-        self.flush()
+        self.busy += 1
+        try:
+            while len(self.queue) >= QUEUE_LIMIT and not self.dead:  # overflow: wait for room, bounded by the stall deadline
+                import select
+                select.select([self.rfd], [self.wfd], [], 0.05)
+                self.fill()  # keep reading while we wait: the terminal may be blocked writing to us
+                self.flush()
+            if not self.dead:
+                self.queue.append(data)
+                self.flush()
+        finally:
+            self.busy -= 1
+
+    def fill(self) -> None:
+        """Read what has arrived into the input buffer, without interpreting it (bounded)."""
+        if self.dead or len(self.inbuf) > 2 * LINE_CAP:
+            return
+        try:
+            chunk = os.read(self.rfd, 65536)
+        except (BlockingIOError, InterruptedError):
+            return
+        except OSError:
+            return self.lose("input failed")
+        if chunk == b"":
+            return self.lose("end of input")
+        self.inbuf += chunk
 
     def pending(self) -> bool:
         return bool(self.partial or self.queue)
@@ -96,7 +135,7 @@ class Channel:
             except BlockingIOError:
                 break
             except OSError:
-                self.lose("the terminal stopped reading")
+                return self.lose("the terminal stopped reading")
             self.partial = self.partial[count:]
             progressed = progressed or count > 0
         now = time.monotonic()
@@ -105,28 +144,25 @@ class Channel:
         elif self.since is None:
             self.since = now
         elif now - self.since > self.stall:
-            self.lose("the terminal did not read for %g s" % self.stall)
+            return self.lose("the terminal did not read for %g s" % self.stall)
 
     def poll(self, timeout: float) -> list:
         """Service the writer and read what has arrived: parsed messages, or ("error", id, code, text)."""
         import select
         if self.dead:
-            raise TerminalLost("the terminal is gone")
-        ready, writable, _ = select.select([self.rfd], [self.wfd] if self.pending() else [], [], max(timeout, 0))
-        if writable or self.pending():
-            self.flush()
+            if self.deferred():
+                return []
+            raise TerminalLost(self.lost_why or "the terminal is gone")
+        self.busy += 1
+        try:
+            ready, writable, _ = select.select([self.rfd], [self.wfd] if self.pending() else [], [], max(timeout, 0))
+            if writable or self.pending():
+                self.flush()
+            if ready and not self.dead:
+                self.fill()
+        finally:
+            self.busy -= 1
         found: list = []
-        if ready:
-            try:
-                chunk = os.read(self.rfd, 65536)
-            except BlockingIOError:
-                chunk = None
-            except OSError:
-                self.lose("input failed")
-            if chunk == b"":
-                self.lose("end of input")
-            if chunk:
-                self.inbuf += chunk
         while True:
             if self.discarding:
                 cut = self.inbuf.find(b"\n")
@@ -165,6 +201,11 @@ class Engine:
         self.state = "starting"  # starting -> ready -> running <-> handover; cancelling; ready again after a run
         self.reviewed = reviewed
         self.preload = inproc.preload if preload is None else preload
+        self.init_end = None  # absolute monotonic deadline of `initialize`, preload included
+        self.channel.on_loss = self.latch_loss
+        self.serviced: list = []  # monotonic times at which the timer's pump handled a message (tests, diagnostics)
+        self.scope_outcomes: list = []  # one record per protected scope of the run: scope, outcome, cancelled
+        self._in_pump = False
         self.runs = 0
         self.run_id = ""
         self.qn = 0
@@ -198,13 +239,25 @@ class Engine:
     def pump(self, timeout: float = SERVICE_INTERVAL) -> None:
         """The one event pump (ONE-7a): drain writes, detect end of input, dispatch what arrived. With the terminal lost
         (cleanup and the proof still run, UI writes ignored) it only waits."""
-        if self.channel.dead:
-            time.sleep(min(timeout, 0.15))
+        if self._in_pump:
             return
+        self._in_pump = True
+        try:
+            self._pump(timeout)
+        finally:
+            self._in_pump = False
+
+    def _pump(self, timeout: float) -> None:
+        if self.channel.dead:
+            if self.channel.deferred():
+                time.sleep(min(timeout, 0.15))
+                return
+            raise TerminalLost(self.channel.lost_why or "the terminal is gone")
         for item in self.channel.poll(timeout):
             if isinstance(item, tuple):
                 self.error(item[1], item[2], item[3])
             elif "method" in item and "id" in item:
+                self.serviced.append(time.monotonic())
                 self.dispatch(item)
             elif "method" in item:
                 continue  # a notification from the terminal: nothing is defined for the engine
@@ -226,9 +279,10 @@ class Engine:
             if params.get("protocol") != PROTOCOL:
                 return self.error(ident, "version_mismatch", "engine protocol %d" % PROTOCOL)
             try:
-                self.preload()
+                self.preload(self.check_init)
             except Exception as exc:  # noqa: BLE001 - the plain reason goes to the terminal
                 return self.error(ident, "unavailable", "the engine could not load its code (%s)" % type(exc).__name__)
+            self.check_init()  # the deadline includes the preload: no ready reply after it
             self.reply(ident, {"protocol": PROTOCOL, "release": release(), "engine_pid": self.pid})
             self.state = "ready"
             return None
@@ -254,6 +308,11 @@ class Engine:
         if self.state != "ready":
             return self.error(ident, "busy", "a run is in progress")
         return self.error(ident, "method_not_found", method)
+
+    def check_init(self) -> None:
+        if self.init_end is not None and time.monotonic() >= self.init_end:
+            self.channel.lose("initialize (with the source preload) took longer than %g s" % INIT_SECONDS)
+            raise TerminalLost("initialize deadline")
 
     @staticmethod
     def params_problem(method: str, params: dict) -> str:
@@ -314,7 +373,9 @@ class Engine:
             return self.reject(qid, "duplicate")
         if pending is not None and qid == pending["qid"]:
             if "error" in message:
-                pending.update(done=True, declined=str((message.get("error") or {}).get("message", "declined"))[:200])
+                error = message.get("error")
+                text = error.get("message", "declined") if isinstance(error, dict) else error
+                pending.update(done=True, declined=str(text)[:200])
                 self.answered.add(qid)
                 return
             if pending["digest"] is not None and pending["digest"]() != pending["at"]:
@@ -338,6 +399,7 @@ class Engine:
 
     def serve_until_ready(self, deadline: float = INIT_SECONDS) -> None:
         end = time.monotonic() + deadline
+        self.init_end = end
         while self.state == "starting":
             if time.monotonic() >= end:
                 self.channel.lose("no initialize in %g s" % deadline)
@@ -383,6 +445,59 @@ class Engine:
         while self.channel.pending() and not self.channel.dead:
             self.channel.poll(0.05)
 
+    # Servicing, loss and protected scopes ---------------------------------------------------------------
+
+    @contextlib.contextmanager
+    def servicing(self):
+        """ONE-7a: while this is on, a timer pumps the pipe every SERVICE_INTERVAL even though the one thread is blocked in an
+        operation or a child wait (see the module docstring)."""
+        previous = signal.signal(signal.SIGALRM, self._tick)
+        signal.setitimer(signal.ITIMER_REAL, SERVICE_INTERVAL, SERVICE_INTERVAL)
+        try:
+            yield
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous)
+
+    def _tick(self, signum, frame) -> None:
+        if self._in_pump or self.channel.busy or self.state in ("handover", "starting"):
+            return
+        self.pump(0)
+
+    @contextlib.contextmanager
+    def hold(self):
+        """The final proof and cleanup: a lost terminal is noted (UI writes are dropped), never raised (ONE-9, ONE-6)."""
+        self.channel.hold += 1
+        try:
+            yield
+        finally:
+            self.channel.hold -= 1
+
+    def latch_loss(self) -> None:
+        """The terminal was lost inside a protected scope: it is a cancellation, latched like SIGTERM (ONE-9)."""
+        if inproc._PROTECTED[0] > 0:
+            inproc._LATCHED.append(signal.SIGTERM)
+            self.state = "cancelling"
+            if self.scope_outcomes_open():
+                self.scope_open["cancelled"] = True
+
+    def scope_outcomes_open(self) -> bool:
+        return getattr(self, "scope_open", None) is not None
+
+    def scope_event(self, event: str, scope: str, status) -> None:
+        """inproc's protected-scope hook: published to the terminal and kept for the final reply (ONE-9)."""
+        if event == "enter":
+            self.scope_open = {"scope": scope, "outcome": "running", "cancelled": False}
+        elif event == "latched" and self.scope_outcomes_open():
+            self.scope_open["cancelled"] = True
+        elif event == "exit" and self.scope_outcomes_open():
+            record = dict(self.scope_open, outcome="completed" if status == 0 else "failed")
+            self.scope_outcomes.append(record)
+            self.scope_open = None
+        with contextlib.suppress(TerminalLost):
+            self.notify("run.state", {"state": self.state, "protected": event != "exit", "scope": scope, "event": event,
+                                      **({"outcome": self.scope_outcomes[-1]["outcome"]} if event == "exit" and self.scope_outcomes else {})})
+
     # Runs ----------------------------------------------------------------------------------------------
 
     def run_request(self, message: dict) -> None:
@@ -406,6 +521,8 @@ class Engine:
             raise lost
         self.state = "finishing"
         self.reply(message["id"], result)
+        if self.channel.dead:  # the terminal was lost during the run (deferred): the engine ends now
+            raise TerminalLost(self.channel.lost_why or "the terminal is gone")
         self.set_state("ready")
 
     @contextlib.contextmanager
@@ -420,12 +537,16 @@ class Engine:
         def on_signal(signum, frame):
             self.state = "cancelling"
             raise Stop(130)
+        self.scope_outcomes = []
+        inproc.scope_hook = self.scope_event
         try:
             for number in inproc.CANCEL_SIGNALS:
                 signal.signal(number, on_signal)
             signal.signal(signal.SIGWINCH, signal.SIG_IGN)
-            yield
+            with self.servicing():
+                yield
         finally:
+            inproc.scope_hook = None
             for number, handler in saved.items():
                 with contextlib.suppress(Exception):
                     signal.signal(number, handler)
@@ -461,7 +582,8 @@ class Engine:
                 code, status = 1, "failed"
                 notes = ["The engine stopped unexpectedly (%s)." % type(exc).__name__]
             finally:
-                wizard.cleanup()
+                with self.hold():
+                    wizard.cleanup()
         if lost is not None:
             raise lost
         if status is None:
@@ -474,8 +596,15 @@ class Engine:
                 summary.append("%s: %s" % (term.names[number - 1], wizard.note[number]))
         if status != "done" and changed != "none":
             summary.append(CHANGED_TEXT)
+        summary.extend(self.scope_summary())
         return {"status": status, "changed": changed, "project": wizard.project, "providers": wizard.providers_chosen,
-                "summary": [shown(line)[:300] for line in summary][:40]}
+                "protected": self.scope_outcomes, "summary": [shown(line)[:300] for line in summary][:40]}
+
+    def scope_summary(self) -> list:
+        """Which protected changes finished before a stop took effect, and how (ONE-9)."""
+        return ["The stop arrived during the %s change; it %s first, then the run stopped." % (
+            record["scope"], "finished" if record["outcome"] == "completed" else "ended without completing (rolled back "
+            "through its own journal where it could)") for record in self.scope_outcomes if record["cancelled"]]
 
     def reviewed_run(self, project: str) -> dict:
         """ONE-15: today's terminal_actions.dispatch with its own authoritative recheck; nothing from the terminal decides it."""
@@ -506,22 +635,30 @@ class Engine:
         summary = [shown(line)[:300] for line in captured.getvalue().split("\n") if line.strip()][:40]
         if status != "done" and changed != "none":
             summary.append(CHANGED_TEXT)
-        return {"status": status, "changed": changed, "project": project, "providers": {}, "summary": summary}
+        return {"status": status, "changed": changed, "project": project, "providers": {}, "protected": [],
+                "summary": summary}
 
     @contextlib.contextmanager
     def handover(self, why: str):
-        """ONE-8: ask the terminal to stop reading and release the screen; the prompt starts only after it replied.
-        `tty.done` goes out on every exit, so the screen always comes back."""
-        self.ask("tty.handover", {"why": why}, lambda result: isinstance(result, dict))
+        """ONE-8: ask the terminal to stop reading and release the screen; the prompt starts only after it replied. The cleanup
+        covers the whole transition: `tty.done` goes out on every exit once the request was sent (the terminal may have
+        released its screen), and is idempotent for the terminal."""
         before = self.state
-        self.set_state("handover")
+        sent = False
         try:
+            qid = self.next_qid()
+            sent = True
+            self.send_request("tty.handover", {"why": why}, qid)
+            self.wait_answer(qid, lambda result: isinstance(result, dict))
+            self.set_state("handover")
             yield
         finally:
-            self.state = before
-            with contextlib.suppress(TerminalLost):
-                self.notify("tty.done", {"why": why})
-                self.notify("run.state", {"state": before, "protected": False})
+            if self.state == "handover":
+                self.state = before
+            if sent:
+                with contextlib.suppress(TerminalLost):
+                    self.notify("tty.done", {"why": why})
+                    self.notify("run.state", {"state": self.state, "protected": False})
 
 
 def release() -> str:
@@ -674,6 +811,10 @@ class EngineWizard(flow.Wizard):
         super().record_operation(record)
         if str(record.get("outcome", "")).startswith("interrupted"):
             self.unknown = True
+
+    def exit_proof(self):
+        with self.t.engine.hold():  # the proof runs under its own deadline, whatever the terminal does (ONE-9, ONE-6)
+            return super().exit_proof()
 
     def plan_digest(self) -> str:
         text = json.dumps([self.project, self.install_opts, [list(entry) for entry in self.plan]], sort_keys=True)

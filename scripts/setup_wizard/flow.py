@@ -116,7 +116,9 @@ class Wizard:
     def ask(self, items: list[str], update: int | str = 0, *, implied: bool = False, preview: bool = False) -> int:
         """A menu; in update mode no menu: `update` is the answer, or the fixed reason the update stops.
         S4: in Set up mode an implied question (do it now, or a pause) takes its first answer."""
-        if self.straight and implied and not self.update and not (preview and self.t.confirms_preview):
+        if preview and self.t.confirms_preview:  # the engine: apply only on the answer to the current preview (ONE-7), updates too
+            return self.t.menu(0, items)
+        if self.straight and implied and not self.update:
             self.t.render()
             return 0
         if not self.update:
