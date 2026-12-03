@@ -901,6 +901,8 @@ def _pipe_with(data: bytes) -> int:
 # ONE-3/ONE-4: set by the setup engine for the length of an in-process hand-off. CLI_RUNNER(args, stdin_text) runs this
 # repository's CLI inside the engine's own process and returns (status, stdout bytes, stderr bytes); None = a process.
 CLI_RUNNER = None
+# ONE-9b: set by the engine with the running scope's end-to-end deadline; DEADLINE_CHECK() is true once it has passed.
+DEADLINE_CHECK = None
 
 
 def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: str | None = None,
@@ -912,6 +914,8 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
     """
 
     command = cli_command(target, args)
+    if DEADLINE_CHECK is not None and DEADLINE_CHECK():  # ONE-9b: no further CLI call starts after the deadline
+        raise AttestError("the time limit for this step passed before " + args[0] + " started; nothing was changed by it")
     descriptors: list[int] = []
     try:
         for option, data in (files or {}).items():

@@ -99,6 +99,21 @@ ORIGINS: dict = {}  # module name -> file, of the CLI and its package as loaded 
 sink = None  # production operation log: sink(record dict) (set by the wizard); None = not recorded
 
 
+class DeadlineExpired(Exception):
+    """ONE-9b: a protected scope's end-to-end deadline passed at a safe boundary; the step does not start (or, at the end,
+    does not report success). An ordinary failure of the call, never an interruption of a write."""
+
+
+TIME_LIMIT = ("Setup stopped: this step passed its time limit, so it was not carried on or reported as done. What it had "
+              "already written is as the earlier steps left it; run setup again to check and finish it.\n")
+
+
+def boundary() -> None:
+    """A safe boundary inside a protected scope: before a step starts and before success. Raises DeadlineExpired."""
+    if expired():
+        raise DeadlineExpired(TIME_LIMIT)
+
+
 def checkpoint() -> None:
     """Before a later change: a cancellation that has arrived stops the call here, whatever caught it before. Inside a
     protected scope it does not (ONE-9a/ONE-9b): a hand-over that has moved records must go on to its durable end, and
@@ -151,7 +166,7 @@ def _redirect(out_path, err_path, undo):
 
 
 def guarded(function, args, *, out_path=None, err_path=None, environ=None, patches=(), scope=None,
-            passthrough=False, stdin_text=None) -> tuple[int, bytes, bytes]:
+            passthrough=False, stdin_text=None, verify_deadline=False) -> tuple[int, bytes, bytes]:
     """function(args) as `sys.exit(function(args))` in a process of its own: (status, stdout, stderr).
     Output goes to the two files when given (also at descriptor level), else to memory. Cancellation signals are held
     while state is set up and put back; during the call they raise `Cancelled` (a BaseException) and are latched, so
@@ -213,10 +228,19 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
             if main_thread:
                 mask(signal.SIG_UNBLOCK)  # the call may now be cancelled (a signal held until now arrives here)
             status = _status(function(list(args)))
+            if verify_deadline and status == 0 and expired():  # ONE-9b: before success: past the limit is a failure
+                sys.stderr.write(TIME_LIMIT)
+                status = 1
         except SystemExit as leave:
             status = _status(leave.code)
+            if verify_deadline and status == 0 and expired():
+                sys.stderr.write(TIME_LIMIT)
+                status = 1
         except Cancelled as stop:
             cancelled = stop
+        except DeadlineExpired as late:
+            sys.stderr.write(str(late))
+            status = 1
         except Exception as error:
             if isinstance(error, Stop):
                 raise
@@ -291,6 +315,7 @@ def checkpointed(step):
     """`step` that first passes the cancellation checkpoint (a no-op inside a protected scope, see `checkpoint`)."""
     def wrapped(*a, **k):
         checkpoint()
+        boundary()  # ONE-9b: a later phase of a protected hand-over does not start once the scope's deadline has passed
         return step(*a, **k)
     return wrapped
 
@@ -302,10 +327,12 @@ def load_cli():
     import importlib.util
     check_origins()  # before the CLI loads anything: nothing of this package may already be loaded from elsewhere
     spec = importlib.util.spec_from_file_location("cocolo_clone_cli", CLONE_CLI)
+    spec.loader = effects.SourceOnly("cocolo_clone_cli", str(CLONE_CLI))  # ONE-6: from source, never the cache loader
     module = importlib.util.module_from_spec(spec)
     sys.modules["cocolo_clone_cli"] = module
     try:
-        spec.loader.exec_module(module)  # a refusal at load (SystemExit) is the call's reply
+        with effects.source_only():
+            spec.loader.exec_module(module)  # a refusal at load (SystemExit) is the call's reply
     except BaseException:
         sys.modules.pop("cocolo_clone_cli", None)
         raise
@@ -363,26 +390,51 @@ def run_nested(args):
 
 
 def _load_nested(path: str) -> None:
-    import importlib.util
     if path not in _NESTED:
         if not os.path.realpath(path).startswith(os.path.realpath(CLONE / "packages") + os.sep):
             raise ValueError("not one of this clone's package installers")
-        spec = importlib.util.spec_from_file_location("cocolo_nested_" + str(abs(hash(path))), path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _NESTED[path] = module
+        name = "cocolo_nested_" + str(abs(hash(path)))
+        _NESTED[path] = effects.load_from_source(name, path)
+
+
+class _SourceFinder:
+    """A meta-path finder for the preload: the application packages are found where they always are, but loaded by the
+    source-only loader, so the activated cache loader never sees them (ONE-6)."""
+
+    TOP = ("codex_agents", "claude_agents", "bytecode_runtime")
+
+    @classmethod
+    def find_spec(cls, name, path=None, target=None):
+        import importlib.machinery
+        if name.split(".")[0] not in cls.TOP:
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(name, path)
+        if spec is not None and isinstance(spec.loader, importlib.machinery.SourceFileLoader):
+            spec.loader = effects.SourceOnly(spec.loader.name, spec.loader.path)
+        return spec
+
+
+CLAUDE_SRC = CLONE / "packages" / "claude-agents" / "src"
 
 
 def preload() -> None:
-    """ONE-6: every module the engine will call is loaded, from source, before the first call that can persist bytecode."""
-    effects.attest()
-    effects.installer()
-    load_cli()
-    check_origins(record=True)
-    for path in (CLONE / "packages" / "codex-agents" / "scripts" / "install.py",
-                 CLONE / "packages" / "claude-agents" / "scripts" / "package.py"):
-        _load_nested(str(path))
-    _load_lazy_imports()
+    """ONE-6: every module the persisting operations will call is loaded, from SOURCE (never the activated cache loader),
+    before the first call that can persist bytecode: the tools, the installer, the CLI, both package installers and every
+    `codex_agents` / `claude_agents` module any of them imports, lazily or not."""
+    sys.meta_path.insert(0, _SourceFinder)
+    try:
+        with effects.source_only():
+            effects.attest()
+            effects.installer()
+            load_cli()
+            check_origins(record=True)
+            for path in (CLONE / "packages" / "codex-agents" / "scripts" / "install.py",
+                         CLONE / "packages" / "claude-agents" / "scripts" / "package.py"):
+                _load_nested(str(path))
+            _load_lazy_imports()
+    finally:
+        with contextlib.suppress(ValueError):
+            sys.meta_path.remove(_SourceFinder)
 
 
 def _lazy_modules():
@@ -390,7 +442,7 @@ def _lazy_modules():
     (function bodies included), followed through the package: the lazy imports a call would otherwise load later."""
     import ast
     package = ORCH_DIR / "codex_agents"
-    wanted, queue = set(), [CLONE_CLI]
+    wanted, queue = set(), [CLONE_CLI, ATTEST, INSTALLER, CLONE / "packages" / "codex-agents" / "scripts" / "install.py"]
     seen = set()
     while queue:
         path = queue.pop()
@@ -423,20 +475,32 @@ def _lazy_modules():
     return sorted(wanted)
 
 
+def _claude_modules() -> list[str]:
+    """Claude packaging: `claude_agents` and every module of that package (package.py imports it inside `main`)."""
+    return ["claude_agents"] + sorted(
+        "claude_agents." + path.stem for path in (CLAUDE_SRC / "claude_agents").glob("*.py") if path.stem != "__init__")
+
+
 def _load_lazy_imports() -> None:
     import importlib
-    for name in _lazy_modules():
+    if str(CLAUDE_SRC) not in sys.path:
+        sys.path.insert(0, str(CLAUDE_SRC))  # as package.py itself does at its own import
+    for name in [*_lazy_modules(), *_claude_modules()]:
         importlib.import_module(name)
     check_origins(record=True)
 
 
 def _hand_off_cli(args, stdin_text):
     """attest.py's run_cli, in this process: the owner-key and billing commands it names, with the grant on stdin."""
+    if expired():  # ONE-9b: inside an expired scope no further hand-over call starts
+        return 1, b"", TIME_LIMIT.encode()
     return execute("cli", args, stdin_text=stdin_text, scope="handover")
 
 
 def _runner(kind: str, argv):
     """What install.py calls instead of starting a process (its RUNNER): (status, stdout, stderr)."""
+    if expired():  # ONE-9b: a nested package installer or owner-CLI call does not start after the deadline
+        return 1, b"", TIME_LIMIT.encode()
     return execute(kind, argv)
 
 
@@ -538,8 +602,12 @@ def real(kind: str, args, *, out_path=None, err_path=None, environ=None, scope=N
         patches = ((attest, "_install_handlers", lambda: {}), (attest, "_restore_handlers", lambda previous: None))
         if kind == "handoff":  # attest's own CLI calls (observe, prepare, record) run in this process too (ONE-3)
             patches += ((attest, "CLI_RUNNER", _hand_off_cli),)
-    if kind == "installer":  # its nested installers and owner-CLI calls run in this process too (ONE-4)
+        patches += ((attest, "DEADLINE_CHECK", expired),)
+    if kind in ("installer", "git"):  # the installer's own boundaries (packages, settings, the branch move) see the scope's deadline
         install = effects.installer()
-        patches = ((install, "RUNNER", _runner), (install, "DEADLINE_CHECK", expired))
+        patches += ((install, "DEADLINE_CHECK", expired),)
+        if kind == "installer":  # its nested installers and owner-CLI calls run in this process too (ONE-4)
+            patches += ((install, "RUNNER", _runner),)
     return guarded(function, args, out_path=out_path, err_path=err_path, environ=environ, patches=patches,
-                   scope=SCOPES[scope] if scope else None, passthrough=passthrough, stdin_text=stdin_text)
+                   scope=SCOPES[scope] if scope else None, passthrough=passthrough, stdin_text=stdin_text,
+                   verify_deadline=kind in ("cli", "nested", "handoff", "tool"))
