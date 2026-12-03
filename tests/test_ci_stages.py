@@ -97,6 +97,17 @@ class CiStageTests(unittest.TestCase):
                 self.assertIn("--include-ci-only", line)
 
 
+    def test_the_requirement_gate_carries_the_two_strike_budget_history_and_weekly_suite_check(self):
+        """T-FAST: CI budget limits are judged across consecutive runs in the requirements job."""
+        gate = self.jobs["requirements"]
+        self.assertIn("actions: read", gate)
+        self.assertIn("gh run download", gate)
+        self.assertIn('--budget-history "$RUNNER_TEMP/previous/budget-history.json"', gate)
+        self.assertIn('--budget-history-out "$RUNNER_TEMP/budget-history.json"', gate)
+        self.assertIn("name: budget-history", gate)
+        self.assertIn("--suite-target", gate)
+
+
     def test_a_piped_test_run_still_fails_its_job(self):
         """A run piped into tee must keep the runner's exit status: GitHub's default shell has no pipefail,
         and the job passed while test_project_driver timed out (PLAN T4c, 2026-11-19)."""

@@ -30,6 +30,17 @@ Time budgets are REPORT-ONLY locally: an over-budget module prints
 status is unaffected, so local runs may overlap. CI enforces them: every invocation in
 `.github/workflows/ci.yml` passes `--enforce-budgets` (`COCOLO_ENFORCE_BUDGETS=1` does the same).
 
+CI budget policy (`scripts/test-budget-policy.json`, T-FAST 2026-12-03): GitHub runners are slower and
+noisy, so an enforcing run compares each module with its layer budget or debt ceiling times
+`ci_factor` (2.0, measured CI/local seconds of the modules that flapped). One run fails a module only
+above `fail_once_over` (1.5) times that limit; a module merely over the limit is reported
+(`OVER CI LIMIT (reported ...)`) and recorded. The requirements job keeps the run's over-limit list as
+the `budget-history` artifact and reads the previous completed CI run's list for the branch
+(`--budget-history`, `--budget-history-out`): a module over the limit in two consecutive CI runs fails.
+Weekly (Monday's nightly run) the same job passes `--suite-target`: the total job seconds of the
+unit, integration and e2e records must stay under `suite_job_seconds_target`; other runs report it
+(`SUITE JOB SECONDS: ...`).
+
 CI-only modules: `scripts/test-ci-only.json` lists (with a reason each) the long real-install/e2e
 modules and the large exclusive crash campaigns that CI already runs. A local full, stage or
 `--affected` run prints `CI-ONLY (not run locally ...)` for each and skips it; `--module` still runs a

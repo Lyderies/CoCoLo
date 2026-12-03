@@ -258,6 +258,16 @@ class AffectedTests(unittest.TestCase):
         self.assertIn(['git', 'merge-base', self.base, 'HEAD'], self.git_calls)
         self.assertNotIn(['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--'], self.git_calls)
 
+    def test_T_FAST_non_python_changes_from_before_the_base_never_count(self):
+        """cocolo-one-u2 (12-03): `--affected b37fa137` listed workflow and docs files that only the map-to-HEAD
+        diff contained. Only this branch's own diff (merge-base..worktree) classifies non-Python files."""
+        self.since_map = ['.github/workflows/ci.yml', 'docs/batch-0868-full-run.txt', 'scripts/config.json', self.helper]
+        self.changed = ['scripts/unrelated.py']
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context, self.other}, set(selected))
+        self.assertNotIn('workflow', repr(selected))
+
     def test_T_FAST_docs_evidence_and_notes_select_only_modules_naming_them(self):
         self.write_source(self.other, "GUIDE = ROOT / 'docs/service-api-development.md'\n")
         for name in ['docs/batch-0879-full-run-timings.json', 'docs/ci5-full-run.txt', 'REVIEW-LOWS.md',
