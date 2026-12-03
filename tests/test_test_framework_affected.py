@@ -34,6 +34,7 @@ class AffectedTests(unittest.TestCase):
         self.modules[self.other] += ['scripts/unrelated.py']
         self.write_map()
         self.changed, self.since_map, self.untracked = [], [], []
+        self.merge_base, self.base_tip_only = self.base, []
         self.ancestor = True
         self.git_calls = []
         self.git_patch = mock.patch.object(dependencies.subprocess, 'run', side_effect=self.git_fixture)
@@ -54,8 +55,12 @@ class AffectedTests(unittest.TestCase):
             if not self.ancestor:
                 raise subprocess.CalledProcessError(1, command)
             output = ''
-        elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--']:
+        elif command == ['git', 'merge-base', self.base, 'HEAD']:
+            output = self.merge_base + '\n'
+        elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.merge_base, '--']:
             output = '\0'.join(self.changed)
+        elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--']:
+            output = '\0'.join(self.changed + self.base_tip_only)
         elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.commit, '--']:
             output = '\0'.join(self.since_map)
         elif command == ['git', 'ls-files', '--others', '--exclude-standard', '-z']:
@@ -101,9 +106,13 @@ class AffectedTests(unittest.TestCase):
         self.assertEqual([], reasons)
 
     def test_new_test_is_run_and_unseen_python_forces_full_run(self):
+        # T-FAST 1(b) (coordinator, owner process 2026-12-03): a new test module runs itself (plus any module
+        # importing it), not the whole suite. Was: assert_full('changed Python file was never recorded: ...').
         self.sources['root:test_new'] = 'tests/test_new.py'
         self.untracked = ['tests/test_new.py']
-        self.assert_full('changed Python file was never recorded: tests/test_new.py')
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({'root:test_new': ['changed or new test module: tests/test_new.py']}, selected)
 
     def test_no_map_forces_full_run(self):
         (self.root / dependencies.CACHE).unlink()
@@ -123,7 +132,7 @@ class AffectedTests(unittest.TestCase):
     def test_non_python_files_force_full_run(self):
         for name in ['scripts/config.json', 'scripts/setup.sh', 'packages/a/template.j2', 'setup.sh',
                      'requirements-test.txt', 'tests/merge-persistence-samples.json', 'tests/e2e/requirements.json',
-                     '.github/workflows/ci.yml', 'tests/notes.md']:
+                     'tests/notes.md']:  # T-FAST 1(b): '.github/workflows/ci.yml' now selects its readers
             with self.subTest(path=name):
                 self.changed = [name]
                 self.assert_full('changed non-Python file: ' + name)
@@ -150,6 +159,16 @@ class AffectedTests(unittest.TestCase):
         selected, _ = self.select()
         self.assertNotIn(self.other, selected)
 
+    def test_T_FAST_a_test_only_change_does_not_select_reduced_env_child_modules(self):
+        source = self.root / self.sources[self.other]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("subprocess.run(['x'], env={'PATH': '/usr/bin'})\n")
+        self.changed = [self.sources[self.context]]
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertNotIn(self.other, selected)
+        self.assertIn(self.context, selected)
+
     def test_no_dependencies_changed_selects_nothing(self):
         self.changed = ['README.md']
         self.assertEqual(({}, []), self.select())
@@ -169,7 +188,112 @@ class AffectedTests(unittest.TestCase):
                 self.assert_full('no usable coverage map')
         self.modules.pop(self.other)
         self.write_map()
-        self.assert_full('module missing from coverage map: ' + self.other)
+        # T-FAST 1(b): a module added after the map runs itself, not the whole suite.
+        # Was: assert_full('module missing from coverage map: ' + self.other).
+        self.changed = [self.helper]
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context, self.other}, set(selected))
+        self.assertEqual(['module missing from coverage map (runs itself): ' + self.other], selected[self.other])
+
+    def test_T_FAST_test_metadata_change_selects_only_modules_that_read_it(self):
+        """Every run's preflight validates the run-control metadata; a metadata edit (new tests regenerate
+        scripts/test-requirements.json) selects its readers, not the whole suite (owner 2026-12-03 process)."""
+        source = self.root / self.sources[self.other]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("CATALOGUE = 'scripts/test-requirements.json'; SOURCES = 'tests/requirements'\n")
+        for name in ['scripts/test-requirements.json', 'scripts/test-timings.json', 'tests/requirements/s21.json']:
+            with self.subTest(path=name):
+                self.changed = [name]
+                selected, reasons = self.select()
+                self.assertEqual([], reasons)
+                expected = {} if name == 'scripts/test-timings.json' else {
+                    self.other: ['reads changed test metadata: ' + name]}
+                self.assertEqual(expected, selected)
+        self.changed = ['scripts/test-layers.json']
+        self.assert_full('changed non-Python file: scripts/test-layers.json')
+
+    def test_T_FAST_worktree_without_a_map_uses_the_shared_repository_map(self):
+        """A new builder worktree has no .cocolo-test-cache; the map recorded in the common Git directory serves it."""
+        (self.root / dependencies.CACHE).unlink()
+        common = self.root / 'repo.git'
+        gitdir = common / 'worktrees' / 'builder'
+        gitdir.mkdir(parents=True)
+        (gitdir / 'commondir').write_text('../..\n')
+        (self.root / '.git').write_text('gitdir: ' + str(gitdir) + '\n')
+        shared = common / 'cocolo-test-cache' / 'coverage-map.json'
+        shared.parent.mkdir()
+        shared.write_text(json.dumps({'commit': self.commit, 'modules': self.modules}))
+        self.assertEqual(shared.resolve(), dependencies.map_path(self.root).resolve())
+        self.changed = [self.helper]
+        selected, reasons = self.select()
+        self.assertEqual({self.holds, self.context}, set(selected))
+        self.assertEqual([], reasons)
+        shared.unlink()
+        self.assert_full('no usable coverage map')
+
+    def write_source(self, module, text):
+        source = self.root / self.sources[module]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(text)
+
+    def test_T_FAST_diff_is_taken_from_the_merge_base_not_the_moved_base_tip(self):
+        self.merge_base = 'c' * 40
+        self.changed = [self.helper]
+        self.base_tip_only = ['scripts/config.json', 'packages/codex-agents/other_builder.py']
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context}, set(selected))
+        self.assertIn(['git', 'merge-base', self.base, 'HEAD'], self.git_calls)
+        self.assertNotIn(['git', 'diff', '--name-only', '--no-renames', '-z', self.base, '--'], self.git_calls)
+
+    def test_T_FAST_non_python_changes_from_before_the_base_never_count(self):
+        """cocolo-one-u2 (12-03): `--affected b37fa137` listed workflow and docs files that only the map-to-HEAD
+        diff contained. Only this branch's own diff (merge-base..worktree) classifies non-Python files."""
+        self.since_map = ['.github/workflows/ci.yml', 'docs/batch-0868-full-run.txt', 'scripts/config.json', self.helper]
+        self.changed = ['scripts/unrelated.py']
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.holds, self.context, self.other}, set(selected))
+        self.assertNotIn('workflow', repr(selected))
+
+    def test_T_FAST_docs_evidence_and_notes_select_only_modules_naming_them(self):
+        self.write_source(self.other, "GUIDE = ROOT / 'docs/service-api-development.md'\n")
+        for name in ['docs/batch-0879-full-run-timings.json', 'docs/ci5-full-run.txt', 'REVIEW-LOWS.md',
+                     'measurements/run.json', 'reviews/x/RESULT-verifier.txt', 'NOTES.txt']:
+            with self.subTest(path=name):
+                self.changed = [name]
+                self.assertEqual(({}, []), self.select())
+        self.changed = ['docs/service-api-development.md']
+        self.assertEqual(({self.other: ['names changed document: docs/service-api-development.md']}, []), self.select())
+
+    def test_T_FAST_workflow_change_selects_only_the_workflow_and_framework_tests(self):
+        self.write_source(self.other, "WORKFLOW = ROOT / '.github' / 'workflows' / 'ci.yml'\n")
+        self.changed = ['.github/workflows/ci.yml']
+        self.assertEqual(({self.other: ['names changed workflow: .github/workflows/ci.yml']}, []), self.select())
+
+    def test_T_FAST_unrecorded_files_force_the_full_set_except_an_unimported_new_test_module(self):
+        """Review r2 (correct over narrow): a never-recorded file anywhere, even in a tests folder, forces the full
+        set; test_holds_report reaches files through a helper (guard.test_names() scans test sources), which no
+        import of the new file shows. Only a brand-new test module that nothing imports runs alone."""
+        helper = 'packages/codex-agents/tests/guard.py'
+        (self.root / helper).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / helper).write_text("def test_names():\n    return sorted(TESTS.glob('test_*.py'))\n")
+        self.write_source(self.holds, 'from tests import guard\nNAMES = guard.test_names()\n')
+        new_test = 'packages/codex-agents/tests/test_new_rule.py'
+        (self.root / new_test).write_text('import unittest\n')
+        for untracked in ([helper], ['packages/codex-agents/tests/new_support.py']):
+            with self.subTest(untracked=untracked):
+                self.untracked = untracked
+                self.assert_full('changed Python file was never recorded: ' + untracked[0])
+        self.sources['codex:tests.test_new_rule'] = new_test
+        self.untracked = [new_test]
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({'codex:tests.test_new_rule': ['changed or new test module: ' + new_test]}, selected)
+        self.write_source(self.context, 'from tests.test_new_rule import unittest\n')
+        self.assert_full('changed Python file was never recorded: ' + new_test + ' (imported by '
+                         + self.sources[self.context])
 
     def test_git_failure_forces_full_run(self):
         with mock.patch.object(dependencies, 'changed_files', side_effect=subprocess.CalledProcessError(128, ['git'])):
@@ -204,6 +328,19 @@ class RecordingTests(unittest.TestCase):
             self.assertEqual(12.5, result['recording_seconds'])
             self.assertEqual({'root:test_sample': ['scripts/child_1.py', 'scripts/child_2.py', 'tests/test_sample.py']},
                              result['modules'])
+
+    def test_T_FAST_recording_also_refreshes_the_shared_repository_map(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / '.git').mkdir()
+            work = root / 'work'
+            work.mkdir()
+            recorder = dependencies.CoverageRecorder(root, work, ['root:test_sample'])
+            recorder.opaque.add('root:test_sample')
+            destination = recorder.write('d' * 40, 1.0)
+            shared = root / '.git' / 'cocolo-test-cache' / 'coverage-map.json'
+            self.assertEqual(destination.read_text(), shared.read_text())
+            self.assertEqual('d' * 40, json.loads(shared.read_text())['commit'])
 
     def test_cli_routes_dependency_modes_and_ordinary_runs_without_coverage(self):
         for args, options in [([], {}), (['--record-coverage'], {'record_coverage': True}),
