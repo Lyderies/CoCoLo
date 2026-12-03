@@ -1,0 +1,65 @@
+.........E.........FFF.........
+======================================================================
+ERROR: test_disappeared_records_directory_never_falls_back_to_current_directory (tests.test_s35_health_spiral.SpiralTests.test_disappeared_records_directory_never_falls_back_to_current_directory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 171, in _writer
+    lock = os.open('.spiral.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                   0o600, dir_fd=fd)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+AssertionError: no unpinned open
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_s35_health_spiral.py", line 338, in test_disappeared_records_directory_never_falls_back_to_current_directory
+    self.store.write_settings(self.records, {})
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 231, in write_settings
+    with _writer(directory) as fd:
+         ~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py", line 141, in __enter__
+    return next(self.gen)
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 181, in _writer
+    os.close(fd)
+    ~~~~~~~~^^^^
+TypeError: 'NoneType' object cannot be interpreted as an integer
+
+======================================================================
+FAIL: test_review_counts_are_bounded_before_arithmetic (tests.test_s35_health_spiral.SpiralTests.test_review_counts_are_bounded_before_arithmetic) (field='round')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_s35_health_spiral.py", line 344, in test_review_counts_are_bounded_before_arithmetic
+    with self.subTest(field=field), self.assertRaises(ValueError):
+                                    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_review_counts_are_bounded_before_arithmetic (tests.test_s35_health_spiral.SpiralTests.test_review_counts_are_bounded_before_arithmetic) (field='requirements')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_s35_health_spiral.py", line 344, in test_review_counts_are_bounded_before_arithmetic
+    with self.subTest(field=field), self.assertRaises(ValueError):
+                                    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_review_counts_are_bounded_before_arithmetic (tests.test_s35_health_spiral.SpiralTests.test_review_counts_are_bounded_before_arithmetic) (field='diff_lines')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_s35_health_spiral.py", line 344, in test_review_counts_are_bounded_before_arithmetic
+    with self.subTest(field=field), self.assertRaises(ValueError):
+                                    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 29 tests in 0.355s
+
+FAILED (failures=3, errors=1)

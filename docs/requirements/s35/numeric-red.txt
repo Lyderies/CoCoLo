@@ -1,0 +1,25 @@
+...............E.............
+======================================================================
+ERROR: test_owner_settings_validated_reloaded_and_all_limits_configurable (tests.test_s35_health_spiral.SpiralTests.test_owner_settings_validated_reloaded_and_all_limits_configurable) (bad={'usage_stop_pct': 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_s35_health_spiral.py", line 174, in test_owner_settings_validated_reloaded_and_all_limits_configurable
+    self.store.write_settings(self.records, bad)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 232, in write_settings
+    limits = settings(overrides)
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 49, in settings
+    if (not all(_number(result[k]) for k in ('usage_warn_pct', 'usage_stop_pct',
+            ^^^
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 49, in <genexpr>
+    if (not all(_number(result[k]) for k in ('usage_warn_pct', 'usage_stop_pct',
+                ~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/native-package/.codex/orchestration/codex_agents/spiral_records.py", line 39, in _number
+    return type(value) in (int, float) and math.isfinite(value)
+                                           ~~~~~~~~~~~~~^^^^^^^
+OverflowError: int too large to convert to float
+
+----------------------------------------------------------------------
+Ran 29 tests in 0.347s
+
+FAILED (errors=1)

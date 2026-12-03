@@ -1,0 +1,60 @@
+{
+ "authority": "docs/requirements/s35/requirements.md",
+ "requirements": [
+  {
+   "id": "HM-S1",
+   "source": "tests/requirements/s35.json#HM-S1",
+   "statement": "A third review round or non-falling nonzero severity on an unmerged branch asks the owner: accept and merge, or continue?"
+  },
+  {
+   "id": "HM-S2",
+   "source": "tests/requirements/s35.json#HM-S2",
+   "statement": "Requirements or diff growth within a fix round is reported."
+  },
+  {
+   "id": "HM-S3",
+   "source": "tests/requirements/s35.json#HM-S3",
+   "statement": "Running agents with no merge for more than 1.5 hours warn; equality, a recent merge, and completed launches do not."
+  },
+  {
+   "id": "HM-S4",
+   "source": "tests/requirements/s35.json#HM-S4",
+   "statement": "Manual context handoff and resume refusal are superseded by SW-4: existing automatic soft/hard rollover is preserved."
+  },
+  {
+   "id": "HM-S5",
+   "source": "tests/requirements/s35.json#HM-S5",
+   "statement": "At 70 percent plan usage without planned handoff warn; unchecked launches warn; 90 percent refuses new adapter starts. Normalized runner readings feed durable evidence and unknown remains null."
+  },
+  {
+   "id": "HM-S7",
+   "source": "tests/requirements/s35.json#HM-S7",
+   "statement": "A nonclosed run with no new recorded step for more than ten minutes alerts with run, last step, age and waiting queue; eleven alerts, nine and closed do not."
+  },
+  {
+   "id": "HM-S8",
+   "source": "tests/requirements/s35.json#HM-S8",
+   "statement": "Worker and verifier results without closure yield a finding naming the refusal and offering closing; closed runs never alert."
+  },
+  {
+   "id": "S35-LIMITS",
+   "source": "tests/requirements/s35.json#S35-LIMITS",
+   "statement": "All applicable spiral limits have validated owner-editable project settings, reloaded without restart, with decided defaults."
+  },
+  {
+   "id": "S34b-WRITERS",
+   "source": "tests/requirements/s35.json#S34b-WRITERS",
+   "statement": "Packaged runner publishes durable launch intervals with step IDs and usage-check status, completes them on confirmed stop, and projects priority from a versioned durable project record without a plan path."
+  },
+  {
+   "id": "S35-WIRING",
+   "source": "tests/requirements/s35.json#S35-WIRING",
+   "statement": "The collector active project registry installs one combined S1-S8/S6 monitor check per project at the same registration site, idempotently and with project isolation."
+  },
+  {
+   "id": "S35-RECORDS",
+   "source": "tests/requirements/s35.json#S35-RECORDS",
+   "statement": "Versioned closed evidence, bounded reads and retention, pinned no-follow owner-only writers, inert imports, packaged inventory and backup/restore cover the new records."
+  }
+ ]
+}

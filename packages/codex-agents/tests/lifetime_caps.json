@@ -3869,6 +3869,12 @@
    "checks": 1,
    "kind": "validation",
    "ends": "At most 256 versioned release identities per routing request; request is refused before SQL and discarded on return. This bounds a request, not retained project history."
+  },
+  "spiral_records.py::validate_project": {
+   "checks": 2,
+   "ends": "Closed project snapshots are owner-replaceable; each input list is bounded and over-limit snapshots are rejected before publication.",
+   "kind": "validation",
+   "test": "test_project_record_bounds_closed_types_and_settings_bounds"
   }
  }
 }

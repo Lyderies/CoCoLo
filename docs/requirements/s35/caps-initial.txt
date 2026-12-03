@@ -1,0 +1,23 @@
+...F...
+======================================================================
+FAIL: test_every_count_based_limit_in_the_runtime_is_listed_with_its_end (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_every_count_based_limit_in_the_runtime_is_listed_with_its_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_lifetime_cap_guard.py", line 91, in test_every_count_based_limit_in_the_runtime_is_listed_with_its_end
+    self.assertEqual([], problems(runtime_sites(), registry, test_names()))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["spiral_records.py::validate_project: a n[126 chars]st)"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"spiral_records.py::validate_project: a new count-based limit; list it in lifetime_caps.json with 'ends' (how what it counts goes away) and 'test' (a past-the-limit test)"
+
+- []
++ ['spiral_records.py::validate_project: a new count-based limit; list it in '
++  "lifetime_caps.json with 'ends' (how what it counts goes away) and 'test' (a "
++  'past-the-limit test)']
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.785s
+
+FAILED (failures=1)
