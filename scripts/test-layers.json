@@ -410,6 +410,7 @@
  "root:test_setup_sh": "scenario",
  "root:test_setup_straight": "scenario",
  "root:test_setup_straight_b": "scenario",
+ "root:test_setup_foreign_interpreter": "scenario",
  "root:test_setup_update": "scenario",
  "root:test_setup_update_b": "scenario",
  "root:test_setup_update_answers": "scenario",

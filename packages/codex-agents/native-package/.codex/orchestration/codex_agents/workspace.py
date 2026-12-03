@@ -383,7 +383,8 @@ def _staging_admission(parent, reserve, deadline, additional=1):
                 info = os.stat(entry.name, dir_fd=fd, follow_symlinks=False)
                 if info.st_dev != os.fstat(parent).st_dev or info.st_uid != os.geteuid():
                     raise OSError('unsafe staging entry')
-                total += max(0, info.st_size)
+                if stat.S_ISREG(info.st_mode):  # logical bytes: a directory's st_size is filesystem-dependent
+                    total += max(0, info.st_size)
                 if total > MAX_STAGING_BYTES:
                     full()
                 if stat.S_ISDIR(info.st_mode):
