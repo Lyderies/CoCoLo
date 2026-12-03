@@ -1611,6 +1611,38 @@
   "source": "tests/requirements/s12.json#H1c-3",
   "statement": "The collector restarts only after every account lane child is proven gone; retained signature pipes close after proof."
  },
+ "HG-1": {
+  "checks": [
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_and_health_stays_ok"
+  ],
+  "source": "tests/requirements/hg.json#HG-1",
+  "statement": "A resolved self-restart older than 24 h whose lane is not faulted is shown as history (account_health.info), not attention, and no longer makes health degraded."
+ },
+ "HG-2": {
+  "checks": [
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_2_a_harmless_hold_is_info_and_still_listed"
+  ],
+  "source": "tests/requirements/hg.json#HG-2",
+  "statement": "A hold finding whose own text says it is harmless and needs nothing (hold_unverified_takeover) is shown as info, not attention, and still appears in the health monitor findings."
+ },
+ "HG-4": {
+  "checks": [
+   "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_root_cause_the_id_is_not_a_handle_and_cannot_become_one",
+   "codex:tests.test_health_hygiene.UnclosedWarningTests.test_HG_4_the_warning_names_the_full_id_and_commands_that_work"
+  ],
+  "source": "tests/requirements/hg.json#HG-4",
+  "statement": "An unclosed-orchestration warning names the full orchestration id and commands that work (learning-orchestration-report by id; learning-close-orchestration by handle); root cause of history_invalid_request: the id was offered where a handle is required."
+ },
+ "HG-5": {
+  "checks": [
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_and_health_stays_ok",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_2_a_harmless_hold_is_info_and_still_listed",
+   "codex:tests.test_health_hygiene.StatusHygieneTests.test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it"
+  ],
+  "source": "tests/requirements/hg.json#HG-5",
+  "statement": "Account health with only info items says ok with a count (summary 'ok, N things to look at'); degraded only when something needs action."
+ },
  "HM-S1": {
   "checks": [
    "codex:tests.test_s35_health_spiral.SpiralTests.test_HM_S1_fake_reviews_third_round_and_nonfalling_severity",

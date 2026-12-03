@@ -297,8 +297,9 @@ class SpiralCheck(Check):
         for orchestration, terminal, pending in unclosed:
             if type(orchestration) is str and terminal >= 2 and pending == 0:
                 found.append(self.finding(_subject(orchestration, 'orchestration'), 'run_unclosed',
-                             f'Orchestration {_short(orchestration)} has worker and verifier results but is not '
-                             'closed (no_close_record); offer to close it.'))
+                             f'Orchestration {orchestration} is done, not closed. '  # HG-4: the full id, commands that work
+                             'Read: learning-orchestration-report --orchestration-id <id>. '
+                             'Close: learning-close-orchestration --orchestration-handle <orc_ handle>.'))
         # The monitor keeps MAX_FINDINGS_PER_CHECK per check: show a rotating window of the details and say how many
         # need attention in all, so none is permanently behind the others.
         if len(found) > MAX_DETAIL_FINDINGS or total_s + total_u > len(found):

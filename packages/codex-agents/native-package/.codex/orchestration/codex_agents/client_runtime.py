@@ -681,6 +681,7 @@ def status_client(state_root, project_root):
         report['account_health']['attention'] = [*report['account_health']['attention'], report['bytecode']]
         if report['account_health'].get('state') == 'ok':
             report['account_health']['state'] = 'degraded'
+    _summarize_health(report)
     return report
 
 
@@ -756,7 +757,11 @@ def _health_attention(report):
             or type(health.get('attention')) is not list):
         return
     lines = [f"{item['text']} (health check {item['check']}: {item['reason_code']})"
-             for item in monitor['findings'] if item['outcome'] == 'reported']
+             for item in monitor['findings'] if item['outcome'] == 'reported'
+             and item['reason_code'] not in INFO_ONLY_CHECKS]
+    health.setdefault('info', []).extend(
+        f"{item['text']} (health check {item['check']}: {item['reason_code']})"
+        for item in monitor['findings'] if item['outcome'] == 'reported' and item['reason_code'] in INFO_ONLY_CHECKS)
     if lines:
         health['attention'] = [*health['attention'], *lines]
         if health.get('state') == 'ok':
@@ -818,7 +823,11 @@ def _account_health(report, this_project=None):
         health = None
     if health is not None:
         try:
-            health['attention'] += (_restart_attention(restart, this_project) + _last_restart_attention(last)
+            last_line = _last_restart_attention(last)
+            if last_line and _restart_is_history(last, health.get('lanes')):  # HG-1: shown, not an alert
+                health.setdefault('info', []).extend(last_line)
+                last_line = []
+            health['attention'] += (_restart_attention(restart, this_project) + last_line
                                     + _ledger_waits_attention(waits))
             if type(restart) is dict and restart.get('action') == 'suppressed':
                 health['reasons'] = [*health['reasons'], 'account_restart_suppressed']  # C6
@@ -842,6 +851,29 @@ def _ledger_waits_attention(waits):
         return []
     return [f"The account's records were busy {total} time{'s' if total != 1 else ''}; requests were refused "
             "and can be retried."]
+
+
+HISTORY_RESTART_MS = 24 * 3600 * 1000  # HG-1
+INFO_ONLY_CHECKS = frozenset({'hold_unverified_takeover'})  # HG-2: the check's own text says nothing needs doing
+
+
+def _restart_is_history(last, lanes):
+    """HG-1: a self-restart older than 24 h whose lane is not faulted now is history, not an alert."""
+    lane = lanes.get(last['lane']) if type(lanes) is dict else None
+    if type(lane) is not dict or lane.get('faulted') is not False:
+        return False  # the lane state is unknown or faulted: keep it an alert
+    return time.time() * 1000 - last['at_ms'] > HISTORY_RESTART_MS
+
+
+def _summarize_health(report):
+    """HG-5: `info` always present; ok with only info lines says how many things there are to look at."""
+    health = report.get('account_health')
+    if type(health) is not dict:
+        return
+    health.setdefault('info', [])
+    count = len(health['info'])
+    health['summary'] = (f"ok, {count} thing{'s' if count != 1 else ''} to look at"
+                         if health.get('state') == 'ok' and count else str(health.get('state')))
 
 
 def _last_restart_attention(last):

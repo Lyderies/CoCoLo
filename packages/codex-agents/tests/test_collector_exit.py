@@ -471,7 +471,8 @@ class CollectorExitProcessTests(host_tests.AccountHostTests):
         end = time.monotonic() + 30
         while True:
             code, status = self.cli('learning-status', expected=None)
-            text = ' '.join((status.get('account_health') or {}).get('attention') or [])
+            # HG-1 (decision 799): this 2023 restart is old and its lane is fine, so it is shown as info, not attention.
+            text = ' '.join((status.get('account_health') or {}).get('info') or [])
             if 'restarted itself at' in text:
                 break
             self.assertLess(time.monotonic(), end, json.dumps(status))
