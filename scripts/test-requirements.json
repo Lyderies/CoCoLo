@@ -3003,6 +3003,7 @@
  },
  "ONE-13": {
   "checks": [
+   "root:test_session_core.FixRoundTests.test_fix_m3_a_real_installed_runtime_opens_and_reopens_with_the_real_byte_check",
    "root:test_session_core.SessionTests.test_only_an_equal_version_gets_a_core_and_a_token",
    "root:test_session_core.SessionTests.test_version_cases_decide_what_the_session_may_do"
   ],
@@ -3011,6 +3012,13 @@
  },
  "ONE-13a": {
   "checks": [
+   "root:test_session_core.FixRoundTests.test_fix_h1_a_reply_that_is_not_the_expected_jsonrpc_answer_is_refused",
+   "root:test_session_core.FixRoundTests.test_fix_h1_a_socket_swapped_before_the_token_call_never_sees_the_token",
+   "root:test_session_core.FixRoundTests.test_fix_h1_no_token_is_sent_before_the_connected_peer_is_verified",
+   "root:test_session_core.FixRoundTests.test_fix_h1_readiness_from_a_peer_that_is_not_the_child_publishes_no_lease",
+   "root:test_session_core.FixRoundTests.test_fix_h2_identity_is_the_exact_argv_never_a_substring",
+   "root:test_session_core.FixRoundTests.test_fix_h2_replacement_signals_only_through_a_generation_bound_handle_or_refuses",
+   "root:test_session_core.FixRoundTests.test_fix_m5_a_core_started_from_one_download_is_replaced_from_another",
    "root:test_session_core.SessionTests.test_a_listener_the_lease_cannot_vouch_for_is_refused_and_left_alone",
    "root:test_session_core.SessionTests.test_an_outdated_managed_core_is_replaced_before_home_and_a_current_one_is_reused",
    "root:test_session_core.SessionTests.test_core_traffic_is_paused_during_an_update_and_verified_after_it"
@@ -3020,6 +3028,9 @@
  },
  "ONE-13b": {
   "checks": [
+   "root:test_session_core.FixRoundTests.test_fix_m4_a_session_that_cannot_establish_its_own_generation_is_refused",
+   "root:test_session_core.FixRoundTests.test_fix_m4_process_info_tells_present_absent_and_exact_argv",
+   "root:test_session_core.FixRoundTests.test_fix_m4_unknown_keeps_the_token_and_only_confirmed_absence_or_another_generation_revokes",
    "root:test_session_core.SessionTests.test_close_revokes_only_this_sessions_token_and_a_repeated_open_rotates_only_its_own",
    "root:test_session_core.SessionTests.test_only_a_provably_dead_session_is_stale_and_a_shared_label_proves_nothing"
   ],

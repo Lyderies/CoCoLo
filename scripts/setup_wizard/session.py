@@ -19,17 +19,22 @@ rotates only this session's own previous token. No file or database I/O at impor
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
 import re
 import secrets
+import select
 import signal
 import socket
+import struct
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from . import effects
 
@@ -106,16 +111,174 @@ def runtime_digest() -> str:
     return digest.hexdigest()
 
 
-def process_info(pid: int):
-    """(start text, command line) of a process, or None when there is none."""
+class ProcInfo(NamedTuple):
+    """One coherent sample of a process: its kernel start identifier and its exact argv."""
+    start: str
+    argv: tuple
+
+
+class _Marker:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __repr__(self) -> str:
+        return self.name
+
+    def __bool__(self) -> bool:
+        return False
+
+
+ABSENT = _Marker("ABSENT")  # the process is confirmed not to exist
+UNKNOWN = _Marker("UNKNOWN")  # it could not be inspected (timeout, permission, odd output): never proof of anything
+
+
+def _linux_sample(pid: int):
     try:
-        start = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                               stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
-        command = subprocess.run(["/bin/ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True,
-                                 stdin=subprocess.DEVNULL, timeout=10).stdout.strip()
+        stat = Path("/proc/%d/stat" % pid).read_text("utf-8", "replace")
+        cmdline = Path("/proc/%d/cmdline" % pid).read_bytes()
+    except (FileNotFoundError, ProcessLookupError, NotADirectoryError):
+        return ABSENT
+    except OSError:
+        return UNKNOWN
+    fields = stat[stat.rfind(")") + 2:].split()
+    if len(fields) < 20 or fields[0] == "Z" or not cmdline:
+        return UNKNOWN
+    return ProcInfo(fields[19], tuple(part.decode("utf-8", "surrogateescape") for part in cmdline.rstrip(b"\0").split(b"\0")))
+
+
+def _darwin_sysctl(mib: list, size: int):
+    libc = ctypes.CDLL(None, use_errno=True)
+    array = (ctypes.c_int * len(mib))(*mib)
+    buffer = ctypes.create_string_buffer(size)
+    length = ctypes.c_size_t(size)
+    if libc.sysctl(array, len(mib), buffer, ctypes.byref(length), None, 0) != 0:
+        return ctypes.get_errno(), b""
+    return 0, buffer.raw[:length.value] if length.value < size else None
+
+
+def _darwin_sample(pid: int):
+    import errno
+    code, info = _darwin_sysctl([1, 14, 1, pid], 4096)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
+    if code == errno.ESRCH or (code == 0 and info == b""):
+        return ABSENT
+    if code != 0 or not info or len(info) < 48 or struct.unpack_from("i", info, 40)[0] != pid:
+        return UNKNOWN
+    seconds, micro = struct.unpack_from("qi", info, 0)  # p_starttime
+    code, args = _darwin_sysctl([1, 49, pid], 1 << 20)  # KERN_PROCARGS2
+    if code == errno.ESRCH:
+        return ABSENT
+    if code != 0 or not args or len(args) < 8:
+        return UNKNOWN
+    argc = struct.unpack_from("i", args, 0)[0]
+    rest = args[4:]
+    end = rest.find(b"\0")
+    if end < 0 or argc < 1:
+        return UNKNOWN
+    rest = rest[end:].lstrip(b"\0").split(b"\0")
+    if len(rest) < argc + 1:
+        return UNKNOWN
+    return ProcInfo("%d.%06d" % (seconds, micro), tuple(part.decode("utf-8", "surrogateescape") for part in rest[:argc]))
+
+
+def _ps_sample(pid: int):
+    """Fallback: one `ps` call (coherent start and command), fixed locale, status checked, never truncated."""
+    env = {"LC_ALL": "C", "LANG": "C", "PATH": "/bin:/usr/bin"}
+    try:
+        done = subprocess.run(["/bin/ps", "-ww", "-o", "lstart=", "-o", "command=", "-p", str(pid)], capture_output=True,
+                              text=True, stdin=subprocess.DEVNULL, timeout=10, env=env)
     except (OSError, subprocess.SubprocessError):
-        return None
-    return (start, command) if start and command else None
+        return UNKNOWN
+    line = done.stdout.strip("\n")
+    if done.returncode == 1 and not line.strip() and not done.stderr.strip():
+        return ABSENT
+    if done.returncode != 0 or len(line) < 26:
+        return UNKNOWN
+    return ProcInfo(line[:24].strip(), tuple(line[25:].strip().split(" ")))
+
+
+def process_info(pid: int):
+    """ProcInfo (kernel start identifier, exact argv), ABSENT (confirmed gone) or UNKNOWN (could not tell)."""
+    try:
+        if sys.platform.startswith("linux"):
+            return _linux_sample(pid)
+        if sys.platform == "darwin":
+            first = _darwin_sample(pid)  # never mixed with `ps` text: a start identifier has one source per system
+            return first if first in (ABSENT, UNKNOWN) or _darwin_sample(pid) == first else UNKNOWN
+    except (OSError, ValueError, AttributeError, struct.error):
+        return UNKNOWN
+    return _ps_sample(pid)
+
+
+class ProcessGone(Exception):
+    """The process this handle was opened on has already ended."""
+
+
+class ProcessHandle:
+    """A handle on ONE process generation: opened before the identity checks, signalled only through itself.
+    Linux: a pidfd (the kernel refuses a signal once that process has gone, even if its pid was reused). macOS: a kqueue
+    exit watch on that process, checked immediately before the signal. Anything else: `open_handle` raises OSError and the
+    caller refuses automatic replacement."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+        self.fd = -1
+        self.kq = None
+        if hasattr(os, "pidfd_open"):
+            try:
+                self.fd = os.pidfd_open(pid)
+            except ProcessLookupError as error:
+                raise ProcessGone() from error
+        elif hasattr(select, "kqueue"):
+            self.kq = select.kqueue()
+            try:
+                self.kq.control([select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                               select.KQ_NOTE_EXIT)], 0, 0)
+            except ProcessLookupError as error:
+                self.kq.close()
+                raise ProcessGone() from error
+            except BaseException:
+                self.kq.close()
+                raise
+        else:
+            raise OSError("no generation-bound process handle on this system")
+
+    def gone(self, timeout: float = 0.0) -> bool:
+        if self.fd >= 0:
+            return bool(select.select([self.fd], [], [], timeout)[0])
+        done = bool(self.kq.control(None, 1, timeout))
+        if done:
+            try:
+                os.waitpid(self.pid, os.WNOHANG)  # a child of this process is reaped, so it never lingers
+            except ChildProcessError:
+                pass
+        return done
+
+    def terminate(self) -> None:
+        if self.gone():
+            raise ProcessGone()
+        if self.fd >= 0:
+            signal.pidfd_send_signal(self.fd, signal.SIGTERM)
+        else:
+            os.kill(self.pid, signal.SIGTERM)
+
+    def wait(self, seconds: float) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self.gone(0.1):
+                return True
+        return self.gone()
+
+    def close(self) -> None:
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+        if self.kq is not None:
+            self.kq.close()
+            self.kq = None
+
+
+def open_handle(pid: int) -> ProcessHandle:
+    return ProcessHandle(pid)
 
 
 def start_hash(start: str) -> str:
@@ -137,13 +300,17 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def hello(socket_path: str, token: str | None = None, timeout: float = 2.0):
-    """One `initialize` on the core's socket: (reply dict or error dict, the peer's pid) or None when nothing answers."""
+def hello(socket_path: str, token: str | None = None, timeout: float = 2.0, verify=None):
+    """One `initialize` on the core's socket: (reply dict, the peer's pid) or None. `verify(pid)` runs on the CONNECTED
+    socket's peer before anything, the token included, is sent; a False answer sends nothing and returns None. The reply
+    must be the JSON-RPC answer to this request (jsonrpc 2.0, id 1, a result or an error object)."""
     sock = socket.socket(socket.AF_UNIX)
     sock.settimeout(timeout)
     try:
         sock.connect(socket_path)
         pid = effects.attest().clone_module("core_api").peer_pid(sock)
+        if verify is not None and not verify(pid):
+            return None
         params = {"protocol": PROTOCOL, **({"token": token} if token else {})}
         sock.sendall((json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}) + "\n").encode())
         data = b""
@@ -152,28 +319,41 @@ def hello(socket_path: str, token: str | None = None, timeout: float = 2.0):
             if not chunk:
                 break
             data += chunk
-        return json.loads(data.decode("utf-8")), pid
+        reply = json.loads(data.decode("utf-8"))
+        if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0" or reply.get("id") != 1 \
+                or not isinstance(reply.get("result", reply.get("error")), dict):
+            return None
+        return reply, pid
     except (OSError, ValueError):
         return None
     finally:
         sock.close()
 
 
+CORE_SUFFIX = ("native-package", ".codex", "orchestration", "codex_agents", "core_api.py")
+
+
 class Session:
     def __init__(self, *, python: str, state_root=None, minter=None, pid: int | None = None, process=process_info,
-                 hello_function=hello) -> None:
+                 hello_function=hello, open_handle_function=None) -> None:
         self.python = python
         self.state_root = state_root
         self.minter = minter
         self.pid = os.getpid() if pid is None else pid
         self.process = process
         self.hello = hello_function
+        self.open_handle = open_handle_function or open_handle
         self.session_id = secrets.token_hex(8)
-        info = process(self.pid)
-        self.label = "terminal-session:%s:%d:%s" % (self.session_id, self.pid, start_hash(info[0] if info else ""))
+        self.label: str | None = None
+        self._set_label()
         self.token_id: str | None = None
         self.project: str | None = None
         self.paused = False
+
+    def _set_label(self) -> None:
+        info = self.process(self.pid)
+        if isinstance(info, ProcInfo):
+            self.label = "terminal-session:%s:%d:%s" % (self.session_id, self.pid, start_hash(info.start))
 
     # Core ----------------------------------------------------------------------------------------------
 
@@ -208,15 +388,31 @@ class Session:
             Path(tmp).unlink(missing_ok=True)
             raise
 
-    def _matches_lease(self, project, lease, peer) -> bool:
-        """The lease, the process (command line names this clone's core and these records) and the socket's peer agree."""
-        if not lease or not isinstance(lease.get("pid"), int) or peer != lease["pid"] or not _alive(lease["pid"]):
+    def _binding_ok(self, project, lease) -> bool:
+        """The lease binds exactly this project, its records and its socket, and records the exact core invocation
+        (a core_api.py of ANY download: the recorded launch is validated, never the current clone's path)."""
+        argv, script = lease.get("argv"), lease.get("script")
+        records = str(self._records(project))
+        socket_path = self._api().default_socket_path(project)
+        if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv) or not isinstance(script, str) \
+                or not os.path.isabs(script) or Path(script).parts[-len(CORE_SUFFIX):] != CORE_SUFFIX \
+                or lease.get("python") != (argv[0] if argv else None):
             return False
-        info = self.process(lease["pid"])
-        script = str(effects.CLONE / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
-                     / "codex_agents" / "core_api.py")
-        return bool(info) and start_hash(info[0]) == lease.get("start") and script in info[1] \
-            and str(self._records(project)) in info[1]
+        head = [lease["python"], *PYF, script, "--records", records, "--socket", socket_path, "--project", str(project)]
+        tail = argv[len(head):]
+        return argv[:len(head)] == head and (tail == [] or (len(tail) == 2 and tail[0] == "--state-root")) \
+            and lease.get("records") == records and lease.get("socket") == socket_path and lease.get("project") == str(project)
+
+    def _matches_lease(self, project, lease, peer, info) -> bool:
+        """The lease, the sampled process (start identifier, exact argv) and the connected socket's peer agree."""
+        return bool(lease) and isinstance(lease.get("pid"), int) and peer == lease["pid"] and isinstance(info, ProcInfo) \
+            and start_hash(info.start) == lease.get("start") and list(info.argv) == lease.get("argv") \
+            and self._binding_ok(project, lease)
+
+    def _verified_peer(self, project, peer) -> bool:
+        lease = self._read_lease(project)
+        return bool(lease) and isinstance(lease.get("pid"), int) \
+            and self._matches_lease(project, lease, peer, self.process(lease["pid"]))
 
     def _start_core(self, project, socket_path: str, digest: str) -> int:
         records = self._records(project)
@@ -233,30 +429,66 @@ class Session:
         finally:
             os.close(log)
         deadline = time.monotonic() + READY_SECONDS
+        refused = []
+
+        def only_child(peer) -> bool:
+            if peer == child.pid:
+                return True
+            refused.append(peer)
+            return False
         while time.monotonic() < deadline:
             if child.poll() is not None:
                 raise Refusal("core_not_started", "This project's core service stopped while starting.",
                               "Look at core.log in the project's .orch/records folder, fix what it names, then try again.")
-            answer = self.hello(socket_path)
+            answer = self.hello(socket_path, verify=only_child)
+            if refused or (answer is not None and answer[1] != child.pid):
+                child.terminate()
+                raise Refusal("core_unidentified", "Something other than the core just started answered on this project's "
+                              "core socket.", "Stop that program (or remove " + socket_path
+                              + " if it is a leftover), then try again.")
             if answer is not None and "result" in answer[0]:
                 info = self.process(child.pid)
-                self._write_lease(project, {"schema": 1, "pid": child.pid, "start": start_hash(info[0] if info else ""),
+                if not isinstance(info, ProcInfo):
+                    child.terminate()
+                    raise Refusal("core_not_ready", "This project's core service could not be identified.",
+                                  "Try again; if it keeps failing, look at core.log in the project's .orch/records folder.")
+                self._write_lease(project, {"schema": 2, "pid": child.pid, "start": start_hash(info.start),
                                             "release": release(), "digest": digest, "socket": socket_path,
-                                            "project": str(project), "engine_pid": self.pid})
+                                            "project": str(project), "records": str(records), "python": info.argv[0],
+                                            "script": str(script), "argv": list(info.argv), "engine_pid": self.pid})
                 return child.pid
             time.sleep(0.1)
         child.terminate()
         raise Refusal("core_not_ready", "This project's core service did not answer in time.",
                       "Try again; if it keeps failing, look at core.log in the project's .orch/records folder.")
 
-    def _stop_managed(self, pid: int) -> None:
-        os.kill(pid, signal.SIGTERM)
-        deadline = time.monotonic() + STOP_SECONDS
-        while time.monotonic() < deadline and _alive(pid):
-            time.sleep(0.1)
-        if _alive(pid):
-            raise Refusal("core_will_not_stop", "The earlier core service for this project did not stop.",
-                          "Close any window still using it, wait a minute, then try again.")
+    def _stop_managed(self, project, lease) -> None:
+        """Stop an outdated managed core through a handle bound to ITS process generation, opened before the identity is
+        checked again. Without such a handle the replacement is refused with what to do (never a bare pid signal)."""
+        manual = Refusal("core_replace_manual", "The earlier core service for this project cannot be replaced automatically "
+                         "here.", "Close the CoCoLo windows for this project, stop its core service, then try again.")
+        pid = lease["pid"]
+        try:
+            handle = self.open_handle(pid)
+        except ProcessGone:
+            return
+        except OSError as error:
+            raise manual from error
+        try:
+            info = self.process(pid)
+            if not isinstance(info, ProcInfo) or start_hash(info.start) != lease.get("start") \
+                    or list(info.argv) != lease.get("argv") or not self._binding_ok(project, lease):
+                raise Refusal("core_unidentified", "The earlier core service for this project can no longer be identified.",
+                              "Stop that program, then try again. CoCoLo will not touch it.")
+            try:
+                handle.terminate()
+            except ProcessGone:
+                return
+            if not handle.wait(STOP_SECONDS):
+                raise Refusal("core_will_not_stop", "The earlier core service for this project did not stop.",
+                              "Close any window still using it, wait a minute, then try again.")
+        finally:
+            handle.close()
 
     def ensure_core(self, project) -> str:
         """ONE-13a: a running core of this release for the project, or a Refusal. Returns the socket path."""
@@ -269,15 +501,16 @@ class Session:
             return socket_path
         reply, peer = answer
         lease = self._read_lease(project)
-        if not self._matches_lease(project, lease, peer):
+        info = self.process(lease["pid"]) if lease and isinstance(lease.get("pid"), int) else None
+        if not self._matches_lease(project, lease, peer, info):
             raise Refusal("core_unidentified", "Something is listening on this project's core socket that CoCoLo "
                           "cannot identify as its own.", "Stop that program (or remove " + socket_path
                           + " if it is a leftover), then try again. CoCoLo will not touch it.")
-        if "result" not in reply:
+        if "result" not in reply or reply["result"].get("protocol") != PROTOCOL:
             raise Refusal("core_incompatible", "This project's core service speaks another protocol.",
                           "Update this project, or close the window that started it, then try again.")
         if lease.get("release") != release() or lease.get("digest") != digest:
-            self._stop_managed(lease["pid"])  # a managed core of an older runtime: replaced before Home
+            self._stop_managed(project, lease)  # a managed core of an older runtime: replaced before Home
             self._start_core(project, socket_path, digest)
         return socket_path
 
@@ -298,9 +531,9 @@ class Session:
             for row in tokens:
                 match = LABEL.fullmatch(str(row.get("label", ""))) if isinstance(row, dict) else None
                 if match and row.get("label") != self.label:
-                    pid = int(match.group(2))
-                    info = self.process(pid) if _alive(pid) else None
-                    if info is None or start_hash(info[0]) != match.group(3):
+                    info = self.process(int(match.group(2)))
+                    # only confirmed absence or a confirmed other generation revokes; unknown keeps the token
+                    if info is ABSENT or (isinstance(info, ProcInfo) and start_hash(info.start) != match.group(3)):
                         removed.append(row["id"])
                         continue
                 keep.append(row)
@@ -320,6 +553,11 @@ class Session:
         only for an equal version). Raises Refusal for a core that cannot be started or identified."""
         if self.paused:
             raise Refusal("session_paused", "An update is running.", "Wait for it to finish; the session reopens after it.")
+        if self.label is None:
+            self._set_label()
+        if self.label is None:
+            raise Refusal("session_unidentified", "This window's own process could not be identified.",
+                          "Close this window and open CoCoLo again.")
         project = os.path.realpath(project)
         case = version_case(project)
         reply = {"version_case": case["case"], "action": case["action"], "release": case["release"],
@@ -335,8 +573,21 @@ class Session:
         if previous is not None:  # rotate: only this session's own earlier token goes
             self._api().revoke_token(str(self._records(project)), previous)
         self.project = project
-        answer = self.hello(socket_path, token)
-        if answer is None or answer[0].get("result", {}).get("scope") != "owner":
+        refused = []
+
+        def managed_peer(peer) -> bool:  # checked on the connected socket, before the token is sent
+            ok = self._verified_peer(project, peer)
+            if not ok:
+                refused.append(peer)
+            return ok
+        answer = self.hello(socket_path, token, verify=managed_peer)
+        if refused or (answer is not None and not self._verified_peer(project, answer[1])):
+            self._revoke_own(project)
+            raise Refusal("core_unidentified", "The listener on this project's core socket changed and CoCoLo cannot "
+                          "identify it as its own.", "Stop that program (or remove " + socket_path
+                          + " if it is a leftover), then try again. CoCoLo sent it nothing.")
+        result = answer[0].get("result", {}) if answer is not None else {}
+        if result.get("scope") != "owner" or result.get("protocol") != PROTOCOL:
             self._revoke_own(project)
             raise Refusal("core_not_ready", "This project's core service did not accept the session.",
                           "Try again; if it keeps failing, look at core.log in the project's .orch/records folder.")

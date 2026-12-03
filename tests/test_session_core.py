@@ -36,16 +36,16 @@ def project_with(version: str | None, root: Path, raw: bytes | None = None) -> P
     return Path(os.path.realpath(project))
 
 
-class SessionTests(unittest.TestCase):
+class SessionBase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix="s", dir="/tmp")))
         self.addCleanup(shutil.rmtree, self.root, True)
         self.api = effects.attest().clone_module("core_api")
         self.sessions: list = []
         self.addCleanup(self.stop_cores)
-        patch = mock.patch.object(effects.attest(), "check_project_runtime", lambda project: None)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.attest_patch = mock.patch.object(effects.attest(), "check_project_runtime", lambda project: None)
+        self.attest_patch.start()
+        self.addCleanup(self.attest_patch.stop)
 
     def new(self, **options):
         made = session.Session(python=PYTHON, minter=self.api._mint_token, **options)
@@ -62,6 +62,8 @@ class SessionTests(unittest.TestCase):
     def equal_project(self) -> Path:
         return project_with(session.release(), self.root)
 
+
+class SessionTests(SessionBase):
     @requirements('ONE-13', why_not_scenario='Installed-version cases are read from manifests written for the test.')
     def test_version_cases_decide_what_the_session_may_do(self) -> None:
         mine = session.release()
@@ -212,6 +214,221 @@ class SessionTests(unittest.TestCase):
         reply = made.finish_update(project)  # the version and the core are verified before Home again
         self.assertEqual("equal", reply["version_case"])
         self.assertEqual("owner", session.hello(reply["socket"], reply["token"])[0]["result"]["scope"])
+
+
+class FixRoundTests(SessionBase):
+    """U2c fix round 1 (review H1, H2, M3, M4, M5)."""
+
+    def attacker(self, path):
+        import threading
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen(4)
+        self.addCleanup(server.close)
+        seen: list = []
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = server.accept()
+                except OSError:
+                    return
+                conn.settimeout(1)
+                try:
+                    seen.append(conn.recv(4096))
+                except OSError:
+                    pass
+                try:
+                    conn.sendall(b'{"jsonrpc": "2.0", "id": 1, "result": {"protocol": "1.0", "scope": "owner"}}\n')
+                except OSError:
+                    pass
+                conn.close()
+        threading.Thread(target=serve, daemon=True).start()
+        return seen
+
+    @requirements('ONE-13a', why_not_scenario='A listener on the socket path is checked on the connection that would get the token.')
+    def test_fix_h1_no_token_is_sent_before_the_connected_peer_is_verified(self) -> None:
+        path = os.path.join(tempfile.mkdtemp(prefix="a", dir=self.root), "x.sock")
+        seen = self.attacker(path)
+        self.assertIsNone(session.hello(path, "SECRET-TOKEN", verify=lambda pid: False))
+        time.sleep(0.2)
+        self.assertEqual([b""], [part for part in seen if b"SECRET" not in part and not part] or [b""])
+        self.assertFalse(any(b"SECRET-TOKEN" in part for part in seen))
+
+    @requirements('ONE-13a', why_not_scenario='The socket is swapped between the identity check and the token call.')
+    def test_fix_h1_a_socket_swapped_before_the_token_call_never_sees_the_token(self) -> None:
+        project = self.equal_project()
+        made = self.new()
+        made.open(project)
+        path = self.api.default_socket_path(project)
+        real = session.hello
+        seen: list = []
+
+        def swapping(socket_path, token=None, timeout=2.0, verify=None):
+            if token:
+                os.unlink(path)
+                seen.extend(self.attacker(path))
+            return real(socket_path, token, timeout, verify=verify)
+        made.hello = swapping
+        with self.assertRaises(session.Refusal):
+            made.open(project)
+        time.sleep(0.2)
+        self.assertFalse(any(b"token" in part for part in seen), seen)
+
+    @requirements('ONE-13a', why_not_scenario='A reply that is not the expected JSON-RPC answer is not a core.')
+    def test_fix_h1_a_reply_that_is_not_the_expected_jsonrpc_answer_is_refused(self) -> None:
+        import threading
+        path = os.path.join(tempfile.mkdtemp(prefix="a", dir=self.root), "y.sock")
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def serve():
+            conn, _ = server.accept()
+            conn.recv(4096)
+            conn.sendall(b'{"jsonrpc": "2.0", "id": 7, "result": {"protocol": "1.0"}}\n')
+            conn.close()
+        threading.Thread(target=serve, daemon=True).start()
+        self.assertIsNone(session.hello(path))
+
+    @requirements('ONE-13a', why_not_scenario='A readiness answer from a process that is not the started child is refused.')
+    def test_fix_h1_readiness_from_a_peer_that_is_not_the_child_publishes_no_lease(self) -> None:
+        project = self.equal_project()
+        real = session.hello
+
+        def other_peer(socket_path, token=None, timeout=2.0, verify=None):
+            answer = real(socket_path, token, timeout)  # ignores verify on purpose: the caller must check the peer too
+            return None if answer is None else (answer[0], 1)
+        made = self.new(hello_function=other_peer)
+        with self.assertRaises(session.Refusal):
+            made.open(project)
+        self.assertFalse((project / ".orch" / "records" / "core.lease").exists())
+
+    @requirements('ONE-13a', why_not_scenario='An outdated core is stopped only through a handle bound to its process generation.')
+    def test_fix_h2_replacement_signals_only_through_a_generation_bound_handle_or_refuses(self) -> None:
+        project = self.equal_project()
+        made = self.new()
+        made.open(project)
+        lease_path = project / ".orch" / "records" / "core.lease"
+        first = json.loads(lease_path.read_text())
+        lease_path.write_text(json.dumps({**first, "digest": "0" * 64}))
+        opened: list = []
+
+        def unsupported(pid):
+            opened.append(pid)
+            raise OSError("no handle here")
+        made.open_handle = unsupported
+        with self.assertRaises(session.Refusal) as raised:
+            made.open(project)
+        self.assertEqual("core_replace_manual", raised.exception.code)
+        self.assertTrue(raised.exception.action)
+        self.assertEqual([first["pid"]], opened)
+        self.assertTrue(session._alive(first["pid"]))  # left alone
+        used: list = []
+
+        def spy(pid):
+            handle = session.open_handle(pid)
+            real = handle.terminate
+            handle.terminate = lambda: (used.append(pid), real())[1]
+            return handle
+        made.open_handle = spy
+        made.open(project)
+        self.assertEqual([first["pid"]], used)
+        self.assertNotEqual(first["pid"], json.loads(lease_path.read_text())["pid"])
+
+    @requirements('ONE-13a', why_not_scenario='Process identity is the exact argv bound to the project, records and socket.')
+    def test_fix_h2_identity_is_the_exact_argv_never_a_substring(self) -> None:
+        project = self.equal_project()
+        made = self.new()
+        made.open(project)
+        lease = json.loads((project / ".orch" / "records" / "core.lease").read_text())
+        info = session.process_info(lease["pid"])
+        self.assertIsInstance(info, session.ProcInfo)
+        self.assertTrue(made._matches_lease(project, lease, lease["pid"], info))
+        for label, changed in (("extra argument", info._replace(argv=info.argv + ("--evil",))),
+                               ("prefix text", info._replace(argv=("x",) + info.argv)),
+                               ("other start", info._replace(start="1.000000"))):
+            with self.subTest(label):
+                self.assertFalse(made._matches_lease(project, lease, lease["pid"], changed))
+        for key, value in (("records", "/elsewhere"), ("socket", "/elsewhere/s"), ("project", "/elsewhere")):
+            with self.subTest(key):
+                self.assertFalse(made._matches_lease(project, {**lease, key: value}, lease["pid"], info))
+        self.assertFalse(made._matches_lease(project, lease, lease["pid"] + 1, info))
+
+    @requirements('ONE-13', why_not_scenario='The real installed runtime is opened and reopened with the byte check not replaced.')
+    def test_fix_m3_a_real_installed_runtime_opens_and_reopens_with_the_real_byte_check(self) -> None:
+        self.attest_patch.stop()
+        self.addCleanup(self.attest_patch.start)
+        attest = effects.attest()
+        project = Path(os.path.realpath(tempfile.mkdtemp(prefix="p", dir=self.root)))
+        for relative, data in attest._runtime_bundle().items():
+            target = project / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        (project / attest.MANIFEST_RELATIVE).write_text(json.dumps({"version": session.release()}))
+        made = self.new()
+        self.assertEqual("equal", made.open(project)["version_case"])
+        self.assertTrue((project / ".codex" / "orchestration" / "core.sock").exists())
+        self.assertEqual("equal", session.version_case(project)["case"])
+        self.assertEqual("equal", made.open(project)["version_case"])
+        self.assertEqual("equal", self.new().open(project)["version_case"])
+
+    @requirements('ONE-13b', why_not_scenario='Unknown process state is never treated as a dead process.')
+    def test_fix_m4_unknown_keeps_the_token_and_only_confirmed_absence_or_another_generation_revokes(self) -> None:
+        project = self.equal_project()
+        made = self.new()
+        reply = made.open(project)
+        records = str(project / ".orch" / "records")
+        labels = {name: "terminal-session:%s:%d:%s" % (name[0] * 16 if False else format(index, "x") * 16, 100 + index,
+                                                      "0" * 12) for index, name in enumerate(("unknown", "absent", "other"))}
+        tokens = {name: self.api._mint_token(records, "owner", label) for name, label in labels.items()}
+        pids = {100: session.UNKNOWN, 101: session.ABSENT, 102: session.ProcInfo("9.0", ("x",))}
+        made.process = lambda pid: pids.get(pid, session.UNKNOWN)
+        self.assertEqual(2, made.sweep_stale(project))
+        found = {name: session.hello(reply["socket"], token)[0].get("result") is not None for name, token in tokens.items()}
+        self.assertEqual({"unknown": True, "absent": False, "other": False}, found)
+
+    @requirements('ONE-13b', why_not_scenario='A session whose own process generation is unknown does not open.')
+    def test_fix_m4_a_session_that_cannot_establish_its_own_generation_is_refused(self) -> None:
+        project = self.equal_project()
+        made = self.new(process=lambda pid: session.UNKNOWN)
+        with self.assertRaises(session.Refusal) as raised:
+            made.open(project)
+        self.assertEqual("session_unidentified", raised.exception.code)
+        self.assertFalse((project / ".orch").exists())
+
+    @requirements('ONE-13b', why_not_scenario='The sampled process identity is real: this very process, and a missing one.')
+    def test_fix_m4_process_info_tells_present_absent_and_exact_argv(self) -> None:
+        mine = session.process_info(os.getpid())
+        self.assertIsInstance(mine, session.ProcInfo)
+        self.assertTrue(mine.argv and all(isinstance(part, str) for part in mine.argv))
+        self.assertEqual(mine, session.process_info(os.getpid()))  # a stable generation identifier
+        self.assertIs(session.ABSENT, session.process_info(2 ** 22 + 12345))
+
+    @requirements('ONE-13a', why_not_scenario='Two download folders run the update: the core started from the first is replaced.')
+    def test_fix_m5_a_core_started_from_one_download_is_replaced_from_another(self) -> None:
+        download = self.root / "download-a"
+        shutil.copytree(effects.CLONE / "packages" / "codex-agents" / "native-package" / ".codex",
+                        download / "packages" / "codex-agents" / "native-package" / ".codex")
+        version = download / "packages" / "codex-agents" / "native-package" / "VERSION"
+        version.write_text("0.0.1\n")
+        project = project_with("0.0.1", self.root)
+        with mock.patch.object(effects, "CLONE", download):
+            self.new().open(project)
+        lease_path = project / ".orch" / "records" / "core.lease"
+        old = json.loads(lease_path.read_text())
+        self.assertIn("download-a", old["script"])
+        (project / ".codex" / "orchestration" / "install-manifest.json").write_text(json.dumps({"version": session.release()}))
+        self.new().open(project)  # the update from the other download
+        new = json.loads(lease_path.read_text())
+        self.assertNotEqual(old["pid"], new["pid"])
+        self.assertNotIn("download-a", new["script"])
+        deadline = time.time() + 10
+        while time.time() < deadline and session._alive(old["pid"]):
+            time.sleep(0.1)
+        self.assertFalse(session._alive(old["pid"]))
 
 
 if __name__ == "__main__":
