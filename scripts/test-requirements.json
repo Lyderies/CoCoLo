@@ -3957,7 +3957,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_and_0876",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_and_0877",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -4104,7 +4104,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_and_0876",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_and_0877",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
@@ -10966,5 +10966,53 @@
   ],
   "source": "tests/requirements/usage-recheck.json#UX-HCU-1",
   "statement": "### UX-HCU-1 - host_client_unknown says what to do (LOW)\n\nThe refusal `host_client_unknown` gets its own next step: run the command from the Claude Code or Codex session\nthat is the project's host (or name a host that is running there). It does not say to run learning-status.\n**Acceptance:** `refusal_steps.next_step('host_client_unknown')` names the host session and not learning-status."
+ },
+ "VJ-1": {
+  "checks": [
+   "root:test_e2e_version_jump.VersionJumpTests.test_install_074_then_update_straight_to_this_build"
+  ],
+  "source": "tests/requirements/version-jump.json#VJ-1",
+  "statement": "The update of a project installed from the 0.8.74 source to this build succeeds in one setup run (exit 0), with no intermediate build."
+ },
+ "VJ-2": {
+  "checks": [
+   "root:test_e2e_version_jump.JudgeTests.test_a_jump_that_kept_the_old_version_fails",
+   "root:test_e2e_version_jump.JudgeTests.test_the_honest_jump_passes",
+   "root:test_e2e_version_jump.VersionJumpTests.test_install_074_then_update_straight_to_this_build"
+  ],
+  "source": "tests/requirements/version-jump.json#VJ-2",
+  "statement": "After the one-run update the installed version and its manifest are this build's version."
+ },
+ "VJ-3": {
+  "checks": [
+   "root:test_e2e_version_jump.JudgeTests.test_a_lost_row_and_planted_bytecode_fail",
+   "root:test_e2e_version_jump.JudgeTests.test_the_honest_jump_passes",
+   "root:test_e2e_version_jump.VersionJumpTests.test_install_074_then_update_straight_to_this_build"
+  ],
+  "source": "tests/requirements/version-jump.json#VJ-3",
+  "statement": "The update keeps history: no ledger row or record id of before is lost (setup adds only its own check rows)."
+ },
+ "VJ-4": {
+  "checks": [
+   "root:test_e2e_version_jump.VersionJumpTests.test_install_074_then_update_straight_to_this_build"
+  ],
+  "source": "tests/requirements/version-jump.json#VJ-4",
+  "statement": "After the update the project's installed CLI reads status and the probe and run lifecycle work on the updated build."
+ },
+ "VJ-5": {
+  "checks": [
+   "root:test_e2e_version_jump.JudgeTests.test_a_lost_row_and_planted_bytecode_fail",
+   "root:test_e2e_version_jump.JudgeTests.test_the_honest_jump_passes",
+   "root:test_e2e_version_jump.VersionJumpTests.test_install_074_then_update_straight_to_this_build"
+  ],
+  "source": "tests/requirements/version-jump.json#VJ-5",
+  "statement": "No __pycache__ is left under the project's .codex after the update."
+ },
+ "VJ-6": {
+  "checks": [
+   "root:test_e2e_version_jump.VersionJumpTests.test_install_074_then_update_straight_to_this_build"
+  ],
+  "source": "tests/requirements/version-jump.json#VJ-6",
+  "statement": "The records store version rises in the update and a copy of the ledger is taken before the records upgrade."
  }
 }
