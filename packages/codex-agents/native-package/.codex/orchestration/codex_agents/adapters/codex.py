@@ -33,10 +33,15 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
+        self.container_stdin(request)
+        return ('/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-')
+
+    def container_stdin(self, request):
+        from ..bridge import prompt_stdin
         prompt = request.get('prompt') if isinstance(request, dict) else None
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
             raise ValueError('a nonempty contained prompt is required')
-        return ('/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '--', prompt)
+        return prompt_stdin(prompt)
 
     def open_gate_session(self, gate, **arguments):
         """S18 owned stdio path; admission of write children stays disabled."""
@@ -146,18 +151,13 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             return "unknown"
         return value if value in CODEX_DENIED_ITEM_LABELS else "unknown"
 
-    def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
-        CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
-        CODEX_ALLOWED_ITEMS = runtime.CODEX_ALLOWED_ITEMS
+    def bridge_launch(self, runtime, *, route, assignment, role_prompt, export, control, schema, executable, worker_result_path=None):
+        """Build the exact bridge launch, also used by the standalone owner-927 probe."""
         CODEX_APPROVAL_SETTING = runtime.CODEX_APPROVAL_SETTING
         CODEX_DEVELOPER_INSTRUCTIONS_KEY = runtime.CODEX_DEVELOPER_INSTRUCTIONS_KEY
         CODEX_DISABLED_FEATURES = runtime.CODEX_DISABLED_FEATURES
-        CODEX_ITEM_EVENTS = runtime.CODEX_ITEM_EVENTS
-        CODEX_REROUTE_EVENTS = runtime.CODEX_REROUTE_EVENTS
         CODEX_SUBAGENT_TOOLS_SETTING = runtime.CODEX_SUBAGENT_TOOLS_SETTING
         CODEX_WEB_SEARCH_SETTING = runtime.CODEX_WEB_SEARCH_SETTING
-        MAX_RESULT_BYTES = runtime.MAX_RESULT_BYTES
-        _SCRUB_MARGIN_BYTES = runtime._SCRUB_MARGIN_BYTES
         model = route["model"]
         original_schema, strict_schema = runtime.codex_schemas(schema)
         schema_path = runtime._private_file(
@@ -188,9 +188,23 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             "--json",
             "--output-schema", str(schema_path),
             "-o", str(last_message),
-            "--",
-            runtime.child_prompt(assignment, worker_result_path=worker_result_path),
+            "-",
         ]
+        stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path))
+        return arguments, stdin_data, original_schema
+
+    def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
+        CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
+        CODEX_ALLOWED_ITEMS = runtime.CODEX_ALLOWED_ITEMS
+        CODEX_ITEM_EVENTS = runtime.CODEX_ITEM_EVENTS
+        CODEX_REROUTE_EVENTS = runtime.CODEX_REROUTE_EVENTS
+        MAX_RESULT_BYTES = runtime.MAX_RESULT_BYTES
+        _SCRUB_MARGIN_BYTES = runtime._SCRUB_MARGIN_BYTES
+        model = route["model"]
+        arguments, stdin_data, original_schema = self.bridge_launch(runtime, route=route, assignment=assignment,
+            role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
+            worker_result_path=worker_result_path)
+        last_message = control / "last-message.json"
         # VF-INV-e: the host counts the child's model turns and commands, and stops it above the
         # nominal tool-call limit (the client has no limit of its own).
         command_limit = runtime._command_limit(route, assignment)
@@ -259,6 +273,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         try:
             outcome = runtime.run_child(
                 arguments,
+                stdin_data=stdin_data,
                 environment=runtime.client_environment(environ, control.parent / "tmp"),
                 cwd=export,
                 deadline_seconds=deadline_seconds,

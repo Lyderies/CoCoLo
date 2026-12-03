@@ -728,6 +728,25 @@ def _stop_child(process: Any, tree: ProcessTree | None) -> None:
             pass
 
 
+MAX_STDIN_BYTES = 1_048_576
+
+
+def prompt_stdin(prompt: str, *, stream_json: bool = False) -> bytes:
+    """Owner 927: bounded UTF-8 task input, never an argv element."""
+    if not isinstance(prompt, str) or len(prompt) > MAX_STDIN_BYTES or '\0' in prompt:
+        raise BridgeRefused("child stdin is invalid or too large")
+    if stream_json:
+        prompt = json.dumps({'type': 'user', 'message': {'role': 'user', 'content': prompt}},
+                            ensure_ascii=False) + '\n'
+    try:
+        raw = prompt.encode('utf-8')
+    except UnicodeError:
+        raise BridgeRefused("child stdin is invalid or too large") from None
+    if len(raw) > MAX_STDIN_BYTES:
+        raise BridgeRefused("child stdin is invalid or too large")
+    return raw
+
+
 def run_child(
     arguments: list[str],
     *,
@@ -737,6 +756,7 @@ def run_child(
     on_frame: Callable[[dict[str, Any]], None],
     popen: Callable[..., Any] = subprocess.Popen,
     _execution: ExecutionTicket | None = None,
+    stdin_data: bytes | None = None,
 ) -> dict[str, Any]:
     """Run one child in its own session, feeding each JSON line to `on_frame`.
 
@@ -749,6 +769,8 @@ def run_child(
     """
 
     outcome: dict[str, Any] = {"returncode": None, "abort": None}
+    if stdin_data is not None and (type(stdin_data) is not bytes or len(stdin_data) > MAX_STDIN_BYTES):
+        return {"returncode": None, "abort": "launch_failed"}
     if not tracking_available():
         return {"returncode": None, "abort": "process_tracking_unavailable"}
     if _execution is not None:
@@ -794,10 +816,11 @@ def run_child(
                 arguments,
                 cwd=cwd,
                 env=environment,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL if stdin_data is None else subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
+                **({'stdin_data': stdin_data} if _execution is not None and stdin_data is not None else {}),
             )
         except (OSError, ExecutionCustodyError) as error:
             expired = isinstance(error, ExecutionCustodyError) and error.reason_code == "execution_deadline_expired"
@@ -846,6 +869,24 @@ def run_child(
         next_track = time.monotonic() + TRACK_INTERVAL_SECONDS
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
+            # An owned container receives its input before its gate opens; its local
+            # log follower has DEVNULL stdin. Direct provider children use the pipe.
+            stdin_in_pipe = stdin_data is not None and process.stdin is not None
+            pending = memoryview(stdin_data if stdin_in_pipe else b"")
+            if stdin_in_pipe:
+                os.set_blocking(process.stdin.fileno(), False)
+                if pending:
+                    selector.register(process.stdin, selectors.EVENT_WRITE)
+                else:
+                    process.stdin.close()
+
+            def stop_input():
+                nonlocal pending
+                selector.unregister(process.stdin)
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+                pending = memoryview(b"")
+
             while True:
                 check_running()
                 remaining = deadline - time.monotonic()
@@ -857,8 +898,35 @@ def run_child(
                     next_track = time.monotonic() + TRACK_INTERVAL_SECONDS
                 if not ready:
                     continue
+                # Drain stdout while feeding stdin: a child may fill its output pipe before
+                # reading a large task. Nonblocking writes keep cancellation/deadlines live.
+                output_ready = False
+                for key, _ in ready:
+                    if key.fileobj is process.stdout:
+                        output_ready = True
+                        continue
+                    try:
+                        written = os.write(process.stdin.fileno(), pending[:65_536])
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        # A started child can reject its arguments or close stdin before
+                        # consuming the task. Its frames and exit status still decide the
+                        # outcome; failure to deliver input is not failure to launch it.
+                        stop_input()
+                        continue
+                    if written <= 0:
+                        stop_input()
+                        continue
+                    pending = pending[written:]
+                    if not pending:
+                        stop_input()
+                if not output_ready:
+                    continue
                 chunk = os.read(process.stdout.fileno(), 65_536)
                 if not chunk:
+                    if pending:
+                        stop_input()
                     break
                 received += len(chunk)
                 if received > MAX_STREAM_BYTES:
@@ -919,6 +987,8 @@ def run_child(
             cleanup_step(_execution.abort_handoff, ignored=(ExecutionCustodyError,))
         if process is not None:
             _ACTIVE_CHILDREN.pop(process.pid, None)
+            if stdin_data is not None and process.stdin is not None:
+                cleanup_step(process.stdin.close, ignored=(OSError,))
             cleanup_step(process.stdout.close)
         _, watchdog_reaped = cleanup_step(watchdog.reap)
         if not watchdog_reaped and outcome["abort"] is None:

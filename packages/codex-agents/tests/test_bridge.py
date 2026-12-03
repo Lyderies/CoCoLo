@@ -464,15 +464,16 @@ class ClaudeBridgeTests(BridgeTestCase):
         argv = invocation["argv"]
         for flag in ("--strict-mcp-config", "--no-session-persistence", "--verbose"):
             self.assertIn(flag, argv)
-        # The prompt, last, states one evidence entry per criterion at its most severe outcome.
-        self.assertIn("Contract guidance (not result fields):\n", argv[-1])
-        self.assertIn(f"In the evidence list, {ONE_EVIDENCE_ENTRY_RULE}.", argv[-1])
-        self.assertIn("(fail, then not_run, then observed, then pass)", argv[-1])
+        # Owner 927: the task is one stdin user message; argv contains only launch options.
+        prompt = json.loads(invocation["stdin"])["message"]["content"]
+        self.assertIn("Contract guidance (not result fields):\n", prompt)
+        self.assertIn(f"In the evidence list, {ONE_EVIDENCE_ENTRY_RULE}.", prompt)
+        self.assertIn("(fail, then not_run, then observed, then pass)", prompt)
         # Each criterion's description reaches the child, not only its id.
         for item in assigned["required_evidence"]:
-            self.assertIn(f"- {item['id']}: {item['description']}\n", argv[-1])
-        # `--` ends the options, so the objective-led prompt is never read as one.
-        self.assertEqual("--", argv[-2])
+            self.assertIn(f"- {item['id']}: {item['description']}\n", prompt)
+        self.assertEqual("stream-json", argv[argv.index("--input-format") + 1])
+        self.assertNotIn(assigned["objective"], " ".join(argv))
         self.assertNotIn("--bare", argv)
         self.assertEqual("Read,Glob,Grep", argv[argv.index("--tools") + 1])
         self.assertEqual("dontAsk", argv[argv.index("--permission-mode") + 1])
@@ -1990,14 +1991,16 @@ class CodexBridgeTests(BridgeTestCase):
         invocation = [i for i in self.invocations("codex") if "exec" in i["argv"]][0]
         argv = invocation["argv"]
         self.assertEqual("read-only", argv[argv.index("-s") + 1])
-        self.assertIn(f"In the evidence list, {ONE_EVIDENCE_ENTRY_RULE}.", argv[-1])
-        self.assertIn("Contract guidance (not result fields):\n", argv[-1])
-        self.assertEqual("--", argv[-2])
+        prompt = invocation["stdin"]
+        self.assertIn(f"In the evidence list, {ONE_EVIDENCE_ENTRY_RULE}.", prompt)
+        self.assertIn("Contract guidance (not result fields):\n", prompt)
+        self.assertEqual("-", argv[-1])
+        self.assertNotIn(assigned["objective"], " ".join(argv))
         for item in assigned["required_evidence"]:
-            self.assertIn(f"- {item['id']}: {item['description']}\n", argv[-1])
+            self.assertIn(f"- {item['id']}: {item['description']}\n", prompt)
         # The routed role's verified developer instructions reach the child as config.
         overrides = [
-            argv[index + 1] for index, value in enumerate(argv[:-2]) if value == "-c"
+            argv[index + 1] for index, value in enumerate(argv[:-1]) if value == "-c"
         ]
         instructions = [
             item for item in overrides if item.startswith("developer_instructions=")
@@ -2027,7 +2030,8 @@ class CodexBridgeTests(BridgeTestCase):
             json.dumps(null_filled(result()))
         )
         self.dispatch(route, assigned, handle)
-        argv = [i for i in self.invocations("codex") if "exec" in i["argv"]][0]["argv"]
+        invocation = [i for i in self.invocations("codex") if "exec" in i["argv"]][0]
+        argv = invocation["argv"]
         disabled = [argv[i + 1] for i, part in enumerate(argv) if part == "--disable"]
         self.assertEqual(list(bridge.CODEX_DISABLED_FEATURES), disabled)
         for feature in ("apps", "plugins", "remote_plugin", "multi_agent",
@@ -2041,8 +2045,8 @@ class CodexBridgeTests(BridgeTestCase):
         # The model catalog turns sub-agent tools on whatever the --disable says.
         setting = "features.multi_agent_v2={enabled=false,disable_native_tools=true}"
         self.assertEqual("-c", argv[argv.index(setting) - 1])
-        self.assertLess(argv.index(setting), argv.index("--"))
-        prompt = argv[-1]
+        self.assertLess(argv.index(setting), len(argv) - 1)
+        prompt = invocation["stdin"]
         self.assertIn("Do not start sub-agents", prompt)
         self.assertIn("list_mcp_resources", prompt)
         # No escalation request can be granted, whatever the client's default.
