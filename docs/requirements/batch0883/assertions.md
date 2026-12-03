@@ -1,0 +1,10 @@
+# Batch 0.8.83 changed assertions (old -> new, reason)
+
+Version bump 0.8.82 -> 0.8.83; the takeover floor follows PACKAGE_VERSION. No requirement changed.
+
+- test_b4t_native_p69.py, RealP69LaunchCopyTests.test_B4t_0871_idle_real_P69_service_is_taken_over_without_a_signal_and_the_floor_rises: expected floor_version '0.8.82' -> '0.8.83'; check_floor(db, '0.8.82', RuntimeError) -> check_floor(db, '0.8.83', RuntimeError). The current update must publish and accept its own floor; the released 0.8.69 refusal remains. Docstring, requirement explanation and floor comment follow.
+- test_b4t_takeover_store.py, FloorTests: expected runtime_floor row [(1, '0.8.82')] -> [(1, '0.8.83')]. The refused-older loop '0.8.68' through '0.8.81' -> '0.8.68' through '0.8.82', adding the now-superseded release to the existing HistoryError and unchanged-store assertions. Test suffix ..._0879_0880_and_0881 -> ..._0879_0880_0881_and_0882; both RS-B-B4t-3/-9 catalogue references updated. Comments and tests/fixtures/b4t/README.md update 0.8.82 -> 0.8.83.
+- test_previous_release_catalogue.py, CatalogueTests.test_the_shipped_catalogue_is_accepted: expected count 42 -> 43; CatalogueTests.test_cl1_a_catalogue_up_to_2_mib_is_accepted: expected count 42 -> 43. The added 0.8.82 Claude release record uses source 5fbd9d0a and the same eb34209d bundle as 0.8.81; the pinned digest set is unchanged, its packaging.py comment now names 0.8.82. The catalogue test comment lists the added release.
+- test_runtime_release.py: no assertion edits. VERSION selects the new 0.8.83 digest; all historical runtime release entries, including installed 0.8.82, are unchanged.
+
+Red evidence before implementation: FloorTests failed on [(1, '0.8.83')] != [(1, '0.8.82')] (4 tests, 1.344 s); the two catalogue count checks failed 43 != 42 (2 tests, 0.048 s). After VERSION changed and before adding its digest, RuntimeReleaseTests failed because 0.8.83 was absent (3 tests, 0.016 s).
