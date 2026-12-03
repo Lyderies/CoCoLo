@@ -528,7 +528,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                          "COCOLO_TEST_LAYER": layers[f'{suite}:{name.split("#")[0]}'],
                          "COCOLO_TEST_MODULE": f'{suite}:{name.split("#")[0]}',
                          "COCOLO_WORKER_TIMEOUT": str(worker_timeout),
-                         "COCOLO_TEST_PROFILE": profile, "HYPOTHESIS_STORAGE_DIRECTORY": str(folder / 'hypothesis'),
+                         "COCOLO_TEST_RUN_FOLDER": str(base), "COCOLO_TEST_PROFILE": profile, "HYPOTHESIS_STORAGE_DIRECTORY": str(folder / 'hypothesis'),
                          "COCOLO_TEST_RESULTS": str(folder.with_suffix('.results.json')),
                          "COCOLO_E2E_REGISTRY": str(folder / 'e2e-worlds')},
                     stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
