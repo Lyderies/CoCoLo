@@ -150,6 +150,24 @@ def changed_files(root, base):
     return set(git(root, 'diff', '--name-only', '--no-renames', '-z', base, '--').split('\0')) - {''}
 
 
+# Per-module registries: an entry decides only its own module's stage or layer (its guards and budget), and every
+# run's preflight validates the whole file; a change selects the modules whose entries changed (T-FAST follow-up).
+ENTRY_REGISTRIES = ('scripts/test-layers.json', 'scripts/test-stages.json')
+
+
+def changed_entries(root, merged, name):
+    """Module keys whose entry differs between `merged` and the working tree (added, removed or changed)."""
+    try:
+        old = json.loads(git(root, 'show', f'{merged}:{name}'))
+    except subprocess.CalledProcessError:
+        old = {}  # the registry is new on this branch
+    path = Path(root) / name
+    new = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        raise ValueError(name + ' is not an object')
+    return {key for key in set(old) | set(new) if old.get(key) != new.get(key)}
+
+
 def own_base(root, base):
     """The merge-base of BASE and HEAD: an integration tip that moved on after the branch started must not
     count other builders' changes as this branch's (coordinator T-FAST 1(b))."""
@@ -198,19 +216,28 @@ def affected(root, base, sources):
     except OSError as error:
         return full('cannot check coverage map ancestry: ' + str(error))
     try:
-        mine = changed_files(root, own_base(root, base))
+        merged = own_base(root, base)
+        mine = changed_files(root, merged)
         mine.update(set(git(root, 'ls-files', '--others', '--exclude-standard', '-z').split('\0')) - {''})
         # Python changed since the map was recorded counts too, so an older map cannot hide dependencies;
         # non-Python files count only from this branch's own diff (they are classified, not mapped).
         changed = mine | {name for name in changed_files(root, commit) if name.endswith('.py')}
     except (OSError, subprocess.CalledProcessError) as error:
         return full('cannot determine changed files: ' + str(error))
+    entries = {}
+    for name in ENTRY_REGISTRIES:
+        if name in mine:
+            try:
+                for key in changed_entries(root, merged, name):
+                    entries.setdefault(key, []).append(name)
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                return full(f'cannot compare {name}: {error}')
     seen = {name for files in modules.values() for name in files}
     uncertain, unrecorded, named = [], [], {}
     for name in sorted(changed):
         if name.endswith('.py') and name not in seen:
             unrecorded.append(name)
-        elif name.endswith('.py') or metadata_change(name):
+        elif name.endswith('.py') or metadata_change(name) or (name in ENTRY_REGISTRIES and name in mine):
             continue
         elif workflow_change(name):
             named[name] = ('.github', PurePosixPath(name).name)
@@ -255,6 +282,7 @@ def affected(root, base, sources):
             # itself instead of forcing the whole suite (refresh the map to narrow this).
             reasons.append('module missing from coverage map (runs itself): ' + module)
         reasons += ['executed changed file: ' + name for name in sorted(changed & set(modules.get(module, [])))]
+        reasons += [f'its entry changed in {name}' for name in entries.get(module, [])]
         reasons += ['reads changed test metadata: ' + name
                     for name in reads_metadata(root / source, sorted(filter(metadata_change, changed)))]
         reasons += ['names changed ' + ('workflow' if workflow_change(name) else 'document') + ': ' + name

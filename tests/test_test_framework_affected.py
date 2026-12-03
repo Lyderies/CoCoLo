@@ -35,6 +35,7 @@ class AffectedTests(unittest.TestCase):
         self.write_map()
         self.changed, self.since_map, self.untracked = [], [], []
         self.merge_base, self.base_tip_only = self.base, []
+        self.base_files = {}
         self.ancestor = True
         self.git_calls = []
         self.git_patch = mock.patch.object(dependencies.subprocess, 'run', side_effect=self.git_fixture)
@@ -63,6 +64,11 @@ class AffectedTests(unittest.TestCase):
             output = '\0'.join(self.changed + self.base_tip_only)
         elif command == ['git', 'diff', '--name-only', '--no-renames', '-z', self.commit, '--']:
             output = '\0'.join(self.since_map)
+        elif command[:2] == ['git', 'show'] and command[2].startswith(self.merge_base + ':'):
+            path = command[2].split(':', 1)[1]
+            if path not in self.base_files:
+                raise subprocess.CalledProcessError(128, command)
+            output = self.base_files[path]
         elif command == ['git', 'ls-files', '--others', '--exclude-standard', '-z']:
             output = '\0'.join(self.untracked)
         else:
@@ -210,8 +216,9 @@ class AffectedTests(unittest.TestCase):
                 expected = {} if name == 'scripts/test-timings.json' else {
                     self.other: ['reads changed test metadata: ' + name]}
                 self.assertEqual(expected, selected)
-        self.changed = ['scripts/test-layers.json']
-        self.assert_full('changed non-Python file: scripts/test-layers.json')
+        # T-FAST follow-up: a layers/stages change selects the modules whose entries changed (no longer a full
+        # run; test_T_FAST_layer_and_stage_changes_select_the_modules_whose_entries_changed). Was:
+        # self.changed = ['scripts/test-layers.json']; assert_full('changed non-Python file: scripts/test-layers.json')
 
     def test_T_FAST_worktree_without_a_map_uses_the_shared_repository_map(self):
         """A new builder worktree has no .cocolo-test-cache; the map recorded in the common Git directory serves it."""
@@ -294,6 +301,26 @@ class AffectedTests(unittest.TestCase):
         self.write_source(self.context, 'from tests.test_new_rule import unittest\n')
         self.assert_full('changed Python file was never recorded: ' + new_test + ' (imported by '
                          + self.sources[self.context])
+
+    def test_T_FAST_layer_and_stage_changes_select_the_modules_whose_entries_changed(self):
+        layers = {self.holds: 'scenario', self.context: 'component', self.other: 'unit'}
+        self.base_files['scripts/test-layers.json'] = json.dumps(layers)
+        (self.root / 'scripts').mkdir(exist_ok=True)
+        (self.root / 'scripts/test-layers.json').write_text(json.dumps({**layers, self.context: 'scenario',
+                                                                         'codex:tests.test_added': 'unit'}))
+        self.sources['codex:tests.test_added'] = 'packages/codex-agents/tests/test_added.py'
+        self.modules['codex:tests.test_added'] = ['packages/codex-agents/tests/test_added.py']
+        self.write_map()
+        self.changed = ['scripts/test-layers.json']
+        selected, reasons = self.select()
+        self.assertEqual([], reasons)
+        self.assertEqual({self.context: ['its entry changed in scripts/test-layers.json'],
+                          'codex:tests.test_added': ['its entry changed in scripts/test-layers.json']}, selected)
+        (self.root / 'scripts/test-stages.json').write_text(json.dumps({self.other: 'unit'}))  # new on this branch
+        self.changed = ['scripts/test-stages.json']
+        self.assertEqual(({self.other: ['its entry changed in scripts/test-stages.json']}, []), self.select())
+        (self.root / 'scripts/test-stages.json').write_text('[]')
+        self.assert_full('cannot compare scripts/test-stages.json')
 
     def test_git_failure_forces_full_run(self):
         with mock.patch.object(dependencies, 'changed_files', side_effect=subprocess.CalledProcessError(128, ['git'])):

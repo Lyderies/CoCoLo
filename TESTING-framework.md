@@ -67,6 +67,9 @@ Selection rules (T-FAST, 2026-12-03):
   `test-ci-only.json`, `tests/requirements/*.json`, all validated by every run's preflight), documents
   and evidence (`docs/`, `measurements/`, `images/`, `reviews/`, top-level `.md`/`.txt`/`.json`) and
   workflows (`.github/`) select only the modules whose source names the file (or `.github`).
+- `scripts/test-layers.json` and `scripts/test-stages.json` select the modules whose entries were added,
+  removed or changed (compared with the merge-base); `test-timings.json` only schedules, so it selects
+  its readers (the framework tests) as the other run-control metadata does.
 - A new or never-recorded Python file anywhere forces the full set (folder readers such as test helpers
   that list test names, installers and hash manifests cannot be seen from imports), except a brand-new
   test module that nothing imports: it runs itself. A module added after the map runs itself.

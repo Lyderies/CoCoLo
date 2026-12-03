@@ -25,3 +25,9 @@ Requirement: coordinator T-FAST 1(b), owner process 2026-12-03 (PROCESS-0.4.0-bu
    selected as usual. The malformed-map parts of the test are unchanged (still a full run).
 
 Fixture change (no assertion): `git_fixture` answers `git merge-base BASE HEAD` (the diff is now taken from it).
+
+## Follow-up (after the 66449721 merge)
+5. `test_T_FAST_test_metadata_change_selects_only_modules_that_read_it` (last lines, added on this branch in Part 1)
+   old: `self.changed = ['scripts/test-layers.json']; self.assert_full('changed non-Python file: scripts/test-layers.json')`
+   new: removed there; `test_T_FAST_layer_and_stage_changes_select_the_modules_whose_entries_changed` checks that a
+   layers/stages change selects exactly the modules whose entries changed, and that an unreadable registry is a full run.
