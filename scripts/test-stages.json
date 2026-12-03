@@ -156,6 +156,7 @@
  "codex:tests.test_health_contention": "integration",
  "codex:tests.test_health_monitor": "integration",
  "codex:tests.test_health_hygiene": "integration",
+ "codex:tests.test_hg6_unattended_close": "integration",
  "codex:tests.test_history_api": "integration",
  "codex:tests.test_history_service_upgrade": "integration",
  "codex:tests.test_hold_lifecycle": "integration",

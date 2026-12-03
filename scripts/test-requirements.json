@@ -1650,6 +1650,18 @@
   "source": "tests/requirements/hg.json#HG-5",
   "statement": "Account health with only info items says ok with a count (summary 'ok, N things to look at'); degraded only when something needs action."
  },
+ "HG-6": {
+  "checks": [
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_live_lease_of_the_run_keeps_it_open",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_sealed_older_scope_closes_under_its_own_scope",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_verified_or_plain_releasing_reservation_is_not_dead_and_stays_open_with_its_reason",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_an_old_update_leaves_a_releasing_unverified_reservation_and_the_idle_close_now_ends_it",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_an_unverified_reservation_whose_run_has_no_terminal_record_is_not_proven_gone",
+   "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_the_refusal_reason_is_shown_in_plain_words_by_the_holds_check"
+  ],
+  "source": "tests/requirements/hg.json#HG-6",
+  "statement": "CoCoLo closes a leftover orchestration as interrupted when it can prove nothing runs under it: a reservation left releasing and unverified by an old update's takeover, whose run has a terminal record and no live lease, no longer blocks the idle close; an unproven one stays open and the refusal reason is shown (orchestration_close_blocked)."
+ },
  "HM-S1": {
   "checks": [
    "codex:tests.test_s35_health_spiral.SpiralTests.test_HM_S1_fake_reviews_third_round_and_nonfalling_severity",
