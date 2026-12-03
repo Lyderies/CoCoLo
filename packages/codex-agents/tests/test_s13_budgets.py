@@ -11,6 +11,7 @@ Protocol (so a scheduling pause on a loaded machine cannot fail a run without a 
 S13a now requires the B6 mechanism; S13b requires the production drain budget (see docs/requirements/s13/STATUS.md).
 """
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import time
@@ -37,6 +38,16 @@ def measurements():
         sys.path.remove(str(SCRIPTS))
 
 
+def ci_factor():
+    """The budget policy's CI factor (scripts/test-budget-policy.json) on GitHub runners, 1 elsewhere (CI 0.8.79 run 5:
+    5.83 ms on a shared runner against the 5 ms limit; the same T-FAST rule the module budgets use)."""
+    import json
+    if os.environ.get('GITHUB_ACTIONS') != 'true':
+        return 1.0
+    policy = Path(__file__).resolve().parents[3] / 'scripts' / 'test-budget-policy.json'
+    return float(json.loads(policy.read_text(encoding='utf-8'))['ci_factor'])
+
+
 def check_b1(test, value):
     test.assertEqual(1, value['warmup_runs'])
     test.assertEqual(value['runs'], len(value['register_samples_ms']))
@@ -45,9 +56,10 @@ def check_b1(test, value):
     test.assertTrue({'take_hold', 'arm_hold', 'release_hold', '_release_obligation'} <= set(value['register_calls']), value)
     test.assertEqual(value['runs'] + 1, value['reservations_released_completed'])  # one per run, warm-up included
     test.assertEqual(4, len(value['memory_transactions_samples_ms'][0]))
-    test.assertLess(value['register_ms'], 5)
-    test.assertLess(value['memory_writer_ms'], 5)
-    test.assertLess(value['total_ms'], value['limit_ms'], value)
+    factor = ci_factor()  # old: 5 / limit_ms; new: x the CI factor on GitHub runners only
+    test.assertLess(value['register_ms'], 5 * factor)
+    test.assertLess(value['memory_writer_ms'], 5 * factor)
+    test.assertLess(value['total_ms'], value['limit_ms'] * factor, value)
 
 
 def check_b6_budget(test, module, row):
