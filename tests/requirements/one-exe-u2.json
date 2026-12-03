@@ -1,0 +1,11 @@
+{
+ "authority": "docs/requirements/one-exe-u2.md",
+ "requirements": [
+  {"id": "ONE-7", "statement": "Apply runs only on the owner's answer to this run's current preview question. Question ids are run scoped and single use; the preview id is bound to the plan's digest; stale, duplicate, unknown or invalid answers never authorise apply.", "source": "tests/requirements/one-exe-u2.json#ONE-7"},
+  {"id": "ONE-8", "statement": "Interactive prompts read and write the terminal directly (fds 0-2); the protocol uses fds 3 and 4. A prompt runs only after the terminal acknowledged tty.handover, and tty.done goes out on every exit. No secret reaches the protocol.", "source": "tests/requirements/one-exe-u2.json#ONE-8"},
+  {"id": "ONE-9", "statement": "Cancel is SIGTERM to the engine; end of input or a write stalled over 10 s is treated the same; the run's reply says stopped and whether changes may have completed; nothing is left behind.", "source": "tests/requirements/one-exe-u2.json#ONE-9"},
+  {"id": "ONE-9c", "statement": "Each run has fresh wizard and cancellation state; the engine's handlers are restored in an outer finally; setup, update and cancel run in the same engine process.", "source": "tests/requirements/one-exe-u2.json#ONE-9c"},
+  {"id": "ONE-11", "statement": "The protocol is JSON-RPC 2.0 lines on fds 3/4 only: explicit states, one mutating run at a time, a bounded serialized writer, deadlines, a line cap, mutating requests never retried.", "source": "tests/requirements/one-exe-u2.json#ONE-11"},
+  {"id": "ONE-15", "statement": "Reviewed install is its own engine method install.reviewed {project}; the engine runs terminal_actions.dispatch with its authoritative recheck; no gate booleans from the terminal.", "source": "tests/requirements/one-exe-u2.json#ONE-15"}
+ ]
+}

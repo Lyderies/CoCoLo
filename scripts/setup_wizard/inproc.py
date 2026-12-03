@@ -345,8 +345,14 @@ _NESTED: dict = {}
 def run_nested(args):
     """A package installer (codex-agents install.py, claude-agents package.py), loaded once from its path, its `main()`
     reading `args[1:]` as its command line; the same arguments, status and JSON reply as the process it replaces."""
-    import importlib.util
     path = str(args[0])
+    _load_nested(path)
+    sys.argv = [path, *args[1:]]
+    return _NESTED[path].main()
+
+
+def _load_nested(path: str) -> None:
+    import importlib.util
     if path not in _NESTED:
         if not os.path.realpath(path).startswith(os.path.realpath(CLONE / "packages") + os.sep):
             raise ValueError("not one of this clone's package installers")
@@ -354,8 +360,17 @@ def run_nested(args):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         _NESTED[path] = module
-    sys.argv = [path, *args[1:]]
-    return _NESTED[path].main()
+
+
+def preload() -> None:
+    """ONE-6: every module the engine will call is loaded, from source, before the first call that can persist bytecode."""
+    effects.attest()
+    effects.installer()
+    load_cli()
+    check_origins(record=True)
+    for path in (CLONE / "packages" / "codex-agents" / "scripts" / "install.py",
+                 CLONE / "packages" / "claude-agents" / "scripts" / "package.py"):
+        _load_nested(str(path))
 
 
 def _runner(kind: str, argv):
