@@ -659,7 +659,7 @@ class CoverageRound4(Helpers, CoreCase):
         "decisions.list": ({}, "decisions"), "queries.list": ({}, "queries"), "queries.get": ({"id": "Q-0001"}, "query"),
         "health.get": ({}, "findings"), "clients.get": ({}, "clients"), "events.subscribe": ({"from_seq": 5, "limit": 1}, "subscribed"),
         "query.ask": ({"text": "What is the status?"}, "answered_by"), "units.activity": ({"id": "U-0001"}, "calls"),
-        "changes.list": ({}, "worktrees"), "changes.diff": ({"path": "a.py"}, "diff"), "messages.list": ({}, "messages"),
+        "changes.list": ({}, "agents"), "changes.diff": ({"path": "a.py"}, "diff"), "messages.list": ({}, "messages"),
         "routing.get": ({}, "routing"), "settings.get": ({}, "settings"),
         "commands.get": ({"id": "C-0001"}, "command"), "commands.list": ({}, "commands"),
         "context.push": ({"kind": "note", "text": "x"}, "push_id"),

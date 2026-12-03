@@ -6,7 +6,7 @@ core writes only routing.json of these):
   history.jsonl  stop record {"type":"stop","id","code","reason","by":"owner|cocolo|limit","ts","next":str|null,
                  "unit_id":optional,"v":1}
   activity.jsonl {"unit_id","ts","kind":"tool|output","name"?,"text"}
-  changes.json   {"worktrees":[{"name","branch","files":[{"path","status"}],"commits":[{"id","summary"}]}]}
+  changes.json   format 2 (decision 697): {"v":2,"agents":[{"unit_id","files":[{"path","kind","ts"}],...}],"dropped_agents":{...}}
   diffs.jsonl    {"path","diff","ts"}
   messages.jsonl {"id","ts","role","text","unit_id"?}
   routing.json   {"profile","providers","rows":[{"task","provider","model","effort","fallback"}],"set_by","ts"}
@@ -126,42 +126,96 @@ class ActivityTests(CoreCase):
         self.assertEqual("not_found", self.error_code(client, "units.activity", {"id": "U-9"}))
 
 
+DIFF_NOTE = "Line-by-line changes are not available yet in this version."
+
+
 class ChangesTests(CoreCase):
-    LIST = {"worktrees": [{"name": "main", "branch": "m", "files": [{"path": "a.py", "status": "M", "x": 1}],
-                           "commits": [{"id": "abc", "summary": "Fix", "extra": 1}]}]}
+    LIST = {"v": 2, "agents": [{"unit_id": "orchestrator", "files": [{"path": "a.py", "kind": "edited", "ts": 5}],
+                                "commands": 2, "outside": 1, "unreadable": 0, "more": 0}],
+            "dropped_agents": {"count": 0, "files": 0, "commands": 0, "outside": 0, "unreadable": 0}}
+    FORMAT1 = {"worktrees": [{"name": "main", "branch": "m", "files": [{"path": "a.py", "status": "M"}],
+                              "commits": [{"id": "abc", "summary": "Fix"}]}]}
 
     def test_term2_changes_list_and_diff(self):
+        # Decision 697 (was C6 670): a stored format-2 record is listed per agent; format 1 is never served.
         (self.records / "changes.json").write_text(json.dumps(self.LIST))
         jsonl(self.records / "diffs.jsonl", [{"path": "a.py", "diff": "old", "ts": 1}, {"path": "a.py", "diff": "+new", "ts": 2}])
         client = self.client("agent")
-        # C6 (owner decision 670): the change view is off, so stored lists and diffs are never served.
         listed = client.call("changes.list")
-        self.assertEqual(("unknown", "Changes are not available yet in this version."),
-                         (listed["worktrees"], listed["reason"]))
+        self.assertEqual([("orchestrator", [("a.py", "edited")], 2, 1)],
+                         [(a["unit_id"], [(f["path"], f["kind"]) for f in a["files"]], a["commands"], a["outside"])
+                          for a in listed["agents"]])
+        self.assertEqual(DIFF_NOTE, listed["note"])
+        (self.records / "changes.json").write_text(json.dumps(self.FORMAT1))
+        self.assertEqual(("unknown", DIFF_NOTE), (lambda r: (r["agents"], r["note"]))(client.call("changes.list")))
         got = client.call("changes.diff", {"path": "a.py"})
-        self.assertEqual(("unknown", "Changes are not available yet in this version."), (got["diff"], got["reason"]))
+        self.assertEqual(("unknown", DIFF_NOTE), (got["diff"], got["reason"]))
         self.assertNotIn("+new", json.dumps(got))
 
     def test_decision_674_a_repository_the_runner_would_not_read_shows_its_plain_reason(self):
-        reason = "CoCoLo cannot show changes for this repository safely"
-        (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": reason}))
-        fixed = "Changes are not available yet in this version."
+        # Decision 697: no stored reason is passed on; the core states its own fixed note.
+        (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": "CoCoLo cannot show it"}))
         listed = self.client("read").call("changes.list")
-        # C6 (owner decision 670): the core states its own fixed reason; a stored reason is not passed on.
-        self.assertEqual(("unknown", fixed), (listed["worktrees"], listed["reason"]))
+        self.assertEqual(("unknown", DIFF_NOTE), (listed["agents"], listed["note"]))
+        self.assertNotIn("cannot show", json.dumps(listed))
         (self.records / "changes.json").write_text(json.dumps({"worktrees": "unknown", "reason": "x\ny"}))
         listed = self.client("read").call("changes.list")
-        self.assertEqual(("unknown", fixed), (listed["worktrees"], listed["reason"]))
+        self.assertEqual(("unknown", DIFF_NOTE), (listed["agents"], listed["note"]))
 
     def test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut(self):
         client = self.client("read")
-        self.assertEqual("unknown", client.call("changes.list")["worktrees"])
-        # C6 (owner decision 670): no stored diff is served, so there is no not_found and no cut: any path answers unknown.
+        self.assertEqual("unknown", client.call("changes.list")["agents"])
+        # No stored diff is served, so there is no not_found and no cut: any path answers unknown.
         self.assertEqual("unknown", client.call("changes.diff", {"path": "zzz"})["diff"])
         jsonl(self.records / "diffs.jsonl", [{"path": "big", "diff": "x" * 200000, "ts": 1}])
         got = client.call("changes.diff", {"path": "big"})
-        self.assertEqual(("unknown", False), (got["diff"], got["truncated"]))
+        self.assertEqual(("unknown", False, DIFF_NOTE), (got["diff"], got["truncated"], got["reason"]))
         self.assertEqual("invalid_params", self.error_code(client, "changes.diff", {"path": "a\nb"}))
+
+
+class ChangesV2Tests(CoreCase):
+    """CH-8, CH-9 (decision 697)."""
+    NO_DROPS = {"count": 0, "files": 0, "commands": 0, "outside": 0, "unreadable": 0}
+
+    def serve(self, doc, raw=None):
+        (self.records / "changes.json").write_text(raw if raw is not None else json.dumps(doc))
+        return self.client("read").call("changes.list")
+
+    def agent(self, files, **extra):
+        return dict({"unit_id": "orchestrator", "files": files, "commands": 0, "outside": 0, "unreadable": 0,
+                     "more": 0}, **extra)
+
+    def test_ch8_malformed_oversize_and_wrong_version_are_unknown(self):
+        for raw in ("{", "[]", json.dumps({"v": 1, "agents": [], "dropped_agents": self.NO_DROPS}),
+                    json.dumps({"v": 2, "agents": "x", "dropped_agents": self.NO_DROPS}),
+                    json.dumps({"v": 2, "agents": [], "pad": "x" * (1 << 20), "dropped_agents": self.NO_DROPS})):
+            got = self.serve(None, raw)
+            self.assertEqual(("unknown", DIFF_NOTE), (got["agents"], got["note"]), raw[:40])
+
+    def test_ch8_a_bad_row_is_dropped_and_the_reply_says_incomplete(self):
+        good = {"path": "ok/a.py", "kind": "added", "ts": 1}
+        bad = [{"path": "../x", "kind": "added", "ts": 1}, {"path": "/abs", "kind": "added", "ts": 1},
+               {"path": "a//b", "kind": "added", "ts": 1}, {"path": "e\u202e", "kind": "added", "ts": 1},
+               {"path": "x", "kind": "rename", "ts": 1}, {"path": 7, "kind": "added", "ts": 1}, "text"]
+        got = self.serve({"v": 2, "agents": [self.agent([good] + bad)], "dropped_agents": self.NO_DROPS})
+        self.assertEqual([["ok/a.py"]], [[f["path"] for f in a["files"]] for a in got["agents"]])
+        self.assertTrue(got["incomplete"])
+        clean = self.serve({"v": 2, "agents": [self.agent([good])], "dropped_agents": self.NO_DROPS})
+        self.assertNotIn("incomplete", clean)
+
+    def test_ch8_names_and_roles_come_from_units_and_dropped_totals_are_served(self):
+        jsonl(self.records / "units.jsonl", [{"id": "toolu_1", "kind": "agent", "state": "done", "title": "Fixer",
+                                              "role": "builder"}])
+        drops = {"count": 2, "files": 9, "commands": 3, "outside": 1, "unreadable": 4}
+        got = self.serve({"v": 2, "agents": [self.agent([], unit_id="toolu_1")], "dropped_agents": drops})
+        self.assertEqual(("Fixer", "builder"), (got["agents"][0]["name"], got["agents"][0]["role"]))
+        self.assertEqual(drops, got["dropped_agents"])
+
+    def test_ch9_the_diff_stays_off_and_validates_the_path(self):
+        client = self.client("read")
+        self.assertEqual({"path": "a.py", "diff": "unknown", "truncated": False, "reason": DIFF_NOTE},
+                         {k: v for k, v in client.call("changes.diff", {"path": "a.py"}).items() if k != "as_of"})
+        self.assertEqual("invalid_params", self.error_code(client, "changes.diff", {"path": ""}))
 
 
 class MessagesTests(CoreCase):
