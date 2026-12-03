@@ -3014,6 +3014,49 @@
   "source": "tests/requirements/one-exe-u2.json#ONE-11",
   "statement": "The protocol is JSON-RPC 2.0 lines on fds 3/4 only: explicit states, one mutating run at a time, a bounded serialized writer, deadlines, a line cap, mutating requests never retried."
  },
+ "ONE-13": {
+  "checks": [
+   "root:test_session_core.FixRoundTests.test_fix_m3_a_real_installed_runtime_opens_and_reopens_with_the_real_byte_check",
+   "root:test_session_core.SessionTests.test_only_an_equal_version_gets_a_core_and_a_token",
+   "root:test_session_core.SessionTests.test_version_cases_decide_what_the_session_may_do"
+  ],
+  "source": "tests/requirements/one-exe-u2c.json#ONE-13",
+  "statement": "The engine decides the installed-version case before Home: equal (after the runtime byte check) opens; older offers an update the owner confirms; newer refuses with the matching download named (never a downgrade); missing, malformed, unreadable or equal-version-with-other-bytes refuse with a plain recovery action. Equal versions never skip the byte check."
+ },
+ "ONE-13a": {
+  "checks": [
+   "root:test_session_core.FixRoundTests.test_fix_h1_a_reply_that_is_not_the_expected_jsonrpc_answer_is_refused",
+   "root:test_session_core.FixRoundTests.test_fix_h1_a_socket_swapped_before_the_token_call_never_sees_the_token",
+   "root:test_session_core.FixRoundTests.test_fix_h1_no_token_is_sent_before_the_connected_peer_is_verified",
+   "root:test_session_core.FixRoundTests.test_fix_h1_readiness_from_a_peer_that_is_not_the_child_publishes_no_lease",
+   "root:test_session_core.FixRoundTests.test_fix_h2_identity_is_the_exact_argv_never_a_substring",
+   "root:test_session_core.FixRoundTests.test_fix_h2_replacement_signals_only_through_a_generation_bound_handle_or_refuses",
+   "root:test_session_core.FixRoundTests.test_fix_m5_a_core_started_from_one_download_is_replaced_from_another",
+   "root:test_session_core.SessionTests.test_a_listener_the_lease_cannot_vouch_for_is_refused_and_left_alone",
+   "root:test_session_core.SessionTests.test_an_outdated_managed_core_is_replaced_before_home_and_a_current_one_is_reused",
+   "root:test_session_core.SessionTests.test_core_traffic_is_paused_during_an_update_and_verified_after_it"
+  ],
+  "source": "tests/requirements/one-exe-u2c.json#ONE-13a",
+  "statement": "The managed core service has a runtime identity (release and runtime-bundle digest) and an ownership lease (pid, process start, command line, socket peer must agree). Core traffic is paused during an update; afterwards the core is verified against the resulting runtime and an outdated managed core is replaced before Home. A listener that cannot be identified, or that speaks another protocol, is an actionable refusal and is never touched."
+ },
+ "ONE-13b": {
+  "checks": [
+   "root:test_session_core.FixRoundTests.test_fix_m4_a_session_that_cannot_establish_its_own_generation_is_refused",
+   "root:test_session_core.FixRoundTests.test_fix_m4_process_info_tells_present_absent_and_exact_argv",
+   "root:test_session_core.FixRoundTests.test_fix_m4_unknown_keeps_the_token_and_only_confirmed_absence_or_another_generation_revokes",
+   "root:test_session_core.SessionTests.test_close_revokes_only_this_sessions_token_and_a_repeated_open_rotates_only_its_own",
+   "root:test_session_core.SessionTests.test_only_a_provably_dead_session_is_stale_and_a_shared_label_proves_nothing"
+  ],
+  "source": "tests/requirements/one-exe-u2c.json#ONE-13b",
+  "statement": "Each session token is bound to a unique session identity and a lease on its engine process. Closing revokes only this session's token; a repeated open rotates only the caller's previous token; a session token is stale only when its engine process is provably gone (a shared label alone never proves it)."
+ },
+ "ONE-14": {
+  "checks": [
+   "root:test_session_core.SessionTests.test_open_starts_the_core_and_returns_a_working_owner_token_that_is_never_on_disk"
+  ],
+  "source": "tests/requirements/one-exe-u2c.json#ONE-14",
+  "statement": "session.open ensures the project's core service of this release is running (started detached when its socket does not answer), waits for initialize readiness (10 s) and mints an owner-scope token at the owner's terminal, returned once and never stored on disk (owner decision ONE-C: one engine helper per window, no long-lived token on disk)."
+ },
  "ONE-15": {
   "checks": [
    "root:test_engine_session.EngineSessionTests.test_reviewed_install_is_its_own_method_with_only_the_project_and_the_pythons_own_recheck"
