@@ -79,7 +79,7 @@ class VersionJumpTests(unittest.TestCase):
             # E2EREAL-1: the stand-in interpreter puts .e2e-bin/boot.py in the service's argument line, which the takeover's
             # launch proof refuses by design; run the 0.8.74 service as the installer starts one (harness step, not product).
             listing = subprocess.run(["/bin/ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
-            pids = [int(l.split()[0]) for l in listing.splitlines() if str(world.base) in l and "project_host.py" in l]
+            pids = [int(line.split()[0]) for line in listing.splitlines() if str(world.base) in line and "project_host.py" in line]
             self.assertEqual(1, len(pids), listing)
             command = subprocess.run(["/bin/ps", "-p", str(pids[0]), "-o", "command="], capture_output=True,
                                      text=True).stdout
