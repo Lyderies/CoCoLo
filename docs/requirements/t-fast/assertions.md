@@ -5,9 +5,11 @@ Requirement: coordinator T-FAST 1(b), owner process 2026-12-03 (PROCESS-0.4.0-bu
 
 1. `test_new_test_is_run_and_unseen_python_forces_full_run`
    old: a new untracked test module -> `assert_full('changed Python file was never recorded: tests/test_new.py')`
-   new: it selects itself (`changed or new test module: tests/test_new.py`), plus, in a real tree, every test
-   module that imports it or scans directories (review r1 finding 4: a static import graph is complete only
-   inside the tests folders, where only tests read files). In the fixture no other module does either.
+   new: it selects itself (`changed or new test module: tests/test_new.py`). Review r2: only a brand-new test
+   module that no Python file imports runs alone; if anything imports it, or for any other never-recorded file
+   (tests folders included), the full set runs (test_T_FAST_unrecorded_files_force_the_full_set_except_an_
+   unimported_new_test_module). Nothing else can be affected by a test module nobody imports: discovery and
+   metadata validation of every module run in each run's preflight.
 2. `test_unseen_python_forces_full_run_including_deleted_files`: changed in 0e40431f, RESTORED to the original
    in review round 1 (finding 4): an unrecorded product or script file again forces a full run; folder scans
    of product/script code (installers copying the package, hash manifests, source guards) cannot be proved
