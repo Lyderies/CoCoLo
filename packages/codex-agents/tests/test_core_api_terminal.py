@@ -192,6 +192,32 @@ class ChangesV2Tests(CoreCase):
             got = self.serve(None, raw)
             self.assertEqual(("unknown", DIFF_NOTE), (got["agents"], got["note"]), raw[:40])
 
+    def test_ch8_malformed_metadata_and_counters_are_unknown_not_invented(self):
+        good = self.agent([])
+        for doc in ({"v": 2, "agents": [], "dropped_agents": {}},
+                    {"v": 2, "agents": [], "dropped_agents": dict(self.NO_DROPS, files=-1)},
+                    {"v": 2, "agents": [], "dropped_agents": dict(self.NO_DROPS, count=True)},
+                    {"v": 2, "agents": [{k: v for k, v in good.items() if k != "more"}], "dropped_agents": self.NO_DROPS},
+                    {"v": 2, "agents": [dict(good, commands="3")], "dropped_agents": self.NO_DROPS},
+                    {"v": 2, "agents": [dict(good, unit_id=5)], "dropped_agents": self.NO_DROPS},
+                    {"v": 2, "agents": ["x"], "dropped_agents": self.NO_DROPS}):
+            got = self.serve(doc)
+            self.assertEqual(("unknown", DIFF_NOTE), (got["agents"], got["note"]), doc)
+
+    def test_ch8_nonstandard_or_invalid_timestamps_are_dropped_and_incomplete(self):
+        base = '{"v":2,"agents":[{"unit_id":"orchestrator","files":[%s],"commands":0,"outside":0,"unreadable":0,"more":0}],' \
+               '"dropped_agents":{"count":0,"files":0,"commands":0,"outside":0,"unreadable":0}}'
+        row = '{"path":"a","kind":"added","ts":%s}'
+        for ts in ("NaN", "Infinity", "-Infinity", "1e999", "true", '"5"', "null"):
+            got = self.serve(None, base % row % ts)
+            self.assertIn(got["agents"], ("unknown", [{"unit_id": "orchestrator", "files": [], **{
+                k: 0 for k in ("commands", "outside", "unreadable", "more")}, "role": "orchestrator", "name": None}]), ts)
+            self.assertNotIn("NaN", json.dumps(got))
+            self.assertTrue(got["agents"] == "unknown" or got.get("incomplete"), ts)
+            self.assertNotIn("Infinity", json.dumps(got))
+        ok = self.serve(None, base % row % "5")
+        self.assertEqual(5, ok["agents"][0]["files"][0]["ts"])
+
     def test_ch8_a_bad_row_is_dropped_and_the_reply_says_incomplete(self):
         good = {"path": "ok/a.py", "kind": "added", "ts": 1}
         bad = [{"path": "../x", "kind": "added", "ts": 1}, {"path": "/abs", "kind": "added", "ts": 1},
