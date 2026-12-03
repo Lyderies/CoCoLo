@@ -438,12 +438,22 @@ def _read_below(root_fd: int, relative: str, limit: int = 8 * 1024 * 1024) -> by
         os.close(descriptor)
 
 
+CORE_SOCKET = "core.sock"
+
+
+def _is_cores_socket(info: os.stat_result) -> bool:
+    """A socket (never a file, link or other type) owned by this user and closed to every other account."""
+
+    return stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077
+
+
 def _unexpected_entry(root_fd: int, folder: str, allowed: set[str]) -> bool:
     """Whether `folder` under root_fd holds anything but `allowed` files and their folders.
 
     Any symlink (with or without an extension, to a file or a folder), any folder that
     holds no allowed file (a package, __pycache__) and any other file counts. Finder's
-    .DS_Store, a regular file nothing imports, is ignored.
+    .DS_Store, a regular file nothing imports, is ignored; so is the core service's own
+    `core.sock` when it is a socket this user owns that no other account can open.
     """
 
     folders = {"/".join(item.split("/")[:index]) for item in allowed for index in range(1, item.count("/") + 1)}
@@ -462,7 +472,13 @@ def _unexpected_entry(root_fd: int, folder: str, allowed: set[str]) -> bool:
                     if relative not in folders:
                         return True
                     pending.append(relative)
-                elif relative not in allowed and not (name == ".DS_Store" and stat.S_ISREG(info.st_mode)):
+                elif relative in allowed:
+                    continue
+                elif name == ".DS_Store" and stat.S_ISREG(info.st_mode):
+                    continue
+                elif not here and name == CORE_SOCKET and _is_cores_socket(info):
+                    continue  # the project's own running core service (ONE-13a): exactly this socket, nothing else
+                else:
                     return True
         finally:
             os.close(fd)
