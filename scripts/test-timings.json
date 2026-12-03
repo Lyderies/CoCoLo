@@ -2613,6 +2613,7 @@
  "codex:tests.test_u4_probe_product_capacity": 8.86,
  "codex:tests.test_updfix": 2.5,
  "codex:tests.test_upgrade_handover": 4.3,
+ "codex:tests.test_admission_reset_index": 0.5,
  "codex:tests.test_usage_recheck": 0.5,
  "codex:tests.test_usage_recheck_live": 9.8,
  "codex:tests.test_usage_report": 1.98,
