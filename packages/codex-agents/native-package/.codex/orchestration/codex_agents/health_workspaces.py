@@ -56,6 +56,7 @@ import json
 import os
 import re
 import stat
+import time
 from pathlib import Path
 
 from . import host_paths, launch_journal
@@ -210,20 +211,21 @@ def _finding(subject, outcome, reason, text):
     return Finding(CHECK_NAME, 'machine', subject, outcome, reason, _sentence(text))
 
 
+CLEANUP_COMMAND = 'cleanup-leftover-folders'
+
+
 def _unproven_finding(count, container):
     """PREP-1: all leftover folders whose owner cannot be proven, as ONE finding (a count, never one line each).
-    The step is safe: look in the scratch folder, and delete only when no CoCoLo service runs for any project (a folder may belong to a
-    running service, which is why nothing here removes it)."""
+    HG-3: the step is the owner command, which removes them only when no CoCoLo service runs on this machine."""
     many = count != 1
     head = (f'{count} leftover CoCoLo preparation folder{"s are" if many else " is"} not in use, but nothing proves '
             f'the service{"s that made them have" if many else " that made it has"} stopped, so '
             f'{"they were" if many else "it was"} left alone.')
-    step = (f' Look in {container}; delete {"them" if many else "it"} only when no CoCoLo service is running '
-            'on this Mac (check every project).')
-    short = ' In the scratch folder; delete only when no CoCoLo service runs on this Mac (any project).'
+    step = (f' To tidy them, run the owner command {CLEANUP_COMMAND} (it lists first; add --apply to remove). '
+            'It removes them only when no CoCoLo service is running.')
     text = head + step
-    if _sentence(text) != text:  # past the finding bound: say where in general words instead of the path
-        text = head + short
+    if _sentence(text) != text:  # past the finding bound: the command alone
+        text = f'{count} leftover preparation folder{"s" if many else ""}: run the owner command {CLEANUP_COMMAND}.'
     return _finding('folders', 'reported', 'owner_unknown', text)
 
 
@@ -544,10 +546,11 @@ class WorkspaceCheck(Check):
     def _root_matches(self, marker_root, root):
         return marker_root == root
 
-    def _owner(self, container, name, ident, *, owner_journal=None, expected_marker=None):
-        """('stopped', marker time) when the folder's owner is proven gone, ('running', None) when its owner holds its
-        lock, (None, None) when nothing is proven (no or unreadable marker, another state root, no lock file)."""
-        if self._state_root is None:
+    def _marker_value(self, container, name, ident, *, expected_marker=None, any_root=False):
+        """(the folder's owner marker as a validated dict, its file's mtime) or (None, None): a marker of this
+        check's kind and shape, read through descriptors without following a link. Unless `any_root`, it must name this
+        check's state root."""
+        if self._state_root is None and not any_root:
             return None, None
         folder = _look_folder(container, name, ident, self._uid)  # no mode is changed before owner proof
         if folder is None:
@@ -573,18 +576,28 @@ class WorkspaceCheck(Check):
             value = json.loads(data)
         except (ValueError, RecursionError):
             return None, None
-        root = os.path.realpath(self._state_root)
+        root = None if self._state_root is None else os.path.realpath(self._state_root)
         if (type(value) is not dict or set(value) != _MARKER_FIELDS or value['version'] != 1
-                or value['kind'] != self.owner_kind or not self._root_matches(value['state_root'], root)
+                or value['kind'] != self.owner_kind or type(value['state_root']) is not str
+                or (not any_root and not self._root_matches(value['state_root'], root))
                 or type(value['project_id']) is not str or not PROJECT_ID.fullmatch(value['project_id'])
                 or type(value['instance']) is not str or not _INSTANCE.fullmatch(value['instance'])):
             return None, None
+        return value, info.st_mtime
+
+    def _owner(self, container, name, ident, *, owner_journal=None, expected_marker=None):
+        """('stopped', marker time) when the folder's owner is proven gone, ('running', None) when its owner holds its
+        lock, (None, None) when nothing is proven (no or unreadable marker, another state root, no lock file)."""
+        value, made = self._marker_value(container, name, ident, expected_marker=expected_marker)
+        if value is None:
+            return None, None
+        root = os.path.realpath(self._state_root)
         directory = Path(root) / 'projects' / value['project_id'] / 'launches'
         if (type(owner_journal) is launch_journal.LaunchJournal
                 and owner_journal.owns_instance_lock(directory, value['instance'])):
-            return 'stopped', info.st_mtime  # caller has separately proved this run stopped
+            return 'stopped', made  # caller has separately proved this run stopped
         if launch_journal.instance_stopped(directory, value['instance']):
-            return 'stopped', info.st_mtime
+            return 'stopped', made
         if launch_journal._lock_held(directory / (value['instance'] + '.lock')):
             return 'running', None
         return None, None
@@ -724,6 +737,186 @@ class WorkspaceCheck(Check):
         return _finding(_subject(name), 'reported', 'orphan_removal_failed',
                         f'A leftover CoCoLo preparation folder ({name}) belongs to no running service but could '
                         'not be removed. It is tried again at the next check.')
+
+
+# --- HG-3: the owner command that removes leftovers it can prove unused --------------------------------------
+
+MAX_CLEANUP_FOLDERS = 4096
+CLEANUP_SECONDS = 120.0
+
+
+class _Clock:
+    """The check context a cleanup run gives the pinned remover: a deadline, nothing else."""
+
+    def __init__(self, seconds):
+        self.deadline = time.monotonic() + seconds
+        self.now_ms = int(time.time() * 1000)
+
+    def expired(self):
+        return time.monotonic() >= self.deadline
+
+
+def services_live(state_root):
+    """Whether any CoCoLo service of this state root is running now, by the services' own liveness proof (the launch
+    journal instance locks): ('live', project id) when one holds its lock, ('none', '') when every lock under every
+    project is free or absent, ('unknown', why) when something cannot be read. Never by age; nothing is written."""
+    projects = Path(os.path.realpath(state_root)) / 'projects'
+    try:
+        info = os.lstat(projects)
+    except FileNotFoundError:
+        return 'none', ''
+    except OSError:
+        return 'unknown', 'the projects folder cannot be read'
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+        return 'unknown', 'the projects folder is not a real folder of this user'
+    scanned = looked = 0
+    try:
+        with os.scandir(projects) as listing:
+            names = []
+            for item in listing:
+                scanned += 1
+                if scanned > MAX_ENTRIES_SCANNED:
+                    return 'unknown', 'too many entries in the projects folder'
+                if PROJECT_ID.fullmatch(item.name):
+                    names.append(item.name)
+    except OSError:
+        return 'unknown', 'the projects folder cannot be listed'
+    for name in sorted(names):
+        directory = projects / name / 'launches'
+        try:
+            info = os.lstat(directory)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return 'unknown', 'a project launch folder cannot be read'
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid():
+            return 'unknown', 'a project launch folder is not a real folder of this user'
+        try:
+            with os.scandir(directory) as listing:
+                for item in listing:
+                    looked += 1
+                    if looked > MAX_JOURNAL_NAMES:
+                        return 'unknown', 'too many launch entries'
+                    if item.name.endswith('.lock') and _INSTANCE.fullmatch(item.name[:-5]):
+                        if launch_journal._lock_held(directory / item.name):
+                            return 'live', name
+        except OSError:
+            return 'unknown', 'a project launch folder cannot be listed'
+    return 'none', ''
+
+
+class LeftoverCleanup(WorkspaceCheck):
+    """HG-3: lists the leftover `prepare-*` folders in the scratch container and, with `apply`, removes those it can
+    PROVE unused. A folder is removed only when all of these hold: it is a real folder of this user inside the container
+    (no link followed, every step through pinned descriptors, as the health check); it carries a CoCoLo owner marker (the
+    marker proves it is a preparation folder; its project and instance need not be provable); and no CoCoLo service runs
+    on this machine for any project of any state root a marker names, by the services' own liveness proof (the launch
+    journal instance locks), never by age. Anything unproven is left and listed with the reason."""
+
+    def clean(self, apply=False, seconds=CLEANUP_SECONDS):
+        """A plain report: {"applied", "services", "removed" (or "would_remove"), "left": [{"folder", "reason"}], "more"}."""
+        clock = _Clock(seconds)
+        report = {'applied': bool(apply), 'services': 'unknown', 'removed': [], 'would_remove': [], 'left': [], 'more': False}
+        container = self._container_path()
+        if container is None:
+            report['left'].append({'folder': '', 'reason': 'the scratch folder could not be found'})
+            return report
+        try:
+            fd = os.open(container, _DIRECTORY)
+        except FileNotFoundError:
+            report['services'] = 'none'
+            return report
+        except OSError:
+            report['left'].append({'folder': '', 'reason': 'the scratch folder is not a real folder of this user'})
+            return report
+        try:
+            return self._clean(fd, container, clock, apply, report)
+        finally:
+            os.close(fd)
+
+    def _clean(self, fd, container, clock, apply, report):
+        try:
+            pinned, named = os.fstat(fd), os.lstat(container)
+        except OSError:
+            report['left'].append({'folder': '', 'reason': 'the scratch folder could not be checked'})
+            return report
+        if (not stat.S_ISDIR(pinned.st_mode) or pinned.st_uid != os.geteuid()
+                or (named.st_dev, named.st_ino) != (pinned.st_dev, pinned.st_ino)
+                or os.path.realpath(container) != str(container)):
+            report['left'].append({'folder': '', 'reason': 'the scratch folder is not a real folder of this user'})
+            return report
+        names, more, rounds = [], True, 0
+        while more and len(names) < MAX_CLEANUP_FOLDERS and rounds < 64 and not clock.expired():
+            try:
+                found, more = self._listing(fd, (pinned.st_dev, pinned.st_ino), clock)
+            except OSError:
+                report['left'].append({'folder': '', 'reason': 'the scratch folder could not be listed'})
+                self.close()
+                return report
+            names = sorted(set(names) | set(found))
+            rounds += 1
+        self.close()
+        report['more'] = bool(more)
+        candidates, roots = [], {os.path.realpath(self._state_root)} if self._state_root is not None else set()
+        for name in names:
+            try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                problem = _entry_problem(info, self._uid)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                problem = 'unreadable'
+            if problem is not None:
+                report['left'].append({'folder': name, 'reason': _UNSAFE.get(problem, 'cannot be checked')})
+                continue
+            value, _made = self._marker_value(fd, name, (info.st_dev, info.st_ino), any_root=True)
+            if value is None:
+                report['left'].append({'folder': name, 'reason': 'has no CoCoLo owner marker it can read, so it is not '
+                                       'proven to be a CoCoLo preparation folder'})
+                continue
+            roots.add(os.path.realpath(value['state_root']))
+            candidates.append((name, (info.st_dev, info.st_ino)))
+        verdict, detail = 'none', ''
+        for root in sorted(roots):
+            state, why = services_live(root)
+            if state != 'none':
+                verdict, detail = state, why
+                break
+        report['services'] = verdict
+        if verdict != 'none':
+            reason = ('a CoCoLo service is running (project %s), so nothing was removed' % detail if verdict == 'live'
+                      else 'whether a CoCoLo service is running could not be proven (%s), so nothing was removed' % detail)
+            report['left'].extend({'folder': name, 'reason': reason} for name, _ident in candidates)
+            return report
+        if not apply:
+            report['would_remove'] = [name for name, _ident in candidates]
+            return report
+        budget = _Budget(clock)
+        for name, ident in candidates:
+            if budget.spent():
+                report['left'].append({'folder': name, 'reason': 'not reached before the time limit; run the command again'})
+                continue
+            try:
+                done = _remove_tree(fd, name, ident, self._uid, budget)
+            except Exception:
+                done = False
+            try:
+                os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                report['removed'].append(name)
+                continue
+            except OSError:
+                pass
+            report['left'].append({'folder': name, 'reason': 'could not be fully removed; run the command again' if not done
+                                   else 'is still there after removal'})
+        return report
+
+
+def cleanup_leftover_folders(state_root, *, apply=False, container=None, uid=None, seconds=CLEANUP_SECONDS):
+    """The owner command's body: see LeftoverCleanup. Never raises for a folder it cannot prove; it lists it."""
+    cleaner = LeftoverCleanup(container=container, state_root=state_root, uid=uid,
+                              live=lambda: set(), pending=lambda: set())
+    return cleaner.clean(apply=apply, seconds=seconds)
 
 
 def register(monitor, state_root, *, pending, **options):
