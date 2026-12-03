@@ -47,6 +47,7 @@ DEFAULT_DENYLIST_PARTS = (".config", "codex-claude-agent-orchestration", "identi
 # scheme (a file URL) and after the macOS data-volume prefix (/System/Volumes/Data).
 HOME_ROOT = r"(?:(?<![\w/])|(?<=file://)|(?<=/System/Volumes/Data))"
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("macos-temp-path", re.compile(r"/var/folders/[A-Za-z0-9_-]{2}/[A-Za-z0-9_-]{16,}(?=/|$|[\s\"\'<>])")),
     ("home-path", re.compile(rf"{HOME_ROOT}/Users/(?!Shared\b)[A-Za-z0-9._-]+")),
     ("home-path", re.compile(rf"{HOME_ROOT}/home/[A-Za-z0-9._-]+")),
     ("home-path", re.compile(r"\b[A-Za-z]:\\+Users\\+[A-Za-z0-9._-]+", re.IGNORECASE)),

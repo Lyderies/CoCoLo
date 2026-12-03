@@ -52,7 +52,7 @@ Traceback (most recent call last):
   File "<python-stdlib>/pathlib/__init__.py", line 771, in open
     return io.open(self, mode, buffering, encoding, errors, newline)
            ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-IsADirectoryError: [Errno 21] Is a directory: '/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmp60b2d696/owner/.cocolo/staging/patch-child/repo/nested/.git'
+IsADirectoryError: [Errno 21] Is a directory: '<tmp>/T/tmp60b2d696/owner/.cocolo/staging/patch-child/repo/nested/.git'
 
 ======================================================================
 ERROR: test_mutation_during_read_and_path_collisions_refused (tests.test_patch_out.PatchOutTests.test_mutation_during_read_and_path_collisions_refused)

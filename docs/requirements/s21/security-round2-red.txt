@@ -88,7 +88,7 @@ Traceback (most recent call last):
   File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 229, in test_S21_5b_owner_add_ignores_staging_and_marker_hides_root
     self.assertNotIn(str(self.state).encode(), marker)
     ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: b'/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmpenmahqy8/state' unexpectedly found in b'{"instance":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"cocolo_write_workspace","project_id":"prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state_root":"/private/var/folders/1l/881ngmrd0wld824x45ztl8jw0000gn/T/tmpenmahqy8/state","version":1}'
+AssertionError: b'<tmp>/T/tmpenmahqy8/state' unexpectedly found in b'{"instance":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"cocolo_write_workspace","project_id":"prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state_root":"<tmp>/T/tmpenmahqy8/state","version":1}'
 
 ======================================================================
 FAIL: test_S21_6b_parent_identity_swap_refused (tests.test_workspace.WorkspaceTests.test_S21_6b_parent_identity_swap_refused)

@@ -29,6 +29,7 @@ import os
 import re
 import secrets
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from string import hexdigits
@@ -347,7 +348,22 @@ def _digest(path: Path) -> str:
 
 def _bundle_files() -> dict[str, Path]:
     files: dict[str, Path] = {}
-    for path in sorted(BUNDLE_ROOT.rglob("*")):
+    # A bundle in a checkout may contain owner files. Git's index is the source
+    # allowlist; an extracted download has no Git metadata and keeps the file walk.
+    checkout = next((parent for parent in (BUNDLE_ROOT, *BUNDLE_ROOT.parents)
+                     if (parent / ".git").exists()), None)
+    if checkout is None:
+        paths = BUNDLE_ROOT.rglob("*")
+    else:
+        try:
+            listed = subprocess.run(
+                ["git", "-C", str(BUNDLE_ROOT), "ls-files", "-z", "--", "."],
+                check=True, capture_output=True,
+            ).stdout
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise InstallError("cannot list tracked native package files") from exc
+        paths = (BUNDLE_ROOT / os.fsdecode(name) for name in listed.split(b"\0") if name)
+    for path in sorted(paths):
         if (
             not path.is_file()
             or "__pycache__" in path.parts

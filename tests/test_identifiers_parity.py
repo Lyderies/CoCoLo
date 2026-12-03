@@ -182,6 +182,20 @@ class EnumerationParityTests(unittest.TestCase):
         # Ignored by git (single star, same directory) stays out of both.
         self.assertFalse(any(line.startswith("doc/ignored.txt") for line in finding_lines(qa)))
 
+    def test_tracked_macos_temp_ids_fail_in_ci_and_local_scans(self) -> None:
+        # Assemble identifiers so the regression test itself passes the repository scan.
+        prefix = "/" + "var/" + "folders/ab/" + "0123456789abcdefghijklmnopqrst"
+        (self.root / "temp-evidence.txt").write_text(
+            f"{prefix}/T/log\n/private{prefix}/C/cache\n", encoding="utf-8")
+        git(self.root, "add", "temp-evidence.txt")
+        env = scan_env(self, self.root)
+        expected = {"temp-evidence.txt:1: macos-temp-path", "temp-evidence.txt:2: macos-temp-path"}
+        for result in (run_cli(self.root, env), run_template(self.root, env)):
+            self.assertEqual(1, result.returncode, result.stderr)
+            self.assertTrue(expected <= finding_lines(result), result.stderr)
+            self.assertNotIn(prefix, result.stderr)
+        self.assertEqual([], check.scan_text("<tmp>/T/log", "f", ()))
+
     def test_tracked_symlink_name_and_target_text_are_scanned_and_the_value_never_printed(self) -> None:
         for result in (run_cli(self.root, self.env), run_template(self.root, self.env)):
             self.assertIn("link-to-real:1: home-path", result.stderr)

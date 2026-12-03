@@ -1,0 +1,22 @@
+F
+======================================================================
+FAIL: test_tracked_macos_temp_ids_fail_in_ci_and_local_scans (tests.test_identifiers_parity.EnumerationParityTests.test_tracked_macos_temp_ids_fail_in_ci_and_local_scans)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_identifiers_parity.py", line 195, in test_tracked_macos_temp_ids_fail_in_ci_and_local_scans
+    self.assertTrue(expected <= finding_lines(result), result.stderr)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : doc/sub/a.txt:1: home-path
+forced.txt:1: home-path
+link-to-real:1: home-path
+local-only.txt:1: home-path
+qa-security:1: home-path
+qa-security:4: home-path
+sub/build/x.txt:1: home-path
+FAIL: 7 identifier finding(s); values are not printed.
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.171s
+
+FAILED (failures=1)
