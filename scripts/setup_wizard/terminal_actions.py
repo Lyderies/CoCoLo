@@ -34,6 +34,19 @@ def newer_version(reviewed, installed):
     return r > i
 
 
+def is_control(project, inspect) -> bool:
+    """Whether `project` is the control project, by the same authoritative read the reviewed install makes (TERM-10/14): the
+    trusted adapter's own report, never a value a client supplied. No adapter, or one that cannot be read, is False."""
+    if inspect is None:
+        return False
+    try:
+        report = inspect()
+        return (isinstance(report, ReviewedStatus) and bool(report.control_project)
+                and Path(project).resolve() == Path(report.control_project).resolve())
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def reviewed_install(project, *, inspect, install):
     """Recheck at the owner boundary; adapters preserve the installer's real prompt/stdio.
 

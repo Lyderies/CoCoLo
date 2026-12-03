@@ -340,6 +340,14 @@ def _wizard_main(argv: list[str]) -> int:
                          owner_path=os.environ.get("COCOLO_OWNER_PATH", ""),
                          bash_version=os.environ.get("COCOLO_BASH_VERSION", ""), update=update, answers=answers)
 
+    try:  # ONE-6: everything an in-process call will import is loaded from source now, before anything can persist bytecode
+        from setup_wizard import inproc
+        inproc.preload()
+    except Exception as failure:  # noqa: BLE001 - the plain reason goes to the terminal
+        print("Setup stopped before changing anything: its own code could not be loaded from this folder ("
+              + type(failure).__name__ + "). Check that the CoCoLo folder is complete, then run setup again.", file=sys.stderr)
+        return 1
+
     def on_signal(signum, frame):
         term.write("\n")
         term.show_cursor()
@@ -364,6 +372,12 @@ def _wizard_main(argv: list[str]) -> int:
 
 
 def main(argv: list[str], *, reviewed=None) -> int:
+    if argv[:1] == ["--engine"]:  # ONE-2: the one long-lived engine (fds 3/4 are the protocol, 0-2 the terminal)
+        if len(argv) != 1:
+            print("usage: setup.sh --engine", file=sys.stderr)
+            return 2
+        from setup_wizard import engine
+        return engine.main()
     return terminal_actions.dispatch(argv, wizard=_wizard_main, reviewed=reviewed)
 
 

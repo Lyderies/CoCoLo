@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/one-exe-u1b.md",
+ "requirements": [
+  {
+   "id": "ONE-3",
+   "statement": "Counted over every CoCoLo Python launch from the setup process and its children, whatever the interpreter path (long-lived collector, project service and core service entry points excluded by name): a first-run set-up starts at most 2 (the setup process and the fresh-process bytecode proof); an update adds at most 1 (the proof).",
+   "source": "tests/requirements/one-exe-u1b.json#ONE-3"
+  },
+  {
+   "id": "ONE-9b",
+   "statement": "Protected scopes (the installer transaction, commit and index reconciliation, records and service hand-over) latch a cancellation instead of raising it; each has an end-to-end monotonic deadline and a bounded reconciliation path: on expiry the operation fails and reconciles (the installer rolls back through its journal) before the cancellation is honoured; nothing kills a writing transaction asynchronously.",
+   "source": "tests/requirements/one-exe-u1b.json#ONE-9b"
+  }
+ ]
+}
