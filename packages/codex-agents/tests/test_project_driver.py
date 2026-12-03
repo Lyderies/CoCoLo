@@ -41,6 +41,17 @@ from codex_agents.liveness_clock import LivenessLimits
 SECOND = 1_000_000_000
 
 
+def codex_primary_only(cls, names, why):
+    """TFAST3-C: the Claude-primary run of an inherited driver test is dropped where the primary does not change the
+    code path (the test body never reads `primary`, the host client identity or the provider route). The Codex-primary
+    run of the same inherited method, in the parent class, keeps every assertion; the names are checked to exist."""
+    for name in names:
+        assert callable(getattr(cls, name, None)), name
+        setattr(cls, name, None)
+    cls.codex_primary_only = (why, tuple(names))
+    return cls
+
+
 class DriverHarness(ServiceHarness, CliTestCase):
     """In-process collector, account and project hosts; the CLI and run driver are the product."""
     primary = 'codex'  # Which primary host class drives the CLI.
@@ -1788,9 +1799,17 @@ class HostClaudeVerificationTests(HostVerificationTests):
         return digest, recorded['host_outcome_digest'], assigned, dispatched['result']
 
 
+codex_primary_only(HostClaudeVerificationTests, ['test_a_verifier_of_an_unknown_or_unrecorded_outcome_is_refused'],
+    'An outcome-lookup refusal that never reaches the verifier route; the Codex-primary run keeps it.')
+
+
 class ClaudePrimaryDriverTests(ProjectDriverTests):
     """Path B: a Claude primary bridges the same Codex child through the same host."""
     primary = 'claude'
+
+
+codex_primary_only(ClaudePrimaryDriverTests, ['test_a_run_whose_preparation_fails_says_which_stage_stopped_it', 'test_R6_a_run_that_fails_before_its_open_is_in_the_report_as_abandoned_with_its_reason', 'test_R6_a_run_that_fails_reserving_its_lease_is_reported_with_its_reason', 'test_R6_6_a_run_whose_registration_cannot_be_written_is_refused_before_preparation', 'test_R6_a_run_that_fails_with_its_lease_armed_before_its_open_is_reported_with_its_reason', 'test_R6_10_a_failure_after_the_open_committed_is_not_recorded_as_before_the_open', 'test_R6_15_a_registration_that_found_no_room_is_written_without_a_prepare', 'test_R6_16_a_prepare_waiting_on_a_closed_writer_is_refused', 'test_R6_18_a_registered_run_the_host_abandons_is_reported_run_failed', 'test_R6_20_21_abandoning_a_run_waiting_on_its_registration_answers_its_prepare_and_reports_nothing', 'test_R6_a_run_that_opens_is_counted_once_by_its_open', 'test_a_run_refused_before_or_inside_preparation_names_the_refusal', 'test_C8_three_children_of_one_project_run_at_once_a_fourth_is_refused_and_each_can_be_cancelled', 'test_C1_more_than_a_capture_holds_is_refused_plainly_and_changes_nothing', 'test_C2_a_claim_refused_without_a_receipt_settles_by_itself', 'test_a_slow_enrolled_driver_sender_cannot_stall_the_host', 'test_a_service_left_by_another_version_is_replaced_only_when_no_run_is_active', 'test_a_replacement_that_lost_the_race_leaves_the_current_service_alone', 'test_a_service_asked_to_stop_finishes_the_run_it_holds'],
+    'The Codex-primary run of ProjectDriverTests keeps these; they never read the primary or the client identity.')
 
 
 class ClaudeChildHarness(DriverHarness):
@@ -2020,6 +2039,10 @@ class ClaudeChildDriverTests(ClaudeChildHarness):
 class ClaudePrimaryClaudeChildTests(ClaudeChildDriverTests):
     """Path D: a Claude primary's Claude child is a separate `claude -p` process run by the same host."""
     primary = 'claude'
+
+
+codex_primary_only(ClaudePrimaryClaudeChildTests, ['test_l6_1_a_tool_the_client_denied_is_reported_in_the_dispatch_reply', 'test_l6_2_open_refuses_an_uncommitted_read_path_before_any_admission', 'test_a_prohibited_tool_stops_the_claude_child_at_once', 'test_reasoning_and_tool_content_never_reach_status_or_the_project_store', 'test_a_paid_usage_event_stops_the_claude_child_at_once'],
+    'Child stream handling and open-time refusals that never read the primary; ClaudeChildDriverTests (Codex primary) keeps them.')
 
 
 class ClaudeOnlyVerificationTests(ClaudeChildHarness):
