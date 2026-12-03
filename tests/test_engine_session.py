@@ -703,6 +703,65 @@ class EngineUnitTests(unittest.TestCase):
         self.assertEqual("stopped", result["status"])
         self.assertIn("The old core could not be replaced. Stop it yourself.", result["summary"])
 
+    def _update_fakes(self, order, begin_error=None, main_error=None, init_error=None):
+        class FakeSession:
+            def begin_update(self):
+                order.append("begin")
+                if begin_error:
+                    raise begin_error
+
+            def finish_update(self, project):
+                order.append(("finish", project))
+
+        class StubWizard:
+            def __init__(self, term, **options):
+                if init_error:
+                    raise init_error
+                self.t, self.project, self.note, self.failed_any, self.providers_chosen = term, options["start"], {}, False, {}
+
+            def main(self):
+                order.append("run")
+                raise main_error
+
+            def cleanup(self):
+                order.append("cleanup")
+
+            def changed_state(self):
+                return "none"
+
+            def plan_digest(self):
+                return "d"
+        return FakeSession(), StubWizard
+
+    @requirements('ONE-13a', why_not_scenario='Unit: the post-update verification runs on every exit, terminal loss and construction failure included.')
+    def test_an_update_verifies_the_session_after_terminal_loss_and_construction_failure(self):
+        from setup_wizard import engine
+        for kind in ("lost", "construct"):
+            order = []
+            fake, stub = self._update_fakes(order, main_error=engine.TerminalLost("gone"),
+                                            init_error=RuntimeError("boom") if kind == "construct" else None)
+            eng, client, module = self.pair(session=fake)
+            eng.state, eng.run_id = "running", "r1"
+            expected = engine.TerminalLost if kind == "lost" else RuntimeError
+            with unittest.mock.patch.object(engine, "EngineWizard", stub), self.assertRaises(expected):
+                eng.execute("update.run", {"project": "/p"})
+            want = ["begin", "run", "cleanup", ("finish", "/p")] if kind == "lost" else ["begin", ("finish", "/p")]
+            self.assertEqual(want, order, kind)
+
+    @requirements('ONE-13a', why_not_scenario='Unit: a failed pause aborts the update before the wizard starts.')
+    def test_an_update_whose_session_cannot_be_paused_does_not_start(self):
+        from setup_wizard import engine
+        order = []
+        fake, stub = self._update_fakes(order, begin_error=OSError("no"), main_error=engine.Stop(0))
+        eng, client, module = self.pair(session=fake)
+        eng.state, eng.run_id = "running", "r1"
+        with unittest.mock.patch.object(engine, "EngineWizard", stub):
+            result = eng.execute("update.run", {"project": "/p"})
+        self.assertEqual(["begin"], order)
+        self.assertEqual("failed", result["status"])
+        self.assertEqual("none", result["changed"])
+        self.assertTrue(result["summary"])
+
     @requirements('ONE-15', why_not_scenario='Unit: control_project comes from the Python-side reviewed check, never from the client.')
     def test_session_open_reports_an_authoritative_control_project_flag(self):
         from setup_wizard.session import Refusal

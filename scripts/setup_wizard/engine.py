@@ -623,37 +623,40 @@ class Engine:
             return self.reviewed_run(params["project"])
         start = params.get("project") or os.getcwd()
         updating = method == "update.run"
-        if updating:  # ONE-13a: no terminal traffic to the core while the runtime changes
-            with contextlib.suppress(Exception):
-                self.session.begin_update()
-        term = JsonTerminal(self)
-        wizard = EngineWizard(term, start=start, python=os.environ.get("COCOLO_PYTHON") or sys.executable,
-                              owner_path=os.environ.get("COCOLO_OWNER_PATH", ""),
-                              bash_version=os.environ.get("COCOLO_BASH_VERSION", ""), update=method == "update.run")
-        term.digest = wizard.plan_digest
-        code, notes, status, lost = 0, [], None, None
-        with self.cancellable():
+        if updating:  # ONE-13a: no terminal traffic to the core while the runtime changes; no pause, no update
             try:
-                wizard.main()
-            except Stop as stop:
-                code = stop.code
-                notes = [line for line in (stop.message or "").split("\n") if line]
-            except PreviewChanged:
-                code, status = 1, "failed"
-                notes = ["The files to change were different when you answered, so nothing was applied. Run setup again."]
-            except TerminalLost as exc:
-                lost = exc
-            except Exception as exc:  # noqa: BLE001 - reported honestly below
-                code, status = 1, "failed"
-                notes = ["The engine stopped unexpectedly (%s)." % type(exc).__name__]
-            finally:
-                with self.hold():
-                    wizard.cleanup()
+                self.session.begin_update()
+            except Exception:  # noqa: BLE001 - nothing started, so nothing to verify; told plainly
+                return {"status": "failed", "changed": "none", "project": start, "providers": {}, "protected": [],
+                        "summary": ["The update did not start: the session could not be paused, so nothing was changed. "
+                                    "Close this window and open CoCoLo again."]}
         session_note = ""
-        if updating:  # verify the core against the resulting runtime (or the rolled-back one), replacing an outdated one
-            if lost is not None:
-                self.session.paused = False
-            else:
+        try:
+            term = JsonTerminal(self)
+            wizard = EngineWizard(term, start=start, python=os.environ.get("COCOLO_PYTHON") or sys.executable,
+                                  owner_path=os.environ.get("COCOLO_OWNER_PATH", ""),
+                                  bash_version=os.environ.get("COCOLO_BASH_VERSION", ""), update=updating)
+            term.digest = wizard.plan_digest
+            code, notes, status, lost = 0, [], None, None
+            with self.cancellable():
+                try:
+                    wizard.main()
+                except Stop as stop:
+                    code = stop.code
+                    notes = [line for line in (stop.message or "").split("\n") if line]
+                except PreviewChanged:
+                    code, status = 1, "failed"
+                    notes = ["The files to change were different when you answered, so nothing was applied. Run setup again."]
+                except TerminalLost as exc:
+                    lost = exc
+                except Exception as exc:  # noqa: BLE001 - reported honestly below
+                    code, status = 1, "failed"
+                    notes = ["The engine stopped unexpectedly (%s)." % type(exc).__name__]
+                finally:
+                    with self.hold():
+                        wizard.cleanup()
+        finally:
+            if updating:  # on EVERY exit (done, stopped, lost, any failure): verify the core against the resulting runtime
                 session_note = self.finish_session(start)
         if lost is not None:
             raise lost
