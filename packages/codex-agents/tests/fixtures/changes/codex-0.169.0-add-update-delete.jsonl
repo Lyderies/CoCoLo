@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a23aaa-8feb-7082-94c1-d0109306360e"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll make the three file changes using apply_patch.\n"}}
+{"type":"item.started","item":{"id":"item_1","type":"file_change","changes":[{"path":"/proj/del.txt","kind":"delete"},{"path":"/proj/new.txt","kind":"add"},{"path":"/proj/upd.txt","kind":"update"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"file_change","changes":[{"path":"/proj/del.txt","kind":"delete"},{"path":"/proj/new.txt","kind":"add"},{"path":"/proj/upd.txt","kind":"update"}],"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Done: added new.txt containing `hi`, updated upd.txt to `new`, and deleted del.txt. No files moved or shell commands run."}}
+{"type":"turn.completed","usage":{"input_tokens":51992,"cached_input_tokens":47488,"cache_write_input_tokens":0,"output_tokens":273,"reasoning_output_tokens":33}}

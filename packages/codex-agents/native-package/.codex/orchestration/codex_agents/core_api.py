@@ -57,6 +57,7 @@ import errno
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -239,9 +240,22 @@ CONFIRM_SECONDS = 60
 QUERY_TTL_SECONDS = 3600
 BLOCK_MAX_TOKENS = 300  # measured as UTF-8 bytes of the whole block: a token is at least one byte, so bytes bound tokens
 ACTIVITY_LIMIT = 50
-# The fixed change-view-off reason (the runner writes the same text, runner_core_records.UNAVAILABLE).
-CHANGES_UNAVAILABLE = "Changes are not available yet in this version."
+# Decision 697: changes.list serves the per-agent file list from changes.json format 2; changes.diff stays off.
+DIFF_UNAVAILABLE = "Line-by-line changes are not available yet in this version."
+CHANGES_MAX_BYTES = 1 << 20
+CHANGE_KINDS = ("written", "edited", "added", "deleted")
 LABEL_MAX_BYTES = 64  # a source label, measured as it is written into a delivered line (JSON-escaped bytes)
+
+
+def _no_constant(name):
+    raise ValueError("non-standard JSON constant " + name)
+
+
+def _finite(value):
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 class ApiError(Exception):
@@ -1652,6 +1666,55 @@ class CoreService:
                            % (filename.split(".")[0], what))
         raise ApiError("not_found", text % what)
 
+    def _changes_view(self):
+        from .runner_core_records import touched_path
+        unknown = {"agents": "unknown", "note": DIFF_UNAVAILABLE}
+        try:
+            with os.fdopen(_open_nofollow(self.records / "changes.json", os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    return unknown
+                data = handle.read(CHANGES_MAX_BYTES + 1)
+            doc = json.loads(data.decode("utf-8"), parse_constant=_no_constant) if len(data) <= CHANGES_MAX_BYTES else None
+        except (OSError, ValueError, UnicodeDecodeError, RecursionError):
+            return unknown
+        count = (lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0)  # noqa: E731
+        dropped = doc.get("dropped_agents") if isinstance(doc, dict) else None
+        if (not isinstance(doc, dict) or doc.get("v") != 2 or not isinstance(doc.get("agents"), list)
+                or not isinstance(dropped, dict) or len(doc["agents"]) > 16):
+            return unknown
+        keys = ("commands", "outside", "unreadable", "more")
+        totals = {k: dropped.get(k) for k in ("count", "files", "commands", "outside", "unreadable")}
+        if not all(count(v) for v in totals.values()):
+            return unknown
+        incomplete, agents = False, []
+        for row in doc["agents"]:
+            files = row.get("files") if isinstance(row, dict) else None
+            uid = row.get("unit_id") if isinstance(row, dict) else None
+            if (not isinstance(uid, str) or not _plain(uid, 200) or not isinstance(files, list) or len(files) > 200
+                    or not all(count(row.get(k)) for k in keys)):
+                return unknown
+            kept = []
+            for f in files:
+                ok = isinstance(f, dict) and f.get("kind") in CHANGE_KINDS and isinstance(f.get("path"), str)
+                ts = f.get("ts") if isinstance(f, dict) else None
+                if (ok and touched_path(f["path"], "/p", "/p") == ("ok", f["path"]) and isinstance(ts, (int, float))
+                        and not isinstance(ts, bool) and _finite(ts)):
+                    kept.append({"path": f["path"], "kind": f["kind"], "ts": ts})
+                else:
+                    incomplete = True
+            out = {"unit_id": uid, "files": kept}
+            for key in keys:
+                out[key] = row[key]
+            unit = self._latest_unit(uid)
+            out["role"] = _clip(unit.get("role"), 64) if unit and isinstance(unit.get("role"), str) else (
+                "orchestrator" if uid == "orchestrator" else None)
+            out["name"] = _clip(unit.get("title"), 80) if unit and isinstance(unit.get("title"), str) else None
+            agents.append(out)
+        reply = {"agents": agents, "dropped_agents": totals, "note": DIFF_UNAVAILABLE, "as_of": self.clock()}
+        if incomplete:
+            reply["incomplete"] = True
+        return reply
+
     def _need_unit(self, unit_id):
         if self._latest_unit(unit_id) is None:
             self._absent("units.jsonl", "unit")
@@ -1927,17 +1990,17 @@ class CoreService:
 
         @reading("changes.list")
         def changes_list(session, params, deadline):
-            # Decision 680/682, C6 (owner decision 670): the change view is OFF. The core answers the one fixed plain
-            # reason whatever changes.json holds, so an earlier version's stored list is never served.
-            return {"worktrees": "unknown", "reason": CHANGES_UNAVAILABLE}
+            # Decision 697 (CH-8): only a valid format-2 record is served; anything else is unknown. Each stored
+            # path is checked again with the runner's own string-only rule; a bad row is dropped and says incomplete.
+            return self._changes_view()
 
         @reading("changes.diff")
         def changes_diff(session, params, deadline):
             path = _plain(params.get("path"), 512)
             if path is None:
                 raise ApiError("invalid_params", "path must be a short single-line string")
-            # Same rule as changes.list: no stored diff is read or served while the change view is off.
-            return {"path": path, "diff": "unknown", "truncated": False, "reason": CHANGES_UNAVAILABLE}
+            # CH-9: no stored diff is read or served; the note is the core's own fixed text.
+            return {"path": path, "diff": "unknown", "truncated": False, "reason": DIFF_UNAVAILABLE}
 
         @reading("messages.list")
         def messages_list(session, params, deadline):

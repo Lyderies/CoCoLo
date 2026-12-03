@@ -608,6 +608,7 @@
  "codex:tests.test_s38_usage_recovery": "unit",
  "codex:tests.test_s38_usage_recovery_live": "scenario",
  "codex:tests.test_s32_runner_git": "scenario",
+ "codex:tests.test_ch_touched_files": "scenario",
  "codex:tests.test_orch_16_goal_caps": "scenario",
  "codex:tests.test_orch_16_goal_outbox": "scenario",
  "codex:tests.test_s36b_goal_log_bounds": "component",

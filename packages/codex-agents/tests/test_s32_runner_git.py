@@ -65,8 +65,9 @@ class RunnerGitHardeningTests(unittest.TestCase):
         return sorted(path.name for path in self.markers.iterdir())
 
     def unavailable(self, records):
-        # Decision 680: the change view is off; one fixed plain reason, never a list or a diff.
-        self.assertEqual({'worktrees': 'unknown', 'reason': 'Changes are not available yet in this version.'},
+        # Decisions 680, 697: the git change view is off; the record is an empty format-2 list (files come only from agent actions), never a diff.
+        self.assertEqual({'v': 2, 'agents': [], 'dropped_agents': {
+            'count': 0, 'files': 0, 'commands': 0, 'outside': 0, 'unreadable': 0}},
                          json.loads((records.dir / 'changes.json').read_text()))
         self.assertEqual('', (records.dir / 'diffs.jsonl').read_text())
 
@@ -289,7 +290,8 @@ class ChangeViewUpgradeTests(unittest.TestCase):
                 with self.assertRaises(Paused):
                     runner.run()
             runner.shutdown()
-        self.assertEqual({'worktrees': 'unknown', 'reason': 'Changes are not available yet in this version.'},
+        self.assertEqual({'v': 2, 'agents': [], 'dropped_agents': {
+            'count': 0, 'files': 0, 'commands': 0, 'outside': 0, 'unreadable': 0}},
                          seen['changes'])
         self.assertEqual('', seen['diffs'])
 

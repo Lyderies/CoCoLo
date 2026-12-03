@@ -15,9 +15,6 @@ CONTRACT = {
     "command": ({"type", "command_id", "action", "unit_id", "caller", "ts", "v", "state"}, {"text"}),
     "ack": ({"type", "command_id", "action", "state", "reason", "ts", "v"}, {"unit_id"}),
 }
-CHANGES_WORKTREE = ({"name", "branch", "files", "commits"}, set())
-CHANGES_FILE = ({"path", "status"}, set())
-CHANGES_COMMIT = ({"id", "summary"}, set())
 ACTIONS = {"pause", "resume", "handoff", "stop", "cancel", "message"}
 STOP_BY = {"owner", "cocolo", "limit"}
 ACTIVITY_KINDS = {"tool", "output"}
@@ -51,16 +48,6 @@ def check(test, name, rec):
         test.assertIsInstance(rec["action"], str)       # an unknown action is echoed back in a refusal
     if name == "diffs":
         test.assertLessEqual(len(rec["diff"].encode()), 65536)
-
-
-def check_changes(test, doc):
-    test.assertEqual({"worktrees"}, set(doc))
-    for wt in doc["worktrees"]:
-        _keys(test, wt, CHANGES_WORKTREE, "worktree")
-        for f in wt["files"]:
-            _keys(test, f, CHANGES_FILE, "file")
-        for c in wt["commits"]:
-            _keys(test, c, CHANGES_COMMIT, "commit")
 
 
 def read_jsonl(path):
