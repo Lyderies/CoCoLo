@@ -21,7 +21,29 @@ accepted full-run failure. Record socket tests blocked by the local sandbox sepa
 
 ## Which tests to run
 
-While working, run `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
+Builder command (owner process 2026-12-03, PROCESS-0.4.0-builds.md): your requirement's
+modules by name, then `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
+commit before your changes. No full runs by builders; CI on push is the full verification.
+
+Time budgets are REPORT-ONLY locally: an over-budget module prints
+`OVER BUDGET (report-only): ...` and is in the run record's `budget_failures`, but the exit
+status is unaffected, so local runs may overlap. CI enforces them: every invocation in
+`.github/workflows/ci.yml` passes `--enforce-budgets` (`COCOLO_ENFORCE_BUDGETS=1` does the same).
+
+The coverage map: `--affected` reads `.cocolo-test-cache/coverage-map.json` in the worktree, or,
+when that is missing, the shared copy in the repository's common Git directory
+(`<git-common-dir>/cocolo-test-cache/coverage-map.json`), so one refresh serves every worktree.
+`--record-coverage` writes both. Refresh it on the integration head (version/0.4.0) after each
+merge batch: `python -B scripts/parallel_tests.py --record-coverage` (a full run under coverage;
+521 s for 329 modules on 2026-11-24, expect about 20-25 minutes for today's ~630 modules at 16 jobs).
+A map older than the changes in front of it selects everything: every file changed since the
+map's commit counts, and a changed non-Python file outside the documented exceptions forces a
+full run. Exceptions: `.md` outside `tests/`, and the run-control metadata
+(`scripts/test-requirements.json`, `test-timings.json`, `test-budget-debt*.json`,
+`tests/requirements/*.json`), which every run's preflight validates; those select only the
+modules whose source names the file.
+
+The selection rules: run `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
 commit before your changes. It selects changed test modules and modules that executed
 changed files, including dependencies reached through fixtures and child Python processes.
 It prints each selection reason. Missing or invalid coverage data, a map commit outside
@@ -29,7 +51,7 @@ HEAD's ancestry, an unseen changed Python file, or changed non-Python files unde
 `scripts/` or `packages/` trigger a full run. Staged, unstaged and untracked changes count,
 as do changes since the map's commit so an older map cannot hide dependencies.
 
-Run the full suite before every merge/install: `python -B scripts/parallel_tests.py`.
+One local full run right before asking the owner to install: `python -B scripts/parallel_tests.py`.
 Refresh the ignored `.cocolo-test-cache/coverage-map.json` with a full
 `python -B scripts/parallel_tests.py --record-coverage` run. This uses the pinned
 coverage.py subprocess patch and reports its wall time, including preflight. The map
@@ -39,7 +61,7 @@ affected runs do not enable coverage. Recording preserves each worker's short TM
 The runner retains unittest, per-worker temporary directories and stripped environments,
 module/stage selection, five resource layers, process/socket/sleep guards, hard timeouts,
 Hypothesis profiles, golden provenance, exclusive crash-campaign scheduling, complete
-module budgets, and disjoint complete shard/combine checks. Current non-ceiling budget
+module budgets (enforced in CI, report-only locally), and disjoint complete shard/combine checks. Current non-ceiling budget
 debt files retain existing measured limits; changes receive ordinary review. No tests
 or helpers need a legacy-baseline migration to be edited.
 

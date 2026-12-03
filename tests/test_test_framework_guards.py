@@ -304,7 +304,7 @@ class ReaperTests(unittest.TestCase):
 
 
 class RunnerIntegrationTests(unittest.TestCase):
-    def run_fixture(self, body='self.assertEqual(2, 1 + 1)', tagged=True, timeout='600', extra_module=False, malformed=False, layer='scenario', extra_args=(), siblings=False, module_import='', interrupt=False, fixture_source=None, fixture_checks=None, estimates=None):
+    def run_fixture(self, body='self.assertEqual(2, 1 + 1)', tagged=True, timeout='600', extra_module=False, malformed=False, layer='scenario', extra_args=(), siblings=False, module_import='', interrupt=False, fixture_source=None, fixture_checks=None, estimates=None, budget=None, env=None):
         with tempfile.TemporaryDirectory(prefix='tf-run-') as folder:
             root = Path(folder)
             (root / 'tests').mkdir()
@@ -344,9 +344,11 @@ class RunnerIntegrationTests(unittest.TestCase):
                       "import parallel_tests as p\nfrom pathlib import Path\n"
                       f"p.ROOT=Path({str(root)!r}); p.SUITES={{'root':p.ROOT}}\n"
                       "p.STAGES=p.ROOT/'scripts/test-stages.json'; p.TIMINGS=p.ROOT/'scripts/test-timings.json'\n"
-                      + interruption + f"raise SystemExit(p.main(['--module','root:test_probe','--save-timings',{str(root / 'timings.json')!r}]+{list(extra_args)!r}))\n")
+                      + interruption + (f"p.framework.BUDGETS[{layer!r}]={budget!r}\n" if budget is not None else '')
+                      + f"raise SystemExit(p.main(['--module','root:test_probe','--save-timings',{str(root / 'timings.json')!r}]+{list(extra_args)!r}))\n")
             result = subprocess.run([sys.executable, '-B', '-c', driver], cwd=root,
-                                    env={**os.environ, 'COCOLO_WORKER_TIMEOUT': timeout, 'TF_FIXTURE_SECRET': 'synthetic-secret'},
+                                    env={**{k: v for k, v in os.environ.items() if k != 'COCOLO_ENFORCE_BUDGETS'},
+                                         'COCOLO_WORKER_TIMEOUT': timeout, 'TF_FIXTURE_SECRET': 'synthetic-secret', **(env or {})},
                                     capture_output=True, text=True, timeout=20)
             detail = root / 'timings.json.run.json'
             report = json.loads(detail.read_text()) if detail.exists() else None
@@ -364,6 +366,26 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertEqual({'root:test_probe'}, set(report['modules']))
         self.assertAlmostEqual(sum(r['seconds'] for r in report['workers']), report['job_seconds'])
         self.assertEqual(max(1, (os.cpu_count() or 2) - 2), report['jobs'])
+
+    @requirements('TF-8', why_not_scenario='Verify a local over-budget run is reported but never fails, using isolated framework fixtures.')
+    def test_local_over_budget_module_is_reported_without_failing_the_run(self):
+        code, output, report = self.run_fixture(budget=0.0)
+        self.assertEqual(0, code, output)
+        self.assertEqual(['root:test_probe'], [row['module'] for row in report['budget_failures']])
+        self.assertFalse(report['budgets_enforced'])
+        self.assertIn('OVER BUDGET (report-only): root:test_probe', output)
+
+    @requirements('TF-8', why_not_scenario='Verify --enforce-budgets (CI) fails an over-budget run, using isolated framework fixtures.')
+    def test_enforced_over_budget_module_fails_the_run(self):
+        for args, env in ((('--enforce-budgets',), None), ((), {'COCOLO_ENFORCE_BUDGETS': '1'})):
+            with self.subTest(args=args, env=env):
+                code, output, report = self.run_fixture(budget=0.0, extra_args=args, env=env)
+                self.assertEqual(1, code, output)
+                self.assertTrue(report['budgets_enforced'])
+                self.assertIn('OVER BUDGET: root:test_probe', output)
+        code, output, report = self.run_fixture(extra_args=('--enforce-budgets',))
+        self.assertEqual(0, code, output)
+        self.assertEqual([], report['budget_failures'])
 
     @requirements('TF-3', 'TF-4', why_not_scenario='Verify untagged new test fails the actual runner using isolated framework fixtures.')
     def test_untagged_test_and_unchecked_requirement_are_reported_without_failure(self):

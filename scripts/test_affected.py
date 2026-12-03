@@ -9,6 +9,51 @@ import sys
 
 
 CACHE = '.cocolo-test-cache/coverage-map.json'
+# Run-control metadata the preflight of EVERY run validates (so a broken edit still fails the affected run itself):
+# a change selects the test modules that read the file, not the whole suite (T-FAST, owner 2026-12-03).
+METADATA = ('scripts/test-timings.json', 'scripts/test-requirements.json', 'scripts/test-budget-debt.json',
+            'scripts/test-budget-debt-0850.json')
+METADATA_DIRECTORY = 'tests/requirements/'
+
+
+def shared_cache(root):
+    """The coverage map kept in the repository's common Git directory, shared by all of its worktrees.
+
+    Read from files only (a worktree's .git file names its gitdir, whose commondir names the shared one)."""
+    dotgit = Path(root) / '.git'
+    try:
+        if dotgit.is_dir():
+            common = dotgit
+        else:
+            gitdir = Path(dotgit.read_text().split('gitdir:', 1)[1].strip())
+            gitdir = gitdir if gitdir.is_absolute() else (Path(root) / gitdir)
+            pointer = gitdir / 'commondir'
+            common = (gitdir / pointer.read_text().strip()) if pointer.is_file() else gitdir
+    except (OSError, IndexError):
+        return None
+    return common.resolve() / 'cocolo-test-cache' / 'coverage-map.json'
+
+
+def map_path(root):
+    """This worktree's map if present, else the shared one (one refresh serves every worktree)."""
+    local = Path(root) / CACHE
+    if local.exists():
+        return local
+    shared = shared_cache(root)
+    return shared if shared is not None and shared.exists() else local
+
+
+def metadata_change(name):
+    return name in METADATA or (name.startswith(METADATA_DIRECTORY) and name.endswith('.json'))
+
+
+def reads_metadata(path, names):
+    try:
+        text = Path(path).read_text()
+    except OSError:
+        return []
+    return [name for name in names if (METADATA_DIRECTORY.rstrip('/') if name.startswith(METADATA_DIRECTORY)
+                                       else PurePosixPath(name).name) in text]
 
 
 def git(root, *args):
@@ -38,7 +83,7 @@ def affected(root, base, sources):
         return {module: ['full run: ' + reason] for module in sources}, [reason]
 
     try:
-        record = json.loads((root / CACHE).read_text())
+        record = json.loads(map_path(root).read_text())
         commit, modules = record['commit'], record['modules']
         if not isinstance(commit, str) or not re.fullmatch(r'[0-9a-f]{40,64}', commit):
             raise ValueError('invalid commit')
@@ -72,6 +117,8 @@ def affected(root, base, sources):
     for name in sorted(changed):
         if name.endswith('.py') and name not in seen:
             uncertain.append('changed Python file was never recorded: ' + name)
+        elif metadata_change(name):
+            continue
         elif not name.endswith('.py') and not (name.endswith('.md') and not name.startswith('tests/')):
             # Coverage sees only Python: fixtures, JSON, shell, config and CI files may change any test (review HIGH-1).
             uncertain.append('changed non-Python file: ' + name)
@@ -91,6 +138,8 @@ def affected(root, base, sources):
         if source in changed:
             reasons.append('changed or new test module: ' + source)
         reasons += ['executed changed file: ' + name for name in sorted(changed & set(modules.get(module, [])))]
+        reasons += ['reads changed test metadata: ' + name
+                    for name in reads_metadata(root / source, sorted(filter(metadata_change, changed)))]
         if reasons:
             selected[module] = reasons
     return selected, []
@@ -139,11 +188,14 @@ class CoverageRecorder:
         if missing:
             raise ValueError('no recorded files for: ' + ', '.join(sorted(missing)))
         destination = self.root / CACHE
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_suffix('.tmp')
-        temporary.write_text(json.dumps({'commit': commit, 'recording_seconds': seconds,
-                                        'opaque': sorted(self.opaque),
-                                        'modules': {key: sorted(files) for key, files in self.dependencies.items()}},
-                                       indent=1, sort_keys=True) + '\n')
-        temporary.replace(destination)
+        text = json.dumps({'commit': commit, 'recording_seconds': seconds,
+                           'opaque': sorted(self.opaque),
+                           'modules': {key: sorted(files) for key, files in self.dependencies.items()}},
+                          indent=1, sort_keys=True) + '\n'
+        shared = shared_cache(self.root)
+        for target in [destination] + ([shared] if shared is not None else []):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix('.tmp')
+            temporary.write_text(text)
+            temporary.replace(target)
         return destination

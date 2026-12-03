@@ -75,6 +75,19 @@ class CiStageTests(unittest.TestCase):
         self.assertIn('kept/original', integration)  # The failing run's own unit logs, not only a rerun.
 
 
+    def test_every_ci_test_run_enforces_time_budgets(self):
+        """Owner 2026-12-03 (PROCESS-0.4.0-builds.md): local budgets are report-only, CI enforces them. Every CI
+        invocation that runs or combines tests passes --enforce-budgets; only the requirement gate (no timings)
+        and the --keep diagnostic rerun of a failed module (|| true) do not."""
+        runs = [line for line in self.text.splitlines() if "scripts/parallel_tests.py" in line]
+        self.assertTrue(runs)
+        for line in runs:
+            if "--requirement-gate" in line or "--keep" in line:
+                continue
+            with self.subTest(line=line.strip()):
+                self.assertIn("--enforce-budgets", line)
+
+
     def test_a_piped_test_run_still_fails_its_job(self):
         """A run piped into tee must keep the runner's exit status: GitHub's default shell has no pipefail,
         and the job passed while test_project_driver timed out (PLAN T4c, 2026-11-19)."""
