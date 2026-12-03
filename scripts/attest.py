@@ -106,6 +106,10 @@ MACOS_ADMIN_GROUP = 80
 # NATIVE_PACKAGE at a stand-in bundle; the code owner tools import never moves with it).
 CLONE_ORCHESTRATION = (Path(__file__).resolve().parents[1] / "packages" / "codex-agents" / "native-package"
                        / ".codex" / "orchestration")
+_PACKAGE_SPEC = importlib.util.spec_from_file_location(
+    "cocolo_package_files", CLONE_ORCHESTRATION.parents[2] / "scripts" / "package_files.py")
+package_files = importlib.util.module_from_spec(_PACKAGE_SPEC)
+_PACKAGE_SPEC.loader.exec_module(package_files)
 
 
 class AttestError(RuntimeError):
@@ -389,17 +393,12 @@ PROJECT_FILES = ("install-manifest.json", "local-install.json", "operational-che
 def _runtime_bundle() -> dict[str, bytes]:
     """This repository's copy of every package file under .codex/orchestration."""
 
-    source = NATIVE_PACKAGE / RUNTIME_RELATIVE
-    files: dict[str, bytes] = {}
-    for path in sorted(source.rglob("*")):
-        if "__pycache__" in path.parts or ".cocolo-bytecode" in path.parts or path.name == ".DS_Store":
-            continue
-        if path.is_symlink():
-            raise AttestError("this setup's own package copy contains a symbolic link")
-        if path.is_file():
-            relative = path.relative_to(NATIVE_PACKAGE).as_posix()
-            if relative != MANIFEST_RELATIVE.as_posix():
-                files[relative] = path.read_bytes()
+    try:
+        files = {relative: path.read_bytes()
+                 for relative, path in package_files.bundle_files(NATIVE_PACKAGE).items()
+                 if relative.startswith(RUNTIME_RELATIVE.as_posix() + "/")}
+    except package_files.BundleError as exc:
+        raise AttestError(str(exc)) from exc
     if not files:
         raise AttestError("this setup's own package copy is missing")
     return files

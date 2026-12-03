@@ -196,6 +196,23 @@ class EnumerationParityTests(unittest.TestCase):
             self.assertNotIn(prefix, result.stderr)
         self.assertEqual([], check.scan_text("<tmp>/T/log", "f", ()))
 
+    def test_temp_id_punctuation_boundaries_match_in_ci_and_local_without_generic_paths(self) -> None:
+        prefix = "/" + "var/folders/ab/" + "0123456789abcdefghijklmnopqrst"
+        endings = ("`", ")", ",", ":", ";", ".")
+        generic = ("<tmp>/T/log", "/" + "var/folders/xx/T/log", "xx/T")
+        # Check both a bare path and the macOS /private spelling, with every reported ending.
+        lines = [f"{start}{prefix}{end}" for start in ("", "/private") for end in endings]
+        (self.root / "punctuation.txt").write_text("\n".join([*lines, *generic]) + "\n")
+        git(self.root, "add", "punctuation.txt")
+        env = scan_env(self, self.root)
+        expected = {f"punctuation.txt:{line}: macos-temp-path" for line in range(1, len(lines) + 1)}
+        for result in (run_cli(self.root, env), run_template(self.root, env)):
+            actual = {line for line in finding_lines(result) if line.startswith("punctuation.txt:")}
+            self.assertEqual(expected, actual, result.stderr)
+            self.assertNotIn(prefix, result.stderr)
+        for sample in generic:
+            self.assertEqual([], check.scan_text(sample, "f", ()), sample)
+
     def test_tracked_symlink_name_and_target_text_are_scanned_and_the_value_never_printed(self) -> None:
         for result in (run_cli(self.root, self.env), run_template(self.root, self.env)):
             self.assertIn("link-to-real:1: home-path", result.stderr)
