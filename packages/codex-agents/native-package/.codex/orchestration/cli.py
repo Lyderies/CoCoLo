@@ -4969,9 +4969,9 @@ def main() -> int:
             error = ("the project's result store is full: close finished orchestrations "
                      "(learning-close-orchestration), or wait for their results to pass their retention")
         elif exc.reason_code == "result_capacity_busy":  # O10 RC-1
-            error = ("the space for results is used up: running children reserve room for theirs, and finished "
-                     "results you have not closed are kept; wait for one to finish, or close finished orchestrations "
-                     "(learning-close-orchestration), then dispatch again")
+            error = ("the space for results is used up: running children reserve room, and finished results stay "
+                     "until closed; wait for one, or close still-open finished orchestrations "
+                     "(learning-close-orchestration); unattended closes wait for retention")
         _print({"ready": False, "error": error, "reason_code": exc.reason_code})
         return 2
     except RuntimeResourceRefusal as exc:

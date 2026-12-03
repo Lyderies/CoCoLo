@@ -123,6 +123,8 @@ class ResultLifetimeTests(ResultLifetimeTestsBase):
         for text in (refused['error'], refused['next_step']):
             self.assertIn('used up', text)
             self.assertIn('running children reserve room', text)
+            self.assertIn('still-open', text)  # review P8 MED: only still-open orchestrations can be closed for space
+            self.assertIn('unattended', text)  # results closed as unattended stay until retention (test_deadlines_retention C1/C2)
             self.assertIn('learning-close-orchestration', text)
 
     def test_RC_1_space_held_by_running_results_says_to_wait(self):

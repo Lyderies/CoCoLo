@@ -1,4 +1,10 @@
-# S35 HM-SPIRAL and S34b — round 2 (decision 641) built, UNCOMMITTED, waiting on the primary
+# S35 HM-SPIRAL and S34b — round 2 (decision 641)
+
+**UPDATE 2026-12-03 (int/p8-owner-edits):** round 1 and round 2 are COMMITTED on the integration branch, both proposed patches are
+APPLIED under owner decision 670 (requirement-driven test changes need no permission; owner "ok" to 651), and the twelve changed
+assertions are listed old -> new in [assertions.md](assertions.md). Review round 1 of that branch added: the ledger check runs without or
+with invalid local records, and its reads page with eligibility before the limit (docs/requirements/p8-owner-edits/assertions.md). The text
+below is the HISTORICAL state before that (uncommitted, refused by the permission check, awaiting the primary).
 
 **Resume here.** Branch feat/s35-health-spiral, base round 1 c30ac24c. Round 2 fixes every finding of
 reviews/040-s35-build/RESULT-review.md (Opus NOT-READY) per decision 641; contracts and the finding ->

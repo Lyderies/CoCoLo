@@ -82,3 +82,11 @@ before LIMIT 16; stable cursors ((time, id) after) with wraparound for stalled r
 test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported (17th orchestration, 20 stalled runs, a fixed one drops).
 lifetime_caps.json: `health_spiral.py::read` (4 read_only checks) REPLACED by `_ledger_runs` (2), `stalled_page` (1), `unclosed_page` (1) with ends + test
 (the guard's sites moved with the code). No existing test assertion changed. Limit: more than 64 stalled runs at once keep only the newest 64 pages' findings.
+
+## Review round 1 fix 4 (wording, MED) and 5 (records, LOW)
+Fix 4: results of orchestrations closed as `interrupted_unattended` stay readable until retention and that orchestration cannot be closed again
+(project_history._unattended_close; pinned by test_deadlines_retention C1 normal close -> expired, C2 unattended close -> kept: the mixed state).
+The busy text now says "close still-open finished orchestrations ... unattended closes wait for retention" (refusal_steps.py, cli.py,
+docs/troubleshooting.md). My own two new wording tests were updated to the new phrases (red first); no pre-existing assertion changed.
+Fix 5: s35/assertions.md, s35/STATUS.md and s38/STATUS.md now say the changes are applied under decision 670, the old notes are marked
+historical, and C4 is resolved.
