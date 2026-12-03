@@ -88,6 +88,15 @@ class CiStageTests(unittest.TestCase):
                 self.assertIn("--enforce-budgets", line)
 
 
+    def test_every_ci_stage_run_includes_the_ci_only_modules(self):
+        """T-FAST: local runs leave scripts/test-ci-only.json to CI, so every CI stage run must include them."""
+        runs = [line for line in self.text.splitlines() if "scripts/parallel_tests.py" in line and "--stage" in line]
+        self.assertTrue(runs)
+        for line in runs:
+            with self.subTest(line=line.strip()):
+                self.assertIn("--include-ci-only", line)
+
+
     def test_a_piped_test_run_still_fails_its_job(self):
         """A run piped into tee must keep the runner's exit status: GitHub's default shell has no pipefail,
         and the job passed while test_project_driver timed out (PLAN T4c, 2026-11-19)."""

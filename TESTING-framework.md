@@ -30,6 +30,12 @@ Time budgets are REPORT-ONLY locally: an over-budget module prints
 status is unaffected, so local runs may overlap. CI enforces them: every invocation in
 `.github/workflows/ci.yml` passes `--enforce-budgets` (`COCOLO_ENFORCE_BUDGETS=1` does the same).
 
+CI-only modules: `scripts/test-ci-only.json` lists (with a reason each) the long real-install/e2e
+modules and the large exclusive crash campaigns that CI already runs. A local full, stage or
+`--affected` run prints `CI-ONLY (not run locally ...)` for each and skips it; `--module` still runs a
+named one, and every CI stage run passes `--include-ci-only`. The exclusive crash campaigns that do
+run locally start first, as one block, so the pool drains once instead of once per campaign.
+
 The coverage map: `--affected` reads `.cocolo-test-cache/coverage-map.json` in the worktree, or,
 when that is missing, the shared copy in the repository's common Git directory
 (`<git-common-dir>/cocolo-test-cache/coverage-map.json`), so one refresh serves every worktree.
@@ -39,7 +45,7 @@ merge batch: `python -B scripts/parallel_tests.py --record-coverage` (a full run
 A map older than the changes in front of it selects everything: every file changed since the
 map's commit counts, and a changed non-Python file outside the documented exceptions forces a
 full run. Exceptions: `.md` outside `tests/`, and the run-control metadata
-(`scripts/test-requirements.json`, `test-timings.json`, `test-budget-debt*.json`,
+(`scripts/test-requirements.json`, `test-timings.json`, `test-budget-debt*.json`, `test-ci-only.json`,
 `tests/requirements/*.json`), which every run's preflight validates; those select only the
 modules whose source names the file.
 

@@ -10685,6 +10685,7 @@
  },
  "TF-24": {
   "checks": [
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block",
    "root:test_test_framework_integration.ReleaseIntegration.test_discovery_imports_framework_and_preserves_package_names",
    "root:test_test_framework_integration.ReleaseIntegration.test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches",
    "root:test_test_framework_integration.ReleaseIntegration.test_existing_resource_modules_have_correct_layers_and_reasons"
@@ -10834,6 +10835,8 @@
    "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
    "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_local_runs_leave_ci_only_modules_to_ci",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_enforced_over_budget_module_fails_the_run",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_local_over_budget_module_is_reported_without_failing_the_run",
    "root:test_test_framework_integration.ReleaseIntegration.test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches",
