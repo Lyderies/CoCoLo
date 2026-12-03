@@ -36,11 +36,11 @@ def newer_version(reviewed, installed):
 
 def control_answer(project, inspect):
     """Whether `project` is the control project, by the same authoritative read the reviewed install makes (TERM-10/14): the
-    trusted adapter's own report, never a value a client supplied. True or False when known; no adapter (a normal package,
-    which has no control-project tooling) is False; an adapter whose report cannot be read or names no control project is
-    None (unknown), which callers treat as a refusal (F4-ONE)."""
+    trusted adapter's own report, never a value a client supplied. True or False only when known. No adapter (a normal
+    package: there is no trusted control-project record yet, decision 607), or an adapter whose report cannot be read or names
+    no control project, is None (unknown), which every caller treats as a refusal (F4-ONE, decision 834)."""
     if inspect is None:
-        return False
+        return None
     try:
         report = inspect()
         if not isinstance(report, ReviewedStatus) or not isinstance(report.control_project, str) or not report.control_project:
@@ -48,11 +48,6 @@ def control_answer(project, inspect):
         return Path(project).resolve() == Path(report.control_project).resolve()
     except (OSError, ValueError, TypeError):
         return None
-
-
-def is_control(project, inspect) -> bool:
-    """The session.open flag: True only when the authoritative read names `project` as the control project."""
-    return control_answer(project, inspect) is True
 
 
 def reviewed_install(project, *, inspect, install):

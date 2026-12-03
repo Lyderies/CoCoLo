@@ -334,22 +334,26 @@ class Engine:
             return self.error(ident, "busy", "a run is in progress")
         return self.error(ident, "method_not_found", method)
 
-    def control(self, project: str) -> bool:
-        """The authoritative control-project answer (the reviewed adapter's own report); False when there is no adapter."""
-        from .terminal_actions import is_control
-        return is_control(project, None if self.reviewed is None else self.reviewed.inspect)
+    def control(self, project: str) -> bool | None:
+        """The authoritative control-project answer (the reviewed adapter's own report): True, False, or None when unknown (no
+        adapter, i.e. no trusted control-project record yet, or an unreadable report; decisions 607, 834). session.open sends it
+        as is, so the terminal sees null, never a guessed false."""
+        from .terminal_actions import control_answer
+        return control_answer(project, None if self.reviewed is None else self.reviewed.inspect)
 
     def update_refusal(self, project: str) -> str:
-        """F4 enforced by the engine itself (F4-ONE, decision 825): update.run never updates the control project (it goes only
-        through install.reviewed), and an unreadable control-project read refuses too. "" when the update may start."""
-        from .terminal_actions import control_answer
-        answer = control_answer(project, None if self.reviewed is None else self.reviewed.inspect)
+        """F4 enforced by the engine itself (F4-ONE, decisions 825, 834): an update never replaces the control project's runtime
+        (it goes only through install.reviewed), and an unknown answer refuses too (fail-closed, decision 607). "" when the
+        update may start. Used by update.run and, through EngineWizard.update_refusal, by setup.run's own Update choice."""
+        answer = self.control(project)
         if answer is True:
             return ("This is the control project: it updates only through a reviewed install, so nothing was changed. "
                     "Choose Reviewed install.")
         if answer is None:
-            return ("The control project could not be checked, so nothing was changed. "
-                    "Close this window and open CoCoLo again; if it keeps happening, run ./setup.sh.")
+            from .steps import update_command
+            return ("The control project could not be identified here, so Update is closed in this window and nothing was "
+                    "changed. If this is not the control project, update it from the CoCoLo folder with: %s "
+                    "(the control project updates only through a reviewed install)." % update_command(project))
         return ""
 
     def serve_session(self, ident, method: str, params: dict) -> None:
@@ -929,6 +933,15 @@ class EngineWizard(flow.Wizard):
         if self.unknown:
             return "unknown"
         return "some" if self.began or self.install_applied else "none"
+
+    def update_refusal(self, folder: str):
+        """F4-ONE finding 4: setup.run on an installed project offers Update (and the walk-through update) in its own menu, and
+        both replace the runtime. The engine's control-project refusal comes first there too, before the update pre-check,
+        the preview or any install (flow calls this for every existing install, and again right before the first write)."""
+        refused = self.t.engine.update_refusal(folder)
+        if refused:
+            return "control_project", refused.rstrip(".")
+        return super().update_refusal(folder)
 
 
 def main() -> int:

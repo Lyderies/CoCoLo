@@ -3172,7 +3172,9 @@
   "checks": [
    "root:test_engine_session.EngineSessionTests.test_reviewed_install_is_its_own_method_with_only_the_project_and_the_pythons_own_recheck",
    "root:test_engine_session.EngineUnitTests.test_session_open_reports_an_authoritative_control_project_flag",
-   "root:test_engine_session.EngineUnitTests.test_update_run_is_refused_by_the_engine_for_the_control_project_and_an_unreadable_control_read"
+   "root:test_engine_session.EngineUnitTests.test_setup_run_on_an_installed_project_meets_the_same_control_refusal_before_the_installer",
+   "root:test_engine_session.EngineUnitTests.test_update_run_is_refused_by_the_engine_for_the_control_project_and_an_unreadable_control_read",
+   "root:test_engine_session.EngineUnitTests.test_update_run_without_a_trusted_control_record_is_refused_with_the_setup_update_command"
   ],
   "source": "tests/requirements/one-exe-u2.json#ONE-15",
   "statement": "Reviewed install is its own engine method install.reviewed {project}; the engine runs terminal_actions.dispatch with its authoritative recheck; no gate booleans from the terminal."

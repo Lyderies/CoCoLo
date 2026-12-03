@@ -209,7 +209,7 @@ class EngineSessionTests(EngineHarness):
         self.assertEqual(0, self.finish(timeout=20))
 
     @requirements('ONE-7', why_not_scenario='Real engine over real pipes: the owner answers the preview question; stale, duplicate and unknown ids are sent in between.')
-    @requirements('ONE-9c', why_not_scenario='The same engine process runs set-up, a cancelled update and a cancelled set-up, one after another.')
+    @requirements('ONE-9c', why_not_scenario='The same engine process runs set-up, a refused update (no trusted control-project record, decision 607) and a cancelled set-up, one after another.')
     @requirements('ONE-8', why_not_scenario='The real engine hands the terminal over for the billing hand-off; nothing secret is on the protocol.')
     def test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs(self):
         project, checks = self.make_project()
@@ -246,17 +246,18 @@ class EngineSessionTests(EngineHarness):
         self.assertTrue(any(n.get("method") == "log.line" for n in notes), "the step log streams as it happens")
         wire = json.dumps(client.seen)
         self.assertNotIn(TOKEN, wire)
-        # An update, cancelled by SIGTERM at its first step: stopped, the same engine process, still serving.
+        # F4-ONE (decisions 607, 834): a real engine has no trusted control-project record, so update.run is refused before
+        # anything starts (no question, no apply), with the plain way to update a project that is not the control project.
         before = self.apply_count()
         client.send({"jsonrpc": "2.0", "id": 11, "method": "update.run", "params": {"project": str(project)}})
         update_answers = Answerer(project, checks)
         reply, _ = self.converse(client, 11, update_answers)
-        previews = [q for q in update_answers.questions if q[1] == "ui.menu" and "Install now" in q[2]["items"]]
-        self.assertEqual(1, len(previews), "an update applies only on the answer to its own preview question")
-        self.assertEqual(2, previews[0][0].count(":"), previews[0][0])  # the id carries the plan digest
-        self.assertEqual("done", reply["result"]["status"], (reply, self.plain_tty()))
-        self.assertGreater(self.apply_count(), before)
-        for run_id, method in ((12, "update.run"), (14, "setup.run")):
+        self.assertEqual([], update_answers.questions, "a refused update asks nothing")
+        self.assertEqual(("failed", "none"), (reply["result"]["status"], reply["result"]["changed"]), reply)
+        self.assertIn("./setup.sh --update", " ".join(reply["result"]["summary"]), reply)
+        self.assertEqual(before, self.apply_count())
+        # A set-up on the installed project, cancelled by SIGTERM at its first question: stopped, same process, still serving.
+        for run_id, method in ((14, "setup.run"),):
             client.send({"jsonrpc": "2.0", "id": run_id, "method": method, "params": {"project": str(project)}})
             client.until(lambda m: m.get("method", "").startswith("ui."))
             os.kill(self.pid, signal.SIGTERM)
@@ -362,6 +363,18 @@ class EngineSessionTests(EngineHarness):
         self.assertIn("not connected", " ".join(reply["result"]["summary"]))
         client.send({"jsonrpc": "2.0", "id": 5, "method": "shutdown"})
         self.assertEqual(0, self.finish(timeout=20))
+
+
+class KnownControlRecord:
+    """F4-ONE (decision 607): a trusted control-project record naming another folder, so these unit tests' update.run may start.
+    Without one (every real engine today) the control project is unknown and update.run is refused."""
+
+    def inspect(self):
+        from setup_wizard.terminal_actions import ReviewedStatus
+        return ReviewedStatus("/elsewhere/control", "", False, {})
+
+    def install(self, control, build):  # never reached by update.run
+        raise AssertionError("install")
 
 
 class EngineUnitTests(unittest.TestCase):
@@ -695,7 +708,7 @@ class EngineUnitTests(unittest.TestCase):
 
             def plan_digest(self):
                 return "d"
-        eng, client, module = self.pair(session=FakeSession())
+        eng, client, module = self.pair(session=FakeSession(), reviewed=KnownControlRecord())
         eng.state, eng.run_id = "running", "r1"
         with unittest.mock.patch.object(engine, "EngineWizard", StubWizard):
             result = eng.execute("update.run", {"project": "/p"})
@@ -740,7 +753,7 @@ class EngineUnitTests(unittest.TestCase):
             order = []
             fake, stub = self._update_fakes(order, main_error=engine.TerminalLost("gone"),
                                             init_error=RuntimeError("boom") if kind == "construct" else None)
-            eng, client, module = self.pair(session=fake)
+            eng, client, module = self.pair(session=fake, reviewed=KnownControlRecord())
             eng.state, eng.run_id = "running", "r1"
             expected = engine.TerminalLost if kind == "lost" else RuntimeError
             with unittest.mock.patch.object(engine, "EngineWizard", stub), self.assertRaises(expected):
@@ -753,7 +766,7 @@ class EngineUnitTests(unittest.TestCase):
         from setup_wizard import engine
         order = []
         fake, stub = self._update_fakes(order, begin_error=OSError("no"), main_error=engine.Stop(0))
-        eng, client, module = self.pair(session=fake)
+        eng, client, module = self.pair(session=fake, reviewed=KnownControlRecord())
         eng.state, eng.run_id = "running", "r1"
         with unittest.mock.patch.object(engine, "EngineWizard", stub):
             result = eng.execute("update.run", {"project": "/p"})
@@ -781,9 +794,10 @@ class EngineUnitTests(unittest.TestCase):
                 if self.control is None:
                     raise OSError("unreadable")
                 return ReviewedStatus(self.control, "build", True, {})
-        cases = [(Adapter("/p/control"), "/p/control", True), (Adapter("/p/control"), "/p/other", False),
-                 (None, "/p/control", False), (Adapter(None), "/p/control", False)]
-        for adapter, project, expected in cases:
+        # F4-ONE (decision 607): no adapter (no trusted control-project record) and an unreadable one are unknown: null, not false.
+        cases = [(Adapter("/p/control"), "/p/control", True, False), (Adapter("/p/control"), "/p/other", False, False),
+                 (None, "/p/control", None, None), (Adapter(None), "/p/control", None, None)]
+        for adapter, project, expected, expected_refused in cases:
             eng, client, _ = self.pair(session=FakeSession(), reviewed=adapter)
             eng.state = "ready"
             client.send({"jsonrpc": "2.0", "id": 1, "method": "session.open", "params": {"project": project}})
@@ -797,7 +811,7 @@ class EngineUnitTests(unittest.TestCase):
                     got[message["id"]] = message
             with self.subTest(project=project, adapter=adapter is not None):
                 self.assertIs(expected, got[1]["result"]["control_project"])  # also for an older install
-                self.assertIs(False, got[2]["error"]["data"]["control_project"])  # a refusal carries it too (another path here)
+                self.assertIs(expected_refused, got[2]["error"]["data"]["control_project"])  # a refusal carries it too (another path here)
                 self.assertEqual("invalid_params", got[3]["error"]["data"]["code"])  # never a client-supplied value
 
     @requirements('ONE-15', why_not_scenario='Unit (F4-ONE, decision 825): the engine itself refuses update.run for the control '
@@ -818,7 +832,7 @@ class EngineUnitTests(unittest.TestCase):
             def install(self, control, build):  # never reached here
                 raise AssertionError("install")
         cases = [(Adapter("/p/control"), "/p/control", True), (Adapter(None), "/p/control", True),
-                 (Adapter(""), "/p/control", True), (Adapter("/p/control"), "/p/other", False), (None, "/p/other", False)]
+                 (Adapter(""), "/p/control", True), (Adapter("/p/control"), "/p/other", False), (None, "/p/other", True)]  # 607: no record = unknown
         for adapter, project, refused in cases:
             order = []
             fake, stub = self._update_fakes(order, main_error=engine.Stop(0))
@@ -833,6 +847,54 @@ class EngineUnitTests(unittest.TestCase):
                     self.assertTrue(any("control project" in line for line in result["summary"]), result["summary"])
                 else:
                     self.assertEqual(["begin", "run", "cleanup", ("finish", project)], order)
+
+    @requirements('ONE-15', why_not_scenario='Unit (F4-ONE, decisions 607, 834): without a trusted control-project record the '
+                  'engine cannot tell the control project apart, so update.run is refused with the plain way to update instead.')
+    def test_update_run_without_a_trusted_control_record_is_refused_with_the_setup_update_command(self):
+        from setup_wizard import engine
+        order = []
+        fake, stub = self._update_fakes(order, main_error=engine.Stop(0))
+        eng, client, module = self.pair(session=fake)  # no reviewed adapter: a normal download, as every real engine is today
+        eng.state, eng.run_id = "running", "r1"
+        with unittest.mock.patch.object(engine, "EngineWizard", stub):
+            result = eng.execute("update.run", {"project": "/p/my project"})
+        self.assertEqual([], order)  # refused before the pause, the wizard or any change
+        self.assertEqual(("failed", "none"), (result["status"], result["changed"]))
+        text = " ".join(result["summary"])
+        self.assertIn("control project", text)
+        self.assertIn("./setup.sh --update /p/my\\ project ", text)  # the exact command, quoted for the shell (SUW-3)
+        self.assertIn("reviewed install", text)
+
+    @requirements('ONE-15', why_not_scenario='Unit (F4-ONE finding 4): setup.run on an installed project offers Update in its own '
+                  'menu; the engine wizard meets the same control-project refusal there, before the preview or any install.')
+    def test_setup_run_on_an_installed_project_meets_the_same_control_refusal_before_the_installer(self):
+        from types import SimpleNamespace
+
+        from setup_wizard import engine, flow
+        from setup_wizard.terminal_actions import ReviewedStatus
+
+        class Adapter:
+            def __init__(self, control):
+                self.control = control
+
+            def inspect(self):
+                return ReviewedStatus(self.control, "build", True, {})
+        for reviewed, folder, refused in ((None, "/p/a", True), (Adapter("/p/a"), "/p/a", True), (Adapter("/p/a"), "/p/b", False)):
+            eng, client, module = self.pair(reviewed=reviewed)
+            wizard = engine.EngineWizard.__new__(engine.EngineWizard)
+            wizard.t = SimpleNamespace(engine=eng)
+            with self.subTest(reviewed=reviewed is not None, folder=folder), unittest.mock.patch.object(
+                    flow.Wizard, "update_refusal", return_value=None) as checked:
+                got = wizard.update_refusal(folder)
+                if refused:
+                    self.assertIsNotNone(got)
+                    code, sentence = got
+                    self.assertIn("control project", sentence)
+                    self.assertFalse(sentence.endswith("."), sentence)  # flow adds its own full stop
+                    checked.assert_not_called()  # decided first: nothing of the update pre-check runs
+                else:
+                    self.assertIsNone(got)
+                    checked.assert_called_once_with(folder)
 
 
 if __name__ == "__main__":
