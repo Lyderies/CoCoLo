@@ -36,7 +36,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Identifier guard (files and commit identities)
         run: python scripts/check_identifiers.py --commits HEAD
       - name: Ruff
@@ -57,7 +57,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
@@ -119,7 +119,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
@@ -214,7 +214,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
@@ -274,7 +274,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Prepare pinned test-only tools
         run: python -m pip install --require-hashes -r requirements-test.txt
       # Decision 420: one soak invocation over every soak-layer module, so its run record carries every soak-linked
@@ -303,7 +303,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - uses: actions/download-artifact@v7.0.0
         with:
           pattern: integration-timings-*
@@ -323,7 +323,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Private runtime folder (as a login session provides)
         if: runner.os == 'Linux'
         run: |
@@ -361,7 +361,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Lifecycle end-to-end test
         run: python3 -I -B scripts/e2e_lifecycle.py --flows L1,L2,L3,L4,L5 --jobs 4 --report "$RUNNER_TEMP/lifecycle-e2e.json"
       - name: Retain the lifecycle report
@@ -384,7 +384,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Install rootless podman and show the git version
         run: |
           sudo apt-get update
@@ -425,7 +425,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - uses: actions/download-artifact@v7.0.0
         with:
           name: gate-unit-ubuntu-latest
@@ -457,7 +457,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: "3.11"
+          python-version: "3.14"
       - name: Report assertion changes for review
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}

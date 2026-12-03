@@ -3446,6 +3446,14 @@
   "source": "tests/requirements/prep-cleanup.json#PREPCLEAN-4",
   "statement": "A pending folder removal never blocks service replacement or an update: it is recorded durably in the preparation hold row (folder path, removal pending) and survives the stop, release or crash of the service that owned it. The successor loads the records, keeps retrying with the same capped backoff and keeps the warning until the folder is observed absent, then records the removal as proven. Only this host's own preparation folders are ever removed."
  },
+ "PY-MIN": {
+  "checks": [
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version",
+   "root:test_setup_w13_starts.VersionCheckLivesInTheWizardTests.test_every_pyproject_and_workflow_names_python_3_14"
+  ],
+  "source": "tests/requirements/ci-0878.json#PY-MIN",
+  "statement": "CoCoLo requires Python 3.14 or newer (owner decision PY-MIN, 2026-12-03): every pyproject says requires-python >=3.14, every CI job tests on Python 3.14, and an older interpreter is refused by the setup wizard with: CoCoLo needs Python 3.14 or newer; this computer has X. Install Python 3.14, then run setup again."
+ },
  "RECOV-1": {
   "checks": [
    "codex:tests.test_recovery_line.RecoveryTests.test_future_and_null_deadlines_and_clean_stop_are_preserved",
