@@ -1,6 +1,7 @@
 {
  "baseline": "b531844030fa619c1f62ddd6c092ebc2ea4fca38",
  "modules": {
+    "root:test_e2e_version_jump": 80.0,
   "codex:tests.test_b2_service_outcome_paths": 69.16,
   "codex:tests.test_bridge": 368.25,
   "codex:tests.test_container_stop": 73.36,

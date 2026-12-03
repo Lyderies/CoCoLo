@@ -23,9 +23,11 @@ import e2e_support  # noqa: E402
 import e2e_checks_update_history as uh  # noqa: E402
 from e2e_checks_run import drive_lifecycle  # noqa: E402
 from e2e_core import CLAUDE_MODEL, PROBE  # noqa: E402
+from test_framework import requirements  # noqa: E402
 
 FROM_REF = os.environ.get("COCOLO_JUMP_FROM", "46ee2492")  # the commit the 0.8.74 install was made from
 HEAD_VERSION = uh.HEAD_VERSION
+JUDGE_WHY = 'Pure judge functions over fixed scenes; the real lifecycle is VersionJumpTests.'
 
 
 def judge_jump(before: dict, after: dict, old_version: str, new_version: str, manifest_version: str, pycache: list):
@@ -42,22 +44,27 @@ def judge_jump(before: dict, after: dict, old_version: str, new_version: str, ma
 
 
 class JudgeTests(unittest.TestCase):
+    @requirements('VJ-2', why_not_scenario=JUDGE_WHY)
     def test_a_jump_that_kept_the_old_version_fails(self):
         keys = {"t": frozenset({"a"})}
         side = {"keys": keys, "record_keys": {"r": frozenset({"x"})}}
         self.assertEqual(["VJ-2"], judge_jump(side, side, "0.8.74", "0.8.74", "0.8.74", []))
 
+    @requirements('VJ-3', 'VJ-5', why_not_scenario=JUDGE_WHY)
     def test_a_lost_row_and_planted_bytecode_fail(self):
         before = {"keys": {"t": frozenset({"a", "b"})}, "record_keys": {"r": frozenset({"x"})}}
         after = {"keys": {"t": frozenset({"a"})}, "record_keys": {"r": frozenset({"x"})}}
         self.assertEqual(["VJ-3", "VJ-5"], judge_jump(before, after, "0.8.74", HEAD_VERSION, HEAD_VERSION, ["x"]))
 
+    @requirements('VJ-2', 'VJ-3', 'VJ-5', why_not_scenario=JUDGE_WHY)
     def test_the_honest_jump_passes(self):
         side = {"keys": {"t": frozenset({"a"})}, "record_keys": {"r": frozenset({"x"})}}
         self.assertEqual([], judge_jump(side, side, "0.8.74", HEAD_VERSION, HEAD_VERSION, []))
 
 
 class VersionJumpTests(unittest.TestCase):
+    @requirements('VJ-1', 'VJ-2', 'VJ-3', 'VJ-4', 'VJ-5', 'VJ-6',
+                  why_not_scenario='This is the scenario: a real World install of 0.8.74 and the one-run update, judged end to end.')
     def test_install_074_then_update_straight_to_this_build(self):
         with e2e_support.World() as world:
             release = uh.archive_tag(world, FROM_REF)
