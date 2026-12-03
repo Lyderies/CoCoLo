@@ -179,7 +179,8 @@ def select_layers(layers, profile):
 
 
 def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1), profile='ci', catalogue=None,
-                 budget_debt=None, discovery_seconds=0., preflight_seconds=0., invocation_id=None, expected_fragments=None, origin='ci'):
+                 budget_debt=None, discovery_seconds=0., preflight_seconds=0., invocation_id=None, expected_fragments=None, origin='ci',
+                 budget_policy=None):
     modules = {}
     fragments = {}
     for row in rows:
@@ -193,6 +194,14 @@ def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1),
             for name, seconds in sorted(modules.items()) if seconds > BUDGETS[layers[name]]]
     debt = (budget_debt or {}).get('modules', {})
     failures = [row for row in over if row['seconds'] > debt.get(row['module'], row['budget'])]
+    over_limit = []
+    if budget_policy is not None:
+        # T-FAST (CI): the same ceilings times the measured CI factor. One run fails only a module more than
+        # fail_once_over x that limit; over the limit in two consecutive CI runs is judged by budget_strikes.
+        factor, once = float(budget_policy['ci_factor']), float(budget_policy['fail_once_over'])
+        over_limit = [{**row, 'limit': debt.get(row['module'], row['budget']) * factor}
+                      for row in over if row['seconds'] > debt.get(row['module'], row['budget']) * factor]
+        failures = [row for row in over_limit if row['seconds'] > row['limit'] * once]
     warnings = [{'module': name, 'ceiling': value, 'seconds': modules.get(name),
                  'status': 'measured' if name in modules else 'not_measured'}
                 for name, value in sorted(debt.items())]
@@ -205,12 +214,15 @@ def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1),
     retirement = looks_retirable if origin == 'ci' else []
     plan = {'expected_fragments': supplied_fragments or {}, 'budget_debt': budget_debt or {}, 'layers': layers, 'stages': stages, 'selection': sorted(selection), 'profile': profile,
             'catalogue': catalogue or {}}
+    if budget_policy is not None:
+        plan['budget_policy'] = budget_policy
     return {'schema': 1, 'run_id': uuid.uuid4().hex, 'invocation_id': invocation_id or __import__('os').environ.get('COCOLO_TEST_RUN_ID') or uuid.uuid4().hex, 'python': platform.python_version(),
             'platform': platform.system(), 'jobs': jobs, 'elapsed_seconds': elapsed,
             'unchecked_requirement_ids': sorted(k for k, row in (catalogue or {}).items() if not row['checks']),
             'unchecked_requirement_count': sum(not row['checks'] for row in (catalogue or {}).values()),
             'job_seconds': sum(row['seconds'] for row in rows), 'workers': rows, 'modules': modules,
             'budget_failures': failures, 'budget_warnings': warnings, 'debt_retirement_required': retirement,
+            'budget_over_limit': over_limit,
             'debt_retirable_local': [] if origin == 'ci' else looks_retirable, 'origin': origin,
             'discovery_seconds': discovery_seconds, 'preflight_seconds': preflight_seconds,
             'over_budget': over, 'partial': part != (1, 1), 'shard': list(part), 'plan': plan,
@@ -242,7 +254,7 @@ def combine_measurements(reports):
                           selection=first['plan']['selection'], jobs=sum(r['jobs'] for r in reports),
                           elapsed=max(r['elapsed_seconds'] for r in reports), profile=first['plan']['profile'],
                           catalogue=first['plan']['catalogue'],
-                          budget_debt=first['plan']['budget_debt'],
+                          budget_debt=first['plan']['budget_debt'], budget_policy=first['plan'].get('budget_policy'),
                           discovery_seconds=sum(r['discovery_seconds'] for r in reports),
                           preflight_seconds=sum(r['preflight_seconds'] for r in reports), invocation_id=first['invocation_id'],
                           expected_fragments=first['plan'].get('expected_fragments'),
@@ -251,6 +263,24 @@ def combine_measurements(reports):
     outcomes = {key: value for row in rows for key, value in row.get('outcomes', {}).items()}
     result['requirements'] = coverage(first['plan']['catalogue'], outcomes)
     return result
+
+
+def budget_strikes(reports, previous):
+    """(keys over the CI limit in these records, keys also over it in the previous CI run: they fail).
+
+    Review r1 (findings 2, 3): shard records are first combined per (platform, profile, plan) so a module split
+    over shards is judged on its whole total; each key keeps its platform and profile ("Linux/ci:root:m"), so a
+    macOS or soak overrun is tracked apart from Linux. An incomplete shard group raises ValueError."""
+    groups = {}
+    for report in reports:
+        key = (report.get('platform'), report['plan']['profile'], report['plan_digest'])
+        groups.setdefault(key, []).append(report)
+    current = set()
+    for (system, profile, _), group in groups.items():
+        combined = combine_measurements(group)
+        current.update(f'{system}/{profile}:{row["module"]}' for row in combined.get('budget_over_limit', []))
+    current = sorted(current)
+    return current, sorted(set(current) & set(previous))
 
 
 def combine_run_records(reports, release=False):

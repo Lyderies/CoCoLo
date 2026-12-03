@@ -45,7 +45,10 @@ an hour. Every test module has a stage in `scripts/test-stages.json`: `unit` (no
 sleep; a unit test that does one fails), `integration` (real services, children, sockets, git,
 sandboxes) or `e2e` (the setup wizard and the installer run as programs). `--stage unit` runs only the
 unit tests, in seconds. While working, run only the modules you touched, for example
-`python3 scripts/parallel_tests.py --module codex:tests.test_bridge --module root:test_install`. A new
+`python3 scripts/parallel_tests.py --module codex:tests.test_bridge --module root:test_install`, then
+`python3 -B scripts/parallel_tests.py --affected BASE` (modules whose recorded dependencies changed since
+BASE; see TESTING-framework.md for the coverage map). Locally, time budgets are only reported
+(`OVER BUDGET (report-only)`); CI enforces them with `--enforce-budgets`. A new
 module needs a stage; `python3 scripts/measure_test_behaviour.py` measures what each module does and
 proposes one.
 
