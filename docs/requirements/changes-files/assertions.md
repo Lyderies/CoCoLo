@@ -16,3 +16,8 @@ Core and Go assertion changes belong to CH-U2 and CH-U3.
 | test_core_api_round4 method table | changes.list answers key `worktrees` | key `agents` | reply key renamed |
 | scripts/e2e_checks_core_records.py seed | format-1 changes.json | format-2 seed (diff check unchanged) | CH-8; not run here |
 round5/round6 diff tests: unchanged (assert only `diff == unknown`, no reason text).
+
+## CH-U1 fix round 1 (Codex review)
+
+- test_ch_touched_files (own test, same unit): replay-exhaustion test expected 5 `changes_unreadable` events, now one coalesced event with count 5 after `_flush_unread()` (review H2).
+- activity.jsonl (H3, requirement: commands never named): the runner's activity text for Bash is now the fixed label `Bash` (old: the command text); for Write/Edit/MultiEdit/NotebookEdit it is the project-relative path when accepted, else the tool name (old: the first string operand, even outside the project). No existing test asserted the old text (the 170 runner/goal tests passed unchanged).

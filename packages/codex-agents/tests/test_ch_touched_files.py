@@ -221,6 +221,31 @@ class CodexTests(Base):
         self.assertEqual(65, len(a['files']))        # ok + 64 of the 70
         self.assertEqual(4 + 1 + 1, a['unreadable'])
 
+    @requirements('CH-7', 'CH-3')
+    def test_the_transport_copies_at_most_64_bounded_rows_before_queueing(self):
+        t = self.transport()
+        t._observe_item({'id': 'big', 'type': 'file_change', 'status': 'completed',
+                         'changes': [{'path': '/proj/f%d' % i, 'kind': 'add', 'extra': 'x' * 5000} for i in range(5000)]})
+        ev = t.events.get_nowait()
+        self.assertEqual(64, len(ev['changes']))
+        self.assertTrue(all(set(r) == {'path', 'kind'} for r in ev['changes']))
+        t._observe_item({'id': 'long', 'type': 'file_change', 'status': 'completed',
+                         'changes': [{'path': '/proj/' + 'a' * 5000, 'kind': 'add'}]})
+        self.assertEqual([], t.events.get_nowait()['changes'])
+        t._flush_unread()
+        self.assertEqual(2, t.events.get_nowait()['count'])
+
+    @requirements('CH-3')
+    def test_unknown_statuses_and_surrogate_ids_are_counted_not_claimed(self):
+        t = self.transport()
+        t._observe_item({'id': 'a', 'type': 'file_change', 'status': 'weird', 'changes': [{'path': '/proj/a', 'kind': 'add'}]})
+        t._observe_item({'id': 'b', 'type': 'command_execution', 'status': 'weird'})
+        t._observe_item({'id': 'c\ud800', 'type': 'command_execution', 'status': 'completed'})
+        t._observe_item({'id': 'd', 'type': 'file_change', 'status': 'failed', 'changes': [{'path': '/proj/a', 'kind': 'add'}]})
+        self.assertTrue(t.events.empty())
+        t._flush_unread()
+        self.assertEqual(3, t.events.get_nowait()['count'])
+
     @requirements('CH-11')
     def test_the_transports_replay_state_stops_at_its_bound_and_reports_incomplete(self):
         t = self.transport()
@@ -230,7 +255,77 @@ class CodexTests(Base):
         while not t.events.empty():
             kinds.append(t.events.get()['type'])
         self.assertEqual(t.OBSERVED_MAX, kinds.count('command_observed'))
-        self.assertEqual(5, kinds.count('changes_unreadable'))
+        self.assertEqual(0, kinds.count('changes_unreadable'))     # coalesced: one event per turn, not per item
+        t._flush_unread()
+        self.assertEqual({'type': 'changes_unreadable', 'count': 5}, t.events.get_nowait())
+        self.assertTrue(t.events.empty())
+
+
+class ReviewFixTests(Base):
+    @requirements('CH-1', 'CH-3')
+    def test_non_string_tool_names_never_crash_and_are_counted(self):
+        for name in ([], {}, 5, None):
+            self.feed(use('n', name, file_path='/proj/x'))
+        self.core.observe_changes({'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'id': 1, 'name': []}]}}, ROOT)
+        self.core.observe_changes(object(), ROOT)            # even a non-event cannot stop the runner
+        self.assertEqual(([], 5), (self.agent()['files'], self.agent()['unreadable']))   # 4 names and 1 id
+
+    @requirements('CH-1', 'CH-11')
+    def test_a_new_session_retires_the_old_scope_and_reuses_ids(self):
+        self.core.observe_changes(use('a', 'Write', file_path='/proj/old'), ROOT, 1)
+        self.core.observe_changes(result('a'), ROOT, 2)              # the result belongs to a later session
+        self.assertEqual(([], 1), (self.agent()['files'], self.agent()['unreadable']))
+        self.core.observe_changes(use('a', 'Write', file_path='/proj/new'), ROOT, 2)
+        self.core.observe_changes(result('a'), ROOT, 2)              # the same id, legitimately reused
+        self.assertEqual([('new', 'written')], self.files())
+
+    @requirements('CH-7')
+    def test_one_claude_event_applies_at_most_64_actions(self):
+        ev = {'type': 'assistant', 'parent_tool_use_id': None, 'message': {'content': [
+            {'type': 'tool_use', 'id': 't%d' % i, 'name': 'Write', 'input': {'file_path': '/proj/f%d' % i}}
+            for i in range(70)]}}
+        res = {'type': 'user', 'parent_tool_use_id': None, 'message': {'content': [
+            {'type': 'tool_result', 'tool_use_id': 't%d' % i} for i in range(70)]}}
+        self.feed(ev, res)
+        a = self.agent()
+        self.assertEqual((64, 2), (len(a['files']), a['unreadable']))
+
+    @requirements('CH-3')
+    def test_is_error_must_be_a_boolean(self):
+        self.feed(use('a', 'Write', file_path='/proj/a'), use('b', 'Write', file_path='/proj/b'),
+                  result('a', is_error=0), result('b', is_error=False))
+        self.assertEqual(([('b', 'written')], 1), (self.files(), self.agent()['unreadable']))
+
+
+class RunnerRecordsStayCleanTests(unittest.TestCase):
+    __why_not_scenario__ = 'The runner object is fed events directly; no session or provider process starts.'
+
+    @requirements('CH-4', 'CH-6')
+    def test_no_command_text_or_rejected_path_reaches_any_written_record(self):
+        from codex_agents.runner import Runner
+        from tests.goal_runner_support import base_policy
+        canary, secret_path = 'CANARY-SECRET-TOKEN-9917', '/outside/secret-9917/file.txt'
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / 'project'
+            project.mkdir()
+            runner = Runner(project, base_policy())
+            self.addCleanup(runner.shutdown)
+            for ev in (use('b1', 'Bash', command='curl -H "token: %s" x' % canary), result('b1'),
+                       use('w1', 'Write', file_path=secret_path), result('w1'),
+                       use('w2', 'Write', file_path=str(project / '..' / 'secret-9917')), result('w2'),
+                       use('w3', 'Edit', file_path=str(project / 'ok.py')), result('w3'),
+                       use('x', [], command=canary)):
+                runner.feed(ev)
+            runner.core.sync_changes(project)
+            blob = ''
+            for path in Path(temporary).rglob('*'):
+                if path.is_file():
+                    blob += path.read_text(errors='replace')
+            self.assertNotIn(canary, blob)
+            self.assertNotIn('secret-9917', blob)
+            self.assertIn('ok.py', blob)
+            activity = [json.loads(x) for x in (runner.core.dir / 'activity.jsonl').read_text().splitlines()]
+            self.assertIn('Bash', [r['text'] for r in activity if r.get('name') == 'Bash'])
 
 
 class BoundsTests(Base):

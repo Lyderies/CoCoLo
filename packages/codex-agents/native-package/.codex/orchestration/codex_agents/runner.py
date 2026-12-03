@@ -498,7 +498,10 @@ class Runner:
             return
         t = ev.get("type")
         if t in ("assistant", "user", "files_changed", "command_observed", "changes_unreadable"):
-            self._record(self.core.observe_changes, ev, self.project)        # decision 697: files from the agent's own actions
+            if self.session is not getattr(self, "_changes_session", None):
+                self._changes_session = self.session        # held, so its identity is never reused
+                self._changes_generation = getattr(self, "_changes_generation", 0) + 1
+            self._record(self.core.observe_changes, ev, self.project, self._changes_generation)  # decision 697
         if t == "assistant":
             self._record_activity(ev)
             if ev.get("parent_tool_use_id"):
@@ -1038,8 +1041,16 @@ class Runner:
                 continue
             if b.get("type") == "tool_use":
                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+                name = b.get("name")
                 first = next((v for v in inp.values() if isinstance(v, str)), "")
-                self._record(self.core.activity, unit, "tool", first or str(b.get("name")), b.get("name"))
+                if name == "Bash" or not isinstance(name, str):
+                    first = ""                      # decision 697: commands are counted, never named
+                elif name in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+                    from .runner_core_records import touched_path
+                    raw = inp.get("notebook_path" if name == "NotebookEdit" else "file_path")
+                    status, rel = touched_path(raw, self.project, self.project)
+                    first = rel if status == "ok" else ""      # a rejected path operand is never persisted
+                self._record(self.core.activity, unit, "tool", first or str(name)[:80], name if isinstance(name, str) else None)
             elif b.get("type") == "text" and b.get("text"):
                 self._record(self.core.activity, unit, "output", b["text"])
 
