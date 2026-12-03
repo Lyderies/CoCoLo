@@ -898,6 +898,11 @@ def _pipe_with(data: bytes) -> int:
     return read_end
 
 
+# ONE-3/ONE-4: set by the setup engine for the length of an in-process hand-off. CLI_RUNNER(args, stdin_text) runs this
+# repository's CLI inside the engine's own process and returns (status, stdout bytes, stderr bytes); None = a process.
+CLI_RUNNER = None
+
+
 def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: str | None = None,
             files: dict[str, bytes] | None = None) -> dict:
     """Run this repository's CLI for the project, isolated.
@@ -915,8 +920,13 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
             command += [option, f"/dev/fd/{descriptor}"]
         if state_root is not None:
             command += ["--state-root", str(state_root)]
-        result = subprocess.run(command, capture_output=True, text=True, pass_fds=tuple(descriptors),
-                                input=stdin if stdin is not None else "")
+        if CLI_RUNNER is not None:  # the trust checks of cli_command ran above; the CLI runs in this process
+            status, out, err = CLI_RUNNER(command[1 + len(PYTHON_FLAGS) + 1:], stdin if stdin is not None else "")
+            result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
+                                                 err.decode("utf-8", "replace"))
+        else:
+            result = subprocess.run(command, capture_output=True, text=True, pass_fds=tuple(descriptors),
+                                    input=stdin if stdin is not None else "")
     finally:
         for descriptor in descriptors:
             os.close(descriptor)

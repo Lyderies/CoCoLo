@@ -340,6 +340,14 @@ def _wizard_main(argv: list[str]) -> int:
                          owner_path=os.environ.get("COCOLO_OWNER_PATH", ""),
                          bash_version=os.environ.get("COCOLO_BASH_VERSION", ""), update=update, answers=answers)
 
+    try:  # ONE-6: everything an in-process call will import is loaded from source now, before anything can persist bytecode
+        from setup_wizard import inproc
+        inproc.preload()
+    except Exception as failure:  # noqa: BLE001 - the plain reason goes to the terminal
+        print("Setup stopped before changing anything: its own code could not be loaded from this folder ("
+              + type(failure).__name__ + "). Check that the CoCoLo folder is complete, then run setup again.", file=sys.stderr)
+        return 1
+
     def on_signal(signum, frame):
         term.write("\n")
         term.show_cursor()

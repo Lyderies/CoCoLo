@@ -2,6 +2,7 @@
 
 Target 5 (an expected failure until it is met); today's safe count is pinned so no new start slips in. Every
 remaining start and the reason it stays is in docs/requirements/s37i/STATUS.md."""
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -492,6 +493,203 @@ class InProcessOperationTests(unittest.TestCase):
         text = (ROOT / "docs" / "requirements" / "one-exe-u1b.md").read_text()
         for name, seconds in inproc.SCOPES.items():
             self.assertIn(str(int(seconds)), text, name)
+
+
+    @requirements('ONE-9a', why_not_scenario='The real hand-over order is run under a protected scope with a signal between its phases.')
+    def test_a_cancellation_between_hand_over_phases_lets_the_hand_over_finish_first(self):
+        import os
+        import signal
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        module = inproc.load_cli()
+        done: list = []
+
+        def migrate(*a, **k):  # records moved, then the cancellation arrives
+            done.append("records moved")
+            os.kill(os.getpid(), signal.SIGTERM)
+            signal.pthread_sigmask(signal.SIG_BLOCK, set())
+
+        def register(*a, **k):
+            done.append("registered")
+        saved = module.migrate_legacy_state, module._register_project
+        module.migrate_legacy_state, module._register_project = inproc.checkpointed(migrate), inproc.checkpointed(register)
+
+        def hand_over(args):  # the order learning-register has: move first, then register
+            module.migrate_legacy_state()
+            module._register_project()
+            return 0
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(Stop(130)))
+        try:
+            with self.assertRaises(Stop):
+                inproc.guarded(hand_over, [], scope=60.0)
+            self.assertEqual(["records moved", "registered"], done)  # finished, then stopped
+            done.clear()
+            with self.assertRaises(Stop):  # unprotected the next step is cut off, as before
+                inproc.guarded(hand_over, [])
+            self.assertEqual(["records moved"], done)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+            module.migrate_legacy_state, module._register_project = saved
+
+    def _operate(self, flip_after):
+        """install.operate over two packages with its collaborators recorded; the deadline passes right after the named
+        package step has written (flip_after) - a real partial write, not an already-expired scope."""
+        import tempfile
+        from unittest import mock
+        from setup_wizard import effects
+        install = effects.installer()
+        calls: list = []
+        state = {"expired": False}
+
+        def run(installer, operation, target, apply, extra):
+            name = Path(installer).parent.parent.name
+            calls.append((name, operation, apply))
+            if apply and name == flip_after:
+                state["expired"] = True
+            return {"result": "ok", "exit_code": 0}
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(install, "check_target"), mock.patch.object(install, "_run", run), \
+                mock.patch.object(install, "plan_settings", lambda target, operation: {}), \
+                mock.patch.object(install, "_settings_report", lambda plan: {}), \
+                mock.patch.object(install, "_snapshot", lambda *a: {}), \
+                mock.patch.object(install, "_kept", lambda *a: False), \
+                mock.patch.object(install, "_journal_from", lambda *a: {"entries": [1], "created": [], "left": []}), \
+                mock.patch.object(install, "_check_journal"), \
+                mock.patch.object(install, "apply_settings", lambda *a: calls.append("settings written")), \
+                mock.patch.object(install, "_roll_back", lambda applied, target, *a: calls.append("rolled back") or []), \
+                mock.patch.object(install, "DEADLINE_CHECK", lambda: state["expired"]):
+            summary = install.operate("install", Path(folder), apply=True)
+        return summary, calls
+
+    @requirements('ONE-9b', why_not_scenario='The installer transaction runs with its collaborators recorded and the deadline passing after a real partial write.')
+    def test_a_deadline_that_passes_after_the_first_package_wrote_stops_before_the_second_and_rolls_back(self):
+        from setup_wizard import effects
+        install = effects.installer()
+        first = Path(install.CODEX_INSTALLER).parent.parent.name
+        summary, calls = self._operate(flip_after=first)
+        self.assertFalse(summary["ok"])
+        applies = [c for c in calls if isinstance(c, tuple) and c[2]]
+        self.assertEqual([first], [name for name, _op, _apply in applies])  # the second package never started
+        self.assertEqual("rolled back", calls[-1])
+        self.assertNotIn("settings written", calls)
+
+    @requirements('ONE-9b', why_not_scenario='The installer transaction runs with its collaborators recorded and the deadline passing during the final phase.')
+    def test_a_deadline_that_passes_during_the_final_package_blocks_the_settings_write_and_success(self):
+        from setup_wizard import effects
+        install = effects.installer()
+        last = Path(install.CLAUDE_INSTALLER).parent.parent.name
+        summary, calls = self._operate(flip_after=last)
+        self.assertFalse(summary["ok"])
+        self.assertFalse(summary["applied"])
+        self.assertNotIn("settings written", calls)
+        self.assertEqual("rolled back", calls[-1])
+
+    @requirements('ONE-9b', why_not_scenario='A real repository is committed to with the deadline already past at the last safe boundary.')
+    def test_an_expired_commit_deadline_stops_before_the_branch_moves(self):
+        import subprocess
+        import tempfile
+        from unittest import mock
+        from setup_wizard import effects
+        install = effects.installer()
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid", "GIT_CONFIG_GLOBAL": "/dev/null"}
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(os.path.realpath(folder))
+            for command in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "start"]):
+                subprocess.run(["git", "-C", str(project), *command], check=True, env=env, capture_output=True)
+            (project / "a.txt").write_text("a\n")
+            before = subprocess.run(["git", "-C", str(project), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+            with mock.patch.object(install, "DEADLINE_CHECK", lambda: True), mock.patch.dict(os.environ, env):
+                with self.assertRaises(install.InstallRefused):
+                    install.commit_paths(project, "m", "d", ["a.txt"])
+            after = subprocess.run(["git", "-C", str(project), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+            self.assertEqual(before, after)  # no ref moved
+        self.assertGreater(install.GIT_TIMEOUT_SECONDS, 0)  # and a hung git step is bounded
+
+    @requirements('ONE-9b', why_not_scenario='A cancellation is sent after the first package step wrote, inside the protected scope.')
+    def test_a_cancellation_after_the_first_package_wrote_lets_the_transaction_finish_then_stops(self):
+        import os
+        import signal
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        from setup_wizard import effects
+        install = effects.installer()
+        first = Path(install.CODEX_INSTALLER).parent.parent.name
+        written: list = []
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(Stop(130)))
+        try:
+            def run(args):
+                from unittest import mock
+                import tempfile
+                state = {"sent": False}
+
+                def fake_run(installer, operation, target, apply, extra):
+                    name = Path(installer).parent.parent.name
+                    written.append(name) if apply else None
+                    if apply and name == first and not state["sent"]:
+                        state["sent"] = True
+                        os.kill(os.getpid(), signal.SIGTERM)
+                        signal.pthread_sigmask(signal.SIG_BLOCK, set())
+                    return {"result": "ok", "exit_code": 0}
+                with tempfile.TemporaryDirectory() as folder, \
+                        mock.patch.object(install, "check_target"), mock.patch.object(install, "_run", fake_run), \
+                        mock.patch.object(install, "plan_settings", lambda target, operation: {}), \
+                        mock.patch.object(install, "_settings_report", lambda plan: {}), \
+                        mock.patch.object(install, "_snapshot", lambda *a: {}), \
+                        mock.patch.object(install, "_kept", lambda *a: False), \
+                        mock.patch.object(install, "_journal_from", lambda *a: {"entries": [1], "created": [], "left": []}), \
+                        mock.patch.object(install, "_check_journal"), \
+                        mock.patch.object(install, "apply_settings", lambda *a: written.append("settings")):
+                    summary = install.operate("install", Path(folder), apply=True)
+                written.append("ok" if summary["ok"] else "failed")
+                return 0
+            with self.assertRaises(Stop):
+                inproc.guarded(run, [], scope=60.0)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+        self.assertEqual("ok", written[-1])  # the whole transaction completed (both packages and the settings)
+        self.assertIn("settings", written)
+
+    @requirements('ONE-3', why_not_scenario='attest.run_cli is called with a recording runner standing in for the CLI.')
+    def test_attestation_cli_calls_run_in_process_with_the_grant_on_stdin_and_the_signature_through_a_descriptor(self):
+        import json
+        from unittest import mock
+        from setup_wizard import effects
+        attest = effects.attest()
+        seen: dict = {}
+
+        def runner(args, stdin_text):
+            seen["args"], seen["stdin"] = list(args), stdin_text
+            option = args[args.index("--signature") + 1] if "--signature" in args else None
+            seen["signature"] = Path(option).read_bytes() if option else None  # the descriptor is readable in this process
+            return 0, json.dumps({"ready": True, "records": []}).encode(), b""
+        command = lambda project, args: ["/python", *attest.PYTHON_FLAGS, "/clone/cli.py", *args]  # noqa: E731
+        with mock.patch.object(attest, "cli_command", command), mock.patch.object(attest, "CLI_RUNNER", runner), \
+                mock.patch.object(attest.subprocess, "run", side_effect=AssertionError("a process was started")):
+            report = attest.run_cli(Path("/p"), ["learning-record-billing-attestation", "--provider", "claude", "--grant", "-"],
+                                    Path("/state"), stdin='{"grant": 1}', files={"--signature": b"SIGNATURE"})
+        self.assertTrue(report["ready"])
+        self.assertEqual('{"grant": 1}', seen["stdin"])
+        self.assertEqual(b"SIGNATURE", seen["signature"])
+        self.assertEqual(["--state-root", "/state"], seen["args"][-2:])
+        self.assertIn("learning-record-billing-attestation", seen["args"])
+        from setup_wizard import inproc
+        for name in ("learning-configure-owner-key", "learning-replace-owner-key", "learning-record-billing-attestation",
+                     "provider-observe"):
+            self.assertIn(name, inproc.CLI_OPS)
+
+    @requirements('ONE-6', why_not_scenario='The preload is run and the CLI, a tool and the installer are called afterwards.')
+    def test_after_the_source_preload_no_later_call_imports_an_application_module(self):
+        import sys
+        from setup_wizard import effects, inproc
+        inproc.preload()
+        mine = lambda: {name for name in sys.modules if name.split(".")[0] in ("codex_agents", "claude_agents")}  # noqa: E731
+        before = mine()
+        self.assertIn("codex_agents.core_api", before)  # a module only a lazy import would name
+        inproc.real("cli", ["codex-session-scan", "--clone-root", str(ROOT)])
+        inproc.real("tool", ["client-ranges"])
+        effects.installer().main(["verify", "--target", str(ROOT / "nonexistent-project")])
+        self.assertEqual(set(), mine() - before)
 
 
 def load_tests(loader, tests, pattern):

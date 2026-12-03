@@ -20,3 +20,26 @@ RED on u1a code: test_a_cancellation_inside_a_protected_scope_waits_for_the_writ
 Run 1 and run 2 (one/u1b f9a0fcd2): FAILED g5 (279.5 s both; u1a: passed, g5 131 s), reason g1_unexpected_exit, i.e. some captured step in a World during that check exited non-zero unexpectedly. The report names no process.
 Evidence gathered: the capacity scene run alone (twice, 120 s): probe_free code 0, ready true, probe launched, CAPTURE_BREAKS []. A third L1 run with a temporary debug dump (not committed): g5's probe_free was code 0, ready, launched. A fourth L1 run (same code plus the dump): PASSED, g5 123 s, all checks. So the failure is timing/environment dependent and not reproducible; the probe the check names always succeeded when observed. Not root-caused: no capture-break dump from a failing run exists (the dump only ran in passing runs). If g5 fails again, rerun with the temporary dump in e2e_support.capture_breaks (log code and the tail of the captured text for g1_unexpected_exit). Debug patches reverted.
 Rebased onto version/0.4.0 145e391c (conflict in tests/wizard_direct_driver.py resolved keeping both sides). --affected degenerates to a full run here (u1a/u1b files are new to the base; the map has no record of them), so the named modules (76 units, 702 s at --jobs 2, plus test_install, test_attest, test_test_framework, test_generate_test_metadata) were run instead: all green, metadata [].
+
+## Fix round 1 (Codex review: 1 HIGH, 3 MED)
+H1 valid: `checkpoint()` no longer raises inside a protected scope (the outer guard delivers the cancellation after the scope);
+  `inproc.checkpointed` is the wrapper. Test: test_a_cancellation_between_hand_over_phases_lets_the_hand_over_finish_first (real CLI
+  step order: records moved, then signal, then register still runs; unprotected it is cut off).
+M2 valid: install.py checks the deadline before each package step, AFTER the last one and before the settings write and success, and
+  in commit_paths before the ref moves (the last safe boundary); every plumbing git step has a 120 s timeout (each step is atomic);
+  rollback/reconciliation is not cut short (it is a write) and is bounded by the package installers' own timeouts. A single CLI
+  hand-over call is not interruptible by design: its deadline is checked at the boundary before each call. Tests: deadline passing
+  after the first package wrote, deadline passing during the final package (settings not written, not reported done), expired commit
+  deadline leaves the branch where it was, a cancellation after the first package wrote lets the whole transaction finish.
+M3 valid: attest.py `CLI_RUNNER` runs run_cli's CLI calls in this process (grant on stdin, `/dev/fd/N` signature, `--state-root`, reply
+  validation unchanged); the owner-key and billing commands joined the in-process allowlist, run in the "handover" scope; the project
+  is marked unproven before a hand-off. Test: test_attestation_cli_calls_run_in_process_... A REAL (not FAKE_ATTEST) billing
+  hand-off count was not measured: the L1 lifecycle flows run real attestation and should be rerun natively.
+M4 valid: `inproc.preload()` (U2's name and body kept, so one/u2 merges cleanly) now also loads every `codex_agents` module named by an
+  import statement anywhere in the CLI and the package (lazy imports), and runs at the start of setup.sh's wizard too
+  (setup-wizard.py `_wizard_main`); the engine path calls it at initialize (one/u2). Test: after preload, the CLI, a tool and the
+  installer import no new application module. check_origins now also covers `claude_agents`.
+Red proof: against 29441848 five of the new tests fail (missing checkpointed/preload/CLI_RUNNER; final-phase deadline and commit
+deadline not enforced); the first-package deadline and the cancellation-after-first-package tests already held and stay as guards.
+Green: 75 named units (setup, direct, straight, update, vm, s33e, install, attest, framework, metadata).
+Not done: the inproc_shim FAKE_SLOW branch still sleeps in a child (the real cancellation-after-first-package behaviour is the unit test).
