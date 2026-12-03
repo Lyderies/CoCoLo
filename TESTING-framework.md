@@ -61,20 +61,18 @@ Selection rules (T-FAST, 2026-12-03):
   `test-ci-only.json`, `tests/requirements/*.json`, all validated by every run's preflight), documents
   and evidence (`docs/`, `measurements/`, `images/`, `reviews/`, top-level `.md`/`.txt`/`.json`) and
   workflows (`.github/`) select only the modules whose source names the file (or `.github`).
-- A new or never-recorded Python file selects the modules that executed a file importing it or naming
-  it (static import graph, transitive); a new test module runs itself; a module added after the map
-  runs itself.
+- A new or never-recorded Python file inside a tests folder (`tests/`, `packages/*/tests/`) selects the
+  test modules that import it (transitively) and every test module that scans directories; one outside
+  the tests folders forces a full run (product and script folders are copied, hashed and scanned, which
+  imports cannot show). A new test module runs itself; a module added after the map runs itself.
 - Modules that start children with a reduced environment run on any change to non-test Python code.
 - Any other non-Python change (fixtures, shell, config under `scripts/`, `packages/`, `tests/`,
   `setup.sh`, `requirements*`) still forces a full run.
 
-The selection rules: run `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
-commit before your changes. It selects changed test modules and modules that executed
-changed files, including dependencies reached through fixtures and child Python processes.
-It prints each selection reason. Missing or invalid coverage data, a map commit outside
-HEAD's ancestry, an unseen changed Python file, or changed non-Python files under
-`scripts/` or `packages/` trigger a full run. Staged, unstaged and untracked changes count,
-as do changes since the map's commit so an older map cannot hide dependencies.
+`--affected` selects changed test modules and modules that executed changed files, including
+dependencies reached through fixtures and child Python processes, and prints each reason. A full run
+follows from missing or invalid coverage data, a map commit outside HEAD's ancestry, a never-recorded
+Python file outside the tests folders, or a non-Python change outside the exceptions listed above.
 
 One local full run right before asking the owner to install: `python -B scripts/parallel_tests.py`.
 Refresh the ignored `.cocolo-test-cache/coverage-map.json` with a full

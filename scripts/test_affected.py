@@ -114,6 +114,25 @@ def import_referrers(index, names):
     return found
 
 
+# T-FAST review r1 (finding 4): a static import graph is complete only for files nothing reads as a directory.
+# Product and script code is copied, packaged, hashed and scanned as folders, so an unrecorded file there forces a
+# full run. Inside the tests folders only tests read files: an unrecorded one selects the test modules that
+# import it and every test module that scans directories at all (any of these calls in its source).
+DIRECTORY_READS = re.compile(r'\b(?:glob|rglob|iterdir|walk|listdir|scandir|copytree)\(')
+
+
+def in_tests_folder(name):
+    parts = PurePosixPath(name).parts
+    return bool(parts) and (parts[0] == 'tests' or (len(parts) > 2 and parts[0] == 'packages' and parts[2] == 'tests'))
+
+
+def scans_directories(path):
+    try:
+        return bool(DIRECTORY_READS.search(Path(path).read_text(errors='replace')))
+    except OSError:
+        return False
+
+
 def python_files(root):
     """Every Python file under the repository (no Git call), repository-relative."""
     root = Path(root)
@@ -202,7 +221,9 @@ def affected(root, base, sources):
     seen = {name for files in modules.values() for name in files}
     uncertain, unrecorded, named = [], [], {}
     for name in sorted(changed):
-        if name.endswith('.py') and name not in seen:
+        if name.endswith('.py') and name not in seen and not in_tests_folder(name):
+            uncertain.append('changed Python file was never recorded: ' + name)
+        elif name.endswith('.py') and name not in seen:
             unrecorded.append(name)
         elif name.endswith('.py') or metadata_change(name):
             continue
@@ -220,7 +241,7 @@ def affected(root, base, sources):
     # New or never-recorded Python files: the files that import them (static import graph, transitively).
     importers = {}
     if unrecorded:
-        index = reference_index(root, python_files(root))
+        index = reference_index(root, [name for name in python_files(root) if in_tests_folder(name)])
         for name in unrecorded:
             for referrer in import_referrers(index, [name]):
                 importers.setdefault(referrer, []).append(name)
@@ -249,6 +270,9 @@ def affected(root, base, sources):
         recorded = set(modules.get(module, [])) | {source}
         reasons += [f'imports new or unrecorded {new} (through {importer})'
                     for importer, news in sorted(importers.items()) if importer in recorded for new in news]
+        if unrecorded and source not in changed and scans_directories(root / source):
+            reasons.append('scans directories, so may read the new or unrecorded test-folder file(s): '
+                           + ', '.join(unrecorded))
         if reasons:
             selected[module] = reasons
     return selected, []

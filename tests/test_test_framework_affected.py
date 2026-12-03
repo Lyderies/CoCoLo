@@ -124,21 +124,10 @@ class AffectedTests(unittest.TestCase):
         self.assert_full('coverage map commit is not an ancestor of HEAD')
 
     def test_unseen_python_forces_full_run_including_deleted_files(self):
-        # T-FAST 1(b): an unrecorded, new or deleted Python file selects the recorded files that import it or
-        # name it (static import graph), never the whole suite. Was: assert_full for each of these files.
-        user = self.root / 'scripts/unrelated.py'
-        user.parent.mkdir(parents=True, exist_ok=True)
-        user.write_text('import never_executed\nfrom codex_agents import deleted\nRUN = "new.py"\n')
         for name in ['scripts/never_executed.py', 'packages/codex-agents/deleted.py', 'new.py']:
             with self.subTest(path=name):
                 self.changed = [name]
-                selected, reasons = self.select()
-                self.assertEqual([], reasons)
-                self.assertEqual({self.other: [f'imports new or unrecorded {name} (through scripts/unrelated.py)']},
-                                 selected)
-        user.write_text('')
-        self.changed = ['new.py']
-        self.assertEqual(({}, []), self.select())
+                self.assert_full('changed Python file was never recorded: ' + name)
 
     def test_non_python_files_force_full_run(self):
         for name in ['scripts/config.json', 'scripts/setup.sh', 'packages/a/template.j2', 'setup.sh',
@@ -283,20 +272,25 @@ class AffectedTests(unittest.TestCase):
         self.changed = ['.github/workflows/ci.yml']
         self.assertEqual(({self.other: ['names changed workflow: .github/workflows/ci.yml']}, []), self.select())
 
-    def test_T_FAST_new_product_file_selects_the_tests_reaching_it_through_imports(self):
-        helper = self.root / self.helper
-        helper.parent.mkdir(parents=True, exist_ok=True)
-        helper.write_text('from codex_agents.new_bridge import go\n')
-        middle = helper.parent / 'new_bridge.py'
-        middle.write_text('from . import new_leaf\n')
-        (helper.parent / 'new_leaf.py').write_text('VALUE = 1\n')
-        self.untracked = [self.helper.replace('result_persistence', 'new_bridge'),
-                          self.helper.replace('result_persistence', 'new_leaf')]
+    def test_T_FAST_new_test_folder_file_selects_its_importers_and_every_directory_scanner(self):
+        """Review r1 finding 4: an import graph proves reachability only where nothing reads folders. A new helper
+        in a tests folder selects the test modules importing it plus every test module that scans directories;
+        a new product or script file forces a full run (test_unseen_python_forces_full_run...)."""
+        helper = 'packages/codex-agents/tests/new_support.py'
+        (self.root / helper).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / helper).write_text('VALUE = 1\n')
+        self.write_source(self.holds, 'from tests.new_support import VALUE\n')
+        self.write_source(self.other, "FOUND = sorted(ROOT.glob('tests/*.py'))\n")
+        self.write_source(self.context, 'VALUE = 2\n')
+        self.untracked = [helper]
         selected, reasons = self.select()
         self.assertEqual([], reasons)
-        self.assertEqual({self.holds, self.context}, set(selected))
-        leaf = self.helper.replace('result_persistence', 'new_leaf')
-        self.assertIn(f'imports new or unrecorded {leaf} (through {self.helper})', selected[self.holds])
+        self.assertEqual({self.holds, self.other}, set(selected))
+        self.assertIn(f'imports new or unrecorded {helper} (through {self.sources[self.holds]})', selected[self.holds])
+        self.assertIn('scans directories, so may read the new or unrecorded test-folder file(s): ' + helper,
+                      selected[self.other])
+        self.untracked = [helper, 'packages/codex-agents/native-package/.codex/orchestration/codex_agents/new_feature.py']
+        self.assert_full('changed Python file was never recorded: packages/codex-agents/native-package')
 
     def test_git_failure_forces_full_run(self):
         with mock.patch.object(dependencies, 'changed_files', side_effect=subprocess.CalledProcessError(128, ['git'])):
