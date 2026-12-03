@@ -1,0 +1,41 @@
+{
+  "metadata_errors": [],
+  "elapsed_seconds": 64.31856670882553,
+  "discovery_seconds": 3.452110042097047,
+  "preflight_seconds": 10.747641373891383,
+  "selection": null,
+  "budget_failures": [],
+  "budgets_enforced": false,
+  "workers": [
+    {
+      "suite": "root",
+      "unit": "test_install_journal#0",
+      "seconds": 13.040558542124927,
+      "returncode": 0,
+      "log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 12.597s\n\nOK"
+    },
+    {
+      "suite": "root",
+      "unit": "test_install_journal#1",
+      "seconds": 41.31950533320196,
+      "returncode": 0,
+      "log_tail": "...\n----------------------------------------------------------------------\nRan 3 tests in 40.890s\n\nOK"
+    },
+    {
+      "suite": "root",
+      "unit": "test_generate_test_metadata",
+      "seconds": 8.545745791867375,
+      "returncode": 0,
+      "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 8.166s\n\nOK"
+    },
+    {
+      "suite": "root",
+      "unit": "test_test_framework",
+      "seconds": 1.3979801670648158,
+      "returncode": 0,
+      "log_tail": "......................................\n----------------------------------------------------------------------\nRan 38 tests in 1.051s\n\nOK"
+    }
+  ],
+  "tests": 50,
+  "worker_seconds": 64.30378983425908
+}

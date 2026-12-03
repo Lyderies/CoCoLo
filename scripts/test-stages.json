@@ -404,6 +404,7 @@
  "root:test_install_claude_upgrade_b": "e2e",
  "root:test_install_claude_upgrade_c": "e2e",
  "root:test_install_claude_upgrade_d": "e2e",
+ "root:test_install_journal": "integration",
  "root:test_install_report_validation": "integration",
  "root:test_linux_limits_check": "unit",
  "root:test_linux_limits_probes": "integration",

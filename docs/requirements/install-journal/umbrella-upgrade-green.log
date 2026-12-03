@@ -1,0 +1,67 @@
+test_a_failed_settings_step_after_the_claude_update_restores_the_previous_install (test_install_claude_upgrade.ClaudeUpgradeTests.test_a_failed_settings_step_after_the_claude_update_restores_the_previous_install) ... ok
+test_a_failure_without_the_structured_field_is_undone_even_when_the_text_says_pending (test_install_claude_upgrade.ClaudeUpgradeTests.test_a_failure_without_the_structured_field_is_undone_even_when_the_text_says_pending) ... ok
+test_a_symlinked_claude_folder_is_refused_before_anything_changes (test_install_claude_upgrade.ClaudeUpgradeTests.test_a_symlinked_claude_folder_is_refused_before_anything_changes) ... ok
+test_an_unrelated_special_file_does_not_block_the_upgrade (test_install_claude_upgrade.ClaudeUpgradeTests.test_an_unrelated_special_file_does_not_block_the_upgrade) ... ok
+test_the_structured_field_alone_keeps_a_package_whatever_the_error_text (test_install_claude_upgrade.ClaudeUpgradeTests.test_the_structured_field_alone_keeps_a_package_whatever_the_error_text) ... ok
+test_a_package_file_the_user_edits_after_the_update_is_left_alone (test_install_claude_upgrade_b.ClaudeUpgradeTests.test_a_package_file_the_user_edits_after_the_update_is_left_alone) ... ok
+test_a_project_folder_replaced_after_the_snapshot_is_refused (test_install_claude_upgrade_b.ClaudeUpgradeTests.test_a_project_folder_replaced_after_the_snapshot_is_refused)
+GUARD (green on 1d359e3b, whose journal shape never matches a digest; r4 test finding: the decoy did not ... ok
+test_an_undo_never_replaces_a_file_swapped_in_after_it_was_checked (test_install_claude_upgrade_b.ClaudeUpgradeTests.test_an_undo_never_replaces_a_file_swapped_in_after_it_was_checked)
+Owner fix 3 (r4 HIGH 'undo comparison and mutation are separate operations', install.py:1278, :1293): the ... ok
+test_an_unknown_claude_manifest_is_refused_at_preview (test_install_claude_upgrade_b.ClaudeUpgradeTests.test_an_unknown_claude_manifest_is_refused_at_preview) ... ok
+test_an_update_that_fails_partway_leaves_the_previous_install_and_no_markers (test_install_claude_upgrade_b.ClaudeUpgradeTests.test_an_update_that_fails_partway_leaves_the_previous_install_and_no_markers) ... ok
+test_a_failed_update_leaves_the_project_able_to_upgrade_again (test_install_claude_upgrade_b_2.ClaudeUpgradeTests.test_a_failed_update_leaves_the_project_able_to_upgrade_again) ... ok
+test_a_path_with_a_nul_or_that_does_not_encode_is_no_write_report (test_install_claude_upgrade_b_2.ClaudeUpgradeTests.test_a_path_with_a_nul_or_that_does_not_encode_is_no_write_report)
+r5 item 3 (install.py:41, :136, :613-619: such a path raised ValueError past every handler). It stops setup ... ok
+test_a_tampered_previous_file_is_refused_at_preview (test_install_claude_upgrade_b_2.ClaudeUpgradeTests.test_a_tampered_previous_file_is_refused_at_preview) ... ok
+test_an_unknown_rollback_state_is_never_read_as_none (test_install_claude_upgrade_b_2.ClaudeUpgradeTests.test_an_unknown_rollback_state_is_never_read_as_none)
+Owner fix 4 (rollback_state is a structured field): a value that is neither 'none' nor 'pending' makes the ... ok
+test_a_package_reply_without_its_write_report_stops_setup_and_undoes_nothing_of_that_step (test_install_claude_upgrade_c.ClaudeUpgradeTests.test_a_package_reply_without_its_write_report_stops_setup_and_undoes_nothing_of_that_step)
+Owner fix 1 ('no reply, or a malformed reply, means stop and undo conservatively, never ok'). Fails on ... ok
+test_a_package_that_keeps_unfinished_changes_is_left_alone (test_install_claude_upgrade_c.ClaudeUpgradeTests.test_a_package_that_keeps_unfinished_changes_is_left_alone) ... ok
+test_a_user_symlink_under_claude_does_not_block_the_upgrade (test_install_claude_upgrade_c.ClaudeUpgradeTests.test_a_user_symlink_under_claude_does_not_block_the_upgrade) ... ok
+test_a_write_report_that_leaves_out_a_changed_file_stops_setup_and_names_it (test_install_claude_upgrade_c.ClaudeUpgradeTests.test_a_write_report_that_leaves_out_a_changed_file_stops_setup_and_names_it)
+r5 item 1 (a truncated report, or writes=[] when the step changed owned files, was accepted as ok). The ... ok
+test_a_mode_change_made_while_the_step_ran_is_left_alone_and_named (test_install_claude_upgrade_c_2.ClaudeUpgradeTests.test_a_mode_change_made_while_the_step_ran_is_left_alone_and_named)
+r5 item 4 (install.py:167-168, :384: the after-check compared bytes only, so the undo replaced a file whose ... ok
+test_an_update_that_fails_partway_leaves_no_marker_or_lock_and_can_be_retried (test_install_claude_upgrade_c_2.ClaudeUpgradeTests.test_an_update_that_fails_partway_leaves_no_marker_or_lock_and_can_be_retried)
+GUARD (passes on 1d359e3b too: the package undoes its own partial write). A real failure inside the ... ok
+test_files_the_user_changes_while_an_update_fails_survive_the_rollback (test_install_claude_upgrade_c_2.ClaudeUpgradeTests.test_files_the_user_changes_while_an_update_fails_survive_the_rollback) ... ok
+test_preview_and_apply_upgrade_the_previous_claude_release (test_install_claude_upgrade_c_2.ClaudeUpgradeTests.test_preview_and_apply_upgrade_the_previous_claude_release) ... ok
+test_the_obsolete_files_of_the_installed_claude_manifest_are_owned_too (test_install_claude_upgrade_c_2.ClaudeUpgradeTests.test_the_obsolete_files_of_the_installed_claude_manifest_are_owned_too) ... ok
+test_a_claude_update_that_applied_and_then_reported_failure_is_restored (test_install_claude_upgrade_d.ClaudeUpgradeTests.test_a_claude_update_that_applied_and_then_reported_failure_is_restored) ... ok
+test_a_project_folder_that_changes_identity_during_a_step_stops_setup_at_once (test_install_claude_upgrade_d.ClaudeUpgradeTests.test_a_project_folder_that_changes_identity_during_a_step_stops_setup_at_once)
+Owner fix 2 (r4 MEDIUM: a failed read-back was swallowed and later steps ran to ok=True, install.py:1449, ... ok
+test_a_special_file_at_an_owned_path_is_refused_without_being_opened (test_install_claude_upgrade_d.ClaudeUpgradeTests.test_a_special_file_at_an_owned_path_is_refused_without_being_opened) ... ok
+test_an_owned_folder_swapped_for_a_symlink_is_refused_and_nothing_outside_is_touched (test_install_claude_upgrade_d.ClaudeUpgradeTests.test_an_owned_folder_swapped_for_a_symlink_is_refused_and_nothing_outside_is_touched) ... ok
+test_an_update_that_wrote_nothing_never_undoes_a_change_made_while_it_ran (test_install_claude_upgrade_d.ClaudeUpgradeTests.test_an_update_that_wrote_nothing_never_undoes_a_change_made_while_it_ran)
+Owner fix 1 (r4: 'an already-current update ... creates a false journal entry'): the package reports no ... ok
+test_the_pending_marker_is_never_undone_while_a_lock_is_held (test_install_claude_upgrade_d.ClaudeUpgradeTests.test_the_pending_marker_is_never_undone_while_a_lock_is_held)
+GUARD of owner fix 4 (r4 MEDIUM 'control cleanup can erase the pending marker before discovering an ... ok
+test_a_manifest_that_is_a_symlink_is_not_followed (test_install_claude_upgrade_d_2.ClaudeUpgradeTests.test_a_manifest_that_is_a_symlink_is_not_followed) ... ok
+test_a_refused_undo_never_recreates_a_folder_the_user_deleted (test_install_claude_upgrade_d_2.ClaudeUpgradeTests.test_a_refused_undo_never_recreates_a_folder_the_user_deleted)
+Owner fix 3 (r4 MEDIUM, install.py:1272). Fails on 1d359e3b: the undo makes the folder again before it ... ok
+test_a_reported_new_file_that_was_never_saved_is_left_alone_not_deleted (test_install_claude_upgrade_d_2.ClaudeUpgradeTests.test_a_reported_new_file_that_was_never_saved_is_left_alone_not_deleted)
+r5 item 1 (install.py:231-232, :386-389: a before=null path that was not snapshotted was accepted and could ... ok
+test_a_users_edit_to_a_package_file_while_the_step_runs_is_left_alone_and_named (test_install_claude_upgrade_d_2.ClaudeUpgradeTests.test_a_users_edit_to_a_package_file_while_the_step_runs_is_left_alone_and_named)
+Owner fix 1 (r4 HIGH 'observation is not write authority'): an edit made after the package wrote a file, ... ok
+test_after_a_kept_rollback_the_advised_steps_make_setup_work_again (test_install_claude_upgrade_d_2.ClaudeUpgradeTests.test_after_a_kept_rollback_the_advised_steps_make_setup_work_again) ... ok
+test_a_failed_fresh_install_is_undone_and_says_so (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_failed_fresh_install_is_undone_and_says_so) ... ok
+test_a_failed_fresh_install_that_cannot_be_undone_is_reported_incomplete (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_failed_fresh_install_that_cannot_be_undone_is_reported_incomplete) ... ok
+test_a_folder_that_cannot_be_examined_is_named_and_the_rollback_goes_on (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_folder_that_cannot_be_examined_is_named_and_the_rollback_goes_on)
+r5 item 2 (install.py:439: a stat error other than FileNotFoundError escaped and aborted the rollback). A ... ok
+test_a_folder_the_run_created_and_the_user_replaced_is_not_removed (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_folder_the_run_created_and_the_user_replaced_is_not_removed)
+Owner fix 3 (folder cleanup by identity, r4 MEDIUM install.py:1224, :1259). Fails on 1d359e3b: the empty ... ok
+test_a_folder_the_run_created_that_now_holds_a_users_file_is_kept_and_named (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_folder_the_run_created_that_now_holds_a_users_file_is_kept_and_named)
+Owner fix 3 (r4: folder cleanup failures were swallowed, install.py:1256, :1260). Fails on 1d359e3b: the ... ok
+test_a_folder_this_run_did_not_create_is_never_removed (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_folder_this_run_did_not_create_is_never_removed)
+Owner fix 3, on the real Claude producer report (r5: the earlier version supplied folders_created itself, ... ok
+test_a_real_codex_failure_partway_is_undone_from_the_packages_own_report (test_install_claude_upgrade_e.FreshInstallFailureTests.test_a_real_codex_failure_partway_is_undone_from_the_packages_own_report)
+Owner fix 1 and 6, a real mid-step failure through the package (no faked reply): the Codex package writes ... ok
+test_an_undo_never_removes_a_file_swapped_in_after_it_was_checked (test_install_claude_upgrade_e.FreshInstallFailureTests.test_an_undo_never_removes_a_file_swapped_in_after_it_was_checked)
+Owner fix 3 (unlink by descriptor identity, install.py:1284). Fails on 1d359e3b: the undo unlinks the ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 129.412s
+
+OK

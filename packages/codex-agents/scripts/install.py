@@ -37,6 +37,7 @@ from string import hexdigits
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ROOT = REPOSITORY_ROOT / "native-package"
 MANIFEST_PATH = Path(".codex/orchestration/install-manifest.json")
+PENDING_PATH = Path(".codex/orchestration/install-pending.json")
 PROJECT_AGENT_ROUTING_PATH = Path(
     ".codex/orchestration/project-agent-routing.json"
 )
@@ -138,7 +139,7 @@ def _safe_relative(
         and not claude_ancestor
     ):
         raise InstallError(f"unsupported package path: {raw!r}")
-    if path == MANIFEST_PATH and not allow_manifest:
+    if path in {MANIFEST_PATH, PENDING_PATH} and not allow_manifest:
         raise InstallError(f"unsupported package path: {raw!r}")
     return path
 
@@ -168,6 +169,8 @@ def _open_parent_fd(
                     made = True
                 except FileExistsError:
                     pass
+            if made:
+                os.fsync(descriptor)
             try:
                 next_descriptor = os.open(
                     part,
@@ -330,6 +333,7 @@ def _rmdir_managed(target: Target, relative: str) -> None:
         try:
             os.rmdir(name, dir_fd=parent_fd)
             _LEDGER.removed.append(relative)
+            os.fsync(parent_fd)
         except OSError as exc:
             if exc.errno not in {errno.ENOENT, errno.ENOTEMPTY, errno.ENOTDIR}:
                 raise
@@ -395,6 +399,54 @@ def _load_manifest(target: Target) -> dict | None:
         ):
             raise InstallError(f"invalid manifest digest: {relative}")
     return manifest
+
+
+def _load_pending(target: Target, files: dict[str, Path]) -> dict | None:
+    """Durable publication intent, bound to this bundle, never a blanket overwrite permit."""
+    raw = _read_managed_bytes(target, PENDING_PATH.as_posix(), allow_manifest=True)
+    if raw is None:
+        return None
+    try:
+        pending = json.loads(raw)
+        if (not isinstance(pending, dict) or pending.get('format') != 1
+                or pending.get('version') != (BUNDLE_ROOT / 'VERSION').read_text().strip()
+                or not isinstance(pending.get('files'), dict)):
+            raise ValueError('wrong version or file map')
+        desired = pending['files']
+        for relative, digest in desired.items():
+            _safe_relative(relative, allow_manifest=True)
+            if relative == PENDING_PATH.as_posix():
+                raise ValueError('marker cannot own itself')
+            if digest is not None and (not isinstance(digest, str) or len(digest) != 64
+                                       or any(c not in hexdigits for c in digest)):
+                raise ValueError('invalid digest')
+        for relative, source in files.items():
+            if desired.get(relative) != _digest(source):
+                raise ValueError('bundle differs from unfinished install')
+        local = _render_local(target)
+        for relative, content in local.items():
+            if desired.get(relative) != hashlib.sha256(content).hexdigest():
+                raise ValueError('local hooks differ from unfinished install')
+        extra = set(desired) - set(files) - set(local) - {
+            MANIFEST_PATH.as_posix(), PROJECT_AGENT_ROUTING_PATH.as_posix(), OPERATIONAL_CHECKS_PATH.as_posix()}
+        if any(desired[relative] is not None for relative in extra):
+            raise ValueError('unexpected install path')
+    except (ValueError, TypeError, RecursionError) as exc:
+        raise InstallError(f'invalid pending install: {exc}; resume with the same setup source') from None
+    return pending
+
+
+def pending_install_paths(target_path: Path) -> set[str]:
+    """Only unfinished install paths already at their intended digest (or intended deletion)."""
+    target = _target_root(target_path)
+    try:
+        pending = _load_pending(target, _bundle_files())
+        if pending is None:
+            return set()
+        return {PENDING_PATH.as_posix(), *(relative for relative, digest in pending['files'].items()
+                if _managed_digest(target, relative, allow_manifest=True) == digest)}
+    finally:
+        target.close()
 
 
 def _target_root(path: Path) -> TargetRoot:
@@ -470,7 +522,7 @@ def _load_local_manifest(target: Target) -> dict[str, str] | None:
     return {**files, hook_config.LOCAL_MANIFEST_RELATIVE: hashlib.sha256(raw).hexdigest()}
 
 
-def _local_conflicts(target: Target, manifest: dict | None) -> list[str]:
+def _local_conflicts(target: Target, manifest: dict | None, pending: dict | None = None) -> list[str]:
     """Conflicts at the checkout-local paths: only files the installer wrote are replaced.
 
     A hooks file is the installer's when the local record (or, for a 0.8.x install that
@@ -482,6 +534,8 @@ def _local_conflicts(target: Target, manifest: dict | None) -> list[str]:
     conflicts = []
     for relative in hook_config.LOCAL_FILES:
         current = _managed_digest(target, relative)
+        if pending is not None and current == pending['files'].get(relative):
+            continue
         if current is None or relative in committed:
             continue  # a file the install manifest owns is checked as an obsolete file
         if relative not in owned:
@@ -510,6 +564,13 @@ def orchestration_extras(target: TargetRoot, manifest: dict | None, candidate_fi
     }
     if candidate_files is not None:
         sources, compiled, digest, bound = _prepare_bytecode(target, candidate_files)
+        # prepare-bytecode can be interrupted before source publication creates
+        # its marker. Private unpublished staging is disposable in either phase.
+        staged, directories = _staged_bytecode(target, digest)
+        owned.update(relative.removeprefix(ORCHESTRATION_PREFIX) for relative in staged)
+        # The interruption may precede the staging folder's first file.
+        owned.update(relative.removeprefix(ORCHESTRATION_PREFIX) + '/' + bytecode_runtime.MANIFEST
+                     for relative in directories)
         cache = MANIFEST_PATH.parent / bytecode_runtime.FOLDER / digest / bytecode_runtime.interpreter_key()
         if os.path.lexists(target.path / cache):
             parent, name = _open_parent_fd(target, cache.as_posix())
@@ -539,6 +600,7 @@ def extras_message(target: TargetRoot, extras: list[str]) -> str:
 def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict | None]:
     files = _bundle_files()
     manifest = _load_manifest(target)
+    pending = _load_pending(target, files)
     if update and manifest is None:
         raise InstallError("cannot update: package is not installed")
     if not update and manifest is not None:
@@ -548,6 +610,8 @@ def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict |
     for relative, source in files.items():
         current = _managed_digest(target, relative)
         if current is None:
+            continue
+        if pending is not None and current == pending['files'][relative]:
             continue
         if relative in old_files:
             if current != old_files[relative]:
@@ -561,9 +625,11 @@ def _plan_install(target: Target, update: bool) -> tuple[dict[str, Path], dict |
             if relative in files:
                 continue
             current = _managed_digest(target, relative)
+            if pending is not None and relative in pending['files'] and current == pending['files'][relative]:
+                continue
             if current is not None and current != old_digest:
                 conflicts.append(f"modified obsolete file: {relative}")
-    conflicts.extend(_local_conflicts(target, manifest))
+    conflicts.extend(_local_conflicts(target, manifest, pending))
     if conflicts:
         raise InstallError("install conflicts:\n- " + "\n- ".join(sorted(conflicts)))
     return files, manifest
@@ -612,6 +678,16 @@ def _bytecode_paths(target: Target, files: dict[str, Path] | None = None) -> lis
             paths += [cache + hashlib.sha256(('r:' + relative[len(prefix):]).encode()).hexdigest() + '.pyc'
                       for relative in files if relative.startswith(prefix) and relative.endswith('.py')]
     return sorted(set(paths))
+
+
+def _staged_bytecode(target: Target, digest: str) -> tuple[list[str], list[str]]:
+    """Interrupted private staging folders, never a published cache or a symlink target."""
+    prefix = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER / digest).as_posix() + '/'
+    paths, directories = _bytecode_tree(target)
+    def staged(relative):
+        return relative.startswith(prefix) and re.fullmatch(
+            r'\.building-[0-9a-f]{16}', relative[len(prefix):].split('/')[0]) is not None
+    return [p for p in paths if staged(p)], [p for p in directories if staged(p)]
 
 
 def _remove_bytecode(target: Target) -> None:
@@ -663,6 +739,7 @@ def _cache_directory(target, relative):
             os.mkdir(name, mode=0o700, dir_fd=parent)
             info = os.stat(name, dir_fd=parent, follow_symlinks=False)
             _LEDGER.created.append({'path': relative, 'device': info.st_dev, 'inode': info.st_ino})
+            os.fsync(parent)
         except FileExistsError:
             pass
         descriptor = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
@@ -677,6 +754,11 @@ def _cache_directory(target, relative):
 
 def _write_bytecode(target: Target, files: dict[str, Path], prepared=None) -> str:
     sources, compiled, digest, bound = prepared or _prepare_bytecode(target, files)
+    staged, directories = _staged_bytecode(target, digest)
+    for relative in staged:
+        _unlink_managed(target, relative)
+    for relative in directories:
+        _rmdir_managed(target, relative)
     cache = (MANIFEST_PATH.parent / bytecode_runtime.FOLDER).as_posix()
     created_before = len(_LEDGER.created)
     removed_before = len(_LEDGER.removed)
@@ -879,17 +961,20 @@ def verify_bytecode(path: Path) -> dict:
 
 
 def _write_manifest(target: Target, files: dict[str, Path], bytecode_digest=None) -> None:
-    version = (BUNDLE_ROOT / "VERSION").read_text().strip()
     if bytecode_digest is None:
         bytecode_digest = _write_bytecode(target, files)
+    _atomic_write_managed(target, MANIFEST_PATH.as_posix(), _manifest_bytes(files, bytecode_digest),
+                          mode=0o600, allow_manifest=True)
+
+
+def _manifest_bytes(files: dict[str, Path], bytecode_digest: str) -> bytes:
     manifest = {
         "bytecode_digest": bytecode_digest,
         "format": 1,
-        "version": version,
+        "version": (BUNDLE_ROOT / "VERSION").read_text().strip(),
         "files": {relative: _digest(source) for relative, source in sorted(files.items())},
     }
-    content = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
-    _atomic_write_managed(target, MANIFEST_PATH.as_posix(), content, mode=0o600, allow_manifest=True)
+    return (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
 
 
 def _read_explicit_configuration(path: Path, label: str) -> bytes:
@@ -1001,7 +1086,30 @@ def install(
             return report
         old_cache = installed_bytecode_files(target.path) if manifest is not None else set()
         prepared = _prepare_bytecode(target, files)
-        bytecode_digest = _write_bytecode(target, files, prepared)
+        pending = _load_pending(target, files)
+        started = pending is None
+        if pending is None:
+            desired = {relative: _digest(source) for relative, source in files.items()}
+            desired.update({relative: hashlib.sha256(content).hexdigest()
+                            for relative, content in {**local, **project_configuration}.items()})
+            desired[MANIFEST_PATH.as_posix()] = hashlib.sha256(_manifest_bytes(files, prepared[3])).hexdigest()
+            desired.update({relative: None for relative in (manifest or {}).get('files', {})
+                            if relative not in files and relative not in local})
+            pending = {'format': 1, 'version': (BUNDLE_ROOT / 'VERSION').read_text().strip(), 'files': desired}
+            # Same durable control-file pattern as the Claude package: intent first,
+            # source/bytecode publication next, completion manifest last.
+            _atomic_write_managed(target, PENDING_PATH.as_posix(),
+                                  (json.dumps(pending, sort_keys=True) + '\n').encode(),
+                                  mode=0o600, allow_manifest=True)
+        try:
+            bytecode_digest = _write_bytecode(target, files, prepared)
+        except InstallError:
+            # A handled bytecode failure removes its staging output before it
+            # returns. No source was attempted: preserve the existing no-change
+            # failure contract, but never erase intent from an earlier crash.
+            if started and not any(_staged_bytecode(target, prepared[2])):
+                _unlink_managed(target, PENDING_PATH.as_posix(), allow_manifest=True)
+            raise
         for relative, source in files.items():
             source_mode = stat.S_IMODE(source.stat().st_mode)
             _atomic_write_managed(
@@ -1014,6 +1122,8 @@ def install(
             for relative, old_digest in manifest["files"].items():
                 if relative in files:
                     continue
+                if relative in local and _managed_digest(target, relative) == pending['files'][relative]:
+                    continue  # a resumed legacy static hook was already replaced by its new local hook
                 _unlink_managed(target, relative, expected_digest=old_digest)
         # Rendered for this checkout after the old static hooks file (0.8.x) is gone; the
         # local record goes last, so it only ever names hooks that are in place.
@@ -1042,6 +1152,7 @@ def install(
                        if str(parent) not in ('.', bytecode_runtime.FOLDER)}
         for name in sorted(directories, key=lambda name: (-len(Path(name).parts), name)):
             _rmdir_managed(target, (MANIFEST_PATH.parent / name).as_posix())
+        _unlink_managed(target, PENDING_PATH.as_posix(), allow_manifest=True)
         verification = verify(target.path)
         report.update(verification)
         report["action"] = action

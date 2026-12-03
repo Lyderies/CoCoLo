@@ -65,6 +65,7 @@ CLAUDE_INSTALLER = ROOT / "packages" / "claude-agents" / "scripts" / "package.py
 ORCHESTRATION = ROOT / "packages" / "codex-agents" / "native-package" / ".codex" / "orchestration"
 MANAGED_PATHS = (".codex", ".agents", ".claude")
 CODEX_MANIFEST = Path(".codex") / "orchestration" / "install-manifest.json"
+CODEX_PENDING = Path(".codex/orchestration/install-pending.json")
 CLAUDE_MANIFEST = Path(".claude") / "claude-agents" / "install-manifest.json"
 CLAUDE_SETTINGS = ".claude/settings.json"
 # Where an earlier version kept its ownership record, inside the project. The record now
@@ -484,8 +485,24 @@ def check_target(target: Path, *, mutating: bool) -> None:
     helpers = repository_helpers(target)
     if helpers:
         raise InstallRefused(helpers_refusal(helpers))
-    if project_changes(target, MANAGED_PATHS):
+    if install_changes(target, MANAGED_PATHS):
         raise InstallRefused("managed paths (.codex, .agents, .claude) have uncommitted changes")
+
+
+def install_changes(target: Path, paths) -> list[str]:
+    """Dirty managed paths, excluding only digest-proven unfinished Codex writes."""
+    changes = project_changes(target, paths)
+    pending = target / CODEX_PENDING
+    if not os.path.lexists(pending):
+        return changes
+    spec = importlib.util.spec_from_file_location('codex_pending_install', CODEX_INSTALLER)
+    native = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(native)
+    try:
+        resumed = native.pending_install_paths(target)
+    except (native.InstallError, OSError) as exc:
+        raise InstallRefused(str(exc)) from None
+    return [path for path in changes if path not in resumed]
 
 
 def _python() -> str:
@@ -1225,7 +1242,7 @@ def _owned_paths(target: Path, name: str, preview: dict, root: int | None = None
         raw = [*(preview.get("changed_paths") or []), *CLAUDE_CONTROL]
     else:
         raw = [*(preview.get("files") or []), *(preview.get("local_files") or []),
-               *(preview.get("project_configuration") or {})]
+               *(preview.get("project_configuration") or {}), CODEX_PENDING.as_posix()]
     raw.append(manifest.as_posix())
     opened = root is None
     if opened:
