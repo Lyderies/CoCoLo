@@ -9,3 +9,9 @@ Assertions changed: docs/requirements/one-exe-u1a/assertions.md (section U1b).
 Green (--jobs 1): test_setup_w13_starts, test_setup_sh, test_setup_wizard_source, test_s33g_setup, test_owner_tool_bounds,
 direct set, straight*, update*, vm*, s33e (63 units, ~15 min).
 TODO (blocked by the primary's full run): red proof of the new tests against u1a code; L1 e2e; test_install/test_attest runs.
+
+## Red proof (throwaway worktree at one/u1a 48ecfa05 with the new tests, shim, registry and test_setup_sh copied in; deleted)
+RED on u1a code: test_a_cancellation_inside_a_protected_scope_waits_for_the_writes_then_stops (no `scope`), test_an_expired_installer_deadline_fails_and_rolls_back_before_the_next_step (no DEADLINE_CHECK), test_every_protected_scope_has_a_documented_bounded_deadline (no SCOPES), test_a_full_straight_set_up_starts_python_at_most_twice and test_an_update_adds_at_most_one_python_start (installer, nested installers, commit, hand-offs were processes), test_owner_tools_..._start_no_python (the u1a branch with the new stand-in). GREEN at f9a0fcd2.
+
+## Green after the red proof: test_install, test_attest, codex:tests.test_lifetime_cap_guard (scans only the runtime package; the ONE-9b deadlines live in scripts/, no entry needed), test_test_framework, test_generate_test_metadata, test_s33d_terminal_release, test_s14g_hold_queries.
+## L1 e2e on one/u1b: 939 s, 1 check FAILED (u1a passed 32/32 at 829 s): g5_after_close_every_claimed_run_released_next_probe_gets_a_slot_and_nothing_active (279 s; "the next billing probe, the one refused while the machine was full, gets a slot and completes", reason g1_unexpected_exit; G1 and G5 requirements). Not yet known whether it is a U1b regression or load (the machine was shared); needs a rerun or the report at /tmp/claude-501/u1b/e2e-l1.json. Rebase onto 0.8.79 not done yet.
