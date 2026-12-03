@@ -2944,6 +2944,7 @@
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_call_keeps_its_exit_status_its_streams_and_leaves_no_state_behind",
    "root:test_setup_w13_starts.InProcessOperationTests.test_every_operation_is_logged_once_with_sanitized_argv_outcome_and_duration",
    "root:test_setup_w13_starts.InProcessOperationTests.test_modules_loaded_from_an_installed_runtime_or_another_checkout_stop_the_call",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_the_start_counter_counts_each_launch_once_whatever_call_flags_or_path_made_it",
    "root:test_setup_w13_starts.InProcessOperationTests.test_the_start_counter_follows_a_three_generation_launch_chain_by_absolute_path",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python",
    "root:test_setup_w13_starts.SetupPythonStartsTests.test_the_true_start_count_follows_every_descendant_launch"
@@ -2962,7 +2963,9 @@
   "checks": [
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_during_a_call_is_never_an_ordinary_return_or_a_next_step",
    "root:test_setup_w13_starts.InProcessOperationTests.test_a_cancellation_inside_the_real_collector_start_cannot_let_the_service_start_continue",
-   "root:test_setup_w13_starts.InProcessOperationTests.test_a_failure_during_setup_restores_every_descriptor_and_stream"
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_failure_during_setup_restores_every_descriptor_and_stream",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_removed_working_folder_never_leaves_cancellation_signals_blocked",
+   "root:test_setup_w13_starts.InProcessOperationTests.test_a_restore_that_fails_is_reported_not_a_normal_return"
   ],
   "source": "tests/requirements/one-exe-u1a.json#ONE-9a",
   "statement": "Engine-mode adapters keep the engine cancellation handler throughout each call; a tool's termination never becomes an ordinary return code and never lets another step run."
