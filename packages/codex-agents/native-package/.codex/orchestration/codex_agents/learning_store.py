@@ -14263,6 +14263,8 @@ class CollectorServer:
         self._sweeps_stop = threading.Event()
         # HM-0: the health monitor's checks, run once per full sweep interval after the cycle (no ledger lock).
         self.health_monitor = HealthMonitor.with_builtin_checks(sweep_interval_seconds=WORKER_RESULT_SWEEP_SECONDS)
+        self._spiral_projects = {}
+        self._spiral_roots = ()  # published by the ledger sweep, read without a ledger wait by health
         # HM-1: every COCOLO run container belongs to a live run, over the journals under this state root.
         # S19b-2b: its listing and stops go to the configured machine, resolved at each pass (never the default one).
         self.health_monitor.register(ContainerCheck(self.state.root,
@@ -14665,6 +14667,11 @@ class CollectorServer:
         """HM-0: one bounded health pass, never under the ledger lock. A failure of the runner itself is
         recorded by type like any sweep error; a check's own failure is a finding, not an error."""
         try:
+            from .health_spiral import reconcile_projects
+            reconcile_projects(self.health_monitor, self._spiral_roots, self._spiral_projects)
+        except Exception as error:
+            self.sweep_error = type(error).__name__
+        try:
             self.health_monitor.run_pass(should_stop=self._sweeps_stop.is_set)
         except Exception as error:
             self.sweep_error = type(error).__name__
@@ -14714,6 +14721,9 @@ class CollectorServer:
         try:
             if self.ledger._readers() or self.ledger._connection.in_transaction:
                 return "busy"
+            # Publish the active registry while this sweep already owns the ledger. The health pass itself
+            # never queries it or waits for its owner, even when another request has the ledger held.
+            self._spiral_roots = tuple(self.ledger.active_project_roots())
             loose = (LedgerError, OSError, sqlite3.Error, ValueError, KeyError)
             released = []
 

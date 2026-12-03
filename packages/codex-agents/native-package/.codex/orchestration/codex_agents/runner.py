@@ -203,6 +203,7 @@ class Runner:
         self.records = orch_records.Records(self.state_dir / "records", keep_full=policy.get("handoff_keep_full", 3),
                                             clock=clock)
         self.core = orch_core_records.CoreRecords(self.state_dir / "records", clock)
+        self._spiral_launch = None
         self.ledger = orch_intake.CommandLedger(self.core.dir / "commands.jsonl")   # the command stream (r4)
         self._stop_recorded = False
         self._owner_q = {}           # record id -> full text of owner messages not yet answered (saved in state.json;
@@ -1211,6 +1212,11 @@ class Runner:
         pol = self.policy
         if self.stopping():
             return False
+        from . import spiral_records
+        launch_problem = spiral_records.launch_block(self.core.dir, int(self.clock() * 1000))
+        if launch_problem:
+            self.alert('usage_limit', launch_problem)
+            return False
         if self.weighted_usage(provider):
             why = self.codex_unavailable_reason()
             if why:         # an unenforceable budget is no budget: Codex is unavailable, Claude is not (RT-19j)
@@ -1233,6 +1239,7 @@ class Runner:
             self.validate_selection(provider, model, effort)
             s.adapter = adapter.open_runner_session(pol)
             s.adapter.gate = self._gate         # queued work is dispatched only through the same gate (r5)
+            self._start_launch_record()
             s.adapter.start(model, effort, self.project)
             if not self.paused():
                 self.send_first(raise_errors=True)
@@ -1240,7 +1247,8 @@ class Runner:
             self.log_event("start_failed", error=str(e))
             self._first_pending = None
             if s.adapter is not None:       # a half-started process must not be left behind
-                s.adapter.close(1, 1, 1, 2)
+                if s.adapter.close(1, 1, 1, 2) is not False:
+                    self._end_launch_record()
             return False
         self.log_event("session_start", argv=s.adapter.argv_for(model, effort))
         if not self.session_metered():      # the provider reports no spend: say so instead of counting it as zero
@@ -1252,6 +1260,37 @@ class Runner:
             self.goal.session_started()
             self.goal_event("session_start")
         return True
+
+    def _start_launch_record(self):
+        """Publish intent before the adapter can start; a failed publication prevents launch."""
+        from . import spiral_records
+        from .health_spiral_drift import STEP_ID, InputInvalid
+        now = int(self.clock() * 1000)
+        project = spiral_records.read_project(self.core.dir)
+        limits = spiral_records.read_settings(self.core.dir)
+        step = self.records.state().get('step')
+        if type(step) is not str or not STEP_ID.fullmatch(step):
+            step = None
+        launch = dict(launch_id='L-' + os.urandom(16).hex(), step_id=step,
+                      started_ms=now, usage_checked=spiral_records.usage_checked(project, limits, now))
+        try:
+            spiral_records.write_launch(self.core.dir, **launch)
+        except InputInvalid:
+            raise ValueError('launch record cannot be written safely') from None
+        self._spiral_launch = launch
+
+    def _end_launch_record(self):
+        from . import spiral_records
+        from .health_spiral_drift import InputInvalid
+        if self._spiral_launch is None:
+            return
+        try:
+            spiral_records.write_launch(self.core.dir, **self._spiral_launch,
+                                        ended_ms=max(self._spiral_launch['started_ms'], int(self.clock() * 1000)))
+        except (OSError, ValueError, InputInvalid):
+            self.alert('launch_record_incomplete', 'The launch end could not be recorded; its interval remains open.')
+        else:
+            self._spiral_launch = None
 
     # ---- Codex plan window and usage (RT-19) ---------------------------------------------------
     def codex_unavailable_reason(self):
@@ -1288,6 +1327,12 @@ class Runner:
 
     def _note_window(self, reading):
         """Record a plan-window reading (None = the rollout gave no rate_limits: unknown, never ok)."""
+        from . import spiral_records
+        from .health_spiral_drift import InputInvalid
+        try:
+            spiral_records.note_usage(self.core.dir, reading, int(self.clock() * 1000))
+        except (OSError, ValueError, InputInvalid):
+            self.alert('usage_record_incomplete', 'The plan usage check could not be saved to the project records.')
         if reading is None:
             self.window = {"state": "unknown", "observed": self.clock()}
             if not self._window_unknown_alerted:
@@ -1441,6 +1486,7 @@ class Runner:
                 self.held = list(left) + self.held
         self._first_pending = None
         if ended:
+            self._end_launch_record()
             self.log_event("session_end")
         else:                               # not reported ended: recorded, alerted, retried (r5)
             self.log_event("session_end_incomplete", unfinished=orch_proc.unfinished())
@@ -1723,6 +1769,7 @@ class Runner:
         self.rc = rc
 
     def session_died(self):
+        self._end_launch_record()
         s = self.session
         if s.responses == 0:
             self.log_event("start_failed", error="process ended before any response")
@@ -1924,8 +1971,11 @@ class Runner:
     def shutdown(self):
         s = self.session
         self.record_stop()
-        if s.adapter and s.adapter.close(self.policy["close_wait_s"]) is False:
-            self.log_event("session_end_incomplete", unfinished=orch_proc.unfinished())
+        if s.adapter:
+            if s.adapter.close(self.policy["close_wait_s"]) is False:
+                self.log_event("session_end_incomplete", unfinished=orch_proc.unfinished())
+            else:
+                self._end_launch_record()
         if s.adapter:
             left = getattr(s.adapter, "unsent", lambda: [])()
             self.held = list(left) + self.held
@@ -2008,8 +2058,16 @@ def main(argv=None):
             rec.add_question("q-%d" % int(time.time()), rest)
         elif kind == "answer":
             rec.resolve_question(rest)
+        elif kind in ('project', 'settings'):
+            from . import spiral_records
+            from .health_spiral_drift import InputInvalid
+            try:
+                writer = spiral_records.write_project if kind == 'project' else spiral_records.write_settings
+                writer(sd / 'records', json.loads(rest))
+            except (ValueError, OSError, InputInvalid):
+                ap.error('record project/settings needs a valid versioned project or limits JSON object')
         else:
-            ap.error("record needs step|decision|question|answer TEXT")
+            ap.error("record needs step|decision|question|answer TEXT or project|settings JSON")
     elif a.cmd == "handoff-get":
         print(json.dumps(orch_records.handoff_get(sd / "records"), indent=1))
     elif a.cmd == "say":
