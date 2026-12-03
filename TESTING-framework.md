@@ -42,12 +42,20 @@ when that is missing, the shared copy in the repository's common Git directory
 `--record-coverage` writes both. Refresh it on the integration head (version/0.4.0) after each
 merge batch: `python -B scripts/parallel_tests.py --record-coverage` (a full run under coverage;
 521 s for 329 modules on 2026-11-24, expect about 20-25 minutes for today's ~630 modules at 16 jobs).
-A map older than the changes in front of it selects everything: every file changed since the
-map's commit counts, and a changed non-Python file outside the documented exceptions forces a
-full run. Exceptions: `.md` outside `tests/`, and the run-control metadata
-(`scripts/test-requirements.json`, `test-timings.json`, `test-budget-debt*.json`, `test-ci-only.json`,
-`tests/requirements/*.json`), which every run's preflight validates; those select only the
-modules whose source names the file.
+Selection rules (T-FAST, 2026-12-03):
+- The branch's own changes are diffed from `git merge-base BASE HEAD`, so a BASE tip that moved on
+  never counts other builders' files. Python files changed since the map's commit also count (an
+  older map cannot hide dependencies), so a stale map still selects widely: refresh it.
+- Run-control metadata (`scripts/test-requirements.json`, `test-timings.json`, `test-budget-debt*.json`,
+  `test-ci-only.json`, `tests/requirements/*.json`, all validated by every run's preflight), documents
+  and evidence (`docs/`, `measurements/`, `images/`, `reviews/`, top-level `.md`/`.txt`/`.json`) and
+  workflows (`.github/`) select only the modules whose source names the file (or `.github`).
+- A new or never-recorded Python file selects the modules that executed a file importing it or naming
+  it (static import graph, transitive); a new test module runs itself; a module added after the map
+  runs itself.
+- Modules that start children with a reduced environment run on any change to non-test Python code.
+- Any other non-Python change (fixtures, shell, config under `scripts/`, `packages/`, `tests/`,
+  `setup.sh`, `requirements*`) still forces a full run.
 
 The selection rules: run `python -B scripts/parallel_tests.py --affected BASE`, with BASE the
 commit before your changes. It selects changed test modules and modules that executed

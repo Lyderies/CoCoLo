@@ -43,6 +43,83 @@ def map_path(root):
     return shared if shared is not None and shared.exists() else local
 
 
+# Non-Python files that cannot change product or test behaviour by location: they select only the test
+# modules whose source names them (owner process 2026-12-03, coordinator T-FAST 1(b)).
+INERT_DIRECTORIES = ('docs/', 'measurements/', 'images/', 'reviews/')
+WORKFLOWS = '.github/'
+
+
+def inert_change(name):
+    """Documentation, run evidence and notes: docs/, measurements/, images/, reviews/, or a top-level non-code file."""
+    if name.startswith(INERT_DIRECTORIES):
+        return True
+    return '/' not in name and PurePosixPath(name).suffix in ('.md', '.txt', '.json') and not name.startswith('requirements')
+
+
+def workflow_change(name):
+    return name.startswith(WORKFLOWS)
+
+
+def readers(path, tokens):
+    """True when the test module's source names any token (a file it reads, or the .github folder)."""
+    try:
+        text = Path(path).read_text()
+    except OSError:
+        return False
+    return any(token in text for token in tokens)
+
+
+_IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+
+
+_IMPORT_LINES = re.compile(r'^[ \t]*(?:from[ \t]+[\w.]+[ \t]+import[ \t]*(?:\([^)]*\)|[^\n]*)|import[ \t]+[^\n]*)', re.M)
+_FILE_NAMES = re.compile(r'[A-Za-z0-9_]+\.py\b')
+
+
+def _references(text):
+    """Identifiers on import lines, plus every *.py file name the text mentions."""
+    found = set()
+    for statement in _IMPORT_LINES.findall(text):
+        found.update(_IDENTIFIER.findall(statement))
+    found.update(_FILE_NAMES.findall(text))
+    return found
+
+
+def reference_index(root, candidates):
+    """token -> files whose import lines name it or whose text names it as a *.py file."""
+    index = {}
+    for candidate in candidates:
+        try:
+            text = (Path(root) / candidate).read_text(errors='replace')
+        except OSError:
+            continue
+        for token in _references(text):
+            index.setdefault(token, set()).add(candidate)
+    return index
+
+
+def import_referrers(index, names):
+    """Python files that import (or name by file) any of `names`, transitively: the static import graph of
+    new or never-recorded Python files. A module is matched by its stem on an import line, or by its file
+    name anywhere (scripts started by path)."""
+    found, frontier = set(), list(names)
+    while frontier:
+        path = PurePosixPath(frontier.pop())
+        stem = path.parent.name if path.stem == '__init__' else path.stem
+        for candidate in index.get(stem, set()) | index.get(path.name, set()):
+            if candidate not in found and candidate != path.as_posix():
+                found.add(candidate)
+                frontier.append(candidate)
+    return found
+
+
+def python_files(root):
+    """Every Python file under the repository (no Git call), repository-relative."""
+    root = Path(root)
+    return sorted(path.relative_to(root).as_posix() for path in root.rglob('*.py')
+                  if '.git' not in path.relative_to(root).parts and '__pycache__' not in path.parts)
+
+
 def metadata_change(name):
     return name in METADATA or (name.startswith(METADATA_DIRECTORY) and name.endswith('.json'))
 
@@ -64,6 +141,12 @@ def git(root, *args):
 def changed_files(root, base):
     # BASE to the working tree includes staged and unstaged edits; add new files too.
     return set(git(root, 'diff', '--name-only', '--no-renames', '-z', base, '--').split('\0')) - {''}
+
+
+def own_base(root, base):
+    """The merge-base of BASE and HEAD: an integration tip that moved on after the branch started must not
+    count other builders' changes as this branch's (coordinator T-FAST 1(b))."""
+    return git(root, 'merge-base', base, 'HEAD').strip()
 
 
 _REDUCED_ENV = re.compile(r'env\s*=\s*\{(?![^}]*\*\*)')
@@ -108,38 +191,63 @@ def affected(root, base, sources):
     except OSError as error:
         return full('cannot check coverage map ancestry: ' + str(error))
     try:
-        changed = changed_files(root, base) | changed_files(root, commit)
-        changed.update(set(git(root, 'ls-files', '--others', '--exclude-standard', '-z').split('\0')) - {''})
+        mine = changed_files(root, own_base(root, base))
+        mine.update(set(git(root, 'ls-files', '--others', '--exclude-standard', '-z').split('\0')) - {''})
+        # Python changed since the map was recorded counts too, so an older map cannot hide dependencies;
+        # non-Python files count only from this branch's own diff (they are classified, not mapped).
+        changed = mine | {name for name in changed_files(root, commit) if name.endswith('.py')}
     except (OSError, subprocess.CalledProcessError) as error:
         return full('cannot determine changed files: ' + str(error))
     seen = {name for files in modules.values() for name in files}
-    uncertain = []
+    uncertain, unrecorded, named = [], [], {}
     for name in sorted(changed):
         if name.endswith('.py') and name not in seen:
-            uncertain.append('changed Python file was never recorded: ' + name)
-        elif metadata_change(name):
+            unrecorded.append(name)
+        elif name.endswith('.py') or metadata_change(name):
             continue
-        elif not name.endswith('.py') and not (name.endswith('.md') and not name.startswith('tests/')):
-            # Coverage sees only Python: fixtures, JSON, shell, config and CI files may change any test (review HIGH-1).
+        elif workflow_change(name):
+            named[name] = ('.github', PurePosixPath(name).name)
+        elif inert_change(name):
+            named[name] = (PurePosixPath(name).name,)
+        elif name.endswith('.md') and not name.startswith('tests/'):
+            continue
+        else:
+            # Coverage sees only Python: fixtures, JSON, shell, config and code-side files may change any test (review HIGH-1).
             uncertain.append('changed non-Python file: ' + name)
-    for module, source in sources.items():
-        if module not in modules and source not in changed:
-            uncertain.append('module missing from coverage map: ' + module)
     if uncertain:
         return {module: ['full run: ' + reason for reason in uncertain] for module in sources}, uncertain
+    # New or never-recorded Python files: the files that import them (static import graph, transitively).
+    importers = {}
+    if unrecorded:
+        index = reference_index(root, python_files(root))
+        for name in unrecorded:
+            for referrer in import_referrers(index, [name]):
+                importers.setdefault(referrer, []).append(name)
     python_changed = any(name.endswith('.py') for name in changed)
+    # A child process runs product or script code, never another test module: a change to test modules
+    # alone does not select the reduced-environment modules (T-FAST 1(b)).
+    code_changed = any(name.endswith('.py') and not PurePosixPath(name).name.startswith('test_') for name in changed)
     selected = {}
     for module, source in sorted(sources.items()):
         reasons = []
         if python_changed and module in opaque:
             reasons.append('opaque in the coverage map (failed under coverage): any Python change')
-        if python_changed and reduced_env_children(root / source):
+        if code_changed and reduced_env_children(root / source):
             reasons.append('starts children with a reduced environment (unmeasured): any Python change')
         if source in changed:
             reasons.append('changed or new test module: ' + source)
+        elif module not in modules:
+            # T-FAST 1(b): a module added after the map was recorded has no recorded dependencies; it runs
+            # itself instead of forcing the whole suite (refresh the map to narrow this).
+            reasons.append('module missing from coverage map (runs itself): ' + module)
         reasons += ['executed changed file: ' + name for name in sorted(changed & set(modules.get(module, [])))]
         reasons += ['reads changed test metadata: ' + name
                     for name in reads_metadata(root / source, sorted(filter(metadata_change, changed)))]
+        reasons += ['names changed ' + ('workflow' if workflow_change(name) else 'document') + ': ' + name
+                    for name, tokens in sorted(named.items()) if readers(root / source, tokens)]
+        recorded = set(modules.get(module, [])) | {source}
+        reasons += [f'imports new or unrecorded {new} (through {importer})'
+                    for importer, news in sorted(importers.items()) if importer in recorded for new in news]
         if reasons:
             selected[module] = reasons
     return selected, []
