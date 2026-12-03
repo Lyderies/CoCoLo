@@ -4,7 +4,9 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
-- Package 0.8.82: The admission check is faster for accounts with many usage records. Local test runs are faster.
+- Package 0.8.83: An interrupted install finishes on the next setup run. Published files have temporary-folder identifiers scrubbed, and the publishing scanner checks for them. A stray wheel was removed, and setup installs only release files. Task text reaches Codex and Claude through standard input instead of the command line (owner decision 927).
+
+- Package 0.8.82: The admission check is faster for accounts with many usage records. Local test runs are faster. Finished runs no longer stay 'pending' in the account; the update settles old ones.
 
 - Package 0.8.81: Cancelling a run now reliably stops the work it started, so a cancel is no longer lost. A held run whose result is not yet recorded now waits for the exhausted host record instead of releasing it early. The merge library recovers correctly after a power loss in the middle of a merge or an undo (it finds what landed and finishes or undoes it, in order). Refusing an update of the control project no longer tells you to try again when no run is active.
 
