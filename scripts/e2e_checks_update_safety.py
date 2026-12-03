@@ -290,7 +290,7 @@ def set_up_previous(view, clone: Path) -> None:
     answers = view.answers(providers={"codex": "on", "claude": "on", "claude_models": CLAUDE_MODEL, "bridge": "off"})
     done = view.terminal(["/bin/bash", str(clone / "setup.sh"), "--answers", str(answers)], label="setup_answers")
     if done.code != 0:
-        raise e2e_support.HarnessError("the scripted setup of the earlier build did not finish")
+        raise e2e_support.HarnessError("the scripted setup of the earlier build did not finish: " + e2e_support.diagnostic_tail(done.text))
     view.claude_frames(e2e_support.claude_probe_frames())
     view.cli("provider-observe", "--provider", "codex")
     view.cli("provider-observe", "--provider", "claude")

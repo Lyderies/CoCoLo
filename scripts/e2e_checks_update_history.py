@@ -102,7 +102,7 @@ def install_release(world, tag: str, *, first: bool) -> Path:
         options += ["--operational-checks", str(world.checks), "--project-agent-routing", str(routing)]
     done = python_tool(world, release, "install.py", *options)
     if done.returncode != 0:
-        raise e2e_support.HarnessError(f"the {tag} installer failed")
+        raise e2e_support.HarnessError(f"the {tag} installer failed: " + e2e_support.diagnostic_tail(done.stderr + done.stdout) + f" [python {world.python}]")
     if first:
         written = run_release_tool(world, ["/bin/bash", str(release / "setup.sh"), "--write-provider-routing",
                                            str(world.project), "on", "on", CLAUDE_MODEL, "off"])

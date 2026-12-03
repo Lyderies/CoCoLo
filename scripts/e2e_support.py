@@ -306,6 +306,14 @@ def child_environment(environ) -> dict:
     return {key: value for key, value in environ.items() if not key.startswith("E2E_") and key != "COCOLO_E2E_REGISTRY"}
 
 
+def diagnostic_tail(text, limit: int = 700) -> str:
+    """The last `limit` characters of a tool's output for a harness error, with the account's home path scrubbed (CI 0.8.78:
+    the next CI run shows why an earlier build refused its interpreter)."""
+    text = text.decode("utf-8", "replace") if isinstance(text, bytes) else str(text)
+    text = " ".join(text.replace(str(Path.home()), "~").split())
+    return text[-limit:]
+
+
 class HarnessError(Exception):
     """The harness itself could not be built (a missing tool, a refused location): the check fails."""
 

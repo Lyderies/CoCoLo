@@ -1,5 +1,6 @@
 """S37-POOL-1d: the busy writer lane. Split from test_s37h2_pool_proof to fit its time budget; tests moved verbatim."""
 import json
+import time
 from unittest import mock
 
 from codex_agents import client_runtime, project_driver
@@ -64,11 +65,16 @@ class BusyLaneTests(PoolHelpers):
         with mock.patch.object(project_driver, 'REGISTERED_IDLE_SECONDS', 1.0), \
                 mock.patch.object(project_driver.RunDriver, '_advance', seen), \
                 mock.patch.object(ResultPersistenceLane, 'memory_hold', busy):
+            started = time.monotonic()
             process = self.separate_dispatch(runs[0][0], runs[0][1], runs[0][3])
             output, errors = process.communicate(timeout=60)
             reply = json.loads(output)
             self.assertEqual(2, process.returncode, (output + errors).decode(errors='replace'))
-            self.assertEqual('run_unavailable', reply.get('reason_code'), reply)
+            # CI 0.8.78 N4: the diagnostic names what decides the race between the busy bound and the run's idle abandon.
+            self.assertEqual('run_unavailable', reply.get('reason_code'),
+                             f"reply={reply} seconds_from_dispatch_to_reply={time.monotonic() - started:.2f} "
+                             f"registered_idle={project_driver.REGISTERED_IDLE_SECONDS} "
+                             f"busy_retry={project_driver.busy_retry_seconds():.2f} drivers_seen={len(drivers)}")
             self.wait_for(lambda: drivers and not any(run.key[0] == runs[0][3] for d in drivers for run in d._runs.values()),
                           seconds=30)
         self.assertEqual([], self.children())
