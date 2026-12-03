@@ -25,6 +25,7 @@ from .health_monitor import SUBJECT, Check, Finding, PROJECT_ID
 
 SETTINGS_NOTE = 'in user-settings.json'
 MAX_LEDGER_ROWS = 16
+MAX_KEPT_FINDINGS = 64  # findings of earlier ledger pages kept (and rechecked by id) while they still qualify
 SQL_PROGRESS_OPS = 1000
 SPIRAL_KEYS = ('no_merge_warning_ms', 'run_stall_ms', 'review_round_limit', 'usage_warning_percent',
                'usage_stop_percent', 'usage_check_max_age_ms', 'scope_growth_percent', 'drift_window_ms',
@@ -66,16 +67,21 @@ class SpiralCheck(Check):
         fd = None
         try:
             fd = drift.open_records_dir(self.dir)
-            if fd is None:
-                return []
-            project = records.read_project(self.dir, dir_fd=fd)
-            launches = records.read_launches(self.dir, dir_fd=fd)
-            usage = records.read_usage(self.dir, dir_fd=fd)
-            reviews = records.read_reviews(self.dir, dir_fd=fd)
-            primary = records.read_runner_state(self.dir, dir_fd=fd)
+            if fd is None:  # no runner records yet: empty local evidence; the ledger is still checked (S35-R2-H3)
+                project, launches, usage, reviews, primary = None, [], {}, [], None
+            else:
+                project = records.read_project(self.dir, dir_fd=fd)
+                launches = records.read_launches(self.dir, dir_fd=fd)
+                usage = records.read_usage(self.dir, dir_fd=fd)
+                reviews = records.read_reviews(self.dir, dir_fd=fd)
+                primary = records.read_runner_state(self.dir, dir_fd=fd)
         except (OSError, ValueError, drift.InputInvalid):
-            return [self.finding('records', 'spiral_input_invalid',
-                                 'The spiral evidence could not be read safely; check the project records.')]
+            # Invalid local evidence is reported, and the independent ledger evidence is still checked.
+            found = [self.finding('records', 'spiral_input_invalid',
+                                  'The spiral evidence could not be read safely; check the project records.')]
+            if not context.expired():
+                found.extend(self._ledger_runs(context, limits))
+            return found
         finally:
             if fd is not None:
                 os.close(fd)
@@ -202,31 +208,79 @@ class SpiralCheck(Check):
         return found
 
     def _ledger_runs(self, context, limits):
-        """S7/S8 for CoCoLo runs from the account ledger (no published run needed)."""
+        """S7/S8 for CoCoLo runs from the account ledger (no published run needed).
+
+        Eligibility is applied before the page limit, each pass reads the next page after a stable cursor (and wraps
+        around), and the findings of earlier pages are kept while they still qualify (rechecked by id), so no
+        qualifying run or orchestration is hidden behind others."""
         if self.ledger is None:
             return []
         project = self.project_id
+        state = self.__dict__.setdefault('_ledger_state', {'stalled': {}, 'unclosed': {}, 'cs': None, 'cu': None})
+        cutoff = context.now_ms - limits['stall_ms']
+        eligible_unclosed = (
+            "FROM orchestrations o WHERE o.project_id=? AND o.status='active' "
+            "AND (SELECT COUNT(*) FROM host_run_bindings b WHERE b.project_id=o.project_id "
+            "AND b.orchestration_id=o.orchestration_id AND b.binding_state='terminal')>=2 "
+            "AND (SELECT COUNT(*) FROM host_run_bindings b WHERE b.project_id=o.project_id "
+            "AND b.orchestration_id=o.orchestration_id AND b.binding_state='pending')=0 ")
 
         def read(connection):
-            stalled = connection.execute(
-                "SELECT run_id,orchestration_id,last_progress_at_ms FROM host_run_bindings "
-                "WHERE project_id=? AND binding_state='pending' AND last_progress_at_ms<=? "
-                "ORDER BY last_progress_at_ms LIMIT ?",
-                (project, context.now_ms - limits['stall_ms'], MAX_LEDGER_ROWS)).fetchall()
-            unclosed = connection.execute(
-                "SELECT o.orchestration_id,"
-                "(SELECT COUNT(*) FROM host_run_bindings b WHERE b.project_id=o.project_id "
-                "AND b.orchestration_id=o.orchestration_id AND b.binding_state='terminal'),"
-                "(SELECT COUNT(*) FROM host_run_bindings b WHERE b.project_id=o.project_id "
-                "AND b.orchestration_id=o.orchestration_id AND b.binding_state='pending') "
-                "FROM orchestrations o WHERE o.project_id=? AND o.status='active' "
-                "ORDER BY o.started_at_ms LIMIT ?", (project, MAX_LEDGER_ROWS)).fetchall()
-            return [tuple(row) for row in stalled], [tuple(row) for row in unclosed]
+            def stalled_page(cursor):
+                where = "project_id=? AND binding_state='pending' AND last_progress_at_ms<=? "
+                args = [project, cutoff]
+                if cursor is not None:
+                    where += "AND (last_progress_at_ms>? OR (last_progress_at_ms=? AND run_id>?)) "
+                    args += [cursor[0], cursor[0], cursor[1]]
+                return connection.execute(
+                    "SELECT run_id,orchestration_id,last_progress_at_ms FROM host_run_bindings WHERE " + where
+                    + "ORDER BY last_progress_at_ms,run_id LIMIT ?", (*args, MAX_LEDGER_ROWS)).fetchall()
+
+            def unclosed_page(cursor):
+                where, args = eligible_unclosed, [project]
+                if cursor is not None:
+                    where += "AND (o.started_at_ms>? OR (o.started_at_ms=? AND o.orchestration_id>?)) "
+                    args += [cursor[0], cursor[0], cursor[1]]
+                return connection.execute(
+                    "SELECT o.orchestration_id,o.started_at_ms " + where + "ORDER BY o.started_at_ms,o.orchestration_id LIMIT ?",
+                    (*args, MAX_LEDGER_ROWS)).fetchall()
+
+            rows = stalled_page(state['cs'])
+            wrapped_s = not rows and state['cs'] is not None
+            if wrapped_s:
+                rows = stalled_page(None)
+            orchs = unclosed_page(state['cu'])
+            wrapped_u = not orchs and state['cu'] is not None
+            if wrapped_u:
+                orchs = unclosed_page(None)
+            # Findings of earlier pages: kept while they still qualify.
+            keep_s = [k for k in state['stalled'] if k not in {r[0] for r in rows}][:MAX_KEPT_FINDINGS]
+            kept_s = []
+            if keep_s:
+                kept_s = connection.execute(
+                    "SELECT run_id,orchestration_id,last_progress_at_ms FROM host_run_bindings WHERE project_id=? "
+                    "AND binding_state='pending' AND last_progress_at_ms<=? AND run_id IN (%s)" % ','.join('?' * len(keep_s)),
+                    (project, cutoff, *keep_s)).fetchall()
+            keep_u = [k for k in state['unclosed'] if k not in {r[0] for r in orchs}][:MAX_KEPT_FINDINGS]
+            kept_u = []
+            if keep_u:
+                kept_u = connection.execute(
+                    "SELECT o.orchestration_id,o.started_at_ms " + eligible_unclosed
+                    + "AND o.orchestration_id IN (%s)" % ','.join('?' * len(keep_u)), (project, *keep_u)).fetchall()
+            return ([tuple(r) for r in rows], [tuple(r) for r in kept_s], [tuple(r) for r in orchs],
+                    [tuple(r) for r in kept_u])
         try:
-            stalled, unclosed = self.ledger(context, read)
+            page_s, kept_s, page_u, kept_u = self.ledger(context, read)
         except Exception:
             return [self.finding('runs', 'run_records_unreadable',
                                  'The CoCoLo run records could not be read this pass; the check will try again.')]
+        # Move the cursors on (wrap when a page was short) and replace the kept findings with what qualifies now.
+        state['cs'] = (page_s[-1][2], page_s[-1][0]) if len(page_s) == MAX_LEDGER_ROWS else None
+        state['cu'] = (page_u[-1][1], page_u[-1][0]) if len(page_u) == MAX_LEDGER_ROWS else None
+        state['stalled'] = {row[0]: row for row in (*kept_s, *page_s) if type(row[0]) is str}
+        state['unclosed'] = {row[0]: row for row in (*kept_u, *page_u) if type(row[0]) is str}
+        stalled = sorted(state['stalled'].values(), key=lambda row: (row[2], row[0]))
+        unclosed = [(row[0], 2, 0) for row in sorted(state['unclosed'].values(), key=lambda row: (row[1], row[0]))]
         found = []
         for run_id, orchestration, progress in stalled:
             if type(run_id) is not str or type(progress) is not int:

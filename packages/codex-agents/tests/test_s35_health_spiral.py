@@ -646,6 +646,51 @@ class Round2Tests(unittest.TestCase):
         self.assertIn('orc:one', text)  # the orchestration waiting on the stalled run is named
         self.assertIn('close', text)
 
+    def ledger_check(self, db, check=None):
+        from codex_agents import user_settings
+        check = check or self.spiral.SpiralCheck(self.records, PROJECT, settings=lambda: user_settings.load(self.state),
+                                                 ledger=self.spiral.ledger_reader(FakeOwner(db)))
+        return check, check.run(CheckContext(time.monotonic() + 2, NOW, None))
+
+    @requirements('S35-R2-H3')
+    def test_R2_H3_missing_or_invalid_local_records_do_not_hide_the_ledger_evidence(self):
+        """Review P8 HIGH: the ledger check runs whatever the runner records are."""
+        db = ledger_db()
+        bind(db, 'run:stalled', 'orc:one', 'pending', NOW - 11 * MINUTE)
+        self.assertFalse(self.records.exists())  # no runner records at all
+        _, found = self.ledger_check(db)
+        self.assertEqual([('run_stalled', 'run:stalled')], [(f.reason_code, f.subject) for f in found])
+        self.project()
+        for path in self.records.iterdir():
+            if path.is_file():
+                path.write_text('{ not json')
+        _, found = self.ledger_check(db)
+        self.assertEqual({'spiral_input_invalid', 'run_stalled'}, {f.reason_code for f in found})
+
+    @requirements('S35-R2-H3')
+    def test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported(self):
+        """Review P8 MED: eligibility is applied before the page limit, and the page moves on each pass, so sixteen
+        older ineligible orchestrations never hide a qualifying seventeenth, and 20 stalled runs are all reported."""
+        db = ledger_db()
+        for i in range(16):  # older, active, nothing finished: not eligible
+            orchestrate(db, 'orc:idle%02d' % i)
+        orchestrate(db, 'orc:done')
+        bind(db, 'run:w', 'orc:done', 'terminal', NOW - 20 * MINUTE)
+        bind(db, 'run:v', 'orc:done', 'terminal', NOW - 15 * MINUTE)
+        for i in range(20):
+            bind(db, 'run:s%02d' % i, 'orc:idle00', 'pending', NOW - (30 + i) * MINUTE)
+        check, found = self.ledger_check(db)
+        self.assertIn(('run_unclosed', 'orc:done'), [(f.reason_code, f.subject) for f in found])
+        for _ in range(3):
+            check, found = self.ledger_check(db, check)
+        stalled = {f.subject for f in found if f.reason_code == 'run_stalled'}
+        self.assertEqual({'run:s%02d' % i for i in range(20)}, stalled)
+        db.execute("UPDATE host_run_bindings SET binding_state='terminal' WHERE run_id='run:s19'")
+        for _ in range(2):
+            check, found = self.ledger_check(db, check)
+        self.assertNotIn('run:s19', {f.subject for f in found})
+        self.assertEqual(19, len([f for f in found if f.reason_code == 'run_stalled']))
+
     @requirements('S35-R2-H3')
     def test_R2_H3_a_stalled_primary_triggers_S7_from_the_runner_records(self):
         from codex_agents import runner_records

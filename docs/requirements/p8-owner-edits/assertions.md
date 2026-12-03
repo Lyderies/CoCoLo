@@ -73,3 +73,12 @@ _note_boot_locked no longer deletes the boot key of a claim it releases, and _re
 its active_run_capacity row is gone (handle reuse still replaces it at claim). New test (red -> green):
 test_CR_1_a_slot_released_for_a_boot_change_never_counts_again_in_machine_idle (release then read, then a second reconcile = restart).
 No existing assertion changed.
+
+## Review round 1 fixes 2 and 3 (S35 HIGH + MED)
+health_spiral.SpiralCheck.run: a missing runner-records folder gives empty local evidence and continues; invalid local evidence keeps
+`spiral_input_invalid` AND still runs the ledger check. _ledger_runs: eligibility (terminal>=2, pending=0 / stalled cutoff) applied in SQL
+before LIMIT 16; stable cursors ((time, id) after) with wraparound for stalled runs and unclosed orchestrations; findings of earlier pages kept
+(<=64 each) and rechecked by id each pass. New tests (red -> green): test_R2_H3_missing_or_invalid_local_records_do_not_hide_the_ledger_evidence,
+test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported (17th orchestration, 20 stalled runs, a fixed one drops).
+lifetime_caps.json: `health_spiral.py::read` (4 read_only checks) REPLACED by `_ledger_runs` (2), `stalled_page` (1), `unclosed_page` (1) with ends + test
+(the guard's sites moved with the code). No existing test assertion changed. Limit: more than 64 stalled runs at once keep only the newest 64 pages' findings.
