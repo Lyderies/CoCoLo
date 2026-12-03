@@ -56,7 +56,9 @@ class SetupClientRangeTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'FAKE_CLIENT_DIRS': '/fake'}, clear=True):
             namespace['_wrapper'](driver, ['/scripts/attest.py', 'client-ranges'])
         self.assertIn('fake_client_tool.py', driver._process.call_args.args[0][4])
-        self.assertIn('attest.py client-ranges', source)
+        shim = (root / 'inproc_shim.py').read_text()  # ONE-4 (U1a): the real-run stand-in's branch moved here
+        self.assertIn('attest.py client-ranges', shim)
+        self.assertIn('real provider executable', shim)
         self.assertIn('real provider executable', CLIENT_TOOL)
         # Execute the actual fake-tool guard with an intentionally escaped resolver.
         import types

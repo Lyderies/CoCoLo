@@ -18,7 +18,7 @@ class SetupUpdateTests(SetupUpdateSupport):
         # Review r1 MED: the check is repeated right before the installer's --apply (step 4's first write).
         project = self.installed()
         before = self.snapshot(project)
-        applies = self.py_full.read_text().count("--apply")
+        applies = self.apply_count()  # ONE-4 (U1b): the installer's calls are in ops.log
         code, screen = self.update(project, {**REGISTERED, "FAKE_CHILDREN": self.NOT_REFUSED,
                                              "FAKE_CHILDREN_LATER": self.REFUSED})
         flat = " ".join(screen.split())
@@ -26,7 +26,7 @@ class SetupUpdateTests(SetupUpdateSupport):
         self.assertIn("predecessor_unverified", flat)
         self.assertIn("the running version could not be confirmed", flat)
         self.assertEqual(before, self.snapshot(project))
-        self.assertEqual(applies, self.py_full.read_text().count("--apply"))  # the installer never wrote
+        self.assertEqual(applies, self.apply_count())  # the installer never wrote
         calls = (self.base / "register.log").read_text().splitlines()
         self.assertEqual(2, len(calls))  # step 2's check and the one before --apply; nothing registered
         self.assertTrue(all("learning-update-check" in call for call in calls))

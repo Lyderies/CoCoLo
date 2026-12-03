@@ -590,6 +590,30 @@ class Terminal:
         self.log_step(label, status, reason(self.last_out) if reason and status and not quiet else "")
         return status
 
+    def run_inproc(self, label: str, execute, *, logdir, quiet: bool = False, reason=None, draw=None) -> int:
+        """run_cmd for an operation that runs inside this process (ONE-4): `execute(out_path, err_path)` returns
+        (status, stdout, stderr) and writes the same private logs. One thread means no spinner while it runs: the
+        label is shown once, and Stop (a cancellation) leaves the call at once, as it left a child run."""
+        self.command_count = getattr(self, "command_count", 0) + 1
+        self.last_timed_out = False
+        if quiet:
+            self.last_out = self.last_err = None
+        else:
+            self.last_out = str(Path(logdir) / f"cmd{self.command_count}.out")
+            self.last_err = str(Path(logdir) / f"cmd{self.command_count}.err")
+        if draw is not None:
+            draw()
+        self.hide_cursor()
+        self.write(f"\r\033[K  {self.c['cyan']}*{self.c['reset']} {label} ")
+        try:
+            status = execute(self.last_out, self.last_err)[0]
+        finally:
+            self.write("\r\033[K")
+            self.show_cursor()
+        self.last_rc = status
+        self.log_step(label, status, reason(self.last_out) if reason and status and not quiet else "")
+        return status
+
     def call(self, argv: list[str], **options) -> subprocess.CompletedProcess:
         """A helper the wizard waits on without a spinner, in its own process group: when the wizard
         stops (a signal, an error), the whole group is stopped and reaped (review 040-s5-wizard c)."""
