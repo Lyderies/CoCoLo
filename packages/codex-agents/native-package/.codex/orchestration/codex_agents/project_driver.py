@@ -417,6 +417,9 @@ class _Run:
     dispatch_tokens: dict = field(default_factory=dict)
     submit_token: tuple | None = None
     result_admitted: bool = False
+    # fix/m11-race: its result is not yet recorded although `result_admitted` was set by the dispatching command's
+    # cancel hint (CAND1-CANCEL-1), which only frees its slot early; the recording command's hint clears it.
+    record_due: bool = False
     commit: str | None = None
     released_at: float | None = None
     recorder: object = None
@@ -567,6 +570,10 @@ class RunDriver:
         # RS-B-4 final fix (W5): failed runs memory released before their view window ended, by key:
         # (host class, inputs digest, failure reason, answered until). Bounded by MAX_RETIRED_RUNS.
         self._failed_views = {}
+        # fix/m11-race (M11-2): released runs whose result the primary has still to record (the slot was freed early by
+        # a cancel hint): key -> (host class, inputs digest, until). An exhausted host keeps serving them for at most
+        # their publication hold. One entry per dispatched run, so bounded by DISPATCH_SLOTS (a host's lifetime slots).
+        self._record_due = {}
         self._withdraw_request = self._withdraw_future = self._withdraw_entry = None
         self._withdraw_phase, self._next_withdraw, self._withdraw_queue = 'start', 0.0, []
         self._call = _Call()
@@ -841,16 +848,25 @@ class RunDriver:
         host class's own run. The outcome's association with the run is written
         by the admission itself, in the project store, so nothing depends on it.
         """
+        valid = not value or (value.keys() == {'purpose', 'host_outcome_digest'} and value['purpose'] == 'recorded'
+                              and matches(value['host_outcome_digest'], _DIGEST))
         run = self._runs.get(key)
         if run is None:
+            due = self._record_due.get(key)
+            if value and valid and due is not None and due[:2] == (host_client, inputs_digest):
+                # fix/m11-race: the result of a run released early is now recorded; the answer is unchanged.
+                del self._record_due[key]
             raise HistoryError('history_orchestration_unavailable')
         if run.host_client != host_client:
             raise HistoryError('history_not_authorized')
         if run.inputs_digest != inputs_digest:
             raise HistoryError('history_conflict')
-        if value and (value.keys() != {'purpose', 'host_outcome_digest'} or value['purpose'] != 'recorded'
-                      or not matches(value['host_outcome_digest'], _DIGEST)):
+        if not valid:
             raise HistoryError('history_invalid_input')
+        if value:
+            run.record_due = False
+        elif not run.result_admitted:
+            run.record_due = True  # The dispatching command's cancel hint (CAND1-CANCEL-1): still to be recorded.
         run.result_admitted = True
 
     def _check_new_run(self, orchestration_handle, attempt, inputs_digest, host_client):
@@ -2482,6 +2498,9 @@ class RunDriver:
                 while len(self._retired) > MAX_RETIRED_RUNS:
                     self._retired.pop(next(iter(self._retired)))
                 self._forgetting[run.binding] = (0, self._clock())
+                if run.record_due:
+                    self._record_due[run.key] = (run.host_client, run.inputs_digest,
+                                                 run.released_at + PUBLISHED_VIEW_SECONDS)
                 run.state = 'released'
                 if run.usage_cutoff:
                     self._queue_usage_cutoff(run)
@@ -3382,9 +3401,17 @@ class RunDriver:
         """Replace stranded work only after pending folder cleanup has retired."""
         return not self.pending_cleanup() and not self.busy() and self.stuck_slots() > 0
 
+    def records_due(self):
+        """fix/m11-race (M11-2): released runs whose results are still to be recorded, within their publication hold."""
+        now = self._clock()
+        for key in [key for key, (_, _, until) in self._record_due.items() if now >= until]:
+            del self._record_due[key]
+        return len(self._record_due)
+
     def exhausted(self):
-        """No room for another run; preserve the live cleanup custodian before replacement."""
-        return not self.pending_cleanup() and not self.busy() and (
+        """No room for another run; preserve the live cleanup custodian before replacement. A result still to be
+        recorded keeps the host serving it (M11-2), for at most its publication hold."""
+        return not self.pending_cleanup() and not self.busy() and not self.records_due() and (
             len(self._runs) >= MAX_RUNS or len(self._dispatch._jobs) >= DISPATCH_SLOTS
             or self.stuck_slots() >= PREPARATION_SLOTS)
 

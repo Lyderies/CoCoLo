@@ -2245,6 +2245,7 @@
  },
  "M11-2": {
   "checks": [
+   "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_2_an_exhausted_host_waits_for_the_cancelled_runs_result_to_be_recorded",
    "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
    "codex:tests.test_run_driver_retries.DispatchSlotRegisterTests.test_M11_busy_dispatch_exhaustion_waits_for_drain_without_forcing_busy_false"
   ],
