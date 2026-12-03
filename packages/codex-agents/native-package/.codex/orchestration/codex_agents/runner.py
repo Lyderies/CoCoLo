@@ -497,6 +497,8 @@ class Runner:
         if not isinstance(ev, dict):
             return
         t = ev.get("type")
+        if t in ("assistant", "user", "files_changed", "command_observed", "changes_unreadable"):
+            self._record(self.core.observe_changes, ev, self.project)        # decision 697: files from the agent's own actions
         if t == "assistant":
             self._record_activity(ev)
             if ev.get("parent_tool_use_id"):
@@ -1878,8 +1880,8 @@ class Runner:
             self.display.on_alert("another runner is active")
             return 2
         (self.state_dir / "STOP").unlink(missing_ok=True)
-        # Decision 682: change lists and diffs an earlier version persisted are replaced by the fixed unavailable
-        # state (decision 680) as soon as this runner holds its lock, before it can pause or wait for a session.
+        # Decision 682: change lists and diffs an earlier version persisted are replaced (now by an empty format-2
+        # record, decision 697) as soon as this runner holds its lock, before it can pause or wait for a session.
         self._record(self.core.sync_changes, self.project)
         self.load_state()
         self._close_orphan_launches()
