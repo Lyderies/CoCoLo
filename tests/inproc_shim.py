@@ -190,6 +190,9 @@ def instrument(log: Path, shim: str) -> None:
         except OSError:
             return False
 
+    import threading
+    inside = set()  # thread ids that are inside Popen (run 9 R8-2)
+
     def rewrite(argv):
         try:
             if not isinstance(argv, (list, tuple)) or not argv or not is_python(argv[0]):
@@ -201,7 +204,7 @@ def instrument(log: Path, shim: str) -> None:
             while i < len(items) and items[i].startswith("-") and items[i] not in ("-c", "-m", "-"):
                 i += 2 if items[i] in ("-X", "-W") else 1
             if i >= len(items) or items[i] == "-m" or items[i] == "-" or any(n in items[i] for n in EXCLUDED):
-                if i < len(items) and not any(n in items[i] for n in EXCLUDED):
+                if i < len(items) and not any(n in items[i] for n in EXCLUDED) and threading.get_ident() not in inside:
                     with open(log.parent / "unknown.log", "a") as handle:
                         handle.write(" ".join(part[-60:] for part in items[:8]) + "\n")
                 return argv
@@ -211,7 +214,12 @@ def instrument(log: Path, shim: str) -> None:
     original = subprocess.Popen.__init__
 
     def popen(self, args, *a, **k):
-        original(self, rewrite(args), *a, **k)
+        args = rewrite(args)  # the one record of this launch
+        inside.add(threading.get_ident())
+        try:
+            original(self, args, *a, **k)
+        finally:
+            inside.discard(threading.get_ident())
     subprocess.Popen.__init__ = popen
     for name in ("execv", "execve", "posix_spawn", "posix_spawnp"):
         function = getattr(os, name, None)

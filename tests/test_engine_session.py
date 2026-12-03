@@ -69,9 +69,18 @@ class EngineHarness(unittest.TestCase):
         locals()[_name] = base.WizardTerminalTests.__dict__[_name]
     del _name
 
-    @staticmethod
-    def why_differs(project: Path) -> str:
-        """Run 8 R8-5 diagnostic: what check_project_runtime says and the project's .codex/orchestration names (bounded, scrubbed)."""
+    def why_differs(self, project: Path):
+        """Run 8 R8-5 diagnostic (run 9: plus the interpreter keys): what check_project_runtime says, the project's
+        .codex/orchestration names, the key folders under .cocolo-bytecode and the key the engine's python computes (bounded,
+        scrubbed). Lazy: the key probe starts a Python, which must not count as a launch of the test's stand-in python3."""
+        outer = self
+
+        class Lazy:
+            def __repr__(self):
+                return outer._why_differs(project)
+        return Lazy()
+
+    def _why_differs(self, project: Path) -> str:
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
         try:
             import attest
@@ -82,6 +91,14 @@ class EngineHarness(unittest.TestCase):
                 said = "check_project_runtime: %s: %s" % (type(exc).__name__, exc)
             folder = Path(project) / ".codex" / "orchestration"
             names = sorted(str(item.relative_to(folder)) for item in folder.rglob("*"))[:80] if folder.is_dir() else []
+            keys = sorted(str(item.relative_to(folder)) for item in folder.glob(".cocolo-bytecode/*/*"))
+            import subprocess
+            ran = subprocess.run(
+                [str(self.fakes / "python3"), "-I", "-c",
+                 "import sys; sys.path.insert(0, %r); import bytecode_runtime as b; print(sys.executable); print(b.interpreter_key())"
+                 % str(folder)], capture_output=True, text=True, timeout=30)
+            engine_key = (ran.stdout + ran.stderr).strip().replace("\n", " key=")
+            said += "\nbytecode interpreter keys on disk: %s\nengine python (executable, key): %s" % (keys, engine_key)
         except Exception as exc:
             said, names = "diagnostic failed: %s" % exc, []
         return (said + "\nentries: " + ", ".join(names)).replace(str(Path.home()), "~")[:4000]
@@ -322,11 +339,13 @@ class EngineSessionTests(EngineHarness):
         self.assertEqual("done", reply["result"]["status"], reply)
         client.send({"jsonrpc": "2.0", "id": 11, "method": "shutdown"})
         self.assertEqual(0, self.finish(timeout=30))
-        # The second start runs on a plain passthrough python3 (the launch is logged, then the real interpreter runs with the SAME
-        # argv, as `exec -a` keeps argv[0]): the core service's identity check compares the exact argv it was started with.
+        # The second start runs on a plain passthrough python3 (the launch is logged, then the real interpreter runs). Run 9 R8-5:
+        # no `exec -a`: on Linux argv[0] sets sys.executable, so a script path there changes the interpreter key
+        # (bytecode_runtime.interpreter_key) and the first start's .cocolo-bytecode folder reads as an extra entry. Like the
+        # first start's stand-in, the real interpreter is exec'd by its own path, so both starts have one interpreter identity.
         launches = self.base / "launches.log"
         passthrough = self.fakes / "python3"
-        passthrough.write_text('#!/bin/bash\necho "$*" >> "%s"\nexec -a "$0" "%s" "$@"\n' % (launches, base.TRUSTED_PY))
+        passthrough.write_text('#!/bin/bash\necho "$*" >> "%s"\nexec "%s" "$@"\n' % (launches, base.TRUSTED_PY))
         passthrough.chmod(0o755)
         client = self.start_engine(project, env)
         self.initialize(client)
