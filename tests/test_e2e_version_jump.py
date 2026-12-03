@@ -82,7 +82,9 @@ class VersionJumpTests(unittest.TestCase):
             world.cli("provider-observe", "--provider", "codex")
             world.cli("provider-observe", "--provider", "claude")
             drive_lifecycle(scene, "claude", earlier_release=True)
-            self.assertIsNone(scene.failed, "the lifecycle on 0.8.74 failed at " + str(scene.failed))
+            self.assertIsNone(scene.failed, "the lifecycle on 0.8.74 failed at " + str(scene.failed) + ": "
+                              + e2e_support.diagnostic_tail(repr(scene.steps.get(scene.failed)), 1500)
+                              + " | last output: " + e2e_support.diagnostic_tail(world.outputs[-1] if world.outputs else "", 1500))
             # E2EREAL-1: the stand-in interpreter puts .e2e-bin/boot.py in the service's argument line, which the takeover's
             # launch proof refuses by design; run the 0.8.74 service as the installer starts one (harness step, not product).
             listing = subprocess.run(["/bin/ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
