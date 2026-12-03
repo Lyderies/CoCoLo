@@ -901,6 +901,15 @@ class EngineUnitTests(unittest.TestCase):
         self.assertIn("./setup.sh --update /p/my\\ project ", text)  # the exact command, quoted for the shell (SUW-3)
         self.assertIn("reviewed install", text)
 
+    @requirements('ONE-15', why_not_scenario='Unit (decision 843 LOW): a refused setup.run on the control project must not advise '
+                  '"try again when none is running"; only the busy refusals (a running child) keep that advice.')
+    def test_the_control_project_refusal_does_not_say_to_try_again_when_none_is_running(self):
+        from setup_wizard import flow
+
+        self.assertNotIn("try again", flow.refused_update_hint("control_project"))
+        self.assertIn("nothing was changed", flow.refused_update_hint("control_project"))
+        self.assertIn("try again when none is running", flow.refused_update_hint("update_busy"))
+
     @requirements('ONE-15', why_not_scenario='Unit (F4-ONE finding 4): setup.run on an installed project offers Update in its own '
                   'menu; the engine wizard meets the same control-project refusal there, before the preview or any install.')
     def test_setup_run_on_an_installed_project_meets_the_same_control_refusal_before_the_installer(self):

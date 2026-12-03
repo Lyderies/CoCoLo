@@ -4,6 +4,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.81: Cancelling a run now reliably stops the work it started, so a cancel is no longer lost. A held run whose result is not yet recorded now waits for the exhausted host record instead of releasing it early. The merge library recovers correctly after a power loss in the middle of a merge or an undo (it finds what landed and finishes or undoes it, in order). Refusing an update of the control project no longer tells you to try again when no run is active.
+
 - Package 0.8.80: CoCoLo becomes one program. You run `cocolo`; it sets itself up or updates itself, then opens the terminal. Setup now starts Python at most twice, and a normal start starts it once (it used to be more than a dozen times). The Changes screen lists the files each agent changed, taken from what the agent itself reported. A new owner command, `cleanup-leftover-folders`, reports the leftover preparation folders it can prove are unused (it only lists them in this release; it does not remove anything). The download layout the build produces matches the one-program setup.
 
 - Package 0.8.79: CoCoLo now needs Python 3.14 or newer (setup and the tests check it). The health check shows real problems only: findings that are not a problem for the owner are no longer listed. CoCoLo closes finished leftover orchestrations itself, so they no longer pile up and hold space for results. On Linux, a workspace file's size is now measured correctly when it is staged for a child. Setup, tests and CI were fixed for runs that use another Python than the trusted one. Builds 0.8.78 and older refuse a store this build wrote.
