@@ -20,3 +20,8 @@
 6. Round 3: tests/test_setup_w13_starts.py old-interpreter selector and skip text `< (3, 11)` / "older than 3.11" -> `< (3, 14)` / "older than 3.14" (it really changed only now;
    item 1 above described it earlier than it was done). tests/test_setup_sh.py trusted_interpreter and tests/test_install.py hook_python version floor (3, 11) -> (3, 14), reason PY-MIN.
    test_every_pyproject_and_workflow_names_python_3_14 (new in round 1) now checks each workflow separately.
+
+## Batch 0.8.79 full run 1 (owner decision PY-MIN: Python 3.14 minimum)
+7. tests/test_test_framework.py `test_ci_prepares_hashed_dependencies_and_combines_complete_shards`: OLD `assertIn('python-version: "3.11"', sections['unit'])`; NEW `'python-version: "3.14"'` (ci.yml's unit job now uses 3.14). No other 3.11 pin found in tests, scripts or workflows (only timing values).
+8. .github/workflows/terminal-release.yml pinned `actions/setup-python@v7.0.0`; now the full commit SHA ci.yml already uses (5fda3b95..., # v7.0.0) as SW-12 requires (workflow fix, test test_s33d_terminal_release unchanged).
+9. S14G audit (tests/hold_query_audit.py): env gains `unverified_hold_condition` (project_takeover), like `deadline_sql`, so the HG-6 query in orchestration_store._unattended_block (which imports it inside the function) resolves; docs/requirements/s14g/plans.json gets its 3 new entries (all index searches, no full scans) and loses the one it replaced. lifetime_caps.json: `health_spiral.py::_ledger_runs` 3 -> 4 checks; new sites `client_runtime.py::_restart_is_history` (time) and `orchestration_store.py::_unattended_block` (count) with ends and tests. No assertion weakened.
