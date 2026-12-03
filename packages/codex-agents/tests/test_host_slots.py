@@ -77,9 +77,25 @@ class HostSlotHarness(DriverHarness):
         terminal = dispatched['bridge_report'].get('terminal_state')
         if terminal is not None:
             observation['terminal_state'] = terminal
-        self.cli('learning-record-host-result', *context, '--route', route_path,
-                 '--result', self.write('result.json', dispatched['result']),
-                 '--observation', self.write('observation.json', observation))
+        # CI 0.8.79 run 5: history_invalid_response once, with no detail. On failure, say where it was raised (every raise
+        # site of that reason in this process, innermost frames) and what was recorded.
+        raised, original = [], HistoryError.__init__
+
+        def noting(error, reason_code, **keywords):
+            original(error, reason_code, **keywords)
+            if reason_code == 'history_invalid_response':
+                import traceback
+                raised.append(' <- '.join(f'{Path(frame.filename).name}:{frame.lineno}' for frame in
+                                          reversed(traceback.extract_stack(limit=6)[:-1])))
+
+        try:
+            with mock.patch.object(HistoryError, '__init__', noting):
+                self.cli('learning-record-host-result', *context, '--route', route_path,
+                         '--result', self.write('result.json', dispatched['result']),
+                         '--observation', self.write('observation.json', observation))
+        except AssertionError as error:
+            raise AssertionError(f"{error} | history_invalid_response raised at: {raised} | terminal={terminal} "
+                                 f"result_bytes={len(json.dumps(dispatched['result']))}") from None
 
     def dispatch(self, run):
         context, route_path, _, run_handle = run

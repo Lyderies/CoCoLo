@@ -62,6 +62,12 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual([], judge_jump(side, side, "0.8.74", HEAD_VERSION, HEAD_VERSION, []))
 
 
+LINUX_SKIP = ("the 0.8.74 build's validate runs an operational sandbox preflight that cannot pass on a Linux runner "
+              "(macOS sandbox tooling; 'Operational checks need macOS today'); the version jump is proven on macOS (decision 789), "
+              "where the macOS full job of CI runs it")
+
+
+@unittest.skipIf(sys.platform != "darwin", LINUX_SKIP)
 class VersionJumpTests(unittest.TestCase):
     @requirements('VJ-1', 'VJ-2', 'VJ-3', 'VJ-4', 'VJ-5', 'VJ-6',
                   why_not_scenario='This is the scenario: a real World install of 0.8.74 and the one-run update, judged end to end.')
