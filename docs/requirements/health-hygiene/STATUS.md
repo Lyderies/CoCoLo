@@ -40,3 +40,9 @@ cleanup-leftover-folders is a dry run; `--apply` takes the exclusive collector r
 one the update takeover takes) for the primary state root and every other root a marker names, holds it until deletion ends, refuses
 on contention. Tri-state lock probe, complete discovery before deletion, strict scratch/ancestor ownership check, identity re-check
 in the final rmdir. `holding_runtime_lock=True` lets setup/update call the same apply while they hold the lock (not wired in).
+
+## HG-U2 fix round 2 (done, LAST round): dry run only in 0.4.0
+Scope freeze: `cleanup-leftover-folders` only lists (looks unused / in use / unknown; unreadable -> "incomplete: N could not be read",
+never listed unused). `--apply` refuses with a plain message. No deletion code in the command; `_take_owner_lock`, `_open_scratch` removed.
+0.5.0 FOLLOW-UP: automatic removal needs a machine-wide service gate (every service, healthy collector, project starters and
+project_service must take it), plus rename-race-proof removal; then `--apply` and the update-time cleanup can return.

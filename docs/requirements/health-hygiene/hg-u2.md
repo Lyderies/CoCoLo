@@ -1,3 +1,5 @@
+> ROUND 2 (scope freeze): the command is a DRY RUN ONLY in 0.4.0; `--apply` refuses; see assertions.md and STATUS.md. The text below is the original design.
+
 # HG-U2 (requirement HG-3): the owner command that removes leftover preparation folders it can prove unused
 
 Branch fix/hg-cleanup (worktree ~/Code/temp/cocolo-hg2) from version/0.4.0 145e391c.

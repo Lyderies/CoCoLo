@@ -2813,10 +2813,10 @@ def build_parser() -> argparse.ArgumentParser:
     # HG-3: owner command; lists leftover preparation folders and removes the ones it can prove unused.
     cleanup_parser = subparsers.add_parser(
         "cleanup-leftover-folders",
-        help="owner: dry run listing the leftover CoCoLo preparation folders in the scratch folder; --apply removes the "
-        "ones it can prove unused, only while CoCoLo is stopped (it must take the exclusive owner lock)",
+        help="owner: dry run listing the leftover CoCoLo preparation folders in the scratch folder and which look unused; "
+        "it removes nothing (delete them by hand after stopping CoCoLo)",
     )
-    cleanup_parser.add_argument("--apply", action="store_true", help="remove them (refused unless CoCoLo is stopped; without it, only list)")
+    cleanup_parser.add_argument("--apply", action="store_true", help="not available in this version: refused with a plain message; the listing is still shown")
     cleanup_parser.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
 
     for subparser in subparsers.choices.values():

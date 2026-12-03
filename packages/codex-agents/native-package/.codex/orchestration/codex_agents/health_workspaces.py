@@ -217,16 +217,16 @@ CLEANUP_COMMAND = 'cleanup-leftover-folders'
 
 def _unproven_finding(count, container):
     """PREP-1: all leftover folders whose owner cannot be proven, as ONE finding (a count, never one line each).
-    HG-3: the step is the owner command, which removes them only when no CoCoLo service runs on this machine."""
+    HG-3 (0.4.0): the step is the owner command's dry run and a manual delete; the command removes nothing."""
     many = count != 1
     head = (f'{count} leftover CoCoLo preparation folder{"s are" if many else " is"} not in use, but nothing proves '
             f'the service{"s that made them have" if many else " that made it has"} stopped, so '
             f'{"they were" if many else "it was"} left alone.')
-    step = f' Dry run: {CLEANUP_COMMAND}; --apply removes them when CoCoLo is stopped or during an update.'
+    step = f' Dry run: {CLEANUP_COMMAND} lists them; delete them by hand after stopping CoCoLo.'
     text = head + step
     if _sentence(text) != text:  # past the finding bound: the command alone
-        text = (f'{count} leftover preparation folder{"s" if many else ""}: dry run {CLEANUP_COMMAND}; --apply when '
-                'CoCoLo is stopped or during an update.')
+        text = (f'{count} leftover preparation folder{"s" if many else ""}: dry run {CLEANUP_COMMAND}; delete by hand '
+                'after stopping CoCoLo.')
     return _finding('folders', 'reported', 'owner_unknown', text)
 
 
@@ -844,79 +844,103 @@ def services_live(state_root):
     return 'none', ''
 
 
-class LeftoverCleanup(WorkspaceCheck):
-    """HG-3: lists the leftover `prepare-*` folders in the scratch container and, with `apply`, removes those it can
-    PROVE unused. A folder is removed only when all of these hold: it is a real folder of this user inside the container
-    (no link followed, every step through pinned descriptors, as the health check); it carries a CoCoLo owner marker (the
-    marker proves it is a preparation folder; its project and instance need not be provable); and no CoCoLo service runs
-    on this machine for any project of any state root a marker names, by the services' own liveness proof (the launch
-    journal instance locks), never by age. Anything unproven is left and listed with the reason."""
+APPLY_REFUSED = ('Removing leftover folders automatically is not available in this version. Stop CoCoLo (all '
+                 'projects), then delete the folders listed above by hand, or wait for a later version.')
 
-    def clean(self, apply=False, seconds=CLEANUP_SECONDS, holding_runtime_lock=False):
-        """A plain report: {"applied", "services", "removed", "would_remove", "left": [{"folder", "reason"}], "more",
-        "refused" (a plain reason when --apply could not be allowed, else ''), "incomplete"}. Deletion runs only while
-        this process holds the exclusive CoCoLo owner lock (the collector runtime lock, the one setup/update take to
-        stop every service), over a complete discovery, inside a scratch folder whose ancestors only this user (or
-        root, sticky) can change. A caller that already holds that lock (an update) says so with
-        `holding_runtime_lock`; the command never does."""
+
+class LeftoverCleanup(WorkspaceCheck):
+    """HG-3 (0.4.0: DRY RUN ONLY): lists the leftover `prepare-*` folders in the scratch container and says which look
+    unused. A folder 'looks unused' only when every check passes: it is a real folder of this user inside the container
+    (no link followed, every step through pinned descriptors), it carries a readable CoCoLo owner marker, and no CoCoLo
+    service runs on this machine for any project of any state root a marker names, by the services' own liveness proof
+    (the launch journal instance locks), never by age. Anything else is left and listed with the reason; anything that
+    could not be read makes the report incomplete and is never listed as unused. This class has no deletion code:
+    removing needs a machine-wide service gate that does not exist yet (0.5.0 follow-up)."""
+
+    def clean(self, apply=False, seconds=CLEANUP_SECONDS):
+        """A plain report: {"services", "looks_unused", "left": [{"folder", "reason"}], "more", "unreadable" (how many
+        folders or markers could not be read), "incomplete" (more folders than one run lists, or something unreadable),
+        "refused" (the plain message when --apply was asked for, else ''), "summary"}. Nothing is ever changed."""
         clock = _Clock(seconds)
-        report = {'applied': False, 'services': 'unknown', 'removed': [], 'would_remove': [], 'left': [],
-                  'more': False, 'refused': '', 'incomplete': False}
+        report = {'services': 'unknown', 'looks_unused': [], 'left': [], 'more': False, 'unreadable': 0,
+                  'incomplete': False, 'refused': APPLY_REFUSED if apply else '', 'summary': ''}
+        try:
+            self._look(clock, report)
+        finally:
+            report['incomplete'] = bool(report['more'] or report['unreadable'])
+            report['summary'] = self._summary(report)
+        return report
+
+    @staticmethod
+    def _summary(report):
+        unused, left = len(report['looks_unused']), len(report['left'])
+        text = f"{unused} look{'s' if unused == 1 else ''} unused; {left} left alone (in use, unknown or not ours)"
+        if report['unreadable']:
+            text += f"; incomplete: {report['unreadable']} could not be read"
+        if report['more']:
+            text += '; incomplete: more folders than one run lists'
+        return text
+
+    def _marker_readable(self, fd, name, ident):
+        """False when the folder or its marker exists but cannot be read (so nothing is proven either way); True when
+        the marker is absent or was opened (its content is judged by `_marker_value`)."""
+        folder = _look_folder(fd, name, ident, self._uid)
+        if folder is None:
+            return False
+        try:
+            probe = os.open(MARKER, _MARKER_READ, dir_fd=folder)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        finally:
+            os.close(folder)
+        os.close(probe)
+        return True
+
+    def _look(self, clock, report):
         container = self._container_path()
         if container is None:
             report['left'].append({'folder': '', 'reason': 'the scratch folder could not be found'})
-            return report
-        fd, why = _open_scratch(container, strict=bool(apply))
-        if fd is None:
-            if why == 'missing':
-                report['services'] = 'none'
-            elif apply and why not in ('not a real folder of this user',):
-                report['refused'] = 'deletion is not allowed here: ' + why
-            else:
-                report['left'].append({'folder': '', 'reason': 'the scratch folder is not a real folder of this user'})
-            return report
-        locks = []
+            return
         try:
-            if apply and not holding_runtime_lock:
-                if self._state_root is None:
-                    report['refused'] = 'no state folder is known, so the CoCoLo owner lock cannot be taken'
-                    apply = False
-                for root in ([self._state_root] if apply else []):
-                    held, why = _take_owner_lock(root, create=True)
-                    if held is None:
-                        report['refused'] = why
-                        apply = False
-                        break
-                    locks.append(held)
-            return self._clean(fd, container, clock, apply, report, locks, holding_runtime_lock)
+            fd = os.open(container, _DIRECTORY)
+        except FileNotFoundError:
+            report['services'] = 'none'
+            return
+        except OSError:
+            report['left'].append({'folder': '', 'reason': 'the scratch folder is not a real folder of this user'})
+            return
+        try:
+            self._scan_scratch(fd, container, clock, report)
         finally:
-            for held in locks:
-                os.close(held)
             os.close(fd)
 
-    def _clean(self, fd, container, clock, apply, report, locks, holding):
+    def _scan_scratch(self, fd, container, clock, report):
         try:
             pinned, named = os.fstat(fd), os.lstat(container)
         except OSError:
             report['left'].append({'folder': '', 'reason': 'the scratch folder could not be checked'})
-            return report
+            report['unreadable'] += 1
+            return
         if (not stat.S_ISDIR(pinned.st_mode) or pinned.st_uid != os.geteuid()
                 or (named.st_dev, named.st_ino) != (pinned.st_dev, pinned.st_ino)
                 or os.path.realpath(container) != str(container)):
             report['left'].append({'folder': '', 'reason': 'the scratch folder is not a real folder of this user'})
-            return report
+            return
         names, more, rounds = [], True, 0
         while more and len(names) < MAX_CLEANUP_FOLDERS and rounds < 64 and not clock.expired():
             try:
                 found, more = self._listing(fd, (pinned.st_dev, pinned.st_ino), clock)
             except OSError:
                 report['left'].append({'folder': '', 'reason': 'the scratch folder could not be listed'})
+                report['unreadable'] += 1
                 self.close()
-                return report
+                return
             names = sorted(set(names) | set(found))
             rounds += 1
         self.close()
-        report['more'] = report['incomplete'] = bool(more)
+        report['more'] = bool(more)
         candidates, roots = [], {os.path.realpath(self._state_root)} if self._state_root is not None else set()
         for name in names:
             try:
@@ -925,31 +949,25 @@ class LeftoverCleanup(WorkspaceCheck):
             except FileNotFoundError:
                 continue
             except OSError:
-                problem = 'unreadable'
+                report['left'].append({'folder': name, 'reason': 'could not be read, so it is not listed as unused'})
+                report['unreadable'] += 1
+                continue
             if problem is not None:
                 report['left'].append({'folder': name, 'reason': _UNSAFE.get(problem, 'cannot be checked')})
                 continue
-            value, _made = self._marker_value(fd, name, (info.st_dev, info.st_ino), any_root=True)
+            ident = (info.st_dev, info.st_ino)
+            if not self._marker_readable(fd, name, ident):
+                report['left'].append({'folder': name, 'reason': 'cannot be opened, or its owner marker cannot be read, so it is not '
+                                       'listed as unused'})
+                report['unreadable'] += 1
+                continue
+            value, _made = self._marker_value(fd, name, ident, any_root=True)
             if value is None:
                 report['left'].append({'folder': name, 'reason': 'has no CoCoLo owner marker it can read, so it is not '
                                        'proven to be a CoCoLo preparation folder'})
                 continue
             roots.add(os.path.realpath(value['state_root']))
-            candidates.append((name, (info.st_dev, info.st_ino)))
-        if apply and more:
-            report['refused'] = ('the list of leftover folders is incomplete (too many to list in one run), so '
-                                 'nothing was removed')
-            apply = False
-        if apply and not holding:
-            for root in sorted(roots - {os.path.realpath(self._state_root)} if self._state_root is not None else roots):
-                if not os.path.isdir(root):
-                    continue  # a state folder that is gone has nothing running
-                held, why = _take_owner_lock(root, create=False)
-                if held is None:
-                    report['refused'] = why
-                    apply = False
-                    break
-                locks.append(held)
+            candidates.append(name)
         verdict, detail = 'none', ''
         for root in sorted(roots):
             state, why = services_live(root)
@@ -958,112 +976,19 @@ class LeftoverCleanup(WorkspaceCheck):
                 break
         report['services'] = verdict
         if verdict != 'none':
-            reason = ('a CoCoLo service is running (project %s), so nothing was removed' % detail if verdict == 'live'
-                      else 'whether a CoCoLo service is running could not be proven (%s), so nothing was removed' % detail)
-            report['left'].extend({'folder': name, 'reason': reason} for name, _ident in candidates)
-            return report
-        if not apply:
-            report['would_remove'] = [name for name, _ident in candidates]
-            if report['refused']:
-                report['left'].extend({'folder': name, 'reason': report['refused']} for name, _ident in candidates)
-            return report
-        report['applied'] = True
-        budget = _Budget(clock)
-        for name, ident in candidates:
-            if budget.spent():
-                report['left'].append({'folder': name, 'reason': 'not reached before the time limit; run the command again'})
-                continue
-            try:
-                same = os.lstat(container)
-                done = (same.st_dev, same.st_ino) == (pinned.st_dev, pinned.st_ino) and _remove_tree(
-                    fd, name, ident, self._uid, budget)
-            except Exception:
-                done = False
-            try:
-                os.stat(name, dir_fd=fd, follow_symlinks=False)
-            except FileNotFoundError:
-                report['removed'].append(name)
-                continue
-            except OSError:
-                pass
-            report['left'].append({'folder': name, 'reason': 'could not be fully removed; run the command again' if not done
-                                   else 'is still there after removal'})
-        return report
+            reason = ('a CoCoLo service is running (project %s)' % detail if verdict == 'live'
+                      else 'whether a CoCoLo service is running could not be proven (%s)' % detail)
+            report['left'].extend({'folder': name, 'reason': reason} for name in candidates)
+            return
+        report['looks_unused'] = list(candidates)
 
 
-def _open_scratch(container, strict):
-    """(descriptor, '') of the scratch folder opened step by step from '/' with no link followed, or (None, why).
-    `strict` (deletion) also requires every folder on the way to be owned by this user or root and not writable by
-    group or others (root's sticky folders such as /tmp excepted), and the scratch folder itself to be this user's,
-    so nobody else can rename or replace anything on the path while it is being emptied."""
-    path = Path(container)
-    if not path.is_absolute():
-        return None, 'not a real folder of this user'
-    uid, held, last = os.geteuid(), None, None
-    try:
-        held = os.open('/', _DIRECTORY)
-        parts = path.parts[1:]
-        for index in range(len(parts) + 1):
-            info = os.fstat(held)
-            if not stat.S_ISDIR(info.st_mode):
-                return None, 'not a real folder of this user'
-            if strict:
-                final = index == len(parts)
-                loose = stat.S_IMODE(info.st_mode) & 0o022
-                sticky_root = info.st_uid == 0 and info.st_mode & stat.S_ISVTX
-                if (info.st_uid != uid and (final or info.st_uid != 0)) or (loose and (final or not sticky_root)):
-                    return None, 'the scratch folder or one above it can be changed by another user'
-            if index == len(parts):
-                last, held = held, None
-                return last, ''
-            try:
-                following = os.open(parts[index], _DIRECTORY, dir_fd=held)
-            except FileNotFoundError:
-                return None, 'missing'
-            os.close(held)
-            held = following
-    except OSError:
-        return None, 'not a real folder of this user'
-    finally:
-        if held is not None:
-            os.close(held)
-    return None, 'not a real folder of this user'
-
-
-def _take_owner_lock(state_root, create):
-    """(descriptor, '') once this process holds the exclusive CoCoLo owner lock of the state root (the collector
-    runtime lock, as the collector start and the update takeover take it): while held no collector can start or run
-    there. (None, plain reason) when it cannot be taken or is not a safe regular file of this user."""
-    path = Path(os.path.realpath(state_root)) / 'collector-runtime.lock'
-    flags = os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0) | (os.O_CREAT if create else 0)
-    try:
-        if create:
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        descriptor = os.open(path, flags, 0o600)
-    except OSError:
-        return None, 'the CoCoLo owner lock cannot be opened, so nothing was removed (apply needs CoCoLo stopped)'
-    try:
-        info, named = os.fstat(descriptor), os.lstat(path)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino)):
-            raise OSError('unsafe lock')
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(descriptor)
-            return None, 'CoCoLo is running or being updated (its owner lock is held), so nothing was removed; stop CoCoLo and run again'
-    except OSError:
-        os.close(descriptor)
-        return None, 'the CoCoLo owner lock is not a safe file of this user, so nothing was removed'
-    return descriptor, ''
-
-
-def cleanup_leftover_folders(state_root, *, apply=False, container=None, uid=None, seconds=CLEANUP_SECONDS,
-                             holding_runtime_lock=False):
-    """The owner command's body: see LeftoverCleanup. Never raises for a folder it cannot prove; it lists it."""
+def cleanup_leftover_folders(state_root, *, apply=False, container=None, uid=None, seconds=CLEANUP_SECONDS):
+    """The owner command's body: see LeftoverCleanup. A dry run in 0.4.0: `apply` only adds the plain refusal. Never
+    raises for a folder it cannot prove; it lists it."""
     cleaner = LeftoverCleanup(container=container, state_root=state_root, uid=uid,
                               live=lambda: set(), pending=lambda: set())
-    return cleaner.clean(apply=apply, seconds=seconds, holding_runtime_lock=holding_runtime_lock)
+    return cleaner.clean(apply=apply, seconds=seconds)
 
 
 def register(monitor, state_root, *, pending, **options):

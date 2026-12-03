@@ -1638,7 +1638,7 @@
  },
  "HG-3": {
   "checks": [
-   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_folder_whose_own_instance_lock_is_missing_is_removed_when_no_service_runs",
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_folder_whose_own_instance_lock_is_missing_looks_unused_when_no_service_runs",
    "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_marker_of_another_state_root_with_a_running_service_there_blocks_the_removal",
    "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_running_service_means_nothing_is_removed_and_everything_is_listed",
    "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_scratch_folder_that_is_a_link_is_never_entered",
@@ -1646,21 +1646,20 @@
    "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_state_folder_that_cannot_be_read_proves_nothing",
    "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_a_state_folder_with_too_many_entries_proves_nothing",
    "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_links_files_unmarked_and_foreign_folders_are_left_and_listed",
-   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_the_owner_unknown_warning_names_the_command",
-   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_with_no_service_running_the_marked_folders_are_removed_and_a_dry_run_only_lists",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_a_scratch_folder_others_can_write_is_never_deleted_from",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_an_ancestor_others_can_write_is_never_deleted_from",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_an_instance_lock_that_is_not_a_regular_file_is_unknown",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_an_owner_lock_that_is_a_link_refuses_apply",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_an_unreadable_instance_lock_is_unknown_never_free",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_apply_refuses_while_another_process_holds_the_owner_lock_and_a_dry_run_still_lists",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_the_final_removal_leaves_a_folder_that_replaced_the_one_it_emptied",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_the_owner_lock_is_held_for_the_whole_deletion_and_released_after",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_the_owner_unknown_warning_names_the_dry_run_and_when_apply_runs",
-   "codex:tests.test_hg_cleanup.HardeningTests.test_HG3_truncated_discovery_deletes_nothing_and_says_incomplete"
+   "codex:tests.test_hg_cleanup.CleanupTests.test_HG3_with_no_service_running_the_marked_folders_look_unused_and_nothing_is_removed",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_a_clean_report_says_how_many_look_unused_and_is_complete",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_a_folder_that_cannot_be_opened_is_never_listed_as_unused_and_the_report_is_incomplete",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_a_folder_whose_marker_cannot_be_read_is_never_listed_as_unused_and_the_report_is_incomplete",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_an_instance_lock_that_cannot_be_read_is_unknown_never_free",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_an_instance_lock_that_is_not_a_regular_file_is_unknown",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_apply_refuses_with_a_plain_message_and_removes_nothing",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_the_deletion_code_path_is_gone_from_the_command",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_the_final_removal_leaves_a_folder_that_replaced_the_one_it_emptied",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_the_owner_unknown_warning_names_the_dry_run_and_the_manual_step",
+   "codex:tests.test_hg_cleanup.DryRunOnlyTests.test_HG3_truncated_discovery_says_incomplete_and_removes_nothing"
   ],
   "source": "tests/requirements/hg.json#HG-3",
-  "statement": "An owner command (cleanup-leftover-folders) lists leftover CoCoLo preparation folders and, with --apply, removes only those it can prove unused: the folder carries a CoCoLo owner marker, is a real folder of this user inside the scratch folder (no link followed), and no CoCoLo service runs on this machine for any project (the services' own liveness proof, never age). Anything unproven is left and listed with its reason; the owner_unknown warning names the dry run and says apply runs when CoCoLo is stopped or during an update. Amended (fix round 1): the command is a dry run by default; --apply deletes only while this process holds the exclusive CoCoLo owner lock (the collector runtime lock that setup/update take to stop every service), over a complete discovery (never truncated), with a tri-state lock probe (unreadable or non-regular is unknown, deletes nothing), inside a scratch folder whose ancestors only this user or root can change, by descriptor-relative operations that re-verify each folder's identity (including the final removal); where a guarantee cannot be met --apply refuses with a plain reason."
+  "statement": "An owner command (cleanup-leftover-folders) is a DRY RUN ONLY in 0.4.0: it lists leftover CoCoLo preparation folders and says which look unused. A folder looks unused only when every check passes: a readable CoCoLo owner marker, a real folder of this user inside the scratch folder (no link followed), and no CoCoLo service running on this machine for any project (the services' own liveness proof with a tri-state lock probe, never age; unreadable or non-regular locks are unknown). Anything unproven is left and listed with its reason; anything that cannot be read makes the report say incomplete: N could not be read and is never listed as unused. --apply refuses with a plain message (Removing leftover folders automatically is not available in this version; stop CoCoLo, delete the folders by hand) and nothing is removed; there is no deletion code in the command. The owner_unknown warning names the dry run and the manual step."
  },
  "HG-4": {
   "checks": [
