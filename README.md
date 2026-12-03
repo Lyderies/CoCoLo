@@ -32,7 +32,7 @@ quality first, then whatever uses the least of your allowance. No AI gets to pic
 
 ## Getting started
 
-You'll need a Mac (or Linux), Git, Python 3.11 or newer, and Claude Code and/or the Codex CLI, signed
+You'll need a Mac (or Linux), Git, Python 3.14 or newer, and Claude Code and/or the Codex CLI, signed
 in with your subscription. COCOLO works with Claude Code 2.1 and Codex CLI 0.164 to 0.169.
 
 Clone this repository somewhere that isn't inside one of your projects, then:

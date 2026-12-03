@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/ci-0878/requirements.md",
+ "requirements": [
+  {
+   "id": "PY-MIN",
+   "source": "tests/requirements/ci-0878.json#PY-MIN",
+   "statement": "CoCoLo requires Python 3.14 or newer (owner decision PY-MIN, 2026-12-03): every pyproject says requires-python >=3.14, every CI job tests on Python 3.14, and an older interpreter is refused by the setup wizard with: CoCoLo needs Python 3.14 or newer; this computer has X. Install Python 3.14, then run setup again."
+  },
+  {
+   "id": "SETUP-FOREIGN-PY",
+   "source": "tests/requirements/ci-0878.json#SETUP-FOREIGN-PY",
+   "statement": "A project's verified bytecode belongs to one interpreter: the setup wizard, installer and bytecode inventory of an in-process setup test run under the trusted interpreter even when the test process is another interpreter (CI toolcache Python), so a straight set-up installs and verifies with no extra-file or ignored-file failure."
+  }
+ ]
+}

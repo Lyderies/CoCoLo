@@ -192,6 +192,26 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse((self.project / '.cocolo/staging/child-1').exists())
         self.good(self.prepare())
 
+    @requirements('S21-5a')
+    def test_S21_5a_directory_sizes_of_the_filesystem_never_count_as_bytes(self):
+        """S21-5a: aggregate LOGICAL bytes are regular-file bytes; a filesystem that reports 4096 bytes per directory (Linux
+        ext4, overlay) must admit what a filesystem reporting tiny directories (APFS) admits."""
+        module = workspace()
+        real_stat = os.stat
+
+        def linux_stat(*args, **kwargs):
+            info = real_stat(*args, **kwargs)
+            if not stat.S_ISDIR(info.st_mode):
+                return info
+            values = list(info)
+            values[6] = 4096
+            return os.stat_result(values)
+
+        with mock.patch.object(module, 'MAX_STAGING_BYTES', 110_000, create=True), \
+                mock.patch.object(module.os, 'stat', linux_stat):
+            self.good(self.prepare(child_id='one'))
+            self.good(self.prepare(child_id='two'))
+
     @requirements('S21-6a')
     def test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers(self):
         from dataclasses import replace

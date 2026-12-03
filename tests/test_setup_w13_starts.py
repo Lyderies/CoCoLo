@@ -30,14 +30,57 @@ class VersionCheckLivesInTheWizardTests(unittest.TestCase):
     def test_an_older_python_is_refused_plainly_by_the_wizard_before_anything_else_loads(self):
         import subprocess
         old = next((p for p in ("/usr/bin/python3", "/usr/bin/python") if Path(p).exists() and subprocess.run(
-            [p, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 11))"], capture_output=True).returncode == 1), None)
+            [p, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 14))"], capture_output=True).returncode == 1), None)
         if old is None:
-            self.skipTest("no Python older than 3.11 on this machine")
+            self.skipTest("no Python older than 3.14 on this machine")
         done = subprocess.run([old, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
                                str(ROOT / "scripts" / "setup-wizard.py")], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(1, done.returncode, done.stderr)
-        self.assertEqual("python3 is older than 3.11. Fix: install Python 3.11 or later and put it first on PATH.\n",
+        self.assertTrue(done.stderr.startswith("CoCoLo needs Python 3.14 or newer; this computer has "), done.stderr)
+        self.assertTrue(done.stderr.endswith(". Install Python 3.14, then run setup again.\n"), done.stderr)
+
+    @requirements('PY-MIN', why_not_scenario='The wizard file is run once under an interpreter older than 3.14; the setup scenario tests cover the normal path.')
+    def test_an_interpreter_older_than_3_14_is_refused_with_the_minimum_and_its_own_version(self):
+        import subprocess
+        old = next((p for p in ("/usr/bin/python3", "/usr/bin/python") if Path(p).exists() and subprocess.run(
+            [p, "-I", "-c", "import sys; sys.exit(0 if sys.version_info < (3, 14) else 1)"], capture_output=True).returncode == 0), None)
+        if old is None:
+            self.skipTest("no Python older than 3.14 on this machine")
+        have = subprocess.run([old, "-I", "-c", "import sys; print('%d.%d.%d' % sys.version_info[:3])"],
+                              capture_output=True, text=True).stdout.strip()
+        done = subprocess.run([old, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+                               str(ROOT / "scripts" / "setup-wizard.py")], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(1, done.returncode, done.stderr)
+        self.assertEqual(f"CoCoLo needs Python 3.14 or newer; this computer has {have}. Install Python 3.14, then run setup again.\n",
                          done.stderr)
+
+    @requirements('PY-MIN', why_not_scenario='Project and workflow files are read as text.')
+    def test_every_pyproject_and_workflow_names_python_3_14(self):
+        import re
+        for path in (ROOT / "pyproject.toml", ROOT / "packages" / "claude-agents" / "pyproject.toml"):
+            self.assertIn('requires-python = ">=3.14"', path.read_text(encoding="utf-8"), str(path))
+        for path in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            versions = re.findall(r'python-version:\s*"?([0-9.]+)"?', text)
+            if re.search(r'\bpython3?\b', re.sub(r'actions/setup-python', '', text)):  # every workflow that runs Python
+                self.assertIn("actions/setup-python", text, path.name)
+            self.assertEqual({"3.14"}, set(versions), path.name)
+            self.assertEqual(text.count("actions/setup-python"), len(versions), path.name)
+
+    @requirements('PY-MIN', why_not_scenario='Each owner command file is run once under an interpreter older than 3.14.')
+    def test_standalone_owner_commands_refuse_an_older_python_before_their_bootstrap(self):
+        import subprocess
+        old = next((p for p in ("/usr/bin/python3", "/usr/bin/python") if Path(p).exists() and subprocess.run(
+            [p, "-I", "-c", "import sys; sys.exit(0 if sys.version_info < (3, 14) else 1)"], capture_output=True).returncode == 0), None)
+        if old is None:
+            self.skipTest("no Python older than 3.14 on this machine")
+        for name in ("attest.py", "install.py"):
+            with self.subTest(name):
+                done = subprocess.run([old, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(ROOT / "scripts" / name)],
+                                      capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                self.assertEqual(1, done.returncode, done.stderr)
+                self.assertTrue(done.stderr.startswith("CoCoLo needs Python 3.14 or newer; this computer has "), done.stderr)
+                self.assertTrue(done.stderr.endswith(". Install Python 3.14, then run setup again.\n"), done.stderr)
 
     @requirements('S37-W13r', why_not_scenario='The launcher and wizard file are read as text, or run once under an old Python; the full-run count is the scenario test below.')
     def test_the_version_guard_comes_before_the_bootstrap_in_the_wizard_file(self):

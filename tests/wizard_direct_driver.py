@@ -11,6 +11,7 @@ as the wrapper would run it. So each inherited test keeps its exact assertions a
 
 import contextlib
 import io
+import json
 import os
 import queue
 import re
@@ -30,6 +31,25 @@ from setup_wizard import effects, flow, terminal  # noqa: E402
 from test_setup_sh import KEPT_TERMINAL_RUNS, TOKEN, TRUSTED_PY  # noqa: E402
 
 _EOF = object()
+
+INVENTORY_PROGRAM = ("import json, sys; sys.path.insert(0, sys.argv[1]); "
+                     "from codex_agents.host_commands import installed_bytecode_files as inventory; "
+                     "print(json.dumps(sorted(inventory(sys.argv[2]))))")
+
+
+def foreign_interpreter() -> bool:
+    """Whether the test process is not the trusted interpreter the wizard would really run under. On CI the
+    toolcache Python is outside the trusted installation folders, so the trusted one is another file (CI 0.8.78);
+    a project's verified bytecode belongs to ONE interpreter, so everything that builds or reads it must use it."""
+    return os.path.realpath(sys.executable) != os.path.realpath(TRUSTED_PY)
+
+
+def trusted_inventory(root) -> set[str]:
+    """host_commands.installed_bytecode_files(root) as the trusted interpreter sees the project's cache."""
+    done = subprocess.run([TRUSTED_PY, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c", INVENTORY_PROGRAM,
+                           str(ROOT / "packages/codex-agents/native-package/.codex/orchestration"), str(root)],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=False)
+    return set(json.loads(done.stdout)) if done.returncode == 0 and done.stdout.strip() else set()
 
 
 def _status(code: int) -> int:
@@ -278,6 +298,8 @@ class DirectDriverMixin:
         in-process (loaded once); anything else as a real process under the trusted interpreter."""
         assert args[:5] == ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"], args
         rest = args[5:]
+        if foreign_interpreter() and rest[:2] != [str(ROOT / "scripts" / "setup-wizard.py"), "--helper"]:
+            return self._process([TRUSTED_PY, *args], dict(os.environ))  # CI: the trusted interpreter builds and reads the cache
         if rest[:1] == [str(flow.INSTALLER)]:
             return self._in_process(effects.installer().main, rest[1:])
         if rest[:2] == ["-c", effects.OWNER_GIT] and rest[2:3] == [str(flow.INSTALLER)]:
@@ -366,7 +388,11 @@ class DirectDriverMixin:
         # wrapper runs it under.
         trusted = mock.patch.object(effects.installer().attest, "trusted_python", lambda: TRUSTED_PY)
         trusted.start()
-        self._undo = [trusted.stop, lambda: os.chdir(here), *shared, environment.stop]
+        inventory = mock.patch.object(effects.attest().clone_module("host_commands"), "installed_bytecode_files",
+                                      trusted_inventory) if foreign_interpreter() else None
+        if inventory is not None:
+            inventory.start()
+        self._undo = [trusted.stop, *([inventory.stop] if inventory is not None else []), lambda: os.chdir(here), *shared, environment.stop]
         self.thread = None
         self.addCleanup(self._reap)  # Registered at once: a start that fails later is still undone.
         # Simulated, not evidence of isolation: the line setup.sh's launcher would log before the

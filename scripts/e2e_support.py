@@ -321,11 +321,11 @@ def setup_environment() -> dict:
     env = child_environment(os.environ)
     if not _TRUSTED_SHIM:
         shim = ""
-        for candidate in ("/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"):
+        for candidate in (os.environ.get("COCOLO_TEST_PYTHON", ""), "/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"):
             real = os.path.realpath(candidate)
             if not os.path.isfile(real) or (sys.platform == "darwin" and os.path.dirname(real) == "/usr/bin"):
                 continue
-            if subprocess.run([real, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 11))"],
+            if subprocess.run([real, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 14))"],
                               capture_output=True, check=False, env=env).returncode != 0:
                 continue
             folder = tempfile.mkdtemp(prefix="e2e-trusted-python-")

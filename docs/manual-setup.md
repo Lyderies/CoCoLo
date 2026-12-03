@@ -4,7 +4,7 @@
 or to repair one step by hand. Every file these steps write is listed in [configuration](configuration.md).
 
 Run every command from the root of this repository, with a trusted `python3` first on `PATH`: a system,
-Homebrew or python.org Python 3.11 or later, not a virtual environment's and not macOS's
+Homebrew or python.org Python 3.14 or later, not a virtual environment's and not macOS's
 `/usr/bin/python3` shim. Every Python command uses the isolation flags `-I -B -S -X pycache_prefix=/dev/null`,
 so nothing from the working folder, the environment, site-packages or a bytecode cache loads. Owner
 commands (registration, status, attestation and the Codex rule commands) run this repository's own
