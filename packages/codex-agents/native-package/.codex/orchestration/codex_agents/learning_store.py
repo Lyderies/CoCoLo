@@ -2513,6 +2513,12 @@ class LearningLedger:
                 "CREATE INDEX IF NOT EXISTS host_run_bindings_live ON host_run_bindings(project_id, expires_at_ms) "
                 "WHERE binding_state='pending'"
             )
+            # Decision 908: update repair seeks pending rows in handle order, skipping retained terminal history.
+            # Use the same additive, non-unique index path as host_run_bindings_live; older readers ignore it.
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS host_run_bindings_pending_cursor "
+                "ON host_run_bindings(project_id, handle_digest) WHERE binding_state='pending'"
+            )
             # O0b B0-5 (narrowed; review 040-b0n-code): the probe cap and its status count read only
             # probes in progress, never the finished ones kept for replay.
             self._connection.execute(

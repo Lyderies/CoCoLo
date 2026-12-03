@@ -1,0 +1,7 @@
+Decision 908, round 1 / 2, batch 0.8.83 candidate; base 85aaede2 (0.8.81).
+
+STALE-BINDING-908: a recorded, completed 0.8.78-shaped project run with a stale pending account binding is repaired by the real update takeover / ledger adoption path. Past run_stall_ms, SpiralCheck and HoldsCheck show neither run_stalled nor orchestration_close_blocked for it, including a subsequent status pass. Recover a lost local account release acknowledgement from the original account release, allowing unattended close. Never infer cleanup or free capacity from a terminal alone; live and unknown project runs stay pending and alarm. Retain the binding and its consumed release reason and terminal evidence. Page examination is bounded and advances past unrepairable rows.
+
+Merge bar (round 1): no HIGH findings; MED findings on this requirement fixed; LOW findings/new scope deferred. No package bump or commit (primary owns commits and native/socket validation).
+
+Root cause: project_history records outcomes in project history, whereas learning_store.commit_host_result is the legacy account-local result path. The modern account_cleanup.release_capacity released capacity without consuming host_run_bindings. A normal successful lifecycle reproduced pending with no kill/refusal at all. A stop between the account release commit and the project acknowledgement additionally leaves _account_released false. Recovery reuses the original account release, never creates cleanup authority from a result.

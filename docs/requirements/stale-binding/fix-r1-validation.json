@@ -1,0 +1,108 @@
+{
+ "elapsed_seconds": 18.538014041958377,
+ "job_seconds": 18.520340584684163,
+ "jobs": 1,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_account_observation_schema": 2.19401429197751,
+  "codex:tests.test_account_open_schema": 1.0709836669266224,
+  "codex:tests.test_stale_pending_binding": 6.116151416907087,
+  "root:test_generate_test_metadata": 7.702661500079557,
+  "root:test_s33d_terminal_release": 0.26964429183863103,
+  "root:test_test_framework": 1.1668854169547558
+ },
+ "over_budget": [],
+ "budget_failures": [],
+ "python": "3.14.7",
+ "platform": "Darwin",
+ "requirements": {
+  "STALE-BINDING-908": "passed"
+ },
+ "workers": [
+  {
+   "log_tail": "......................................\n----------------------------------------------------------------------\nRan 38 tests in 1.022s\n\nOK",
+   "names": [
+    "test_test_framework"
+   ],
+   "returncode": 0,
+   "seconds": 1.1668854169547558,
+   "suite": "root",
+   "summary": "",
+   "tests": 38,
+   "timed_out": false,
+   "unit": "test_test_framework",
+   "violations": []
+  },
+  {
+   "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 7.572s\n\nOK",
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "returncode": 0,
+   "seconds": 7.702661500079557,
+   "suite": "root",
+   "summary": "",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "test_generate_test_metadata",
+   "violations": []
+  },
+  {
+   "log_tail": "..........\n----------------------------------------------------------------------\nRan 10 tests in 5.398s\n\nOK",
+   "names": [
+    "tests.test_stale_pending_binding"
+   ],
+   "returncode": 0,
+   "seconds": 6.116151416907087,
+   "suite": "codex",
+   "summary": "",
+   "tests": 10,
+   "timed_out": false,
+   "unit": "tests.test_stale_pending_binding",
+   "violations": []
+  },
+  {
+   "log_tail": ".......\n----------------------------------------------------------------------\nRan 7 tests in 1.602s\n\nOK",
+   "names": [
+    "tests.test_account_observation_schema"
+   ],
+   "returncode": 0,
+   "seconds": 2.19401429197751,
+   "suite": "codex",
+   "summary": "",
+   "tests": 7,
+   "timed_out": false,
+   "unit": "tests.test_account_observation_schema",
+   "violations": []
+  },
+  {
+   "log_tail": "...........\n----------------------------------------------------------------------\nRan 11 tests in 0.639s\n\nOK",
+   "names": [
+    "tests.test_account_open_schema"
+   ],
+   "returncode": 0,
+   "seconds": 1.0709836669266224,
+   "suite": "codex",
+   "summary": "",
+   "tests": 11,
+   "timed_out": false,
+   "unit": "tests.test_account_open_schema",
+   "violations": []
+  },
+  {
+   "log_tail": ".............CoCoLo terminal could not start: terminal digest is not in the release catalogue. Use --plain for the stdlib fallback.\n....\n----------------------------------------------------------------------\nRan 17 tests in 0.140s\n\nOK",
+   "names": [
+    "test_s33d_terminal_release"
+   ],
+   "returncode": 0,
+   "seconds": 0.26964429183863103,
+   "suite": "root",
+   "summary": "",
+   "tests": 17,
+   "timed_out": false,
+   "unit": "test_s33d_terminal_release",
+   "violations": []
+  }
+ ],
+ "note": "Compact copy of the completed six-module parallel_tests run; excludes inherited timing data and requirements not selected in this run."
+}

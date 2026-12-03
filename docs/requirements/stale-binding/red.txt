@@ -1,0 +1,53 @@
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:618: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-7ekz17pb/launcher' mode='r' encoding='UTF-8'>
+  _LAUNCHER_CONTENT = open(path).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-7ekz17pb/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-7ekz17pb/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-7ekz17pb/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+F~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-7ekz17pb/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+F~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/claude-501/stale/fake-client-launcher-7ekz17pb/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+F
+======================================================================
+FAIL: test_recorded_project_result_and_normal_account_release_consume_the_binding (tests.test_stale_pending_binding.StaleBindingTests.test_recorded_project_result_and_normal_account_release_consume_the_binding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_stale_pending_binding.py", line 124, in test_recorded_project_result_and_normal_account_release_consume_the_binding
+    self.assertEqual('terminal', self.binding_state())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'terminal' != 'pending'
+- terminal
++ pending
+
+
+======================================================================
+FAIL: test_update_recovers_a_release_ack_lost_after_project_record_and_allows_idle_close (tests.test_stale_pending_binding.StaleBindingTests.test_update_recovers_a_release_ack_lost_after_project_record_and_allows_idle_close)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_stale_pending_binding.py", line 145, in test_update_recovers_a_release_ack_lost_after_project_record_and_allows_idle_close
+    self.assertTrue(self.store._orchestration_owner()._account_released(self.binding))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_update_repairs_a_recorded_completed_0878_run_and_later_status_is_clean (tests.test_stale_pending_binding.StaleBindingTests.test_update_repairs_a_recorded_completed_0878_run_and_later_status_is_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_stale_pending_binding.py", line 135, in test_update_repairs_a_recorded_completed_0878_run_and_later_status_is_clean
+    self.assertFalse({'run_stalled', 'orchestration_close_blocked'} & {f.reason_code for f in found}, found)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'run_stalled'} is not false : [Finding(check='spiral_dcdaa092567616ee2e7a6585ee203aa3', scope='project', subject='run:3b7d8c482540bbfb530d240d4709afcdaa4359604865bb297061a01935138e70', outcome='reported', reason_code='run_stalled', text='Run run:3b7d8c482540bbfb530d...: no recorded progress for 1440 min (alarm at 10 min: run_stall_ms in user-settings.json); orchestration orc:2e9726618bca9d629a22... waits on it.', project_id='prj_dcdaa092567616ee2e7a6585ee203aa3'), Finding(check='spiral_dcdaa092567616ee2e7a6585ee203aa3', scope='project', subject='run:c5f241cf488e7f94f55436fde9fa75a40f005c240b387450b1ea1ef292430bb3', outcome='reported', reason_code='run_stalled', text='Run run:c5f241cf488e7f94f554...: no recorded progress for 1440 min (alarm at 10 min: run_stall_ms in user-settings.json); orchestration orc:2ab6e2615914faf2c7a6... waits on it.', project_id='prj_dcdaa092567616ee2e7a6585ee203aa3')]
+
+----------------------------------------------------------------------
+Ran 5 tests in 2.550s
+
+FAILED (failures=3)

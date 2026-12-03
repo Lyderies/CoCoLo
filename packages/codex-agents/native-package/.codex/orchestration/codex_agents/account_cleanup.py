@@ -10,7 +10,7 @@ from .account_claim_contracts import ClaimError, LaunchClaimInput
 from .account_cleanup_schema import RELEASE_COLUMNS
 from .cleanup_contracts import CleanupError, verify_cleanup_evidence
 from .history_contracts import _DIGEST, matches, valid_integer
-from .learning_contracts import canonical_json, keyed_digest
+from .learning_contracts import canonical_json, content_digest, keyed_digest
 from .owned_execution import OwnedExecutionKey
 from .release_contracts import release_receipt
 from .terminal_delivery import terminal_receipt
@@ -165,6 +165,27 @@ def checked_completion_digest(ledger, row, timestamp):
     return project_release_digest(ledger, row, journal, timestamp, journal['cleanup_digest'])
 
 
+def consume_released_binding(ledger, project_id, handle_digest, timestamp, terminal_record_id):
+    """The original terminal and verified cleanup also end the pending binding; retain its tombstone/reason."""
+    from .learning_store import DEFAULT_RETENTION_MS
+    if not ledger._connection.in_transaction:
+        raise ClaimError('claim_cleanup_unavailable')
+    # A managed open seals its original expiry alongside its other immutable
+    # inputs. Its separate open-retention policy owns pruning that binding.
+    changed = ledger._connection.execute(
+        "UPDATE host_run_bindings SET binding_state='terminal',consumed_at_ms=?,"
+        "expires_at_ms=CASE WHEN history_owner='project' THEN expires_at_ms ELSE ? END "
+        "WHERE project_id=? AND handle_digest=? AND binding_state='pending' AND consumed_at_ms IS NULL",
+        (timestamp, timestamp + DEFAULT_RETENTION_MS, project_id, handle_digest)).rowcount
+    if not changed:
+        return  # Replay or absent binding: retain any original consumption evidence.
+    evidence = {'terminal_record_id': terminal_record_id}
+    ledger._connection.execute(
+        "UPDATE run_holds SET evidence=?,receipt=? WHERE project_id=? AND kind='binding' AND identity=? "
+        "AND state='released' AND release_kind='consumed'",
+        (canonical_json(evidence).decode(), content_digest(evidence), project_id, handle_digest))
+
+
 def release_capacity(ledger, project_id, *, runtime_digest, caller_scope, submission, storage_binding,
                      storage_evidence, terminal_evidence, cleanup_evidence, before_commit):
     """Original server-held proof only; caller authentication is external."""
@@ -268,5 +289,7 @@ def release_capacity(ledger, project_id, *, runtime_digest, caller_scope, submis
         if (fresh['cleanup_digest'] != digest or fresh['receipt_digest'] != receipt_digest
                 or checked_completion_digest(ledger, final, timestamp) != receipt_digest):
             raise ClaimError('claim_cleanup_unavailable')
+        consume_released_binding(ledger, project_id, key.handle_digest, timestamp, delivery.record_id)
+        before_commit()
     before_commit()
     return release_receipt(ledger.state.digest_key(), evidence, digest, timestamp, receipt_digest, known=known)
