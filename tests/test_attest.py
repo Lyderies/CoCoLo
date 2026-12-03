@@ -1987,6 +1987,32 @@ class ProjectRuntimeTests(unittest.TestCase):
         (self.project / ".codex/orchestration/install-manifest.json").unlink()
         self.refused("install record is missing")
 
+    def test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it(self) -> None:
+        import socket as socket_module
+        orchestration = self.project / ".codex/orchestration"
+        path = orchestration / "core.sock"
+        server = socket_module.socket(socket_module.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        os.chmod(path, 0o600)
+        _REAL_RUNTIME_CHECK(self.project)  # exactly the expected socket: allowed
+        os.chmod(path, 0o666)
+        self.refused("holds a file, folder or link")  # open to other accounts
+        os.chmod(path, 0o600)
+        (orchestration / "other.sock").unlink(missing_ok=True)
+        extra = socket_module.socket(socket_module.AF_UNIX)
+        self.addCleanup(extra.close)
+        extra.bind(str(orchestration / "other.sock"))
+        self.refused("holds a file, folder or link")  # any other socket
+        (orchestration / "other.sock").unlink()
+        server.close()
+        path.unlink()
+        path.write_text("")
+        self.refused("holds a file, folder or link")  # a regular file of that name
+        path.unlink()
+        path.symlink_to(self.root)
+        self.refused("holds a file, folder or link")  # a link of that name
+
     def test_any_unexpected_entry_is_refused(self) -> None:
         package = self.root / "attacker-package"
         package.mkdir()
