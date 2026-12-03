@@ -834,12 +834,6 @@
    "ends": "a per-call range check on a reported token count; an out-of-range value is refused, nothing is kept",
    "kind": "validation"
   },
-  "core_api.py::changes_diff": {
-   "checks": 1,
-   "ends": "a per-call byte cut of one diff in the reply (truncated says so); the diffs record itself is bounded by its own retention",
-   "test": "test_term2_missing_is_unknown_not_found_and_big_diffs_are_cut",
-   "kind": "bytes"
-  },
   "core_api.py::handle": {
    "checks": 1,
    "ends": "a per-reply cut of any list longer than LIST_MAX; the reply says incomplete, nothing is kept",

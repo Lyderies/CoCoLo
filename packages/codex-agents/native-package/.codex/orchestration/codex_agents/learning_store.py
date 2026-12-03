@@ -13168,6 +13168,8 @@ class LearningLedger:
             # its child may outlive its counted life.
             # D1 (review 040-s1-h1c-2): or still counted by the two-clock rule, whatever its age.
             mono = time.monotonic_ns()
+            from .active_run_capacity import boot_changed_sql
+            boot = self._boot_identity()  # CR-1: a claim of an earlier known boot no longer counts past its day
             runs = self._connection.execute(
                 # O0b RS-A: a slot released lost or crashed still counts here exactly as before its release
                 # (C1 and D1 unchanged), since its child may still be alive; only the other readers honour it.
@@ -13175,9 +13177,10 @@ class LearningLedger:
                 "OR EXISTS(SELECT 1 FROM run_holds r WHERE r.project_id=a.project_id AND r.kind='run_slot' "
                 "AND r.identity=a.handle_digest AND r.release_kind IN ('lost','crashed'))) "
                 "AND (a.kind='legacy_unknown' OR claimed_at_ms>=:legacy OR (deadline_at_ms IS NOT NULL AND NOT (deadline_at_ms+:grace<:now "
-                "AND (execution_deadline_ns+:grace_ns<=:mono OR clock_reference_ns>:mono)))) ORDER BY a.project_id",
+                "AND (execution_deadline_ns+:grace_ns<=:mono OR clock_reference_ns>:mono)))"
+                + (f" AND NOT {boot_changed_sql('a', ':boot')}" if boot is not None else "") + ") ORDER BY a.project_id",
                 {"legacy": now_ms - LEGACY_RUN_MAX_MS, "now": now_ms, "mono": mono, "grace": CRASHED_CLAIM_GRACE_MS,
-                 "grace_ns": CRASHED_CLAIM_GRACE_MS * 1_000_000}).fetchall()
+                 "grace_ns": CRASHED_CLAIM_GRACE_MS * 1_000_000, **({"boot": boot} if boot is not None else {})}).fetchall()
             probes = self._connection.execute(
                 "SELECT DISTINCT project_id FROM account_billing_probe_requests WHERE state='admitted' "
                 "ORDER BY project_id").fetchall()
@@ -13209,17 +13212,20 @@ class LearningLedger:
             grace_ns = CRASHED_CLAIM_GRACE_MS * 1_000_000
             self._connection.set_progress_handler(budget, interval)
             try:
+                from .active_run_capacity import boot_changed_sql
+                boot = self._boot_identity()  # CR-1: a claim of an earlier known boot is crashed, not held
                 runs = self._connection.execute(
                     "SELECT COALESCE(SUM(effective_deadline IS NOT NULL AND effective_deadline<:now "
                     "AND ((kind='legacy_unknown' AND effective_deadline+:grace>=:now) OR "
                     "(kind='claimed' AND (execution_deadline_ns<:mono OR clock_reference_ns>:mono) "
                     "AND NOT (effective_deadline+:grace<:now AND (execution_deadline_ns+:grace_ns<=:mono "
-                    "OR clock_reference_ns>:mono))))),0),"
+                    "OR clock_reference_ns>:mono))"
+                    + (f" AND NOT {boot_changed_sql('s', ':boot')}" if boot is not None else "") + "))),0),"
                     "COALESCE(SUM(effective_deadline IS NULL),0) FROM (SELECT a.*,"
                     f"CASE WHEN kind='legacy_unknown' THEN {deadline_sql('a')} ELSE deadline_at_ms END AS effective_deadline "
-                    "FROM active_run_capacity a WHERE project_id=:project AND released_at_ms IS NULL)",
+                    "FROM active_run_capacity a WHERE project_id=:project AND released_at_ms IS NULL) s",
                     {"now": now_ms, "mono": mono, "grace": CRASHED_CLAIM_GRACE_MS, "grace_ns": grace_ns,
-                     "project": project_id}).fetchone()
+                     "project": project_id, **({"boot": boot} if boot is not None else {})}).fetchone()
                 probes = self._connection.execute(
                     "SELECT COUNT(*),COALESCE(SUM(deadline_at_ms<?),0) FROM account_billing_probe_requests "
                     "WHERE project_id=? AND state='admitted'", (now_ms, project_id)).fetchone()
@@ -13305,7 +13311,8 @@ class LearningLedger:
         with self._held():
             now = self._clock_ms()
             monotonic = self._capacity_clock_reference()
-            crashed, parameters = crashed_claim("a", now, monotonic)
+            # CR-1: a claim of an earlier known boot is crashed whatever the clocks say (this reader releases nothing).
+            crashed, parameters = crashed_claim("a", now, monotonic, boot=self._boot_identity())
             # O0b RS-A round 2 G12: each kind is read from its held register rows (run_holds_due), so the status
             # costs what is held, never the project's released history.
             from .legacy_slots import deadline_sql

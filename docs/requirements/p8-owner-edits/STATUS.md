@@ -8,7 +8,7 @@ Runtime digest/VERSION bump is a primary batch step (decision 555): test_runtime
 | 1 | 651 S35 round 1+2 brought over (cherry-pick c30ac24c + uncommitted round 2 from cocolo-s35) and both patches applied; assertions in docs/requirements/s35/assertions.md | DONE, test_s35_health_spiral 47/47 |
 | 2 | C4 test_bridge (usage_exhausted), s38/assertions.md | DONE test_bridge 9 units green |
 | 3 | C6 core fixed unavailable answers; assertions.md in this folder | DONE core_api terminal/round4/5/6 green |
-| 4 | S39 op-set | todo |
-| 5 | CR-1 | todo |
+| 4 | S39a/S39c op-set pin | DONE test_b2_service_outcome green |
+| 5 | CR-1 readers bound to boot | DONE 3 new tests red->green, 19 related modules green |
 | 6 | cand1 cancel | todo |
 | 7 | result_capacity_busy wording | todo |

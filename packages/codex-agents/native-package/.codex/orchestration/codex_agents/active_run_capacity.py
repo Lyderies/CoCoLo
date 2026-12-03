@@ -208,7 +208,18 @@ LEGACY_RUN_MAX_MS = 24 * 3_600_000
 LOST_RUN_REASON = 'service_lost'
 
 
-def crashed_claim(alias, now_ms, monotonic_ns, *, legacy_slots=True):
+def boot_changed_sql(table, boot_parameter="?"):
+    """CR-1 (owner decision 670): SQL for "this claim was made in an earlier KNOWN boot than the current one", read
+    from its machine-local boot key (BOOT_KEY_PREFIX:project:handle:boot) by the key's primary-key range. A claim with
+    an unknown or absent boot is never changed by this rule. One `boot_parameter` (the current boot, which must not be
+    None) is used once; the key prefix is a constant and the ids are hex digests, so nothing is injected."""
+    head = f"'{BOOT_KEY_PREFIX}'||{table}.project_id||':'||{table}.handle_digest"
+    return (f"({table}.kind='claimed' AND EXISTS(SELECT 1 FROM additive_migrations boot_key "
+            f"WHERE boot_key.feature_key>={head}||':' AND boot_key.feature_key<{head}||';'"
+            f" AND boot_key.feature_key<>{head}||':{BOOT_UNKNOWN}' AND boot_key.feature_key<>{head}||':'||{boot_parameter}))")
+
+
+def crashed_claim(alias, now_ms, monotonic_ns, *, legacy_slots=True, boot=None):
     """SQL for "this unreleased claim's run cannot still be alive", with its parameters.
 
     True when the run's project service settled it as lost (its binding is
@@ -225,6 +236,10 @@ def crashed_claim(alias, now_ms, monotonic_ns, *, legacy_slots=True):
     then decide nothing, so it is left out and the SQL reads no `records` (the
     migration drain check, whose rule is stated over the capacity and binding
     tables alone).
+
+    `boot` (CR-1, owner decision 670) is the current boot identity of a reader that does not release: a claim whose
+    recorded known boot differs is also crashed, whatever the clocks say (uptime may have passed its old reading).
+    None (unreadable boot) keeps the clock inference only.
     """
     from .legacy_slots import deadline_sql
 
@@ -239,7 +254,8 @@ def crashed_claim(alias, now_ms, monotonic_ns, *, legacy_slots=True):
         f"{legacy}"
         f"OR EXISTS(SELECT 1 FROM host_run_bindings lost WHERE lost.project_id={table}.project_id "
         f"AND lost.handle_digest={table}.handle_digest AND lost.binding_state='abandoned' "
-        f"AND lost.abandoned_reason='{LOST_RUN_REASON}'))",
+        f"AND lost.abandoned_reason='{LOST_RUN_REASON}')"
+        f"{(' OR ' + boot_changed_sql(table)) if boot is not None else ''})",
         (now_ms - CRASHED_CLAIM_GRACE_MS, monotonic_ns - CRASHED_CLAIM_GRACE_MS * 1_000_000, monotonic_ns,
-         *((now_ms - CRASHED_CLAIM_GRACE_MS,) if legacy_slots else ())),
+         *((now_ms - CRASHED_CLAIM_GRACE_MS,) if legacy_slots else ()), *((boot,) if boot is not None else ())),
     )

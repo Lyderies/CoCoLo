@@ -15,3 +15,20 @@ Red first (b7deafd9 + core change, old tests): 5 failed (terminal x3 incl. 674 r
 | test_core_api_round5 test_a_diff_carries_no_money_either | stored diff served with money removed, `echo $1` kept | stored diff never served: `unknown`, no "12.50" anywhere in the answer |
 | scripts/e2e_checks_core_records.py (e2e, not unittest) | diff startswith "@@ -1 +1 @@" | diff == "unknown" |
 Unchanged and green: test_core_api_round4 read-surface matrix and round5 :485 read-surface (the answer still has key "diff").
+
+## S39a/S39c operation pin (owner decision 670; requirement: the project service exposes the learning evaluation and routing reads)
+test_b2_service_outcome AuthorityTests.OPERATIONS: OLD set ended `... 'history.learning_review_case', 'history.orchestration_report', ...`;
+NEW adds `'history.learning_evaluation', 'history.learning_routing'` after learning_review_case (list only grows; red as B2-OUTCOME on b7deafd9).
+
+C6 also: tests/lifetime_caps.json entry `core_api.py::changes_diff` (a 65536-byte per-call diff cut, test_term2_missing_..._cut) REMOVED:
+the core no longer reads or serves any diff, so the site has no limit check (test_lifetime_cap_guard was red until removed).
+
+## CR-1 readers (owner decision 670; proposal in docs/requirements/s47/assertions.md)
+Requirement text of CR-1 (tests/requirements/s47.json) extended: the read-only readers that release nothing (machine_idle,
+account_slot_health, account holds status = the account_capacity status) are bound to the boot record: a claim of an
+earlier KNOWN boot is not counted as held/live by them. Code: active_run_capacity.boot_changed_sql + crashed_claim(boot=);
+learning_store machine_idle/account_slot_health/account_holds_status. machine_idle keeps its conservative C1 rule (a slot claimed
+in the last day always counts); the boot only ends counting past that day.
+Existing assertions changed: NONE (the pinned query-plan/read-budget tests of those readers passed unchanged: 19 modules green).
+New tests (red on the old readers, 3 failed -> green): test_cr1_reboot_clock test_CR_1_machine_idle_..., _account_slot_health_..., _the_account_holds_status_...
+Unreadable boot (None) and unknown/absent boot keys keep the older clock inference (each test checks the None case).
