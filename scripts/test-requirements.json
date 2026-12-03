@@ -363,6 +363,16 @@
   "source": "REQUIREMENTS-b2-outcome.md#B2-OUTCOME",
   "statement": "**B2-OUTCOME \u2014 The project service records a finished child's outcome itself.**\nA committed terminal whose orchestration is still open (active or paused), whose reservation is live, whose context is\n`committed` and whose run belongs to the writer's own runtime and host class is recorded by the service on its own\nwriter, right after the result is safely stored and again by a bounded, fair sweep after a restart. The outcome is a\npure function of the store: the service's and the primary's records are byte-identical. One final predicate\n(`ServiceRecordAuthority`, a required typed check) runs as the first statement of the admission transaction at the\nservice entry and at the primary's, so admission, close, interruption, the 24 h idle end and expiry meet at one\nboundary; after any of those nothing new is recorded and \"unrecorded\" is final (owner decision 92.1 A). The primary's\nlater call on a recorded run is a read-only retrieval that writes nothing, works after a normal close, and never\nchanges who recorded it; its refusals are named and write nothing. Who recorded (`service` or `primary`) lives in a\nsmall separate table keyed by the receipt id with no foreign key (schema step 19 -> 20, owner decision 92.3 A);\nreceipts, records and the enrolled operation set are unchanged; the service entry has no socket entry; the service\nwrites no QA and never sets `accepted`.\nSource: DESIGN-0.4.0-B2-outcome.md draft 2 with the s2 corrections, rows B2-1 to B2-18; owner decision 92; docs/requirements/b2.md."
  },
+ "CANCEL-1": {
+  "checks": [
+   "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_git_executable_stops_the_step",
+   "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_projects_file_stops_the_step",
+   "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_while_reading_a_file_in_steps_stops_the_step",
+   "root:test_cancel_effects.CancelIsNeverSwallowedTests.test_stop_is_not_an_ordinary_exception"
+  ],
+  "source": "tests/requirements/cancel-effects.json#CANCEL-1",
+  "statement": "A cancel (the engine's Stop, raised by SIGINT, SIGTERM or SIGHUP inside a running setup.run or update.run) always stops the operation at the next step: no broad catch-all in the setup wizard's run path (effects, steps, flow) swallows it, wherever in a step it lands (ONE-7, ONE-10)."
+ },
  "CAND1-ALERT-1": {
   "checks": [
    "codex:tests.test_cand1_stop_alert.RetriedStopAlertTests.test_CAND1_ALERT_1_the_alert_ends_when_a_retried_stop_is_confirmed",

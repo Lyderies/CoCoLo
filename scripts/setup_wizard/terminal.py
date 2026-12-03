@@ -28,8 +28,9 @@ def shown(text: str) -> str:
 _MARKS = {"ok": ("OK  ", "green"), "fail": ("FAIL", "red"), "warn": ("WARN", "yellow"), "skip": ("SKIP", "yellow")}
 
 
-class Stop(Exception):
-    """The wizard stops: `code` is the exit status, `message` the line to print, if any."""
+class Stop(BaseException):
+    """The wizard stops: `code` is the exit status, `message` the line to print, if any. A BaseException (CANCEL-1): a
+    cancel can land anywhere, and no `except Exception` catch-all on the run path may swallow it."""
 
     def __init__(self, code: int, message: str = "", *, stderr: bool = False) -> None:
         super().__init__(message)
