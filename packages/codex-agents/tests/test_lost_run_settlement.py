@@ -333,7 +333,7 @@ class LostRunAfterStopTestsBase(LostRunHarness):
         dispatch.communicate(timeout=30)
         self.wait_for(lambda: self.counted() == 0, seconds=30)
         if settled:
-            self.assertIn(self.claimed_bindings()[0][::2], {('abandoned', 1), ('pending', 1)})
+            self.assertIn(self.claimed_bindings()[0][::2], {('abandoned', 1), ('terminal', 1)})
         self.assertEqual('result', self.next_run(orchestration, 'after')['bridge_report']['outcome'])
         return orchestration, run_handle
 
