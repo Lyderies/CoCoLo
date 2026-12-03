@@ -10856,6 +10856,7 @@
  },
  "TF-24": {
   "checks": [
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block",
    "root:test_test_framework_integration.ReleaseIntegration.test_discovery_imports_framework_and_preserves_package_names",
    "root:test_test_framework_integration.ReleaseIntegration.test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches",
    "root:test_test_framework_integration.ReleaseIntegration.test_existing_resource_modules_have_correct_layers_and_reasons"
@@ -11005,12 +11006,20 @@
    "root:test_test_framework.ReviewCoreTests.test_A8b_local_measurement_never_requires_retirement_only_ci_evidence_does",
    "root:test_test_framework.ReviewCoreTests.test_A8c_record_without_origin_is_local_evidence_not_ci",
    "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_budget_history_fetch_fails_closed_and_bootstraps_only_when_verified",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_ci_budgets_use_the_factor_and_fail_once_only_far_over",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_gate_fails_a_module_over_the_ci_limit_in_two_consecutive_runs",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_local_runs_leave_ci_only_modules_to_ci",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_strikes_use_combined_shard_totals_per_platform_and_profile",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_enforced_over_budget_module_fails_the_run",
+   "root:test_test_framework_guards.RunnerIntegrationTests.test_local_over_budget_module_is_reported_without_failing_the_run",
    "root:test_test_framework_integration.ReleaseIntegration.test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches",
    "root:test_test_framework_r2.RoundTwo.test_M3_no_report_or_empty_plan_cannot_authorize_retirement",
    "root:test_test_framework_r3.RoundThree.test_p02_retirement_witness_rejects_each_status_blind_mutant"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-8",
-  "statement": "**TF-8 \u2014 Enforce complete module budgets.** Sum actual worker-fragment job-seconds per\nmodule, report every offender, and preserve complete/disjoint shard validation. Keep the\ncurrent non-ceiling budget-debt files and their warnings, regression limits and complete-run\nretirement signal. New modules receive their layer budget. Historical Git replay, immutable\nbudget-ceiling files and trusted-base comparisons are retired (decision 126, test reset A);\nreplacement: current measured totals, ordinary review of debt changes, and CI run artifacts."
+  "statement": "**TF-8 \u2014 Enforce complete module budgets.** Sum actual worker-fragment job-seconds per\nmodule, report every offender, and preserve complete/disjoint shard validation. Keep the\ncurrent non-ceiling budget-debt files and their warnings, regression limits and complete-run\nretirement signal. New modules receive their layer budget. Historical Git replay, immutable\nbudget-ceiling files and trusted-base comparisons are retired (decision 126, test reset A);\nreplacement: current measured totals, ordinary review of debt changes, and CI run artifacts.\nBudgets are enforced in CI only (every CI invocation passes `--enforce-budgets`); a local run reports\nevery over-budget module (`OVER BUDGET (report-only)`, run record `budget_failures`) and its exit status\nis unaffected (owner 2026-12-03, PROCESS-0.4.0-builds.md). In CI the limit is the budget or ceiling times\nthe measured CI factor (`scripts/test-budget-policy.json`); one run fails only a module more than 50% over\nthat limit, and a module over it in two consecutive CI runs fails; the total suite job seconds are\nchecked weekly against the policy target."
  },
  "TF-9": {
   "checks": [

@@ -4,6 +4,7 @@ Unit stage: the notes, tokens, failure records and held episodes, with no accoun
 """
 import json
 import threading
+from tests.support import wait_set  # noqa: E402
 import unittest
 from unittest import mock
 
@@ -93,7 +94,7 @@ class LaneHealthTests(unittest.TestCase):
 
             reader = threading.Thread(target=read)
             reader.start()
-            self.assertTrue(done.wait(60), 'the reader waited for the health lock')  # an Event, not a short join (CI busy runners)
+            self.assertTrue(wait_set(done), 'the reader waited for the health lock')  # an Event, not a short join (CI busy runners)
         reader.join()
         self.assertEqual([before], result)
         self.assertEqual(before, self.lane.view())

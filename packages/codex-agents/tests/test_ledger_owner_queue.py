@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
+from tests.support import wait_set
 from test_framework import requirements
 
 from codex_agents.ledger_owner_queue import (
@@ -65,7 +66,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
         pending = []
 
         def frontend(entered, release):
-            self.assertTrue(entered.wait(1))
+            self.assertTrue(wait_set(entered))
             self.queue.abandon(first)
             self.assertFalse(first.handled.is_set())
             self.busy(lambda: self.offer(A))
@@ -78,7 +79,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
         _, _, operation = self.gate(frontend)
         first = self.offer(operation=operation)
         self.assertTrue(self.queue.execute_next())
-        self.assertTrue(first.handled.wait(1))
+        self.assertTrue(wait_set(first.handled))
         self.assertEqual(self.queue.snapshot()["retained"], 1)
         second = pending[0]
         self.assertFalse(second.handled.is_set())
@@ -93,7 +94,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
         self.assertEqual(self.queue.snapshot()["retained"], 1)
         self.assertFalse(handle.handled.is_set())
         self.assertTrue(self.queue.execute_next())
-        self.assertTrue(handle.handled.wait(1))
+        self.assertTrue(wait_set(handle.handled))
         operation.assert_not_called()
         self.assertEqual(self.queue.snapshot()["retained"], 0)
         self.assertFalse(self.queue.execute_next())
@@ -115,7 +116,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
     def test_running_project_keeps_project_count_slot(self):
         self.queue = LedgerOwnerQueue(LedgerQueueLimits(4, 1, 4, 800 * MS), clock_ns=self.clock)
         def frontend(entered, release):
-            self.assertTrue(entered.wait(1))
+            self.assertTrue(wait_set(entered))
             self.busy(lambda: self.offer(B))
             self.assertEqual(self.queue.snapshot()["refusals"], {"account": {"project_limit": 1}})
             release.set()
@@ -123,7 +124,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
         _, _, operation = self.gate(frontend)
         handle = self.offer(operation=operation)
         self.assertTrue(self.queue.execute_next())
-        self.assertTrue(handle.handled.wait(1))
+        self.assertTrue(wait_set(handle.handled))
         self.offer(B)
 
     @requirements("E1b-3")
@@ -207,7 +208,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
         handle = self.offer(operation=operation, deadline_ns=deadline)
         self.clock.now = deadline
         self.queue.execute_next()
-        self.assertTrue(handle.handled.wait(1))
+        self.assertTrue(wait_set(handle.handled))
         self.busy(lambda: self.queue.wait(handle))
         operation.assert_not_called()
         self.assertEqual(self.queue.snapshot()["retained"], 0)
@@ -219,7 +220,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
     def test_running_timeout_keeps_custody_until_whole_completion(self):
         effects = []
         def frontend(entered, release):
-            self.assertTrue(entered.wait(1))
+            self.assertTrue(wait_set(entered))
             self.clock.now += 800 * MS
             self.busy(lambda: self.queue.wait(handle))
             self.assertEqual(effects, ["begin"])
@@ -237,7 +238,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
 
         handle = self.offer(operation=whole)
         self.assertTrue(self.queue.execute_next())
-        self.assertTrue(handle.handled.wait(1))
+        self.assertTrue(wait_set(handle.handled))
         self.assertEqual(effects, ["begin", "commit"])
         self.assertEqual(self.queue.snapshot()["retained"], 0)
         self.busy(lambda: self.queue.wait(handle))
@@ -256,7 +257,7 @@ class LedgerOwnerQueueTests(unittest.TestCase):
 
         handle = self.offer(operation=commit, deadline_ns=deadline)
         self.assertTrue(self.queue.execute_next())
-        self.assertTrue(handle.handled.wait(1))
+        self.assertTrue(wait_set(handle.handled))
         self.assertEqual(effects, ["begin", "commit"])
         self.assertEqual(self.queue.snapshot()["retained"], 0)
         self.busy(lambda: self.queue.wait(handle))

@@ -1,9 +1,11 @@
 """Part 2 of the 0.8.76 split of test_project_start_backoff.py by test (decision 528; decisions 423/439/490 precedent): the tests moved here run exactly once, verbatim; helpers and the other tests stay in test_project_start_backoff.py."""
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import time
 from codex_agents import project_start
@@ -143,3 +145,17 @@ class OwnerCommandTests(StarterBase):
         end = time.monotonic() + 15
         while self.state.socket.exists() and time.monotonic() < end:
             time.sleep(0.1)
+        # The socket is gone before the process is: wait for the process itself, so nothing still writes into the state
+        # folder when the test's temporary directory is removed (CI run 4: 'Directory not empty'). Ended by force after 15 s more.
+        pattern = 'collector_host.py --state-root ' + str(self.state.root)
+        for stage in (None, signal.SIGKILL):
+            end = time.monotonic() + 15
+            while time.monotonic() < end:
+                listed = subprocess.run(['pgrep', '-f', pattern], stdout=subprocess.PIPE, text=True, check=False).stdout.split()
+                if not listed:
+                    return
+                if stage is not None:
+                    for pid in listed:
+                        with contextlib.suppress(ProcessLookupError):
+                            os.kill(int(pid), stage)
+                time.sleep(0.1)

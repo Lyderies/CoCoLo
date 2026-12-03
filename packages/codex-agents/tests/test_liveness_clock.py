@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+from tests.support import settle  # noqa: E402
 import unittest
 from dataclasses import FrozenInstanceError, asdict, replace
 from types import SimpleNamespace
@@ -316,7 +317,7 @@ class LivenessClockTests(unittest.TestCase):
 
                 worker = thread_type(target=operate)
                 worker.start()
-                worker.join(3)
+                settle(worker)
                 self.assertFalse(worker.is_alive())
                 self.assertEqual(["liveness_wrong_owner"] * 5, results)
                 self.assertEqual(calls, source.calls)
