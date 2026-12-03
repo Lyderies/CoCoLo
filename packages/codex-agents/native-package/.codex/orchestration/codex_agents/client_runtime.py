@@ -8,7 +8,6 @@ client never creates state, starts a runtime or falls back to a database.
 from .installed_catalogue import CatalogueSet, provider_adapter
 from contextvars import ContextVar
 import re
-import sys
 import os
 from pathlib import Path
 import signal
