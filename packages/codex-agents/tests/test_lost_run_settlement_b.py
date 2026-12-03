@@ -84,7 +84,7 @@ class LostRunAfterStopTests(LostRunAfterStopTestsBase):
         self.stopped_in('releasing', [{'type': 'turn.completed', 'usage': {'input_tokens': 1}}])
         # Released by its own host or settled by the next: either way it no longer counts, once.
         first = self.claimed_bindings()[0]
-        self.assertIn(first, {('pending', None, 1), ('abandoned', 'service_lost', 1)})
+        self.assertIn(first, {('terminal', None, 1), ('abandoned', 'service_lost', 1)})
 
     def test_a_released_run_leaves_no_launch_evidence_behind(self):
         context, route_path, orchestration, run_handle = self.open_run()
@@ -95,7 +95,7 @@ class LostRunAfterStopTests(LostRunAfterStopTestsBase):
         self.wait_for(lambda: self.claimed_bindings()[0][2] == 1, seconds=30)
         self.wait_for(lambda: not [p for p in self.journal().iterdir() if p.name.startswith('brg_')], seconds=10)
         self.restart_host()
-        self.assertEqual([('pending', None, 1)], self.claimed_bindings())
+        self.assertEqual([('terminal', None, 1)], self.claimed_bindings())
 
 
 if __name__ == "__main__":
