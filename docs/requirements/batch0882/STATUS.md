@@ -6,3 +6,4 @@
 ## Affected run (--affected 85aaede2, 791 units, ~9.5 min)
 - Only red: root:test_identifiers_parity (known environmental, test_an_empty_provisioned_denylist_means_no_private_terms). metadata_errors []. Renamed floor test name fixed in scripts/test-requirements.json, catalogue regenerated twice byte-identical.
 - Audits green (s14g_hold_queries, lifetime_cap_guard, health_holds, test_framework, s33d_terminal_release, runtime_release, generate_test_metadata, admission_reset_index). Ruff clean.
+- Digest refreshed after merging fix/stale-binding (not installed anywhere yet): f4c3783f -> a53ba799.
