@@ -655,7 +655,7 @@ class EngineUnitTests(unittest.TestCase):
             message = client.recv(2)
             if "id" in message:
                 got[message["id"]] = message
-        self.assertEqual({"version_case", "action", "release", "installed", "socket", "session_id", "token"}, set(got[1]["result"]))
+        self.assertEqual({"version_case", "action", "release", "installed", "socket", "session_id", "token", "control_project"}, set(got[1]["result"]))
         self.assertEqual(("core_not_ready", "Try again."), (got[2]["error"]["data"]["code"], got[2]["error"]["data"]["action"]))
         self.assertEqual("invalid_params", got[3]["error"]["data"]["code"])
         self.assertEqual({"closed": True}, got[4]["result"])
@@ -702,6 +702,44 @@ class EngineUnitTests(unittest.TestCase):
         self.assertEqual(["begin", "run", "cleanup", ("finish", "/p")], order)
         self.assertEqual("stopped", result["status"])
         self.assertIn("The old core could not be replaced. Stop it yourself.", result["summary"])
+
+    @requirements('ONE-15', why_not_scenario='Unit: control_project comes from the Python-side reviewed check, never from the client.')
+    def test_session_open_reports_an_authoritative_control_project_flag(self):
+        from setup_wizard.session import Refusal
+        from setup_wizard.terminal_actions import ReviewedStatus
+
+        class FakeSession:
+            def open(self, project):
+                if project.endswith("refused"):
+                    raise Refusal("core_not_ready", "No.", "Try again.")
+                return {"version_case": "older", "action": "Update.", "release": "2", "installed": "1"}
+
+        class Adapter:
+            def __init__(self, control):
+                self.control = control
+
+            def inspect(self):
+                if self.control is None:
+                    raise OSError("unreadable")
+                return ReviewedStatus(self.control, "build", True, {})
+        cases = [(Adapter("/p/control"), "/p/control", True), (Adapter("/p/control"), "/p/other", False),
+                 (None, "/p/control", False), (Adapter(None), "/p/control", False)]
+        for adapter, project, expected in cases:
+            eng, client, _ = self.pair(session=FakeSession(), reviewed=adapter)
+            eng.state = "ready"
+            client.send({"jsonrpc": "2.0", "id": 1, "method": "session.open", "params": {"project": project}})
+            client.send({"jsonrpc": "2.0", "id": 2, "method": "session.open", "params": {"project": project + "refused"}})
+            client.send({"jsonrpc": "2.0", "id": 3, "method": "session.open", "params": {"project": project, "control_project": True}})
+            eng.pump(0.3)
+            got = {}
+            while len(got) < 3:
+                message = client.recv(2)
+                if "id" in message:
+                    got[message["id"]] = message
+            with self.subTest(project=project, adapter=adapter is not None):
+                self.assertIs(expected, got[1]["result"]["control_project"])  # also for an older install
+                self.assertIs(False, got[2]["error"]["data"]["control_project"])  # a refusal carries it too (another path here)
+                self.assertEqual("invalid_params", got[3]["error"]["data"]["code"])  # never a client-supplied value
 
 
 if __name__ == "__main__":

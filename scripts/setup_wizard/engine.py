@@ -238,8 +238,8 @@ class Engine:
     def reply(self, ident, result: dict) -> None:
         self.channel.push({"jsonrpc": "2.0", "id": ident, "result": result})
 
-    def error(self, ident, code: str, text: str, action: str = "") -> None:
-        data = {"code": code, **({"action": action} if action else {})}
+    def error(self, ident, code: str, text: str, action: str = "", **extra) -> None:
+        data = {"code": code, **({"action": action} if action else {}), **extra}
         self.channel.push({"jsonrpc": "2.0", "id": ident, "error": {
             "code": RPC_CODES.get(code, APP_ERROR), "message": text, "data": data}})
 
@@ -334,6 +334,11 @@ class Engine:
             return self.error(ident, "busy", "a run is in progress")
         return self.error(ident, "method_not_found", method)
 
+    def control(self, project: str) -> bool:
+        """The authoritative control-project answer (the reviewed adapter's own report); False when there is no adapter."""
+        from .terminal_actions import is_control
+        return is_control(project, None if self.reviewed is None else self.reviewed.inspect)
+
     def serve_session(self, ident, method: str, params: dict) -> None:
         """session.open {project} -> {version_case, action, release, installed[, socket, session_id, token]}; refusals are errors
         with data {code, action}; session.close {} ends this session's token only (ONE-13, ONE-13b, ONE-14)."""
@@ -346,9 +351,11 @@ class Engine:
             problem = self.params_problem("update.run", params)
             if problem:
                 return self.error(ident, "invalid_params", problem)
-            return self.reply(ident, self.session.open(params["project"]))
+            control = self.control(params["project"])
+            return self.reply(ident, {**self.session.open(params["project"]), "control_project": control})
         except Refusal as refusal:
-            return self.error(ident, refusal.code, refusal.message, refusal.action)
+            return self.error(ident, refusal.code, refusal.message, refusal.action,
+                              control_project=self.control(params.get("project", "")))
         except TerminalLost:
             raise
         except Exception as exc:  # noqa: BLE001 - plain words out, never a traceback
