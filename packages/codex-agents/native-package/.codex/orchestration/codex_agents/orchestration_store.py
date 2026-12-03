@@ -224,7 +224,7 @@ class OrchestrationOwner:
             'orchestration_handle': handle, 'expected_sequence': sequence, 'status': 'interrupted',
             'goal_tokens_used': None, 'goal_time_used_seconds': None})
 
-    def _back_off(self, handle, now):
+    def _back_off(self, handle, now, reason=None):
         """B6 (RS-B-B6-4): a due row that was refused waits 10 s, then twice as long each time, at most 5 min."""
         row = self._db.execute("SELECT evidence FROM project_holds WHERE project_id=? AND kind='orchestration' "
                                "AND identity=? AND state='held'", (self._history.project_id, handle)).fetchone()
@@ -241,7 +241,8 @@ class OrchestrationOwner:
             project_holds_schema.wake_before(self._history.project_id, now + wait)
             self._db.execute("UPDATE project_holds SET next_check_ms=?,evidence=? WHERE project_id=? "
                              "AND kind='orchestration' AND identity=? AND state='held'",
-                             (now + wait, project_holds_schema.evidence_json(backoff_ms=wait),
+                             (now + wait, project_holds_schema.evidence_json(
+                                 backoff_ms=wait, **({} if reason is None else {'refused': reason})),
                               self._history.project_id, handle))
 
     def end_idle(self, now=None, limit=UNATTENDED_CLOSE_BATCH):
@@ -267,14 +268,17 @@ class OrchestrationOwner:
             snapshot = None if orchestration is None else self._latest_snapshot(orchestration)
             if (snapshot is None or snapshot['status'] in ORCHESTRATION_TERMINAL_STATES
                     or self._scope_digest(OrchestrationScope(**snapshot['scope'])) != orchestration['scope_digest']):
-                self._back_off(handle, now)  # It does not verify: left as it is, and asked about again later.
+                self._back_off(handle, now, 'record_unverifiable')  # It does not verify: left as it is, and asked about again later.
                 continue
             request = self._unattended_request(handle, snapshot['sequence'], snapshot['scope'])
+            self._block = None
             try:
                 self.apply(request, client_version=snapshot['client_version'], before_commit=lambda: None,
                            _unattended=True)
-            except HistoryError:
-                self._back_off(handle, now)  # A run not yet over, or anything else: it stays open for a later pass.
+            except HistoryError as refused:
+                # A run not yet over, or anything else: it stays open for a later pass. HG-6: the reason is kept in
+                # the row, so the health check can say why instead of the refusal vanishing.
+                self._back_off(handle, now, self._block or refused.reason_code)
                 continue
             ended += 1
         return ended
@@ -502,25 +506,53 @@ class OrchestrationOwner:
             self._history._host_result_receipt(entry)
         return False
 
-    def _unattended_eligible(self, handle, now):
-        """B6 (RS-B-B6-2), inside the close's transaction: the register row is held and due, and no reservation of
-        the orchestration is held or releasing (read through the held reservation rows, never the tombstones). A held
-        lease is `_unfinished`'s (SH-7: a held lease row is exactly a live lease); memory holds are checked before their source lease exists."""
+    def _unattended_block(self, handle, now):
+        """B6 (RS-B-B6-2), inside the close's transaction: why the unattended close may not go ahead, or None. The
+        register row is held and due; no setup entry is open; and every reservation of the orchestration is released
+        or provably dead (HG-6). A lease is `_unfinished`'s (SH-7: a held lease row is exactly a live lease)."""
         project = self._history.project_id
         row = self._db.execute("SELECT due_at_ms FROM project_holds WHERE project_id=? AND kind='orchestration' "
                                "AND identity=? AND state='held'", (project, handle)).fetchone()
         if row is None or not valid_integer(row[0]) or now < row[0]:
-            return False
+            return 'not_due'
         if self._db.execute("SELECT 1 FROM project_holds INDEXED BY project_holds_due WHERE project_id=? "
                 "AND state<>'released' AND kind IN ('driver_entry','preparation') "
                 "AND json_extract(evidence,'$.orchestration_handle')=? LIMIT 1", (project, handle)).fetchone():
-            return False
+            return 'run_setup_open'
         # B6 review r1: this orchestration's own reservations by index, each with its register row by key.
-        return self._db.execute(
+        # HG-6: a reservation an update's takeover left `releasing` and unverified is dead for this purpose only when
+        # its run has a terminal record and no live lease of its own; anything else open blocks (fail closed).
+        from .project_takeover import unverified_hold_condition
+        open_one = self._db.execute(
             "SELECT 1 FROM result_reservations s INDEXED BY result_reservations_orchestration JOIN project_holds r "
             "ON r.project_id=s.project_id AND r.kind='reservation' AND r.identity=s.claim_id "
-            "WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' LIMIT 1",
-            (project, handle)).fetchone() is None
+            "WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' AND NOT ("
+            + unverified_hold_condition('r') + " AND s.state IN ('committed','expired') AND s.terminal_record_id IS NOT NULL"
+            " AND NOT EXISTS (SELECT 1 FROM project_holds l WHERE l.project_id=s.project_id AND l.kind='lease' "
+            "AND l.identity=s.run_handle||':'||s.attempt AND l.state='held')) LIMIT 1",
+            (project, handle)).fetchone()
+        if open_one:
+            return 'reservation_open'
+        # HG-6 (review HIGH): a terminal record and no held lease do not prove the child stopped. Each reservation the
+        # query let through must have the account's verified settlement or release, checked here in the transaction.
+        for claim_id, in self._db.execute(
+                "SELECT s.claim_id FROM result_reservations s INDEXED BY result_reservations_orchestration JOIN "
+                "project_holds r ON r.project_id=s.project_id AND r.kind='reservation' AND r.identity=s.claim_id "
+                "WHERE s.project_id=? AND s.orchestration_handle=? AND r.state<>'released' LIMIT ?",
+                (project, handle, MAX_LEASE_ROWS + 1)).fetchall():
+            try:
+                row = self._db.execute('SELECT * FROM result_reservations WHERE project_id=? AND claim_id=?',
+                                       (project, claim_id)).fetchone()
+                binding = self._history._reservation(row).binding
+                if not (self._settled(binding) or self._account_released(binding)):
+                    return 'reservation_open'
+            except HistoryError:
+                return 'reservation_open'
+        return None
+
+    def _unattended_eligible(self, handle, now):
+        self._block = self._unattended_block(handle, now)
+        return self._block is None
 
     @_operation
     def apply(self, request, *, client_version, before_commit, _runtime_update=False, _unattended=False,
