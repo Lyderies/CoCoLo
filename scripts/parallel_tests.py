@@ -8,7 +8,7 @@ each with its own temporary folder, so no two units share files, sockets or stat
 
 Usage: parallel_tests.py [--jobs N] [--suite root|codex|claude ...] [--stage unit|integration|e2e ...]
                          [--module SUITE:MODULE ...] [--save-timings FILE]
-                         [--record-coverage | --affected BASE]
+                         [--record-coverage | --affected BASE] [--enforce-budgets]
 
 Every test module has a stage in scripts/test-stages.json ({"suite:module": stage}):
 unit (no process, socket or sleep; enforced: such a test fails), integration (real
@@ -20,6 +20,14 @@ The schedule comes from scripts/test-timings.json ({"suite:unit": seconds} from 
 run). --save-timings writes this run's measurements to FILE (pass that path again to
 refresh the committed schedule). A failed unit's log tail is printed. Exit status is 0 only
 when every unit passed.
+
+Time budgets (owner 2026-12-03, PROCESS-0.4.0-builds.md): a local run REPORTS every module over
+its layer budget (OVER BUDGET (report-only) lines and the run record) and never fails on it.
+CI enforces them: --enforce-budgets (or COCOLO_ENFORCE_BUDGETS=1) makes an over-budget module fail
+the run, as every parallel_tests invocation in .github/workflows/ci.yml passes.
+
+Builders: `parallel_tests.py --affected <base>` runs only the modules whose recorded dependencies
+changed since <base> (coverage map, see scripts/test_affected.py and TESTING-framework.md).
 """
 
 from __future__ import annotations
@@ -368,7 +376,7 @@ def preflight_failure(message, jobs, save, started):
 def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         wanted: set[str] = frozenset(STAGE_NAMES), modules: dict[str, set[str]] | None = None,
         part: tuple[int, int] = (1, 1), profile: str = 'ci', *,
-        record_coverage: bool = False, affected_base: str | None = None) -> int:
+        record_coverage: bool = False, affected_base: str | None = None, enforce_budgets: bool = False) -> int:
     """Run the suites' units in the wanted stages; with `modules` ({suite: module names}), only those."""
     global _CURRENT_DISCOVERY
     recording_started = time.monotonic() if record_coverage else None
@@ -571,8 +579,12 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         print(f'LOOKS RETIRABLE (local run, not evidence; retire only from a CI run): {name} is within its layer budget here', flush=True)
     for name in detail['debt_retirement_required']:
         print(f'RETIRE BUDGET DEBT: {name} is now within its layer budget', flush=True)
+    detail['budgets_enforced'] = enforce_budgets
+    # Owner 2026-12-03: local budgets are report-only; only an enforcing (CI) run fails on them.
+    blocking_budgets = detail['budget_failures'] if enforce_budgets else []
+    label = 'OVER BUDGET' if enforce_budgets else 'OVER BUDGET (report-only)'
     for entry in detail['budget_failures']:
-        print(f'OVER BUDGET: {entry["module"]} {entry["stage"]}/{entry["layer"]} '
+        print(f'{label}: {entry["module"]} {entry["stage"]}/{entry["layer"]} '
               f'{entry["seconds"]:.3f}s > {entry["budget"]:.3f}s ({entry["fragments"]} fragments)', flush=True)
     measured = dict(timings)
     for item in results:
@@ -592,6 +604,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     print(json.dumps({"elapsed_seconds": round(elapsed, 1), "jobs": jobs, "stages": sorted(wanted),
                       "job_seconds": round(detail['job_seconds'], 3), "over_budget": detail['over_budget'],
                       "budget_failures": detail['budget_failures'], "budget_warnings": detail['budget_warnings'],
+                      "budgets_enforced": enforce_budgets,
                       "debt_retirement_required": detail['debt_retirement_required'],
                       "debt_retirable_local": detail['debt_retirable_local'],
                       "discovery_seconds": DISCOVERY_SECONDS, "preflight_seconds": preflight_seconds,
@@ -602,14 +615,14 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                       "slowest_units": [(f"{r['suite']}:{r['unit']}", round(r["seconds"], 1))
                                         for r in sorted(results, key=lambda r: -r["seconds"])[:8]],
                       "logs": str(base)}, indent=1))
-    if not failed and not keep and not metadata_errors and not detail['budget_failures'] and not requirement_failures:
+    if not failed and not keep and not metadata_errors and not blocking_budgets and not requirement_failures:
         shutil.rmtree(base, ignore_errors=True)
     print(f'Unchecked requirements ({len(unchecked)}): ' + ', '.join(unchecked), flush=True)
     skipped = sorted(key for key, value in detail['requirements'].items() if value == 'skipped')
     if skipped:
         print(f'Requirements proved only by skipped checks here ({len(skipped)}): ' + ', '.join(skipped), flush=True)
     # A module now under its budget is a note to shrink the debt file, not a failed run (decision 126.3).
-    return 1 if failed or metadata_errors or detail['budget_failures'] or requirement_failures else 0
+    return 1 if failed or metadata_errors or blocking_budgets or requirement_failures else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -630,12 +643,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--release', action='store_true', help='with --requirement-gate: fail on any planned requirement (release/tag gate)')
     parser.add_argument('--budgets-only', action='store_true', help='only check complete shard budgets; final requirement gate remains mandatory')
     parser.add_argument('--combine-timings', nargs='+', type=Path, help='combine complete disjoint shard .run.json files')
+    parser.add_argument('--enforce-budgets', action='store_true',
+                        help='fail the run on an over-budget module (CI); local runs only report them '
+                             '(also COCOLO_ENFORCE_BUDGETS=1)')
     parser.add_argument("--shard", type=parse_shard, default=(1, 1), metavar="K/N",
                         help="run only shard K of N, balanced by recorded time (CI)")
     parser.add_argument("--module", action="append", metavar="SUITE:MODULE",
                         help="run only this test module (repeatable), for example codex:tests.test_bridge")
     args = parser.parse_args(argv)
     REVIEW_BASE = args.base
+    enforce_budgets = args.enforce_budgets or os.environ.get('COCOLO_ENFORCE_BUDGETS') == '1'
     if args.invocation_id:
         os.environ['COCOLO_TEST_RUN_ID'] = args.invocation_id
     if args.profile and len(args.profile) != 1:
@@ -663,7 +680,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.combine_timings:
         report = framework.combine_measurements([framework.decode_json(path.read_text()) for path in args.combine_timings])
         print(json.dumps(report, indent=1))
-        return 1 if report['budget_failures'] or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('passed', 'unchecked', 'skipped') for value in report['requirements'].values())) else 0
+        for entry in report['budget_failures']:
+            print(f'{"OVER BUDGET" if enforce_budgets else "OVER BUDGET (report-only)"}: {entry["module"]} '
+                  f'{entry["seconds"]:.3f}s > {entry["budget"]:.3f}s', flush=True)
+        return 1 if (enforce_budgets and report['budget_failures']) or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('passed', 'unchecked', 'skipped') for value in report['requirements'].values())) else 0
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     suites = args.suite or sorted(SUITES)
@@ -679,6 +699,8 @@ def main(argv: list[str] | None = None) -> int:
             modules[suite].add(module)
         suites = [suite for suite in suites if modules[suite]]
     options = {'record_coverage': True} if args.record_coverage else {}
+    if enforce_budgets:
+        options['enforce_budgets'] = True
     if args.affected is not None:
         options['affected_base'] = args.affected
     return run(args.jobs, suites, args.save_timings, args.keep, set(args.stage or STAGE_NAMES), modules, args.shard, args.profile,

@@ -102,7 +102,7 @@ jobs:
       - name: Prepare pinned test-only tools
         run: python -m pip install --require-hashes -r requirements-test.txt
       - name: Unit tests
-        run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage unit --save-timings "$RUNNER_TEMP/unit.json" --jobs "$(getconf _NPROCESSORS_ONLN)"
+        run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage unit --enforce-budgets --save-timings "$RUNNER_TEMP/unit.json" --jobs "$(getconf _NPROCESSORS_ONLN)"
 
       - name: Retain unit run evidence
         if: always()
@@ -176,7 +176,7 @@ jobs:
         # processes ran into their time bounds under that load (PLAN T4). Six shards balanced by
         # recorded time, at half the cores: each test runs several services and children.
         shell: bash
-        run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage integration --shard "${{ matrix.shard }}/6" --save-timings "$RUNNER_TEMP/shard-${{ matrix.shard }}.json" --jobs "$(( ($(getconf _NPROCESSORS_ONLN) + 1) / 2 ))" | tee "$RUNNER_TEMP/integration.txt"
+        run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage integration --enforce-budgets --shard "${{ matrix.shard }}/6" --save-timings "$RUNNER_TEMP/shard-${{ matrix.shard }}.json" --jobs "$(( ($(getconf _NPROCESSORS_ONLN) + 1) / 2 ))" | tee "$RUNNER_TEMP/integration.txt"
       - name: Keep shard measurements even on failure
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -275,7 +275,7 @@ jobs:
       - name: End-to-end tests (and integration tests on macOS)
         env:
           MORE: ${{ matrix.os == 'macos-latest' && '--stage integration' || '' }}
-        run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage e2e $MORE --save-timings "$RUNNER_TEMP/e2e.json" --jobs "$((2 * $(getconf _NPROCESSORS_ONLN)))"
+        run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage e2e $MORE --enforce-budgets --save-timings "$RUNNER_TEMP/e2e.json" --jobs "$((2 * $(getconf _NPROCESSORS_ONLN)))"
 
       - name: Retain end-to-end run evidence
         if: always()
@@ -303,7 +303,7 @@ jobs:
       # for tags and main (it runs on both); branch protection is unchanged. Tags add --release, which also fails on
       # any requirement still marked planned.
       - name: Release-gate replays (soak profile, every soak module)
-        run: python scripts/parallel_tests.py --profile soak --module codex:tests.test_reply_shape_live --module codex:tests.test_merge_library_soak --save-timings "$RUNNER_TEMP/soak.json"
+        run: python scripts/parallel_tests.py --profile soak --enforce-budgets --module codex:tests.test_reply_shape_live --module codex:tests.test_merge_library_soak --save-timings "$RUNNER_TEMP/soak.json"
       - name: Enforce every soak-linked requirement check
         env:
           RELEASE: ${{ startsWith(github.ref, 'refs/tags/') && '--release' || '' }}
@@ -331,7 +331,7 @@ jobs:
           path: timings
           merge-multiple: true
       - name: Enforce complete module budgets and outcomes across shards
-        run: python scripts/parallel_tests.py --combine-timings timings/*.run.json --budgets-only
+        run: python scripts/parallel_tests.py --combine-timings timings/*.run.json --budgets-only --enforce-budgets
 
 
   pr-e2e:
@@ -362,7 +362,7 @@ jobs:
           git rev-parse --verify "$base^{commit}"
           echo "COCOLO_REVIEW_BASE=$base" >> "$GITHUB_ENV"
       - run: python -m pip install --require-hashes -r requirements-test.txt
-      - run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage e2e --save-timings "$RUNNER_TEMP/e2e.json"
+      - run: python scripts/parallel_tests.py --base "$COCOLO_REVIEW_BASE" --stage e2e --enforce-budgets --save-timings "$RUNNER_TEMP/e2e.json"
       - if: always()
         uses: actions/upload-artifact@v7.0.2
         with:

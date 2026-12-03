@@ -171,6 +171,42 @@ class AffectedTests(unittest.TestCase):
         self.write_map()
         self.assert_full('module missing from coverage map: ' + self.other)
 
+    def test_T_FAST_test_metadata_change_selects_only_modules_that_read_it(self):
+        """Every run's preflight validates the run-control metadata; a metadata edit (new tests regenerate
+        scripts/test-requirements.json) selects its readers, not the whole suite (owner 2026-12-03 process)."""
+        source = self.root / self.sources[self.other]
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("CATALOGUE = 'scripts/test-requirements.json'; SOURCES = 'tests/requirements'\n")
+        for name in ['scripts/test-requirements.json', 'scripts/test-timings.json', 'tests/requirements/s21.json']:
+            with self.subTest(path=name):
+                self.changed = [name]
+                selected, reasons = self.select()
+                self.assertEqual([], reasons)
+                expected = {} if name == 'scripts/test-timings.json' else {
+                    self.other: ['reads changed test metadata: ' + name]}
+                self.assertEqual(expected, selected)
+        self.changed = ['scripts/test-layers.json']
+        self.assert_full('changed non-Python file: scripts/test-layers.json')
+
+    def test_T_FAST_worktree_without_a_map_uses_the_shared_repository_map(self):
+        """A new builder worktree has no .cocolo-test-cache; the map recorded in the common Git directory serves it."""
+        (self.root / dependencies.CACHE).unlink()
+        common = self.root / 'repo.git'
+        gitdir = common / 'worktrees' / 'builder'
+        gitdir.mkdir(parents=True)
+        (gitdir / 'commondir').write_text('../..\n')
+        (self.root / '.git').write_text('gitdir: ' + str(gitdir) + '\n')
+        shared = common / 'cocolo-test-cache' / 'coverage-map.json'
+        shared.parent.mkdir()
+        shared.write_text(json.dumps({'commit': self.commit, 'modules': self.modules}))
+        self.assertEqual(shared.resolve(), dependencies.map_path(self.root).resolve())
+        self.changed = [self.helper]
+        selected, reasons = self.select()
+        self.assertEqual({self.holds, self.context}, set(selected))
+        self.assertEqual([], reasons)
+        shared.unlink()
+        self.assert_full('no usable coverage map')
+
     def test_git_failure_forces_full_run(self):
         with mock.patch.object(dependencies, 'changed_files', side_effect=subprocess.CalledProcessError(128, ['git'])):
             self.assert_full('cannot determine changed files')
@@ -204,6 +240,19 @@ class RecordingTests(unittest.TestCase):
             self.assertEqual(12.5, result['recording_seconds'])
             self.assertEqual({'root:test_sample': ['scripts/child_1.py', 'scripts/child_2.py', 'tests/test_sample.py']},
                              result['modules'])
+
+    def test_T_FAST_recording_also_refreshes_the_shared_repository_map(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / '.git').mkdir()
+            work = root / 'work'
+            work.mkdir()
+            recorder = dependencies.CoverageRecorder(root, work, ['root:test_sample'])
+            recorder.opaque.add('root:test_sample')
+            destination = recorder.write('d' * 40, 1.0)
+            shared = root / '.git' / 'cocolo-test-cache' / 'coverage-map.json'
+            self.assertEqual(destination.read_text(), shared.read_text())
+            self.assertEqual('d' * 40, json.loads(shared.read_text())['commit'])
 
     def test_cli_routes_dependency_modes_and_ordinary_runs_without_coverage(self):
         for args, options in [([], {}), (['--record-coverage'], {'record_coverage': True}),
