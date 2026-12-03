@@ -252,9 +252,7 @@ def guarded(function, args, *, out_path=None, err_path=None, environ=None, patch
         except DeadlineExpired as late:
             sys.stderr.write(str(late))
             status = 1
-        except Exception as error:
-            if isinstance(error, Stop):
-                raise
+        except Exception:
             traceback.print_exc()
             status = 1
         finally:

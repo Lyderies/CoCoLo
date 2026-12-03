@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/cancel-effects/requirements.md",
+ "requirements": [
+  {
+   "id": "CANCEL-1",
+   "statement": "A cancel (the engine's Stop, raised by SIGINT, SIGTERM or SIGHUP inside a running setup.run or update.run) always stops the operation at the next step: no broad catch-all in the setup wizard's run path (effects, steps, flow) swallows it, wherever in a step it lands (ONE-7, ONE-10).",
+   "source": "tests/requirements/cancel-effects.json#CANCEL-1"
+  }
+ ]
+}
