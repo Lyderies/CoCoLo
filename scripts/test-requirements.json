@@ -2247,7 +2247,10 @@
   "checks": [
    "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_2_an_exhausted_host_waits_for_the_cancelled_runs_result_to_be_recorded",
    "codex:tests.test_host_slots_2.DispatchSlotAdmissionTests.test_M11_busy_exhaustion_refuses_then_drains_replaces_and_dispatches_the_retried_run",
-   "codex:tests.test_run_driver_retries.DispatchSlotRegisterTests.test_M11_busy_dispatch_exhaustion_waits_for_drain_without_forcing_busy_false"
+   "codex:tests.test_run_driver_retries.DispatchSlotRegisterTests.test_M11_busy_dispatch_exhaustion_waits_for_drain_without_forcing_busy_false",
+   "codex:tests.test_run_driver_retries.RecordDueBoundTests.test_M11_2_a_cancelled_runs_record_due_holds_the_exhausted_host_for_the_hold_only",
+   "codex:tests.test_run_driver_retries.RecordDueBoundTests.test_M11_2_a_held_run_whose_result_is_not_recorded_holds_the_exhausted_host_for_the_hold_only",
+   "codex:tests.test_run_driver_retries.RecordDueBoundTests.test_M11_2_a_held_run_whose_result_is_recorded_does_not_hold_the_exhausted_host"
   ],
   "source": "tests/requirements/m11.json#M11-2",
   "statement": "At dispatch exhaustion the host continues serving existing work including a live child; status, result recording and cancellation remain available, and replacement waits for both runs to drain."
