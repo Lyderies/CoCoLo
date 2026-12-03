@@ -90,3 +90,23 @@ def trusted_hook_interpreter() -> Path | None:
         if real.is_file() and interpreter_problem(real, Path("/nonexistent-project")) is None:
             return real
     return None
+
+
+def settle(thread, seconds: float = 60.0) -> None:
+    """Wait for a thread without blocking (the unit-layer worker refuses join/wait calls that would block: a short join
+    failed on busy CI runners, CI run 4). Spins on is_alive until it ends or `seconds` pass; then joins an ended thread."""
+    import time
+    end = time.monotonic() + seconds
+    while thread.is_alive() and time.monotonic() < end:
+        pass
+    if not thread.is_alive():
+        thread.join()
+
+
+def wait_set(event, seconds: float = 60.0) -> bool:
+    """Whether `event` is set, waiting for it without blocking (see `settle`)."""
+    import time
+    end = time.monotonic() + seconds
+    while not event.is_set() and time.monotonic() < end:
+        pass
+    return event.is_set()
