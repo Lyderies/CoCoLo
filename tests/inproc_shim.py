@@ -46,6 +46,35 @@ def make_hook(inproc):
 
         def matches(pattern):
             return fnmatchcase(text, pattern)
+        if kind == "installer":  # the wizard's own installer calls (never the nested package installers)
+            if env.get("FAKE_PLANT") and matches("*install.py*--apply*"):
+                status, out, err = inproc.real(kind, argv[len(inproc.PYF) + 1:], scope="installer")
+                import subprocess
+                subprocess.run(["git", "-C", env["FAKE_PLANT"], "config", "filter.planted.clean", env["FAKE_PLANT_SCRIPT"]],
+                               check=False, capture_output=True)
+                return status, out, err
+            if env.get("FAKE_FAIL") and matches("*install.py*--apply*"):
+                token = env["COCOLO_SHIM_TOKEN"]
+                return 2, f'{{"error": "boom {token} user@example.invalid"}}\n'.encode(), f"{token}\n".encode()
+            if env.get("FAKE_SLOW") and matches("*install.py*install*"):
+                # a slow child (a git or a package step), started by the tool; a cancellation must leave none behind
+                import subprocess
+                child = subprocess.Popen(["sleep", "60"], start_new_session=True)
+                (base / "slow.pid").write_text(str(child.pid))
+                try:
+                    child.wait()
+                except BaseException:
+                    child.kill()
+                    child.wait()
+                    raise
+                return 0, b"", b""
+        if kind == "handoff" and env.get("FAKE_ATTEST"):
+            counter = Path(env["FAKE_ATTEST"])
+            n = (int(counter.read_text().strip()) if counter.exists() else 0) + 1
+            counter.write_text(f"{n}\n")
+            sys.stdout.write(f"attest stub run {n}\n")
+            sys.stdout.flush()
+            return (1 if n <= int(env.get("FAKE_ATTEST_FAILS") or 0) else 0), b"", b""
         if env.get("FAKE_PJ_FAIL") and kind == "helper":
             return 1, b"", b""
         if env.get("FAKE_UNTRUSTED") and matches("*host-command*"):
