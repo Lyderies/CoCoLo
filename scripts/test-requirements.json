@@ -422,6 +422,8 @@
    "codex:tests.test_ch_touched_files.ClaudeTests.test_error_replayed_and_other_unit_results_do_not_list",
    "codex:tests.test_ch_touched_files.ClaudeTests.test_exact_tool_names_and_a_successful_result_list_the_file",
    "codex:tests.test_ch_touched_files.ClaudeTests.test_the_unit_is_the_frames_parent_tool_use_id",
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_a_new_session_retires_the_old_scope_and_reuses_ids",
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_non_string_tool_names_never_crash_and_are_counted",
    "codex:tests.test_ch_touched_files.RunnerFeedTests.test_the_runner_routes_claude_and_codex_events_into_the_record"
   ],
   "source": "tests/requirements/changes-files.json#CH-1",
@@ -432,7 +434,8 @@
    "codex:tests.test_ch_touched_files.BoundsTests.test_dropped_agent_totals_keep_commands_outside_unreadable_and_files",
    "codex:tests.test_ch_touched_files.BoundsTests.test_identifier_bytes_and_replay_state_are_bounded",
    "codex:tests.test_ch_touched_files.BoundsTests.test_one_mib_on_the_final_bytes_and_dropped_totals_keep_counts",
-   "codex:tests.test_ch_touched_files.CodexTests.test_the_transports_replay_state_stops_at_its_bound_and_reports_incomplete"
+   "codex:tests.test_ch_touched_files.CodexTests.test_the_transports_replay_state_stops_at_its_bound_and_reports_incomplete",
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_a_new_session_retires_the_old_scope_and_reuses_ids"
   ],
   "source": "tests/requirements/changes-files.json#CH-11",
   "statement": "Bound identifier bytes, aggregate pending sessions and replay state before retention. On exhaustion stop accepting that replay scope and report incompleteness. Dropped-agent totals keep commands, outside, unreadable and omitted-file counts."
@@ -450,7 +453,11 @@
  "CH-3": {
   "checks": [
    "codex:tests.test_ch_touched_files.ClaudeTests.test_malformed_events_are_dropped_and_counted_once_each",
-   "codex:tests.test_ch_touched_files.CodexTests.test_unknown_kinds_shapes_and_more_than_64_changes"
+   "codex:tests.test_ch_touched_files.CodexTests.test_the_transport_copies_at_most_64_bounded_rows_before_queueing",
+   "codex:tests.test_ch_touched_files.CodexTests.test_unknown_kinds_shapes_and_more_than_64_changes",
+   "codex:tests.test_ch_touched_files.CodexTests.test_unknown_statuses_and_surrogate_ids_are_counted_not_claimed",
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_is_error_must_be_a_boolean",
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_non_string_tool_names_never_crash_and_are_counted"
   ],
   "source": "tests/requirements/changes-files.json#CH-3",
   "statement": "Every event, item, changes array and row is type-checked; only documented status and kind values are accepted; anything else is dropped and counted as an action that could not be read. At most 64 changes per event."
@@ -459,7 +466,8 @@
   "checks": [
    "codex:tests.test_ch_touched_files.ClaudeTests.test_bash_is_counted_never_named",
    "codex:tests.test_ch_touched_files.CodexTests.test_a_recorded_move_and_commands",
-   "codex:tests.test_ch_touched_files.RunnerFeedTests.test_the_runner_routes_claude_and_codex_events_into_the_record"
+   "codex:tests.test_ch_touched_files.RunnerFeedTests.test_the_runner_routes_claude_and_codex_events_into_the_record",
+   "codex:tests.test_ch_touched_files.RunnerRecordsStayCleanTests.test_no_command_text_or_rejected_path_reaches_any_written_record"
   ],
   "source": "tests/requirements/changes-files.json#CH-4",
   "statement": "Commands are counted, never parsed or named: Claude Bash and Codex command_execution items (one command_observed per distinct item id, no text)."
@@ -467,6 +475,7 @@
  "CH-6": {
   "checks": [
    "codex:tests.test_ch_touched_files.ClaudeTests.test_outside_and_unreadable_paths_are_counted_never_named",
+   "codex:tests.test_ch_touched_files.RunnerRecordsStayCleanTests.test_no_command_text_or_rejected_path_reaches_any_written_record",
    "codex:tests.test_ch_touched_files.TouchedPathTests.test_no_file_git_or_link_is_touched",
    "codex:tests.test_ch_touched_files.TouchedPathTests.test_the_path_table"
   ],
@@ -479,7 +488,9 @@
    "codex:tests.test_ch_touched_files.BoundsTests.test_newest_200_files_per_agent_and_16_agents",
    "codex:tests.test_ch_touched_files.BoundsTests.test_one_mib_on_the_final_bytes_and_dropped_totals_keep_counts",
    "codex:tests.test_ch_touched_files.BoundsTests.test_pending_ids_are_bounded_per_session_oldest_dropped_and_counted",
-   "codex:tests.test_ch_touched_files.BoundsTests.test_the_record_is_format_2_and_the_diffs_file_stays_empty"
+   "codex:tests.test_ch_touched_files.BoundsTests.test_the_record_is_format_2_and_the_diffs_file_stays_empty",
+   "codex:tests.test_ch_touched_files.CodexTests.test_the_transport_copies_at_most_64_bounded_rows_before_queueing",
+   "codex:tests.test_ch_touched_files.ReviewFixTests.test_one_claude_event_applies_at_most_64_actions"
   ],
   "source": "tests/requirements/changes-files.json#CH-7",
   "statement": "Bounds before retention: 256 pending Claude tool ids, 64 changes per event; newest 200 files per agent, 16 agents; changes.json format 2 within 1 MiB on the final serialized bytes with deterministic eviction counted in more/dropped_agents; atomic; format 1 never written; diffs.jsonl stays empty."
