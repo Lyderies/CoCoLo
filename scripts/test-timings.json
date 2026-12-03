@@ -3188,6 +3188,7 @@
  "root:test_setup_update_b": 24.63,
  "root:test_setup_update_updfix_b": 17.48,
  "root:test_setup_straight_b": 21.06,
+ "root:test_setup_foreign_interpreter": 20.0,
  "root:test_setup_straight_billing_signature_b": 5.7,
  "root:test_setup_straight_billing_signature_2": 14,
  "root:test_setup_straight_billing_signature_3": 14,

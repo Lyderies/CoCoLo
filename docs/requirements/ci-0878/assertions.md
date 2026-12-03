@@ -16,3 +16,4 @@
    platform (Mac: refused runtime -> None; Linux: unbound runtime -> a config), and the test pins the Mac rule.
 4. tests/wizard_direct_driver.py (test support, not an assertion): when the test process is not the trusted interpreter, the installer, owner tool and
    the bytecode inventory run under the trusted one (see STATUS.md RC1).
+5. Round 2: no existing assertion changed. New tests: test_workspace test_S21_5a_directory_sizes_of_the_filesystem_never_count_as_bytes; tests/test_setup_foreign_interpreter.py.

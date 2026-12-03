@@ -6934,6 +6934,7 @@
  "S21-5a": {
   "checks": [
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes",
+   "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_directory_sizes_of_the_filesystem_never_count_as_bytes",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_pre_build_reservation_alone_refuses_before_writing",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity",
    "codex:tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit"
@@ -9488,6 +9489,13 @@
   ],
   "source": "tests/requirements/s14f.json#S9-WAIT",
   "statement": "Exclusive maintenance waits at most MAINTENANCE_READER_WAIT_S for health-copy readers; a stalled worker fails the attempt with a plain LedgerError, leaves the store unchanged and the reader registered, and a later attempt succeeds once the worker ends."
+ },
+ "SETUP-FOREIGN-PY": {
+  "checks": [
+   "root:test_setup_foreign_interpreter.ForeignInterpreterSetupTests.test_a_straight_set_up_installs_and_verifies_when_the_test_process_is_not_the_trusted_interpreter"
+  ],
+  "source": "tests/requirements/ci-0878.json#SETUP-FOREIGN-PY",
+  "statement": "A project's verified bytecode belongs to one interpreter: the setup wizard, installer and bytecode inventory of an in-process setup test run under the trusted interpreter even when the test process is another interpreter (CI toolcache Python), so a straight set-up installs and verifies with no extra-file or ignored-file failure."
  },
  "SK-2": {
   "checks": [
