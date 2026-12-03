@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/prompt-stdin/requirements.md",
+ "requirements": [
+  {
+   "id": "PROMPT-STDIN-927",
+   "source": "tests/requirements/prompt-stdin.json#PROMPT-STDIN-927",
+   "statement": "Provider task text is absent from argv and delivered through bounded stdin, closed after complete nonblocking delivery; Codex uses exec -, Claude uses one stream-json user message with stream-json output. Preserve launch fences and supply an adapter-based live probe."
+  }
+ ]
+}

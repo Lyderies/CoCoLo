@@ -505,6 +505,7 @@ def child(directory, name):
     with open(os.path.join(directory, name + "-invocations.jsonl"), "a") as log:
         log.write(json.dumps({
             "argv": sys.argv[2:],
+            "stdin": sys.stdin.read(),
             "cwd": os.getcwd(),
             "env": sorted(os.environ),
             "pid": os.getpid(),

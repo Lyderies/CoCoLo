@@ -230,6 +230,7 @@ class ChildPlan:
     environment: dict
     mount: tuple
     login: Login
+    stdin_data: bytes | None = field(default=None, repr=False)
 
 
 class LoginLease:
@@ -304,7 +305,8 @@ class LoginStore:
             lease = LoginLease(fd, None)
             selected = replace(selected, writer=lease)
             command = adapter.container_login_command() if login else adapter.container_command(request)
-            plan = ChildPlan(command, child_environment(selected.provider), login_mount(selected), selected)
+            stdin_data = None if login else adapter.container_stdin(request)
+            plan = ChildPlan(command, child_environment(selected.provider), login_mount(selected), selected, stdin_data)
             handle = run(plan)
         except BaseException as error:
             refusal = getattr(error, "refusal", None)

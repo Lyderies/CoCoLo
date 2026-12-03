@@ -165,6 +165,15 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _HOST_PATH = re.compile(r"/[A-Za-z0-9@._:/-]{1,1023}")
 _CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
 _GATE_SCRIPT = (f'while [ ! -e {GATE_FILE} ]; do sleep 0.1; done; rm -f {GATE_FILE}; exec "$@"')
+_STDIN_FILE = '/tmp/cocolo-task-stdin'
+_STDIN_GATE_SCRIPT = _GATE_SCRIPT + f' < {_STDIN_FILE}'
+_WRITE_STDIN = (
+    "import os,sys\n"
+    "raw=sys.stdin.buffer.read(1048577)\n"
+    "if len(raw)>1048576: sys.exit(1)\n"
+    f"fd=os.open({_STDIN_FILE!r},os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)\n"
+    "with os.fdopen(fd,'wb') as stream: stream.write(raw)\n"
+)
 # $1 the podman client, $2 the container, then podman's global options.
 _ATTACH_SCRIPT = ('p=$1; n=$2; shift 2; "$p" "$@" logs --follow "$n" || exit 125; '
                   'c=$("$p" "$@" wait "$n") || exit 125; '
@@ -321,6 +330,7 @@ class ContainerSpec:
     timeout_seconds: int | None = None
     seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
     login: object | None = None
+    stdin_data: bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -484,7 +494,7 @@ _GUARD = (
     "import os, select, signal, subprocess, sys\n"
     "fd, status = int(sys.argv[1]), int(sys.argv[2])\n"
     "try:\n"
-    "    child = subprocess.Popen(sys.argv[3:], stdin=subprocess.DEVNULL)\n"
+    "    child = subprocess.Popen(sys.argv[3:])\n"
     "except OSError as error:\n"
     "    sys.stderr.write(str(error) + chr(10))\n"
     "    sys.exit(126 if isinstance(error, PermissionError) else 127)\n"
@@ -553,7 +563,7 @@ def _await_status(status_read: int, end: float) -> int | None:
         return None
 
 
-def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None
+def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None, stdin_data: bytes | None = None
                 ) -> "PodmanResult | PodmanCapture":
     """Run one command to the end under the guard: its result, subprocess.TimeoutExpired once `timeout` passed
     (counted from this call, setting up and starting included), or ProcessCleanupError. When this returns or
@@ -573,11 +583,19 @@ def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | Non
         open_fds.update((read_end, write_end))
         status_read, status_write = os.pipe()
         open_fds.update((status_read, status_write))
-        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, contextlib.ExitStack() as stack:
+            stdin = subprocess.DEVNULL
+            if stdin_data is not None:
+                from .bridge import MAX_STDIN_BYTES
+                if type(stdin_data) is not bytes or len(stdin_data) > MAX_STDIN_BYTES:
+                    raise ValueError('invalid container stdin')
+                stdin = stack.enter_context(tempfile.TemporaryFile())
+                stdin.write(stdin_data)
+                stdin.seek(0)
             try:
                 process = subprocess.Popen([sys.executable, *GUARD_FLAGS, "-c", _GUARD, str(read_end),
                                             str(status_write), *argv],
-                                           stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                           stdin=stdin, stdout=out, stderr=err,
                                            pass_fds=(read_end, status_write), start_new_session=True)
             finally:
                 close(read_end)
@@ -632,6 +650,13 @@ class SubprocessPodman:
         if not os.path.isfile(path) or not os.access(path, os.X_OK):
             raise FileNotFoundError(path)
         return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit)
+
+    def write_input(self, args: Sequence[str], timeout: float, raw: bytes) -> PodmanResult:
+        """Owner 927: the guarded podman exec receives task bytes through stdin only."""
+        path = self.path()
+        if not os.path.isfile(path) or not os.access(path, os.X_OK):
+            raise FileNotFoundError(path)
+        return run_guarded([path, *self.global_args, *args], timeout, stdin_data=raw)
 
 
 def _check_host_paths(paths: Sequence[str]) -> None:
@@ -1157,6 +1182,12 @@ class _MachineBoundRunner:
             raise OSError("this podman runner cannot capture raw output")
         return capture(["--connection", self.machine, *args], timeout, limit)
 
+    def write_input(self, args: Sequence[str], timeout: float, raw: bytes) -> PodmanResult:
+        writer = getattr(self.runner, 'write_input', None)
+        if writer is None or list(args)[:1] != ['exec']:
+            raise OSError('this podman runner cannot deliver stdin')
+        return writer(['--connection', self.machine, *args], timeout, raw)
+
 
 def _refuse_connection_options(global_args: Sequence[str]) -> None:
     for option in global_args:
@@ -1503,6 +1534,10 @@ class ContainerRuntime:
         timeout = spec.timeout_seconds
         if timeout is not None and (type(timeout) is not int or not 0 < timeout <= MAX_TIMEOUT_SECONDS):
             problems.append(f"the timeout must be a whole number of seconds from 1 to {MAX_TIMEOUT_SECONDS}")
+        if spec.stdin_data is not None:
+            from .bridge import MAX_STDIN_BYTES
+            if type(spec.stdin_data) is not bytes or len(spec.stdin_data) > MAX_STDIN_BYTES:
+                problems.append('the container stdin is invalid or too large')
         if not isinstance(spec.limits, ContainerLimits):
             problems.append("the limits must be ContainerLimits")
         else:
@@ -1540,7 +1575,8 @@ class ContainerRuntime:
             *([f"--timeout={spec.timeout_seconds}"] if spec.timeout_seconds is not None else []),
             *([f"--volume={mount[0]}:{mount[1]}:rw"] if mount else []),
             *(f"--env={name}={value}" for name, value in environment.items()),
-            "--entrypoint=" + json.dumps(["/bin/sh", "-c", _GATE_SCRIPT, "cocolo-gate"]),
+            "--entrypoint=" + json.dumps(["/bin/sh", "-c",
+                _GATE_SCRIPT if spec.stdin_data is None else _STDIN_GATE_SCRIPT, "cocolo-gate"]),
             spec.image, *spec.command,
         ]
         return args
@@ -1672,6 +1708,22 @@ class ContainerRuntime:
                 checks, problems = self._start_checks(spec, identity, info, backstop)
             if not problems:
                 # Every check passed: let the command run.
+                if spec.stdin_data is not None:
+                    writer = getattr(self.runner, 'write_input', None)
+                    if writer is None:
+                        problems = ['the container transport cannot deliver stdin']
+                    else:
+                        # The provider stays behind its gate until its private tmpfs
+                        # input file is complete. No owner text enters podman's argv.
+                        try:
+                            fed = _call_podman(lambda args, timeout: writer(args, timeout, spec.stdin_data),
+                                ['exec', '--interactive', identity.name, 'python3', '-c', _WRITE_STDIN],
+                                self.command_timeout)
+                            if fed.returncode != 0:
+                                problems = ['the container stdin could not be delivered']
+                        except _Refused:
+                            problems = ['the container stdin could not be delivered']
+            if not problems:
                 opened = self._podman(["exec", identity.name, "touch", GATE_FILE])
                 if opened.returncode != 0:
                     problems = ["the start gate could not be opened: " + _first_line(opened.stderr)]

@@ -330,7 +330,7 @@ def launch_transcript(module, provider):
             mock.patch.object(providers, 'trusted_search_path', return_value='/trusted/bin'), \
             mock.patch.object(providers.pwd, 'getpwuid', return_value=SimpleNamespace(pw_name='fixture')):
         result, report = getattr(module, 'run_' + provider)(**options)
-        return {'argv': run.call_args.args[0], 'environment': run.call_args.kwargs['environment'],
+        return {'argv': run.call_args.args[0], 'stdin': run.call_args.kwargs['stdin_data'].decode(), 'environment': run.call_args.kwargs['environment'],
                 'cwd': str(run.call_args.kwargs['cwd']), 'deadline_seconds': run.call_args.kwargs['deadline_seconds'],
                 'files': files, 'result': result, 'report': report}
 
