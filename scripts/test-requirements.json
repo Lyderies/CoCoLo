@@ -4352,7 +4352,7 @@
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_predecessor_entry_accepts_the_actual_launcher_isolation_flags_only",
    "codex:tests.test_b4t_takeover_owner.ProcessProofTests.test_unrelated_native_history_and_host_lock_holders_never_receive_a_signal",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_and_0880",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_and_0881",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_archived_0866_and_0832_cannot_reopen_either_published_store",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_3_an_old_binary_cannot_reopen_either_store",
@@ -4499,7 +4499,7 @@
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_a_corrupt_original_outbox_is_reported_unverifiable_and_kept",
    "codex:tests.test_b4t_takeover_store.ChainedOutboxTests.test_two_archived_outboxes_survive_A_B_C_with_one_effect_and_immutable_originals",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_a_B4t_build_below_the_floor_cannot_advance_either_epoch",
-   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_and_0880",
+   "codex:tests.test_b4t_takeover_store.FloorTests.test_a_store_written_by_this_build_refuses_0868_0869_0870_0871_0872_0873_0874_0875_0876_0877_0878_0879_0880_and_0881",
    "codex:tests.test_b4t_takeover_store.FloorTests.test_current_ledger_open_keeps_the_predecessors_capacity_coverage_refusal",
    "codex:tests.test_b4t_takeover_store.MemoryTakeoverTests.test_B4t_4_missing_journal_lock_evidence_keeps_memory_holds",
    "codex:tests.test_b4t_takeover_store.StoreTests.test_B4t_2_revoked_enrollment_refuses_recording",
@@ -11331,6 +11331,10 @@
  },
  "USAGE-RECHECK-3": {
   "checks": [
+   "codex:tests.test_admission_reset_index.CostTests.test_the_check_grows_linearly_not_quadratically_and_matches_the_scan",
+   "codex:tests.test_admission_reset_index.EquivalenceTests.test_edge_cases_classify_identically_and_keep_their_meaning",
+   "codex:tests.test_admission_reset_index.EquivalenceTests.test_generated_record_sets_classify_identically_at_other_evaluation_times",
+   "codex:tests.test_admission_reset_index.EquivalenceTests.test_generated_record_sets_classify_identically_to_the_former_scan",
    "codex:tests.test_usage_recheck.EarlyResetTests.test_a_later_reading_of_the_same_window_with_a_new_reset_clears_it",
    "codex:tests.test_usage_recheck.EarlyResetTests.test_other_later_readings_still_do_not_clear_a_measured_reset",
    "codex:tests.test_usage_recheck.RecheckReviewFixTests.test_a_proven_early_reset_stays_cleared_as_the_old_reset_nears",

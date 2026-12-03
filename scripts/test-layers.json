@@ -370,6 +370,7 @@
  "codex:tests.test_u3_review_fixes": "scenario",
  "codex:tests.test_updfix": "scenario",
  "codex:tests.test_upgrade_handover": "scenario",
+ "codex:tests.test_admission_reset_index": "unit",
  "codex:tests.test_usage_recheck": "component",
  "codex:tests.test_usage_recheck_live": "scenario",
  "codex:tests.test_usage_report": "scenario",

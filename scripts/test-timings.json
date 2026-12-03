@@ -3575,6 +3575,7 @@
  "codex:tests.test_u4_probe_product_capacity": 10.97,
  "codex:tests.test_updfix": 14.46,
  "codex:tests.test_upgrade_handover": 25.84,
+ "codex:tests.test_admission_reset_index": 0.5,
  "codex:tests.test_usage_recheck": 1.7,
  "codex:tests.test_usage_recheck_live": 22.29,
  "codex:tests.test_usage_report": 12.45,

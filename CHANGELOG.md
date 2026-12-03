@@ -4,6 +4,8 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.82: The admission check is faster for accounts with many usage records. Local test runs are faster.
+
 - Package 0.8.81: Cancelling a run now reliably stops the work it started, so a cancel is no longer lost. A held run whose result is not yet recorded now waits for the exhausted host record instead of releasing it early. The merge library recovers correctly after a power loss in the middle of a merge or an undo (it finds what landed and finishes or undoes it, in order). Refusing an update of the control project no longer tells you to try again when no run is active.
 
 - Package 0.8.80: CoCoLo becomes one program. You run `cocolo`; it sets itself up or updates itself, then opens the terminal. Setup now starts Python at most twice, and a normal start starts it once (it used to be more than a dozen times). The Changes screen lists the files each agent changed, taken from what the agent itself reported. A new owner command, `cleanup-leftover-folders`, reports the leftover preparation folders it can prove are unused (it only lists them in this release; it does not remove anything). The download layout the build produces matches the one-program setup.
