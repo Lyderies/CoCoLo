@@ -1,80 +1,163 @@
-"""HM-SPIRAL S1–S3, S5, S7–S8; S4 is automatic rollover (SW-4).
+"""HM-SPIRAL S1–S3, S5, S7–S8; S4 is automatic rollover (SW-4). Decision 641 (round 2).
 
-One deterministic check per project plus S34's drift check, installed together.
-Findings contain validated identifiers and aggregate counts, never arbitrary
-review text or result content. Settings are reloaded at each pass.
+One deterministic check per project plus S34's drift check, installed together. The signals read CoCoLo's own
+durable records, not only what the watched primary publishes (HIGH-3):
+- S7/S8 children: the account ledger's run bindings and orchestrations, through the ledger owner (bounded,
+  read-only, the pass's own deadline); S7 primary: the runner's records (its live launch and the time of the
+  primary's last recorded step).
+- S3: the release branch's history in git (hardened, read-only) when the project names its release branch.
+- S1: the review rounds the CoCoLo review command recorded, per declared step.
+- S5: plan usage per provider (HIGH-1); unknown never reads as 0% (HIGH-2).
+The primary's own snapshot (project.json) is a further input. Limits are the user's, in the shared
+user-settings.json (HIGH-4), reloaded at each pass and shown in status. Findings contain validated identifiers
+and counts, never review text or result content.
 """
 from collections import defaultdict
-from dataclasses import replace
+from dataclasses import fields, replace
 import os
 from pathlib import Path
+import time
 
 from . import health_spiral_drift as drift
 from . import spiral_records as records
-from .health_monitor import Check, Finding, PROJECT_ID
+from . import user_settings
+from .health_monitor import SUBJECT, Check, Finding, PROJECT_ID
+
+SETTINGS_NOTE = 'in user-settings.json'
+MAX_LEDGER_ROWS = 16
+SQL_PROGRESS_OPS = 1000
+SPIRAL_KEYS = ('no_merge_warning_ms', 'run_stall_ms', 'review_round_limit', 'usage_warning_percent',
+               'usage_stop_percent', 'usage_check_max_age_ms', 'scope_growth_percent', 'drift_window_ms',
+               'drift_share_percent', 'drift_min_total_ms')
+
+
+def _minutes(ms):
+    return ms // 60_000
+
+
+def _subject(value, fallback):
+    return value if type(value) is str and SUBJECT.fullmatch(value) else fallback
+
+
+def _short(value):
+    return value if len(value) <= 24 else value[:24] + '...'
 
 
 class SpiralCheck(Check):
-    def __init__(self, records_dir, project_id):
+    def __init__(self, records_dir, project_id, *, settings=None, ledger=None, merges=None):
         if type(project_id) is not str or not PROJECT_ID.fullmatch(project_id):
             raise ValueError('spiral project id')
         self.dir, self.project_id = Path(records_dir), project_id
+        self.root = self.dir.parent.parent  # <project>/.orch/records
         self.name = 'spiral_' + project_id[4:]
+        self.settings = settings or user_settings.UserSettings
+        self.ledger = ledger
+        self.merges = merges or records.git_merge_ms
 
     def finding(self, subject, reason, text):
         return Finding(self.name, 'project', subject, 'reported', reason, text[:240], self.project_id)
 
+    def limits(self):
+        return records.limits(self.settings())
+
     def run(self, context):
+        limits = self.limits()
+        now = context.now_ms
         fd = None
         try:
             fd = drift.open_records_dir(self.dir)
             if fd is None:
                 return []
-            limits = records.read_settings(self.dir, dir_fd=fd)
             project = records.read_project(self.dir, dir_fd=fd)
             launches = records.read_launches(self.dir, dir_fd=fd)
+            usage = records.read_usage(self.dir, dir_fd=fd)
+            reviews = records.read_reviews(self.dir, dir_fd=fd)
+            primary = records.read_runner_state(self.dir, dir_fd=fd)
         except (OSError, ValueError, drift.InputInvalid):
             return [self.finding('records', 'spiral_input_invalid',
-                                 'The spiral evidence or settings could not be read safely; check the project records.')]
+                                 'The spiral evidence could not be read safely; check the project records.')]
         finally:
             if fd is not None:
                 os.close(fd)
         if project is None:
-            project = dict(reviews=[], runs=[], last_merge_ms=None, usage=None)
+            project = dict(steps=[], reviews=[], runs=[], last_merge_ms=None, usage=None)
         found = self._reviews(project['reviews'], limits)
-        live = [row for row in launches if row['ended_ms'] is None and row['started_ms'] <= context.now_ms]
+        last_merge, merge_found = self._last_merge(project, context)
+        found.extend(merge_found)
+        found.extend(self._review_rounds(reviews, project['steps'], last_merge, limits))
+        # MED-2: an open interval whose runner process is gone is a crash leftover, not a running agent.
+        live = [row for row in launches if row['ended_ms'] is None and row['started_ms'] <= now
+                and records.runner_alive(row['runner_pid'])]
         if live:
-            since = max(project['last_merge_ms'] or 0, min(row['started_ms'] for row in live))
-            age = context.now_ms - since
-            if age > limits['no_merge_ms']:
+            since = max(last_merge or 0, min(row['started_ms'] for row in live))
+            age = now - since
+            if age >= limits['no_merge_ms']:
                 found.append(self.finding('release', 'no_merge',
-                             f'Agents have run for {age // 60_000} min with nothing merged into the release branch.'))
-        usage = project['usage']
-        if usage and usage['used_pct'] >= limits['usage_stop_pct']:
-            found.append(self.finding('usage', 'usage_limit',
-                         f'Plan usage is {usage["used_pct"]:g}%; USAGE LIMIT stops new launches.'))
-        elif usage and usage['used_pct'] >= limits['usage_warn_pct'] and not usage['handoff_planned']:
-            found.append(self.finding('usage', 'usage_warning',
-                         f'Plan usage is {usage["used_pct"]:g}% with no automatic hand-off planned.'))
-        unchecked = sum(not row['usage_checked'] for row in launches if row['started_ms'] <= context.now_ms
-                        and context.now_ms - row['started_ms'] <= limits['drift_window_ms'])
+                             f'Agents have run for {_minutes(age)} min with nothing merged into the release branch '
+                             f'(alarm at {_minutes(limits["no_merge_ms"])} min: no_merge_warning_ms {SETTINGS_NOTE}).'))
+            if primary is not None:
+                last = max(primary[0], max(row['started_ms'] for row in live))
+                age = now - last
+                if age >= limits['stall_ms']:
+                    found.append(self.finding('primary', 'run_stalled',
+                                 f'The primary (step {primary[1] or "without a step ID"}) has recorded nothing for '
+                                 f'{_minutes(age)} min (alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms '
+                                 f'{SETTINGS_NOTE}).'))
+        found.extend(self._usage(usage, limits, now))
+        recent = [row for row in launches if row['started_ms'] <= now
+                  and (row in live or now - row['started_ms'] <= limits['usage_max_age_ms'])]
+        unchecked = sum(not row['usage_checked'] for row in recent)
         if unchecked:
             found.append(self.finding('launches', 'launch_usage_unchecked',
-                         f'{unchecked} launch(es) started without a current plan usage check.'))
+                         f'{unchecked} launch(es) started with no plan usage check.'))
         for row in project['runs']:
             if context.expired():
                 break
             if row['closed']:
                 continue
-            age = context.now_ms - row['last_step_ms']
-            if age > limits['stall_ms']:
+            age = now - row['last_step_ms']
+            if age >= limits['stall_ms']:
                 queue = f'; queue {row["waiting_queue"]} waits' if row['waiting_queue'] else ''
                 found.append(self.finding(row['id'], 'run_stalled',
-                             f'Run {row["id"]}: {row["last_step"]}, {age // 60_000} min old{queue}.'))
+                             f'Run {row["id"]}: {row["last_step"]}, {_minutes(age)} min old (alarm at '
+                             f'{_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){queue}.'))
             if row['worker_result'] and row['verifier_result']:
                 refusal = row['refusal'] or 'no_close_record'
                 found.append(self.finding(row['id'], 'run_unclosed',
                              f'Run {row["id"]} has worker and verifier results but is unclosed ({refusal}); offer to close it.'))
+        if not context.expired():
+            found.extend(self._ledger_runs(context, limits))
+        return found
+
+    def _last_merge(self, project, context):
+        """The release branch's last merge from git when the project names the branch; the published time only
+        when it does not. A named branch git cannot read is said, and the alarm then counts from the launch."""
+        branch = project.get('release_branch')
+        if branch is None:
+            return project['last_merge_ms'], []
+        try:
+            got = self.merges(self.root, branch, context.deadline)
+        except Exception:
+            got = None
+        if got is None:
+            return None, [self.finding('release', 'merge_history_unreadable',
+                                       f'The release branch {branch} could not be read from git; merges are not known.')]
+        return got, []
+
+    def _usage(self, usage, limits, now):
+        found = []
+        for provider, entry in sorted(usage.items()):
+            state = records.usage_state(entry, limits, now)
+            if state == 'stop':
+                found.append(self.finding(provider, 'usage_limit',
+                             f'{provider} plan usage is {entry["used_pct"]:g}%: USAGE LIMIT stops new {provider} launches '
+                             f'(at {limits["usage_stop_pct"]}%: usage_stop_percent {SETTINGS_NOTE}); '
+                             'other providers continue.'))
+            elif (state == 'known' and entry['used_pct'] >= limits['usage_warn_pct']
+                  and not entry['handoff_planned']):
+                found.append(self.finding(provider, 'usage_warning',
+                             f'{provider} plan usage is {entry["used_pct"]:g}% with no automatic hand-off planned '
+                             f'(warning at {limits["usage_warn_pct"]}%: usage_warning_percent {SETTINGS_NOTE}).'))
         return found
 
     def _reviews(self, reviews, limits):
@@ -93,29 +176,93 @@ class SpiralCheck(Check):
             if (current['round'] - merged_rounds.get(branch, 0) >= limits['review_rounds']
                     or prior and current['severity'] > 0 and current['severity'] >= prior['severity']):
                 found.append(self.finding(branch, 'review_spiral',
-                             f'Branch {branch}, review round {current["round"]}: accept and merge, or continue?'))
+                             f'Branch {branch}, review round {current["round"]}: accept and merge, or continue? '
+                             f'(alarm at round {limits["review_rounds"]}: review_round_limit {SETTINGS_NOTE})'))
             if prior and current['fix_round'] and any(current[k] > prior[k] * limits['scope_growth_ratio']
                                                       for k in ('requirements', 'diff_lines')):
                 found.append(self.finding(branch, 'scope_growth',
                              f'Branch {branch}: requirements or diff grew during the fix round.'))
         return found
 
+    def _review_rounds(self, reviews, steps, last_merge, limits):
+        """S1 from the review command's own records: rounds per declared step since the last merge."""
+        merged = {step['id'] for step in steps if step['merged']}
+        by_step = defaultdict(list)
+        for row in sorted(reviews, key=lambda r: r['ended_ms']):
+            if row['step_id'] and row['step_id'] not in merged and (last_merge is None or row['ended_ms'] > last_merge):
+                by_step[row['step_id']].append(row)
+        found = []
+        for step, rows in sorted(by_step.items()):
+            current, prior = rows[-1], rows[-2] if len(rows) > 1 else None
+            if (len(rows) >= limits['review_rounds']
+                    or prior and current['severity'] > 0 and current['severity'] >= prior['severity']):
+                found.append(self.finding(step, 'review_spiral',
+                             f'Step {step}, review round {len(rows)} since the last merge: accept and merge, or continue? '
+                             f'(alarm at round {limits["review_rounds"]}: review_round_limit {SETTINGS_NOTE})'))
+        return found
+
+    def _ledger_runs(self, context, limits):
+        """S7/S8 for CoCoLo runs from the account ledger (no published run needed)."""
+        if self.ledger is None:
+            return []
+        project = self.project_id
+
+        def read(connection):
+            stalled = connection.execute(
+                "SELECT run_id,orchestration_id,last_progress_at_ms FROM host_run_bindings "
+                "WHERE project_id=? AND binding_state='pending' AND last_progress_at_ms<=? "
+                "ORDER BY last_progress_at_ms LIMIT ?",
+                (project, context.now_ms - limits['stall_ms'], MAX_LEDGER_ROWS)).fetchall()
+            unclosed = connection.execute(
+                "SELECT o.orchestration_id,"
+                "(SELECT COUNT(*) FROM host_run_bindings b WHERE b.project_id=o.project_id "
+                "AND b.orchestration_id=o.orchestration_id AND b.binding_state='terminal'),"
+                "(SELECT COUNT(*) FROM host_run_bindings b WHERE b.project_id=o.project_id "
+                "AND b.orchestration_id=o.orchestration_id AND b.binding_state='pending') "
+                "FROM orchestrations o WHERE o.project_id=? AND o.status='active' "
+                "ORDER BY o.started_at_ms LIMIT ?", (project, MAX_LEDGER_ROWS)).fetchall()
+            return [tuple(row) for row in stalled], [tuple(row) for row in unclosed]
+        try:
+            stalled, unclosed = self.ledger(context, read)
+        except Exception:
+            return [self.finding('runs', 'run_records_unreadable',
+                                 'The CoCoLo run records could not be read this pass; the check will try again.')]
+        found = []
+        for run_id, orchestration, progress in stalled:
+            if type(run_id) is not str or type(progress) is not int:
+                continue
+            waits = f'; orchestration {_short(orchestration)} waits on it' if type(orchestration) is str else ''
+            found.append(self.finding(_subject(run_id, 'run'), 'run_stalled',
+                         f'Run {_short(run_id)}: no recorded progress for {_minutes(context.now_ms - progress)} min '
+                         f'(alarm at {_minutes(limits["stall_ms"])} min: run_stall_ms {SETTINGS_NOTE}){waits}.'))
+        for orchestration, terminal, pending in unclosed:
+            if type(orchestration) is str and terminal >= 2 and pending == 0:
+                found.append(self.finding(_subject(orchestration, 'orchestration'), 'run_unclosed',
+                             f'Orchestration {_short(orchestration)} has worker and verifier results but is not '
+                             'closed (no_close_record); offer to close it.'))
+        return found
+
 
 class ProjectDriftCheck(drift.PriorityDriftCheck):
-    """S34 arithmetic with owner settings and a crash-repairable priority projection."""
+    """S34 arithmetic with the user's limits and a crash-repairable priority projection."""
+
+    def __init__(self, records_dir, project_id=None, *, limits=None):
+        super().__init__(records_dir, project_id)
+        self.limits = limits or records.DEFAULTS
+
     def run(self, context):
         try:
             # Missing directories stay missing until a writer has evidence to publish.
             if not self.dir.exists():
                 return []
-            limits = records.read_settings(self.dir)
-            records.sync_priority(self.dir)
-            self.window_ms = limits['drift_window_ms']
-            self.share_limit = limits['drift_share_limit']
-            self.min_total_ms = limits['drift_min_total_ms']
+            # MED-1: a busy lock skips this pass's repair (bounded by the share), never a false finding.
+            records.sync_priority(self.dir, wait_s=max(0.0, min(0.25, context.deadline - time.monotonic() - 0.2)))
+            self.window_ms = self.limits['drift_window_ms']
+            self.share_limit = self.limits['drift_share_limit']
+            self.min_total_ms = self.limits['drift_min_total_ms']
         except (OSError, ValueError, drift.InputInvalid):
             return [self._finding('records', 'drift_input_invalid',
-                                  'The priority source or settings could not be read safely.')]
+                                  'The priority source could not be read safely.')]
         return super().run(context)
 
 
@@ -124,13 +271,72 @@ class ProjectSpiralCheck(SpiralCheck):
         found = super().run(context)
         if not context.expired():
             found.extend(replace(finding, check=self.name)
-                         for finding in ProjectDriftCheck(self.dir, self.project_id).run(context))
+                         for finding in ProjectDriftCheck(self.dir, self.project_id, limits=self.limits()).run(context))
         return found
 
 
-def register_project(monitor, records_dir, project_id):
+class SpiralLimitsCheck(Check):
+    """HIGH-4: the spiral limits in force, for the status summary (the collector shows it through its first
+    project check; a monitor without projects can register this check instead)."""
+
+    name = 'spiral_limits'
+
+    def __init__(self, settings):
+        self.settings = settings
+
+    def run(self, context):
+        return []
+
+    def status_summary(self):
+        settings = self.settings()
+        defaults = user_settings.UserSettings()
+        changed = [f.name for f in fields(user_settings.UserSettings)
+                   if f.name in SPIRAL_KEYS and getattr(settings, f.name) != getattr(defaults, f.name)]
+        # Compact: the whole status summary is at most 200 characters (client_runtime checks it).
+        text = (f'Spiral: no merge {_minutes(settings.no_merge_warning_ms)} min, stall {_minutes(settings.run_stall_ms)} '
+                f'min, round {settings.review_round_limit}, usage {settings.usage_warning_percent}/'
+                f'{settings.usage_stop_percent}%')
+        if changed:
+            text += f', {len(changed)} changed'
+        return text + '.'
+
+
+def register_limits(monitor, state_root):
+    """Registered once per collector; registering reads nothing."""
+    known = next((check for check in monitor._checks if check.name == SpiralLimitsCheck.name), None)
+    if known is not None:
+        return known
+    check = SpiralLimitsCheck(lambda: user_settings.load(state_root))
+    monitor.register(check)
+    return check
+
+
+def ledger_reader(owner):
+    """A bounded read of the account ledger through its owner, or None without one (E1b-1)."""
+    if owner is None:
+        return None
+
+    def read(context, operation):
+        from . import ledger_waits
+
+        def run():
+            connection = owner.ledger._connection
+            connection.set_progress_handler(lambda: int(context.expired()), SQL_PROGRESS_OPS)
+            try:
+                connection.execute('BEGIN')
+                return operation(connection)
+            finally:
+                connection.rollback()
+                connection.set_progress_handler(None, 0)
+        deadline = min(context.deadline, time.monotonic() + ledger_waits.LEDGER_REQUEST_WAIT_MS / 1000)
+        with ledger_waits.request_until(int(deadline * 1_000_000_000)):
+            return owner.call(run, caller='health_spiral', contain_errors=True)
+    return read
+
+
+def register_project(monitor, records_dir, project_id, **options):
     """The sole shared registration site: no reads, duplicate project calls are idempotent."""
-    check = ProjectSpiralCheck(records_dir, project_id)
+    check = ProjectSpiralCheck(records_dir, project_id, **options)
     known = {item.name: item for item in monitor._checks}
     if check.name in known:
         if known[check.name].dir != check.dir:
@@ -140,7 +346,7 @@ def register_project(monitor, records_dir, project_id):
     return check
 
 
-def reconcile_projects(monitor, projects, registered):
+def reconcile_projects(monitor, projects, registered, **options):
     """Collector sweep input is its active project registry, never a plan path."""
     current = {project: Path(root) / '.orch/records' for project, root in projects}
     for project, path in list(registered.items()):
@@ -150,5 +356,15 @@ def reconcile_projects(monitor, projects, registered):
             registered.pop(project)
     for project, path in current.items():
         if project not in registered:
-            register_project(monitor, path, project)
+            register_project(monitor, path, project, **options)
             registered[project] = path
+    # HIGH-4: the limits in force are shown once in the status summary, by the first project's check (no
+    # separate check is registered, and many projects do not repeat it).
+    first = True
+    for check in monitor._checks:
+        if isinstance(check, ProjectSpiralCheck):
+            if first:
+                check.status_summary = SpiralLimitsCheck(check.settings).status_summary
+            else:
+                check.__dict__.pop('status_summary', None)
+            first = False

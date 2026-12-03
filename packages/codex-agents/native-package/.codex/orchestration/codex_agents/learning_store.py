@@ -14667,8 +14667,12 @@ class CollectorServer:
         """HM-0: one bounded health pass, never under the ledger lock. A failure of the runner itself is
         recorded by type like any sweep error; a check's own failure is a finding, not an error."""
         try:
-            from .health_spiral import reconcile_projects
-            reconcile_projects(self.health_monitor, self._spiral_roots, self._spiral_projects)
+            from . import user_settings
+            from .health_spiral import ledger_reader, reconcile_projects
+            state = getattr(self, 'state', None)
+            settings = (lambda root=state.root: user_settings.load(root)) if state is not None else None
+            reconcile_projects(self.health_monitor, self._spiral_roots, self._spiral_projects, settings=settings,
+                               ledger=ledger_reader(getattr(self, '_ledger_owner', None)))
         except Exception as error:
             self.sweep_error = type(error).__name__
         try:

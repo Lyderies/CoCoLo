@@ -1,0 +1,35 @@
+--- a/tests/requirements/s35.json	2026-11-29 05:06:32
++++ b/tests/requirements/s35.json	2026-11-29 05:11:55
+@@ -14,7 +14,7 @@
+   {
+    "id": "HM-S3",
+    "source": "tests/requirements/s35.json#HM-S3",
+-   "statement": "Running agents with no merge for more than 1.5 hours warn; equality, a recent merge, and completed launches do not."
++   "statement": "Running agents with no merge into the release branch for 1.5 hours or more warn (exactly 90:00 alerts, decision 641 LOW-1); a recent merge and completed or crashed-runner launches do not."
+   },
+   {
+    "id": "HM-S4",
+@@ -24,12 +24,12 @@
+   {
+    "id": "HM-S5",
+    "source": "tests/requirements/s35.json#HM-S5",
+-   "statement": "At 70 percent plan usage without planned handoff warn; unchecked launches warn; 90 percent refuses new adapter starts. Normalized runner readings feed durable evidence and unknown remains null."
++   "statement": "Per provider: at 70 percent plan usage without planned handoff warn; a launch with no current reading for its provider is unchecked and warns; 90 percent refuses new adapter starts on that provider only. Runner readings feed durable evidence; unknown never clears a known value and is never 0 percent."
+   },
+   {
+    "id": "HM-S7",
+    "source": "tests/requirements/s35.json#HM-S7",
+-   "statement": "A nonclosed run with no new recorded step for more than ten minutes alerts with run, last step, age and waiting queue; eleven alerts, nine and closed do not."
++   "statement": "A nonclosed run, child or the primary with no new recorded step for ten minutes or more alerts with run, last step, age and waiting queue; eleven and exactly ten alert, nine and closed do not."
+   },
+   {
+    "id": "HM-S8",
+@@ -39,7 +39,7 @@
+   {
+    "id": "S35-LIMITS",
+    "source": "tests/requirements/s35.json#S35-LIMITS",
+-   "statement": "All applicable spiral limits have validated owner-editable project settings, reloaded without restart, with decided defaults."
++   "statement": "All applicable spiral limits are validated owner settings in the shared user-settings.json (closed ranges, decided defaults), reloaded without restart and shown in status."
+   },
+   {
+    "id": "S34b-WRITERS",

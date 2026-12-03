@@ -289,7 +289,7 @@ class HealthMonitor:
                 describe = getattr(check, 'status_summary', None)
                 if callable(describe):
                     summary += ' ' + describe()
-            return {"last_pass_at_ms": None, "pass_ms": None, "summary": summary,
+            return {"last_pass_at_ms": None, "pass_ms": None, "summary": summary[:SUMMARY_MAX],
                     "checks": [], "findings": [], "more": 0}
         reported = [f for f in last.findings if f.outcome == "reported" and f.visible_to(project_id)]
         # A paged check can retain observations outside the pass's finding cap.
@@ -326,6 +326,7 @@ class HealthMonitor:
             describe = getattr(check, 'status_summary', None)
             if callable(describe):
                 summary += ' ' + describe()
+        summary = summary[:SUMMARY_MAX]  # the status reader refuses a longer summary
         return {"last_pass_at_ms": last.started_at_ms, "pass_ms": last.duration_ms, "summary": summary,
                 "checks": checks, "findings": [f.shown() for f in shown], "more": len(visible) - len(shown)}
 

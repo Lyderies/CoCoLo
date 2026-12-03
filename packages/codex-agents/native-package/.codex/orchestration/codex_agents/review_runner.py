@@ -64,6 +64,27 @@ def project_cli(project_root: Path):
     return call
 
 
+def record_round(project_root, review_id, results, *, now_ms=None):
+    """S35 HM-S1 (decision 641 HIGH-3): a review round with both results is a durable review record in the
+    project's runner records: its id, the primary's declared step, the time and the highest severity the results
+    state (a level only, never their text). Only a project the runner manages (.orch exists) gets one; a record
+    that cannot be written never stops the review."""
+    import time
+    from . import spiral_records
+    from .health_spiral_drift import InputInvalid
+    directory = Path(project_root) / '.orch' / 'records'
+    if not (Path(project_root) / '.orch').is_dir():
+        return False
+    try:
+        state = spiral_records.read_runner_state(directory)
+        spiral_records.write_review(directory, review_id=review_id, step_id=state[1] if state else None,
+                                    ended_ms=int(time.time() * 1000) if now_ms is None else now_ms,
+                                    severity=spiral_records.result_severity(*results))
+    except (OSError, ValueError, InputInvalid):
+        return False
+    return True
+
+
 def run(step, spec, work_dir, project_root, *, cli=None, status='completed', state_root=None):
     """Run one stage (`worker`, `verify` or `finish`); returns its summary, or raises ReviewError."""
     try:
@@ -289,6 +310,11 @@ def _run(step, spec, work_dir, project_root, *, cli, status, state_root):
                                     'verification_for_outcome': worker['digest']}),
                          spec['verify_objective'], [worker['digest']], orchestration)
         save('verifier.json', verifier)
+        try:
+            results = (load('result.json'), load('vresult.json'))
+        except (ReviewError, OSError, ValueError):
+            results = ()
+        record_round(project_root, spec['id'], results)
         return verifier
     if step == 'finish':
         # Both stages are checked against the files they were made from (so the assignment and result paths

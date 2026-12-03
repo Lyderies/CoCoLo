@@ -1,5 +1,8 @@
 # S35 / S34b contracts and evidence
 
+**Round 2 (decision 641) supersedes this file where they differ: see the last section.** Settings no longer
+live in `.orch/records/spiral-settings.json` and `orch record settings` is refused.
+
 Authority: original plan HM-SPIRAL; v2 S35 and S34; decisions 52, 310, 341,
 555–558. This is fake-only Phase 6 run-ahead, not a release or live proof.
 
@@ -79,3 +82,56 @@ fsync and rename relative to that descriptor. Runner backup/restore covers all
 four new data files and excludes the lock. No database schema, collector op,
 provider routing or existing public reply shape is changed. New reason codes
 are health findings, covered by the existing generic Finding schema/status view.
+
+## Round 2 (decision 641) contracts
+
+| Finding | Sub-ID | Test (red on c30ac24c -> green) |
+| --- | --- | --- |
+| HIGH-1 | S35-R2-H1 | test_R2_H1_one_provider_at_90_stops_only_its_own_launches; test_R2_provider_entries_past_the_limit_retire_the_oldest_reading |
+| HIGH-2 (+LOW-2) | S35-R2-H2 | test_R2_H2_unknown_reading_and_project_snapshot_never_clear_a_known_90; test_R2_H2_unknown_is_the_cautious_two_launch_rule_never_zero; test_R2_H2_newer_runner_reading_survives_an_older_published_snapshot_and_reset_ends_a_stop |
+| HIGH-3 | S35-R2-H3 | test_R2_H3_child_stall_and_unclosed_run_come_from_the_ledger_without_any_published_run; test_R2_H3_a_stalled_primary_triggers_S7_from_the_runner_records; test_R2_H3_no_merge_reads_the_release_branch_history_not_the_published_time (tests.test_s35_spiral_git, real git); test_R2_H3_a_named_release_branch_takes_its_merges_from_history_not_the_snapshot; test_R2_H3_review_rounds_come_from_the_review_runner_records; test_R2_review_records_past_the_row_and_byte_limits_keep_the_newest_rounds |
+| HIGH-4 (+LOW-3) | S35-R2-H4 | test_R2_H4_limits_live_in_the_shared_user_settings_validated_and_shown; test_R2_H4_the_watched_primary_cannot_change_the_limits_through_orch; test_R2_H4_the_collector_status_shows_the_limits_once_for_many_projects |
+| MED-1 | S35-R2-M1 | test_R2_M1_a_held_lock_is_waited_for_not_a_failed_launch_or_false_drift |
+| MED-2 | S35-R2-M2 | test_R2_M2_a_crashed_runners_open_interval_gives_no_permanent_no_merge |
+| MED-3 | S35-R2-M3 | test_R2_M3_a_launch_after_idle_minutes_within_the_window_is_checked |
+| LOW-1 (+LOW-3) | S35-R2-L1 | test_R2_L1_exactly_ten_and_exactly_ninety_minutes_alert |
+| LOW-4 | S35-R2-L4 | test_R2_L4_crash_leftover_temporary_files_are_swept_and_never_backed_up (+ lifetime_caps entries) |
+
+**Limits (HIGH-4).** All spiral limits are `user_settings.UserSettings` fields in the account state folder's
+`user-settings.json` (the S9/S10/S19b file): no_merge_warning_ms, run_stall_ms, review_round_limit,
+usage_warning_percent, usage_stop_percent, usage_check_max_age_ms, scope_growth_percent, drift_window_ms,
+drift_share_percent, drift_min_total_ms, each in a closed range (`user_settings.SPIRAL_RANGES`; warning below
+stop). Out of range or invalid -> the whole file is invalid -> decided defaults + the shared warning. The
+runner reads them from `--state-root` (`Runner(settings_root=...)`), the collector from its state root, every
+pass and launch. `orch record settings` is refused; nothing in `.orch` holds limits. The collector status
+summary shows the values in force once (first project check) and how many differ from the defaults;
+the monitor caps the whole summary at 200 characters (client_runtime's limit).
+
+**Usage (HIGH-1/2, MED-3, LOW-2).** `.orch/records/usage.json` holds one entry per provider (used_pct,
+checked_ms, handoff_planned, resets_ms, unknown_ms). The runner records its readings for the session's
+provider; a missing reading only sets unknown_ms; an older reading never replaces a newer one; a
+`record project` snapshot's per-provider usage merges in newest-wins (its handoff_planned is always taken).
+State: `stop` (known value >= usage_stop_percent, window not reset), `known`, `unknown` (none, window reset,
+or no reset time and older than usage_check_max_age_ms). A stop with no reset time holds until a newer
+reading (fail closed). `begin_session` asks `launch_block(dir, now, provider, limits, live)` after the
+provider is known: stop -> refused for that provider only; unknown with two live launches on it -> refused;
+otherwise allowed. A launch is `usage_checked` when the state was `known`. Findings are per provider.
+
+**Durable sources (HIGH-3).** Children: the account ledger through the ledger owner (`ledger_reader`, the
+pass deadline, a progress handler, LIMIT 16): pending bindings with last progress at or past the stall limit
+-> run_stalled naming the run and its orchestration; active orchestrations with >= 2 terminal and 0 pending
+bindings -> run_unclosed (no_close_record). Primary: a live launch plus the runner records' state.json
+`updated` (and step) at or past the stall limit -> run_stalled subject `primary`. Merges: when project.json
+names `release_branch`, its tip commit's committer time from hardened read-only git (`git_merge_ms`), and the
+published last_merge_ms is ignored; an unreadable named branch -> merge_history_unreadable and the alarm
+counts from the launch. Reviews: the review command's `verify` step writes `.orch/records/reviews.jsonl`
+(review id, the primary's declared step, time, highest LOW/MED/HIGH/CRITICAL word in the two results'
+evidence, never text); per step, rounds since the last merge (or until the step is merged) reaching
+review_round_limit, or a non-falling nonzero severity -> review_spiral.
+
+**Records (MED-1/2, LOW-4).** The lock is waited for in 10 ms steps up to 2 s (LockBusy after); the drift
+pass waits at most 0.25 s within its share and otherwise skips its repair. Launch rows carry provider and
+runner_pid; the check ignores open rows whose runner process is gone, and a runner that takes the runner
+lock closes other runners' open rows at their last recorded state (`close_orphans`). Each writer sweeps
+leftover `.spiral-*.tmp` files (at most 64 per pass); backups already skip `.tmp`. Usage provider entries
+past 16 retire the oldest; review rows keep the newest 512 / 128 KiB.
