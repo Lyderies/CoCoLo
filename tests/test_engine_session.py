@@ -431,6 +431,42 @@ class EngineUnitTests(unittest.TestCase):
             self.assertEqual("busy", reply["error"]["data"]["code"], reply)
             self.assertLess(eng.serviced[-1] - started, 0.8, "serviced only after the blocking wait ended")
 
+    @requirements('ONE-7a', why_not_scenario='Unit: the pump dispatches (not only buffers) while a full writer queue makes a push wait.')
+    def test_a_full_writer_queue_still_dispatches_within_the_servicing_interval(self):
+        eng, client, module = self.pair(stall_seconds=0.8)
+        eng.state, eng.run_id = "running", "r1"
+        client.send({"jsonrpc": "2.0", "id": "q1", "method": "setup.run", "params": {}})
+        started = time.monotonic()
+        with self.assertRaises(module.TerminalLost):  # nobody reads fd 4: the push waits for room until the stall deadline
+            for number in range(500):
+                eng.notify("log.line", {"text": "x" * 4000 + str(number)})
+        self.assertTrue(eng.serviced, "nothing was dispatched while the push waited")
+        self.assertLess(eng.serviced[0] - started, 0.5 + 0.3)
+
+    @requirements('ONE-7', why_not_scenario='Unit: a preview question is never open without its validator.')
+    def test_a_preview_answer_in_the_window_before_the_validator_is_refused(self):
+        eng, client, module = self.pair()
+        eng.state, eng.run_id = "running", "r1"
+        plan = {"digest": "aaaa"}
+        qid = eng.next_qid(digest=lambda: plan["digest"])
+        bad = {"jsonrpc": "2.0", "id": qid, "result": {"index": False}}
+        original = eng.channel.push
+
+        def push_then_tick(message):  # the timer tick lands right after the question is sent, before wait_answer
+            original(message)
+            if message.get("id") == qid:
+                client.send(bad)
+                client.send({"jsonrpc": "2.0", "id": qid, "result": {"index": 0}})
+                eng.pump(0.2)
+        eng.channel.push = push_then_tick
+        check = lambda r: isinstance(r, dict) and type(r.get("index")) is int and 0 <= r["index"] < 4  # noqa: E731
+        eng.send_request("ui.menu", {"items": []}, qid, check)
+        result = eng.wait_answer(qid, check)
+        self.assertIs(int, type(result["index"]), "an invalid answer was accepted")
+        self.assertEqual("invalid", client.until(lambda m: m.get("method") == "ui.rejected", 5)["params"]["reason"])
+        with self.assertRaises(ValueError):  # a preview question without a validator cannot be asked at all
+            eng.ask("ui.menu", {}, None, digest=lambda: "aaaa")
+
     @requirements('ONE-9', why_not_scenario='Unit: end of input inside a protected scope never unwinds it; the stop comes after.')
     def test_terminal_loss_inside_a_protected_scope_waits_for_the_scope_then_stops(self):
         from setup_wizard import inproc

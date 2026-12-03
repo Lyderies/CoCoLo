@@ -2989,6 +2989,7 @@
  "ONE-7": {
   "checks": [
    "root:test_engine_session.EngineSessionTests.test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs",
+   "root:test_engine_session.EngineUnitTests.test_a_preview_answer_in_the_window_before_the_validator_is_refused",
    "root:test_engine_session.EngineUnitTests.test_a_preview_answer_is_refused_when_the_plan_changed_after_the_question"
   ],
   "source": "tests/requirements/one-exe-u2.json#ONE-7",
@@ -2996,6 +2997,7 @@
  },
  "ONE-7a": {
   "checks": [
+   "root:test_engine_session.EngineUnitTests.test_a_full_writer_queue_still_dispatches_within_the_servicing_interval",
    "root:test_engine_session.EngineUnitTests.test_requests_are_serviced_while_an_operation_or_a_child_wait_blocks"
   ],
   "source": "tests/requirements/one-exe-u2.json#ONE-7a",
