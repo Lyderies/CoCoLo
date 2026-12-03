@@ -18,7 +18,6 @@ from tests import test_s35_health_spiral as spiral_tests
 from tests.test_health_monitor import Fn, finding
 
 from codex_agents import health_holds, health_workspaces
-from codex_agents.health_monitor import HealthMonitor
 from codex_agents.history_contracts import HistoryError
 from codex_agents.learning_contracts import external_id
 from codex_agents.orchestration_api import OrchestrationRequest, OrchestrationScope
