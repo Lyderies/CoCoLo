@@ -1656,6 +1656,10 @@
  },
  "HG-6": {
   "checks": [
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_orchestration_its_project_closed_is_history_once",
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_orchestration_its_project_does_not_know_is_history",
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_orchestration_open_in_its_project_is_still_attention",
+   "codex:tests.test_hg6_unattended_close.LegacyLedgerRowTests.test_HG_6_an_unreadable_project_store_fails_closed_to_attention",
    "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_live_lease_of_the_run_keeps_it_open",
    "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_sealed_older_scope_closes_under_its_own_scope",
    "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_a_verified_or_plain_releasing_reservation_is_not_dead_and_stays_open_with_its_reason",
@@ -1664,7 +1668,7 @@
    "codex:tests.test_hg6_unattended_close.UnverifiedReleasingTests.test_HG_6_the_refusal_reason_is_shown_in_plain_words_by_the_holds_check"
   ],
   "source": "tests/requirements/hg.json#HG-6",
-  "statement": "CoCoLo closes a leftover orchestration as interrupted when it can prove nothing runs under it: a reservation left releasing and unverified by an old update's takeover, whose run has a terminal record and no live lease, no longer blocks the idle close; an unproven one stays open and the refusal reason is shown (orchestration_close_blocked)."
+  "statement": "CoCoLo closes a leftover orchestration as interrupted when it can prove nothing runs under it: a reservation left releasing and unverified by an old update's takeover, whose run has a terminal record and no live lease, no longer blocks the idle close; an unproven one stays open and the refusal reason is shown (orchestration_close_blocked). Amended: the account ledger's unclosed-orchestration record is legacy bookkeeping; one the project store reports closed or does not know as open is shown once as history (run_unclosed_legacy, info), not attention; an unreadable store keeps attention."
  },
  "HM-S1": {
   "checks": [

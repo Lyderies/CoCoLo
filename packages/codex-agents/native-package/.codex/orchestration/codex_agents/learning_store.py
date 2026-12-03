@@ -14683,11 +14683,13 @@ class CollectorServer:
         recorded by type like any sweep error; a check's own failure is a finding, not an error."""
         try:
             from . import user_settings
-            from .health_spiral import ledger_reader, reconcile_projects
+            from .health_spiral import ledger_reader, open_orchestration_ids, reconcile_projects
             state = getattr(self, 'state', None)
             settings = (lambda root=state.root: user_settings.load(root)) if state is not None else None
             reconcile_projects(self.health_monitor, self._spiral_roots, self._spiral_projects, settings=settings,
-                               ledger=ledger_reader(getattr(self, '_ledger_owner', None)))
+                               ledger=ledger_reader(getattr(self, '_ledger_owner', None)),
+                               project_state=(None if state is None else (lambda project_id: open_orchestration_ids(
+                                   state.root / 'projects' / project_id / 'history.sqlite3', state.digest_key()))))
         except Exception as error:
             self.sweep_error = type(error).__name__
         try:

@@ -128,3 +128,71 @@ class UnverifiedReleasingTests(rc.RecordedContextFixture):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LegacyLedgerRowTests(b6.OrchestrationStore):
+    """HG-6 (amended): the account ledger's unclosed-orchestration record is legacy bookkeeping; the project store is the
+    source of truth. The collector already reads each project's store read-only, so the check asks it: an orchestration
+    the project reports closed, or does not know as open, is shown once as history, not attention."""
+    __why_not_scenario__ = 'A real project store with the real orchestration owner and the real ledger schema.'
+
+    def ledger_findings(self, ledger_id, view):
+        from tests import test_s35_health_spiral as spiral_tests
+        import importlib
+        import tempfile
+        from pathlib import Path
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name).resolve()
+        self.records, self.state = root / '.orch/records', root / 'account-state'
+        self.state.mkdir(mode=0o700)
+        self.spiral = importlib.import_module('codex_agents.health_spiral')
+        db = spiral_tests.ledger_db()
+        spiral_tests.orchestrate(db, ledger_id)
+        now = spiral_tests.NOW
+        spiral_tests.bind(db, 'run:w', ledger_id, 'terminal', now - 20 * spiral_tests.MINUTE)
+        spiral_tests.bind(db, 'run:v', ledger_id, 'terminal', now - 15 * spiral_tests.MINUTE)
+        from codex_agents import user_settings
+        check = self.spiral.SpiralCheck(self.records, spiral_tests.PROJECT, settings=lambda: user_settings.load(self.state),
+                                        ledger=self.spiral.ledger_reader(spiral_tests.FakeOwner(db)), project_state=view)
+        from codex_agents.health_monitor import CheckContext
+        import time
+        return check.run(CheckContext(time.monotonic() + 2, spiral_tests.NOW, None))
+
+    def ids(self, handle):
+        from codex_agents.learning_contracts import external_id
+        return external_id(b6.KEY, 'orc', handle)
+
+    def view(self):
+        from codex_agents import health_spiral
+        return lambda project_id: health_spiral.open_orchestration_ids(self.directory / 'history.sqlite3', b6.KEY)
+
+    @requirements('HG-6', why_not_scenario=WHY)
+    def test_HG_6_an_orchestration_open_in_its_project_is_still_attention(self):
+        handle = self.open('o1')['orchestration_handle']
+        found = self.ledger_findings(self.ids(handle), self.view())
+        self.assertEqual(['run_unclosed', 'run_unclosed_close'], [f.reason_code for f in found])
+
+    @requirements('HG-6', why_not_scenario=WHY)
+    def test_HG_6_an_orchestration_its_project_closed_is_history_once(self):
+        snapshot = self.open('o1')
+        self.close(snapshot)
+        found = self.ledger_findings(self.ids(snapshot['orchestration_handle']), self.view())
+        self.assertEqual(['run_unclosed_legacy'], [f.reason_code for f in found])
+        self.assertIn('Nothing to do', found[0].text)
+        from codex_agents import client_runtime
+        self.assertIn('run_unclosed_legacy', client_runtime.INFO_ONLY_CHECKS)
+
+    @requirements('HG-6', why_not_scenario=WHY)
+    def test_HG_6_an_orchestration_its_project_does_not_know_is_history(self):
+        self.open('o1')
+        found = self.ledger_findings(self.ids('orc_' + 'f' * 48), self.view())
+        self.assertEqual(['run_unclosed_legacy'], [f.reason_code for f in found])
+
+    @requirements('HG-6', why_not_scenario=WHY)
+    def test_HG_6_an_unreadable_project_store_fails_closed_to_attention(self):
+        handle = self.open('o1')['orchestration_handle']
+        self.store.close()
+        (self.directory / 'history.sqlite3').write_bytes(b'not a database')
+        found = self.ledger_findings(self.ids(handle), self.view())
+        self.assertEqual(['run_unclosed', 'run_unclosed_close'], [f.reason_code for f in found])
