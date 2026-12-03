@@ -8,6 +8,7 @@ import signal
 import sys
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -268,12 +269,68 @@ class EngineSessionTests(EngineHarness):
         self.assertEqual(0, self.finish(timeout=20))
         self.assert_no_working_files_left()
 
+    @staticmethod
+    def stop_core(project: Path) -> None:
+        """The core service a session started is shared per project and outlives the window: stop this test's."""
+        try:
+            os.kill(json.loads((project / ".orch" / "records" / "core.lease").read_text())["pid"], signal.SIGTERM)
+        except (OSError, ValueError, KeyError):
+            pass
+
     def plain_tty(self) -> str:
         self.drain_tty()
         return self.transcript[-800:]
 
     def pid_of_engine(self) -> int:
         return self.pid  # the bash process execs the engine: one pid for the whole window session
+
+    @requirements('ONE-14', why_not_scenario='Real engine over real pipes: set-up, then a second window start reaches an authenticated core with one Python launch.')
+    @requirements('ONE-3', why_not_scenario='Real engine over real pipes: the launches of a normal start are counted by the stand-in python3.')
+    def test_a_second_start_is_one_python_launch_and_session_open_reaches_an_authenticated_core(self):
+        import shutil
+        import socket as sockets
+        import tempfile
+        short = Path(os.path.realpath(tempfile.mkdtemp(prefix="s", dir="/tmp")))
+        self.addCleanup(shutil.rmtree, short, True)
+        project, checks = self.make_project(base=short)
+        if len(str(project / ".codex" / "orchestration" / "core.sock")) > 100:
+            self.skipTest("the core socket path would be too long for this machine")
+        env = self.env_for_run()
+        self.addCleanup(self.stop_core, project)
+        client = self.start_engine(project, env)
+        self.initialize(client)
+        client.send({"jsonrpc": "2.0", "id": 10, "method": "setup.run", "params": {"project": str(project)}})
+        reply, _ = self.converse(client, 10, Answerer(project, checks))
+        self.assertEqual("done", reply["result"]["status"], reply)
+        client.send({"jsonrpc": "2.0", "id": 11, "method": "shutdown"})
+        self.assertEqual(0, self.finish(timeout=30))
+        # The second start runs on a plain passthrough python3 (the launch is logged, then the real interpreter runs with the SAME
+        # argv, as `exec -a` keeps argv[0]): the core service's identity check compares the exact argv it was started with.
+        launches = self.base / "launches.log"
+        passthrough = self.fakes / "python3"
+        passthrough.write_text('#!/bin/bash\necho "$*" >> "%s"\nexec -a "$0" "%s" "$@"\n' % (launches, base.TRUSTED_PY))
+        passthrough.chmod(0o755)
+        client = self.start_engine(project, env)
+        self.initialize(client)
+        client.send({"jsonrpc": "2.0", "id": 20, "method": "session.open", "params": {"project": str(project)}})
+        opened = client.until(lambda m: m.get("id") == 20, 60)
+        self.assertNotIn("error", opened, opened)
+        result = opened["result"]
+        self.assertEqual("equal", result["version_case"], result)
+        self.assertTrue(result["token"] and result["socket"] and result["session_id"])
+        with sockets.socket(sockets.AF_UNIX) as sock:  # the token authenticates against the project's own core
+            sock.settimeout(10)
+            sock.connect(result["socket"])
+            sock.sendall((json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocol": "1.0", "token": result["token"]}}) + "\n").encode())
+            answer = json.loads(sock.makefile().readline())
+        self.assertIn("result", answer, answer)
+        client.send({"jsonrpc": "2.0", "id": 21, "method": "session.close", "params": {}})
+        self.assertEqual({"closed": True}, client.until(lambda m: m.get("id") == 21)["result"])
+        client.send({"jsonrpc": "2.0", "id": 22, "method": "shutdown"})
+        self.assertEqual(0, self.finish(timeout=30))
+        found = [line for line in launches.read_text().splitlines() if "core_api.py" not in line]
+        self.assertEqual(1, len(found), launches.read_text()[:2000])  # the engine; the core service is excluded by name
 
     @requirements('ONE-9', why_not_scenario='Real engine: the terminal closes its end mid-run; the engine cleans up and exits, nothing is left behind.')
     def test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind(self):
@@ -569,6 +626,82 @@ class EngineUnitTests(unittest.TestCase):
         client.send({"jsonrpc": "2.0", "id": qid, "error": "nope"})
         with self.assertRaises(module.Declined):
             eng.wait_answer(qid, validate=lambda r: True)
+
+    @requirements('ONE-14', why_not_scenario='Unit: the engine serves session.open / session.close through U2c Session; refusals carry their action.')
+    def test_session_open_and_close_are_served_and_refusals_carry_code_and_action(self):
+        from setup_wizard.session import Refusal
+        calls = []
+
+        class FakeSession:
+            def open(self, project):
+                calls.append(("open", project))
+                if project.endswith("refused"):
+                    raise Refusal("core_not_ready", "The core did not accept the session.", "Try again.")
+                return {"version_case": "equal", "action": "", "release": "1.2.3", "installed": "1.2.3",
+                        "socket": "/tmp/x.sock", "session_id": "abc", "token": "T"}
+
+            def close(self):
+                calls.append(("close",))
+                return {"closed": True}
+        eng, client, module = self.pair(session=FakeSession())
+        eng.state = "ready"
+        client.send({"jsonrpc": "2.0", "id": 1, "method": "session.open", "params": {"project": "/p/ok"}})
+        client.send({"jsonrpc": "2.0", "id": 2, "method": "session.open", "params": {"project": "/p/refused"}})
+        client.send({"jsonrpc": "2.0", "id": 3, "method": "session.open", "params": {"project": "rel", "gates": 1}})
+        client.send({"jsonrpc": "2.0", "id": 4, "method": "session.close", "params": {}})
+        eng.pump(0.3)
+        got = {}
+        while len(got) < 4:
+            message = client.recv(2)
+            if "id" in message:
+                got[message["id"]] = message
+        self.assertEqual({"version_case", "action", "release", "installed", "socket", "session_id", "token"}, set(got[1]["result"]))
+        self.assertEqual(("core_not_ready", "Try again."), (got[2]["error"]["data"]["code"], got[2]["error"]["data"]["action"]))
+        self.assertEqual("invalid_params", got[3]["error"]["data"]["code"])
+        self.assertEqual({"closed": True}, got[4]["result"])
+        self.assertEqual([("open", "/p/ok"), ("open", "/p/refused"), ("close",)], calls)
+        eng.state = "running"  # never during a run
+        client.send({"jsonrpc": "2.0", "id": 5, "method": "session.open", "params": {"project": "/p/ok"}})
+        eng.pump(0.2)
+        self.assertEqual("busy", client.until(lambda m: m.get("id") == 5)["error"]["data"]["code"])
+
+    @requirements('ONE-13a', why_not_scenario='Unit: update.run pauses the session before and verifies it after, whatever the run did.')
+    def test_an_update_pauses_the_session_first_and_verifies_it_after_even_when_stopped(self):
+        from setup_wizard import engine
+        from setup_wizard.session import Refusal
+        order = []
+
+        class FakeSession:
+            def begin_update(self):
+                order.append("begin")
+
+            def finish_update(self, project):
+                order.append(("finish", project))
+                raise Refusal("core_replace_manual", "The old core could not be replaced.", "Stop it yourself.")
+
+        class StubWizard:
+            def __init__(self, term, **options):
+                self.t, self.project, self.note, self.failed_any, self.providers_chosen = term, options["start"], {}, False, {}
+
+            def main(self):
+                order.append("run")
+                raise engine.Stop(130)
+
+            def cleanup(self):
+                order.append("cleanup")
+
+            def changed_state(self):
+                return "none"
+
+            def plan_digest(self):
+                return "d"
+        eng, client, module = self.pair(session=FakeSession())
+        eng.state, eng.run_id = "running", "r1"
+        with unittest.mock.patch.object(engine, "EngineWizard", StubWizard):
+            result = eng.execute("update.run", {"project": "/p"})
+        self.assertEqual(["begin", "run", "cleanup", ("finish", "/p")], order)
+        self.assertEqual("stopped", result["status"])
+        self.assertIn("The old core could not be replaced. Stop it yourself.", result["summary"])
 
 
 if __name__ == "__main__":
