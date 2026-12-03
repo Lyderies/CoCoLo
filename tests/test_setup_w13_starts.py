@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from setup_straight_support import SetupStraightSupport  # noqa: E402
-from setup_update_support import SetupUpdateSupport  # noqa: E402
+from setup_update_support import REGISTERED, SetupUpdateSupport  # noqa: E402
 from test_setup_sh import WizardTerminalTests  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
@@ -97,6 +97,7 @@ class SetupPythonStartsTests(WizardTerminalTests):
     to_fresh_choice = SetupStraightSupport.to_fresh_choice
     straight_set_up = SetupStraightSupport.straight_set_up
     plain = SetupUpdateSupport.__dict__["plain"]
+    installed = SetupUpdateSupport.installed
 
     def starts(self):
         """The argument lists of every Python start of one full straight set-up (one entry per start)."""
@@ -115,11 +116,6 @@ class SetupPythonStartsTests(WizardTerminalTests):
         keep = lambda text: " ".join(part.rsplit("/", 1)[-1] if part.startswith("/") else part for part in text.split())  # noqa: E731
         return "\n".join(f"{n + 1}: {keep(line.split('exit(module.', 1)[-1])[:130]}" for n, line in enumerate(starts))
 
-    @unittest.expectedFailure  # not tied to the requirement: it stays unmet, see docs/requirements/s37i/STATUS.md
-    def test_a_full_straight_set_up_starts_python_at_most_five_times(self):
-        starts = self.starts()
-        self.assertLessEqual(len(starts), 5, f"{len(starts)} Python starts:\n{self.listing(starts)}")
-
     @requirements('ONE-4', why_not_scenario='Measurement of the wizard run in a pty with a counting stand-in python3; the run itself is the scenario.')
     def test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python(self):
         """ONE-4 (U1a): none of them is a Python start; each ran inside the wizard (ops.log, with its callable)."""
@@ -135,24 +131,30 @@ class SetupPythonStartsTests(WizardTerminalTests):
         sources = (self.base / "ops-sources.log").read_text().splitlines()
         self.assertTrue(all(str(ROOT) in line for line in sources), sources)  # every callable is this clone's
 
-    @requirements('ONE-4', why_not_scenario='Measurement of the wizard run in a pty; every Python start logs itself (starts.log), by any path.')
-    def test_the_true_start_count_follows_every_descendant_launch(self):
-        """ONE-3 acceptance check (U1a): the stand-in python3 counts only launches through PATH. Here every Python start,
-        by any interpreter path (Popen, spawn, exec), runs through inproc_shim and logs ITSELF, then instruments its own
-        children; one launch is one (generation, pid) line. Interim ratchet (the seven-start ratchet above is separate):
-        no launch is added; U1b brings this to 2."""
+    def whole_count(self):
+        """Every Python start of the run, through every descendant and any interpreter path (starts.log), services
+        excluded by name; a launch that could not be instrumented fails the check."""
         from inproc_shim import count_starts, unknown_starts
-        starts = self.starts()
-        self.assertEqual([], unknown_starts(self.base))  # fail closed: a launch the shim could not instrument is a failure
-        found = count_starts(self.base / "starts.log")
-        self.assertLessEqual(len(found), 14, f"{len(starts)} through PATH, {len(found)} in all:\n"
-                             + (self.base / "starts.log").read_text()[:3000])
-        self.assertGreater(len(found), len(starts))  # the installer's nested launches are in the whole count
+        self.assertEqual([], unknown_starts(self.base))
+        return count_starts(self.base / "starts.log")
 
-    @requirements('S37-W13r', why_not_scenario='Measurement of the wizard run in a pty with a counting stand-in python3; the run itself is the scenario.')
-    def test_a_full_straight_set_up_starts_python_no_more_often_than_the_measured_floor(self):
-        starts = self.starts()
-        self.assertLessEqual(len(starts), 7, f"{len(starts)} Python starts:\n{self.listing(starts)}")
+    @requirements('ONE-3', why_not_scenario='Measurement of a whole set-up run in a pty; every Python start logs itself, by any path.')
+    def test_a_full_straight_set_up_starts_python_at_most_twice(self):
+        """ONE-3 (U1b): the wizard and the fresh-process bytecode proof, nothing else."""
+        self.starts()
+        found = self.whole_count()
+        self.assertLessEqual(len(found), 2, f"{len(found)} Python starts:\n" + (self.base / "starts.log").read_text()[:3000])
+
+    @requirements('ONE-3', why_not_scenario='Measurement of an update run in a pty; every Python start logs itself, by any path.')
+    def test_an_update_adds_at_most_one_python_start(self):
+        """ONE-3 (U1b): beyond the wizard's own start, an update starts only the bytecode proof."""
+        project = self.installed()
+        (self.base / "starts.log").unlink()
+        self.attest_count = self.base / "attest.count"
+        self.start(project, {**REGISTERED, "FAKE_ATTEST": str(self.attest_count)}, argv=["--update", str(project)])
+        self.assertEqual(0, self.finish(timeout=90), self.plain(self.transcript)[-1500:])
+        found = self.whole_count()
+        self.assertLessEqual(len(found) - 1, 1, (self.base / "starts.log").read_text()[:3000])
 
 
 class InProcessOperationTests(unittest.TestCase):
@@ -426,6 +428,70 @@ class InProcessOperationTests(unittest.TestCase):
             found = count_starts(folder / "starts.log")
             self.assertEqual(4, len(found), (folder / "starts.log").read_text())  # g1 + three leaves, none twice
             self.assertEqual(1, len(unknown_starts(folder)))  # `-m` cannot be rewritten: counted as unknown, never missed
+
+
+    @requirements('ONE-9b', why_not_scenario='A protected call is run under the wrapper with a signal sent to this process.')
+    def test_a_cancellation_inside_a_protected_scope_waits_for_the_writes_then_stops(self):
+        import os
+        import signal
+        from setup_wizard import inproc
+        from setup_wizard.terminal import Stop
+        written: list = []
+
+        def nested(args):
+            os.kill(os.getpid(), signal.SIGTERM)  # arrives in the middle of the transaction
+            written.append("second package")
+            return 0
+
+        def transaction(args):
+            written.append("first package")
+            inproc.guarded(nested, [])  # a nested call inherits the protection
+            written.append("settings")
+            return 0
+        previous = signal.signal(signal.SIGTERM, lambda signum, frame: (_ for _ in ()).throw(Stop(130)))
+        try:
+            with self.assertRaises(Stop):
+                inproc.guarded(transaction, [], scope=60.0)
+            self.assertEqual(["first package", "second package", "settings"], written)  # nothing was cut short
+            written.clear()
+            with self.assertRaises(Stop):  # unprotected, the same signal stops the call at once
+                inproc.guarded(transaction, [])
+            self.assertEqual(["first package"], written)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+    @requirements('ONE-9b', why_not_scenario='The installer transaction is run with its collaborators replaced and an expired deadline.')
+    def test_an_expired_installer_deadline_fails_and_rolls_back_before_the_next_step(self):
+        import tempfile
+        from unittest import mock
+        from setup_wizard import effects
+        install = effects.installer()
+        calls: list = []
+
+        def run(installer, operation, target, apply, extra):
+            calls.append((Path(installer).name, operation, apply))
+            return {"result": "ok", "exit_code": 0}
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(install, "check_target"), mock.patch.object(install, "_run", run), \
+                mock.patch.object(install, "plan_settings", lambda target, operation: {}), \
+                mock.patch.object(install, "_settings_report", lambda plan: {}), \
+                mock.patch.object(install, "_snapshot", lambda *a: {}), \
+                mock.patch.object(install, "_roll_back", lambda applied, target, *a: calls.append("rolled back") or []), \
+                mock.patch.object(install, "DEADLINE_CHECK", lambda: True):
+            summary = install.operate("install", Path(folder), apply=True)
+        self.assertFalse(summary["ok"])
+        self.assertIn("deadline", str(summary))
+        self.assertEqual("rolled back", calls[-1])
+        self.assertFalse(any(apply for _name, _op, apply in (c for c in calls if isinstance(c, tuple))))  # no write began
+
+    @requirements('ONE-9b', why_not_scenario='The scope table is read.')
+    def test_every_protected_scope_has_a_documented_bounded_deadline(self):
+        from setup_wizard import inproc
+        self.assertEqual({"installer", "git", "handover"}, set(inproc.SCOPES))
+        self.assertTrue(all(0 < seconds <= 900 for seconds in inproc.SCOPES.values()))
+        text = (ROOT / "docs" / "requirements" / "one-exe-u1b.md").read_text()
+        for name, seconds in inproc.SCOPES.items():
+            self.assertIn(str(int(seconds)), text, name)
 
 
 def load_tests(loader, tests, pattern):
