@@ -70,3 +70,17 @@ branch therefore needs an open pull request for CI to run the CI-only modules be
   counts), but no longer falls back to a full run for docs, workflows, metadata, new files or new modules.
 - Simulated with the old map re-stamped at 3810ca84: this branch's own diff selects 80 modules plus 266 that
   are only missing from the old map (they vanish after a refresh).
+
+## Coordinator decisions 2026-12-03 (all five yes) - status
+1. Shared real install per class in setup_update*/setup_straight*: next unit (not started).
+2. setup_wizard pty flows CI-only: DONE c054f8d6 - 14 test_setup_wizard_direct* + test_setup_wizard_progress,
+   ~446 job-s off a local full run (0.8.79 numbers); the cheap wizard unit modules stay local.
+3. write_merge sweeps: DONE 1b1dfeaa - four tests moved verbatim to test_write_merge_sweeps (CI-only).
+   Measured: test_write_merge 94.5 job-s (0.8.79 full run 220.6; 144 s alone before), sweeps 111.7 job-s;
+   70 tests before and after; assertion_diff: 42 removed / 2 re-scoped in test_write_merge = 40 added in the
+   new module (the 2 are points() helper asserts now under CrashRecoveryWorkspace). Debt ceiling 247.71 split
+   113.4 + 134.31.
+4. Shared per-class fixtures for run_holds/account family: next unit (not started).
+5. container_stop 14 s wait: NOT DONE by the decision's own condition - the deadline is the product constant
+   process_tree.WATCHDOG_STOP_TOTAL_SECONDS (17 s) read inside the separate watchdog process, not a parameter;
+   shortening it would need a product change. No assertion touched.
