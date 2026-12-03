@@ -12,6 +12,11 @@
    "statement": "A hold finding whose own text says it is harmless and needs nothing (hold_unverified_takeover) is shown as info, not attention, and still appears in the health monitor findings."
   },
   {
+   "id": "HG-3",
+   "source": "tests/requirements/hg.json#HG-3",
+   "statement": "An owner command (cleanup-leftover-folders) lists leftover CoCoLo preparation folders and, with --apply, removes only those it can prove unused: the folder carries a CoCoLo owner marker, is a real folder of this user inside the scratch folder (no link followed), and no CoCoLo service runs on this machine for any project (the services' own liveness proof, never age). Anything unproven is left and listed with its reason; the owner_unknown warning names the command."
+  },
+  {
    "id": "HG-4",
    "source": "tests/requirements/hg.json#HG-4",
    "statement": "An unclosed-orchestration warning names the full orchestration id and commands that work (learning-orchestration-report by id; learning-close-orchestration by handle); root cause of history_invalid_request: the id was offered where a handle is required."

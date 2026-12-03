@@ -221,8 +221,7 @@ def _unproven_finding(count, container):
     head = (f'{count} leftover CoCoLo preparation folder{"s are" if many else " is"} not in use, but nothing proves '
             f'the service{"s that made them have" if many else " that made it has"} stopped, so '
             f'{"they were" if many else "it was"} left alone.')
-    step = (f' To tidy them, run the owner command {CLEANUP_COMMAND} (it lists first; add --apply to remove). '
-            'It removes them only when no CoCoLo service is running.')
+    step = f' Owner command: {CLEANUP_COMMAND} (lists; --apply removes when no service runs).'
     text = head + step
     if _sentence(text) != text:  # past the finding bound: the command alone
         text = f'{count} leftover preparation folder{"s" if many else ""}: run the owner command {CLEANUP_COMMAND}.'
