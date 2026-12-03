@@ -404,6 +404,7 @@
  "root:test_install_claude_upgrade_b": "scenario",
  "root:test_install_claude_upgrade_c": "scenario",
  "root:test_install_claude_upgrade_d": "scenario",
+ "root:test_install_journal": "scenario",
  "root:test_install_report_validation": "scenario",
  "root:test_linux_limits_check": "unit",
  "root:test_linux_limits_probes": "scenario",

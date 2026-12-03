@@ -1,0 +1,180 @@
+test_the_stop_is_kept_and_the_file_named (test_setup_wizard_effects.CancellationKeptTests.test_the_stop_is_kept_and_the_file_named) ... ok
+test_the_warning_shows_no_control_character (test_setup_wizard_effects.CancellationKeptTests.test_the_warning_shows_no_control_character)
+Review 040-s5-wizard-5 (b): the named path is stripped of control characters. ... ok
+test_the_profile_is_created_new_and_private_and_never_overwritten (test_setup_wizard_effects.LaterStepEffectTests.test_the_profile_is_created_new_and_private_and_never_overwritten) ... ok
+test_the_reports_never_raise (test_setup_wizard_effects.LaterStepEffectTests.test_the_reports_never_raise) ... ok
+test_a_project_without_this_release_installed_is_refused (test_setup_wizard_effects.OwnerToolTests.test_a_project_without_this_release_installed_is_refused)
+W1.6: owner commands run only once the installed copy is this release byte for byte. ... ok
+test_attest_is_this_clones_own_file (test_setup_wizard_effects.OwnerToolTests.test_attest_is_this_clones_own_file) ... ok
+test_an_unsafe_name_is_marked_and_refuses_the_path_list (test_setup_wizard_effects.PlanTests.test_an_unsafe_name_is_marked_and_refuses_the_path_list) ... ok
+test_each_file_is_added_updated_kept_removed_or_local (test_setup_wizard_effects.PlanTests.test_each_file_is_added_updated_kept_removed_or_local) ... ok
+test_an_unremovable_partial_profile_is_named (test_setup_wizard_effects.ProfileCleanupReportTests.test_an_unremovable_partial_profile_is_named) ... ok
+test_an_input_is_snapshotted_only_from_a_regular_file (test_setup_wizard_effects.ProjectListTests.test_an_input_is_snapshotted_only_from_a_regular_file) ... ok
+test_git_is_chosen_by_the_runtime (test_setup_wizard_effects.ProjectListTests.test_git_is_chosen_by_the_runtime)
+W1.4: git_plumbing.git_executable, in-process: an absolute path, never the xcrun shim. ... ok
+test_the_list_is_read_one_per_line_and_written_privately_in_one_step (test_setup_wizard_effects.ProjectListTests.test_the_list_is_read_one_per_line_and_written_privately_in_one_step) ... ok
+test_the_projects_file_is_only_in_a_private_installer_folder (test_setup_wizard_effects.ProjectListTests.test_the_projects_file_is_only_in_a_private_installer_folder) ... ok
+test_a_large_routing_file_is_read_whole_or_refused_never_truncated (test_setup_wizard_effects.ReviewCorrectionTests.test_a_large_routing_file_is_read_whole_or_refused_never_truncated) ... ok
+test_a_profile_write_that_fails_leaves_no_partial_file (test_setup_wizard_effects.ReviewCorrectionTests.test_a_profile_write_that_fails_leaves_no_partial_file) ... ok
+test_plan_hashes_never_follow_a_link_or_open_a_fifo (test_setup_wizard_effects.ReviewCorrectionTests.test_plan_hashes_never_follow_a_link_or_open_a_fifo) ... ok
+test_a_folder_swapped_for_a_symlink_during_the_write_never_redirects_it (test_setup_wizard_effects.RoutingWriteTests.test_a_folder_swapped_for_a_symlink_during_the_write_never_redirects_it)
+Review 040-s5-wizard (c), high: the checked folders are held open, so swapping one for a ... ok
+test_routing_is_written_atomically_without_leftovers (test_setup_wizard_effects.RoutingWriteTests.test_routing_is_written_atomically_without_leftovers) ... ok
+test_symlinked_routing_destination_is_refused (test_setup_wizard_effects.RoutingWriteTests.test_symlinked_routing_destination_is_refused) ... ok
+test_a_fifo_is_never_opened_and_never_hangs (test_setup_wizard_effects.SafeReadTests.test_a_fifo_is_never_opened_and_never_hangs) ... ok
+test_a_missing_file_reads_as_none (test_setup_wizard_effects.SafeReadTests.test_a_missing_file_reads_as_none) ... ok
+test_a_regular_owned_file_is_read_up_to_one_byte_past_the_limit (test_setup_wizard_effects.SafeReadTests.test_a_regular_owned_file_is_read_up_to_one_byte_past_the_limit) ... ok
+test_a_symlinked_file_or_folder_is_never_followed (test_setup_wizard_effects.SafeReadTests.test_a_symlinked_file_or_folder_is_never_followed) ... ok
+test_the_routing_file_is_absent_present_or_refused (test_setup_wizard_effects.SafeReadTests.test_the_routing_file_is_absent_present_or_refused)
+W4.5: absent means only Codex is enabled; a symlink or FIFO is refused and never opened. ... ok
+test_a_git_that_cannot_run_still_gives_a_reason (test_setup_wizard_effects.SecondReviewEffectTests.test_a_git_that_cannot_run_still_gives_a_reason) ... ok
+test_an_interrupted_profile_write_removes_the_file_and_still_stops (test_setup_wizard_effects.SecondReviewEffectTests.test_an_interrupted_profile_write_removes_the_file_and_still_stops) ... ok
+test_every_new_profile_folder_is_private (test_setup_wizard_effects.SecondReviewEffectTests.test_every_new_profile_folder_is_private) ... ok
+test_two_unreadable_files_count_as_changed (test_setup_wizard_effects.SecondReviewEffectTests.test_two_unreadable_files_count_as_changed) ... ok
+test_S3_P5_the_width_comes_from_the_terminal_itself (test_setup_wizard_progress.LiveWidthTests.test_S3_P5_the_width_comes_from_the_terminal_itself)
+The wizard's own terminal (standard input), here a pseudo-terminal 30 columns wide, decides. ... ok
+test_S3_P1_a_step_shows_the_phase_its_command_reports (test_setup_wizard_progress.RunnerTests.test_S3_P1_a_step_shows_the_phase_its_command_reports) ... ok
+test_S3_P2_only_ascii_letters_and_no_nul (test_setup_wizard_progress.RunnerTests.test_S3_P2_only_ascii_letters_and_no_nul) ... ok
+test_S3_P2_only_plain_phase_text_is_shown (test_setup_wizard_progress.RunnerTests.test_S3_P2_only_plain_phase_text_is_shown) ... ok
+test_S3_P3c_setup_asks_the_commands_it_runs_for_their_phases (test_setup_wizard_progress.RunnerTests.test_S3_P3c_setup_asks_the_commands_it_runs_for_their_phases) ... ok
+test_S3_P5_a_resized_terminal_is_followed (test_setup_wizard_progress.RunnerTests.test_S3_P5_a_resized_terminal_is_followed) ... ok
+test_S3_P5_a_step_returns_its_exit_status (test_setup_wizard_progress.RunnerTests.test_S3_P5_a_step_returns_its_exit_status) ... ok
+test_S3_P5_any_width_value_lets_the_step_finish (test_setup_wizard_progress.RunnerTests.test_S3_P5_any_width_value_lets_the_step_finish) ... ok
+test_S3_P5_the_progress_line_never_wraps (test_setup_wizard_progress.RunnerTests.test_S3_P5_the_progress_line_never_wraps) ... ok
+test_S3_P6_only_the_end_of_the_error_log_is_read (test_setup_wizard_progress.RunnerTests.test_S3_P6_only_the_end_of_the_error_log_is_read) ... ok
+test_S3_P9b_each_redraw_erases_the_last_frame_even_when_too_narrow (test_setup_wizard_progress.RunnerTests.test_S3_P9b_each_redraw_erases_the_last_frame_even_when_too_narrow) ... ok
+test_W12_1_stopping_ends_the_whole_process_group (test_setup_wizard_progress.RunnerTests.test_W12_1_stopping_ends_the_whole_process_group)
+SIGTERM during a slow command leaves no child running. ... ok
+test_a_running_step_shows_how_long_it_has_run (test_setup_wizard_progress.RunnerTests.test_a_running_step_shows_how_long_it_has_run) ... ok
+test_a_second_signal_during_the_stop_still_kills_and_reaps_the_group (test_setup_wizard_progress.RunnerTests.test_a_second_signal_during_the_stop_still_kills_and_reaps_the_group)
+Review 040-s5-wizard-2 (a): the stop keeps the process and finishes before a signal acts. ... ok
+test_a_signal_just_after_a_start_still_stops_the_process (test_setup_wizard_progress.RunnerTests.test_a_signal_just_after_a_start_still_stops_the_process)
+Review 040-s5-wizard-4 (c): a signal landing between the start and its registration waits ... ~/Code/temp/cocolo-installj/tests/test_setup_wizard_progress.py:270: ResourceWarning: unclosed file <_io.BufferedReader name=6>
+  started.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-installj/tests/test_setup_wizard_progress.py:270: ResourceWarning: unclosed file <_io.BufferedReader name=4>
+  started.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_a_started_process_has_no_signal_held (test_setup_wizard_progress.RunnerTests.test_a_started_process_has_no_signal_held)
+Review 040-s5-wizard-5 (a): the parent holds termination signals while it starts and records a ... ok
+test_after_a_while_it_says_the_step_can_take_a_few_minutes (test_setup_wizard_progress.RunnerTests.test_after_a_while_it_says_the_step_can_take_a_few_minutes) ... ok
+test_helper_processes_are_stopped_with_their_whole_group (test_setup_wizard_progress.RunnerTests.test_helper_processes_are_stopped_with_their_whole_group)
+Review 040-s5-wizard (c): a helper the wizard waits on (no spinner) runs in its own group, ... /opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/traceback.py:270: ResourceWarning: unclosed file <_io.BufferedReader name=6>
+  tb.tb_frame.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/traceback.py:270: ResourceWarning: unclosed file <_io.BufferedReader name=4>
+  tb.tb_frame.clear()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_output_stays_in_the_private_logs_or_is_discarded_when_quiet (test_setup_wizard_progress.RunnerTests.test_output_stays_in_the_private_logs_or_is_discarded_when_quiet) ... ok
+test_the_command_starts_before_the_screen_is_drawn (test_setup_wizard_progress.RunnerTests.test_the_command_starts_before_the_screen_is_drawn)
+A screen redraw that blocks (a terminal not being read) never holds the command back. ... ok
+test_the_step_log_says_how_each_command_ended_never_its_output (test_setup_wizard_progress.RunnerTests.test_the_step_log_says_how_each_command_ended_never_its_output)
+W9.5: one line per command for the ? screen. ... ok
+test_terminal_width_for_every_size_answer (test_setup_wizard_progress.WidthTests.test_terminal_width_for_every_size_answer) ... ok
+test_names_with_control_characters_are_not_completed (test_setup_wizard_terminal.CompletionSafetyTests.test_names_with_control_characters_are_not_completed) ... ok
+test_lists_bodies_menus_and_prompts_are_stripped_of_controls (test_setup_wizard_terminal.DisplaySafetyTests.test_lists_bodies_menus_and_prompts_are_stripped_of_controls) ... ok
+test_fold_breaks_after_the_last_blank_and_keeps_it (test_setup_wizard_terminal.FoldTests.test_fold_breaks_after_the_last_blank_and_keeps_it) ... ok
+test_keys_decode_as_setup_sh_reads_them (test_setup_wizard_terminal.KeyTests.test_keys_decode_as_setup_sh_reads_them) ... ok
+test_ctrl_v_inserts_the_next_character_literally (test_setup_wizard_terminal.LineEditorTests.test_ctrl_v_inserts_the_next_character_literally) ... ok
+test_end_of_input (test_setup_wizard_terminal.LineEditorTests.test_end_of_input) ... ok
+test_escape_sequences_are_ignored (test_setup_wizard_terminal.LineEditorTests.test_escape_sequences_are_ignored) ... ok
+test_tab_completes_a_single_match_or_the_common_start (test_setup_wizard_terminal.LineEditorTests.test_tab_completes_a_single_match_or_the_common_start) ... ok
+test_the_line_is_echoed_and_erased_on_screen (test_setup_wizard_terminal.LineEditorTests.test_the_line_is_echoed_and_erased_on_screen) ... ok
+test_typing_and_deleting (test_setup_wizard_terminal.LineEditorTests.test_typing_and_deleting) ... ok
+test_W1_a_long_item_keeps_its_beginning_and_end_so_two_stay_apart (test_setup_wizard_terminal.MenuTests.test_W1_a_long_item_keeps_its_beginning_and_end_so_two_stay_apart) ... ok
+test_a_menu_moves_wraps_and_selects (test_setup_wizard_terminal.MenuTests.test_a_menu_moves_wraps_and_selects) ... ok
+test_closed_input_stops_with_1 (test_setup_wizard_terminal.MenuTests.test_closed_input_stops_with_1) ... ok
+test_long_items_are_cut_to_the_width (test_setup_wizard_terminal.MenuTests.test_long_items_are_cut_to_the_width) ... ok
+test_question_mark_shows_what_ran_then_returns_to_the_same_screen (test_setup_wizard_terminal.MenuTests.test_question_mark_shows_what_ran_then_returns_to_the_same_screen)
+W9.5. ... ok
+test_quit_asks_first_and_y_stops_with_130 (test_setup_wizard_terminal.MenuTests.test_quit_asks_first_and_y_stops_with_130) ... ok
+test_toggles_flip_with_space_and_accept_with_enter (test_setup_wizard_terminal.MenuTests.test_toggles_flip_with_space_and_accept_with_enter) ... ok
+test_a_narrow_header_names_only_the_current_step (test_setup_wizard_terminal.ScreenTests.test_a_narrow_header_names_only_the_current_step) ... ok
+test_a_reset_clears_body_and_list (test_setup_wizard_terminal.ScreenTests.test_a_reset_clears_body_and_list) ... ok
+test_lists_and_body_render_as_setup_sh_does (test_setup_wizard_terminal.ScreenTests.test_lists_and_body_render_as_setup_sh_does) ... ok
+test_the_header_shows_the_step_strip_and_bar (test_setup_wizard_terminal.ScreenTests.test_the_header_shows_the_step_strip_and_bar) ... ok
+test_closed_input_stops_with_1 (test_setup_wizard_terminal.TextPromptTests.test_closed_input_stops_with_1) ... ok
+test_nothing_typed_takes_the_default_and_typed_text_is_expanded (test_setup_wizard_terminal.TextPromptTests.test_nothing_typed_takes_the_default_and_typed_text_is_expanded) ... ok
+test_q_asks_to_quit_then_asks_again (test_setup_wizard_terminal.TextPromptTests.test_q_asks_to_quit_then_asks_again) ... ok
+test_tab_completes_paths_with_folders_ending_in_a_slash (test_setup_wizard_terminal.TextPromptTests.test_tab_completes_paths_with_folders_ending_in_a_slash) ... ok
+test_closed_input_just_returns (test_setup_wizard_terminal.ViewTests.test_closed_input_just_returns) ... ok
+test_the_view_pages_scrolls_clamps_and_returns (test_setup_wizard_terminal.ViewTests.test_the_view_pages_scrolls_clamps_and_returns) ... ok
+test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime (test_setup_vm_step.VmRootTests.test_vm_plan_carries_the_resolved_root_and_agrees_with_the_runtime) ... ok
+test_vm_plan_never_folds_case_on_a_case_sensitive_volume (test_setup_vm_step.VmRootTests.test_vm_plan_never_folds_case_on_a_case_sensitive_volume) ... ok
+test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base (test_setup_vm_step.VmRootTests.test_vm_plan_refuses_the_home_its_parents_and_roots_outside_the_base) ... ok
+test_a_choice_outside_the_list_is_refused (test_setup_vm_step.VmStepTests.test_a_choice_outside_the_list_is_refused) ... ok
+test_an_existing_cocolo_machine_is_kept (test_setup_vm_step.VmStepTests.test_an_existing_cocolo_machine_is_kept) ... ok
+test_an_existing_suffixed_cocolo_machine_is_kept_and_named (test_setup_vm_step.VmStepTests.test_an_existing_suffixed_cocolo_machine_is_kept_and_named) ... ok
+test_an_unsafe_workspace_folder_gives_no_plan (test_setup_vm_step.VmStepTests.test_an_unsafe_workspace_folder_gives_no_plan) ... ok
+test_asking_gives_no_plan_and_a_choice_gives_exactly_the_init_command (test_setup_vm_step.VmStepTests.test_asking_gives_no_plan_and_a_choice_gives_exactly_the_init_command) ... ok
+test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum (test_setup_vm_step.VmStepTests.test_every_size_plan_equals_the_runtimes_own_plan_and_is_not_below_its_minimum) ... ok
+test_no_question_without_podman_or_off_a_mac_and_the_reason_is_plain (test_setup_vm_step.VmStepTests.test_no_question_without_podman_or_off_a_mac_and_the_reason_is_plain) ... ok
+test_on_a_mac_with_podman_and_no_cocolo_machine_it_asks_with_three_sizes_and_not_now (test_setup_vm_step.VmStepTests.test_on_a_mac_with_podman_and_no_cocolo_machine_it_asks_with_three_sizes_and_not_now) ... ok
+test_a_cancel_inside_git_executable_stops_the_step (test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_git_executable_stops_the_step) ... ok
+test_a_cancel_inside_projects_file_stops_the_step (test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_inside_projects_file_stops_the_step) ... ok
+test_a_cancel_while_reading_a_file_in_steps_stops_the_step (test_cancel_effects.CancelIsNeverSwallowedTests.test_a_cancel_while_reading_a_file_in_steps_stops_the_step) ... ok
+test_stop_is_not_an_ordinary_exception (test_cancel_effects.CancelIsNeverSwallowedTests.test_stop_is_not_an_ordinary_exception) ... ok
+test_a_cancel_in_an_effects_catch_all_reaches_the_engine_as_stopped_with_the_changed_text (test_cancel_effects.StopOutsideTheRunTests.test_a_cancel_in_an_effects_catch_all_reaches_the_engine_as_stopped_with_the_changed_text) ... ok
+test_a_contaminated_preload_gets_a_protocol_error_reply_not_a_crash (test_cancel_effects.StopOutsideTheRunTests.test_a_contaminated_preload_gets_a_protocol_error_reply_not_a_crash) ... ok
+test_a_contaminated_preload_in_the_direct_wizard_prints_the_plain_message (test_cancel_effects.StopOutsideTheRunTests.test_a_contaminated_preload_in_the_direct_wizard_prints_the_plain_message) ... ok
+test_installer_failure_never_claims_nothing_was_installed (test_s33e_wizard.EntryBoundaryTests.test_installer_failure_never_claims_nothing_was_installed) ... ok
+test_package_entry_propagates_supervised_terminal_exit (test_s33e_wizard.EntryBoundaryTests.test_package_entry_propagates_supervised_terminal_exit) ... ok
+test_real_entry_reaches_existing_wizard_with_update_and_setup (test_s33e_wizard.EntryBoundaryTests.test_real_entry_reaches_existing_wizard_with_update_and_setup) ... ok
+test_trusted_reviewed_adapter_runs_only_after_recheck_at_real_tty (test_s33e_wizard.EntryBoundaryTests.test_trusted_reviewed_adapter_runs_only_after_recheck_at_real_tty) ... ok
+test_native_windows_can_share_lease_and_launcher_pins_wizard (test_s33e_wizard.LaunchCleanupTests.test_native_windows_can_share_lease_and_launcher_pins_wizard) ... ok
+test_new_launcher_modules_have_no_import_time_file_io (test_s33e_wizard.LaunchCleanupTests.test_new_launcher_modules_have_no_import_time_file_io) ... ok
+test_next_start_removes_abandoned_but_keeps_active_unrelated_and_links (test_s33e_wizard.LaunchCleanupTests.test_next_start_removes_abandoned_but_keeps_active_unrelated_and_links) ... ok
+test_verified_copy_supervisor_cleans_on_exit_and_failure (test_s33e_wizard.LaunchCleanupTests.test_verified_copy_supervisor_cleans_on_exit_and_failure) ... ok
+test_equal_changed_digest_older_and_unknown_versions_refuse (test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) ... ok
+test_newer_version_and_gate_are_both_required (test_s33e_wizard.Round2Tests.test_newer_version_and_gate_are_both_required) ... ok
+test_supervisor_identifies_inherited_lease_for_go (test_s33e_wizard.Round2Tests.test_supervisor_identifies_inherited_lease_for_go) ... ok
+test_symlink_catalogue_module_reads_real_package_catalogue (test_s33e_wizard.Round2Tests.test_symlink_catalogue_module_reads_real_package_catalogue) ... ok
+test_symlink_entry_loads_real_package_code (test_s33e_wizard.Round2Tests.test_symlink_entry_loads_real_package_code) ... ok
+test_reviewed_hook_rechecks_control_build_and_owner_allowance (test_s33e_wizard.TerminalActionsTests.test_reviewed_hook_rechecks_control_build_and_owner_allowance) ... ok
+test_reviewed_install_refuses_missing_trusted_integration (test_s33e_wizard.TerminalActionsTests.test_reviewed_install_refuses_missing_trusted_integration) ... ok
+test_update_and_setup_stay_in_wizard (test_s33e_wizard.TerminalActionsTests.test_update_and_setup_stay_in_wizard) ... ok
+test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command (test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command) ... ERROR
+test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces (test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces) ... ERROR
+
+======================================================================
+ERROR: test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command (test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/wizard_direct_driver.py", line 173, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-installj/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-installj/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-ys8i8d26'
+
+======================================================================
+ERROR: test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces (test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/wizard_direct_driver.py", line 173, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-installj/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-installj/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-3a39ypzj'
+
+----------------------------------------------------------------------
+Ran 113 tests in 33.806s
+
+FAILED (errors=2)

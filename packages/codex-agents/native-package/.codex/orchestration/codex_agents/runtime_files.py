@@ -339,6 +339,7 @@ PACKAGE_DATA_FILES = ("config/learning-releases.json", "learning_hook.py")
 # committed.
 PROJECT_FILES = (
     "install-manifest.json",
+    "install-pending.json",
     "local-install.json",
     "operational-checks.json",
     "project-agent-routing.json",

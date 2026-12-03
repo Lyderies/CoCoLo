@@ -680,12 +680,13 @@ class Wizard:
             return (self.git_helpers_text(helpers) + " Remove those settings from .git/config, or install and commit by "
                     "hand (docs/manual-setup.md).")
         why: list[str] = []
-        dirty = effects.git_changes(folder, list(MANAGED), why)
+        dirty = effects.git_changes(folder, list(MANAGED), why, resume_install=True)
         if dirty is None:
             return ("Git could not read the project, so setup cannot tell whether its managed paths are clean: "
                     + steps.plain(" ".join(why))[:200])
         if dirty:
-            return "Uncommitted changes exist in managed paths (.codex, .agents, .claude). Commit or discard them first."
+            return ("Uncommitted changes exist in managed paths (.codex, .agents, .claude). Save any work you need, "
+                    "then restore installed package files from the last successful install before updating.")
         return ""
 
     def update_refusal(self, folder: str) -> tuple[str, str] | None:

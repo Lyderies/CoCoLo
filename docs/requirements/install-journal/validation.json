@@ -1,0 +1,150 @@
+[
+  {
+    "log": "green.log",
+    "modules": [
+      "root:test_install_journal"
+    ],
+    "tests": 7,
+    "seconds": 49.172,
+    "result": "OK",
+    "failures": []
+  },
+  {
+    "log": "root-green.log",
+    "modules": [
+      "root:test_install",
+      "root:test_install_b",
+      "root:test_install_c",
+      "root:test_install_d",
+      "root:test_install_report_validation",
+      "root:test_setup_wizard_git",
+      "root:test_setup_wizard_steps",
+      "root:test_setup_wizard_refusals",
+      "root:test_setup_wizard_source"
+    ],
+    "tests": 149,
+    "seconds": 129.913,
+    "result": "FAILED (failures=4, errors=2)",
+    "failures": [
+      "test_a_plumbing_commit_takes_only_its_paths_and_runs_no_project_program (test_install_c.UmbrellaInstallTests.test_a_plumbing_commit_takes_only_its_paths_and_runs_no_project_program)",
+      "test_checkout_local_hooks_are_never_committed_and_an_old_tracked_copy_is_untracked (test_install_d.UmbrellaInstallTests.test_checkout_local_hooks_are_never_committed_and_an_old_tracked_copy_is_untracked)",
+      "test_configure_owner_key_writes_the_same_record_from_either_copy (test_install_c.OwnerCommandsFromThisCheckoutTests.test_configure_owner_key_writes_the_same_record_from_either_copy)",
+      "test_a_plumbing_commit_refuses_when_the_branch_moved (test_install_c.UmbrellaInstallTests.test_a_plumbing_commit_refuses_when_the_branch_moved)",
+      "test_commit_takes_exactly_the_paths_given_and_runs_no_hook (test_setup_wizard_git.GitEffectTests.test_commit_takes_exactly_the_paths_given_and_runs_no_hook)",
+      "test_nothing_to_commit_commits_nothing (test_setup_wizard_git.GitEffectTests.test_nothing_to_commit_commits_nothing)"
+    ]
+  },
+  {
+    "log": "codex-green.log",
+    "modules": [
+      "codex:tests.test_installer",
+      "codex:tests.test_installer_2",
+      "codex:tests.test_bytecode_update",
+      "codex:tests.test_setup_bytecode_exit_proof",
+      "codex:tests.test_setup_bytecode_exit_proof_2",
+      "codex:tests.test_verified_bytecode",
+      "codex:tests.test_lifetime_cap_guard"
+    ],
+    "tests": 123,
+    "seconds": 100.179,
+    "result": "FAILED (failures=5)",
+    "failures": [
+      "test_clean_project_installs_with_explicit_empty_mapping (tests.test_installer.InstallerTests.test_clean_project_installs_with_explicit_empty_mapping)",
+      "test_install_verify_and_remove (tests.test_installer.InstallerTests.test_install_verify_and_remove)",
+      "test_installed_runtime_creates_registered_project_partition_backup (tests.test_installer.InstallerTests.test_installed_runtime_creates_registered_project_partition_backup)",
+      "test_clean_project_mapping_can_select_packaged_agent (tests.test_installer_2.InstallerTests.test_clean_project_mapping_can_select_packaged_agent)",
+      "test_failure_while_writing_new_folder_leaves_no_temporary_output (tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output)"
+    ]
+  },
+  {
+    "log": "bytecode-green.log",
+    "modules": [
+      "codex:tests.test_bytecode_update"
+    ],
+    "tests": 21,
+    "seconds": 18.086,
+    "result": "OK",
+    "failures": []
+  },
+  {
+    "log": "umbrella-upgrade-green.log",
+    "modules": [
+      "root:test_install_claude_upgrade",
+      "root:test_install_claude_upgrade_b",
+      "root:test_install_claude_upgrade_b_2",
+      "root:test_install_claude_upgrade_c",
+      "root:test_install_claude_upgrade_c_2",
+      "root:test_install_claude_upgrade_d",
+      "root:test_install_claude_upgrade_d_2",
+      "root:test_install_claude_upgrade_e"
+    ],
+    "tests": 42,
+    "seconds": 129.412,
+    "result": "OK",
+    "failures": []
+  },
+  {
+    "log": "wizard-consumers.log",
+    "modules": [
+      "root:test_engine_session",
+      "root:test_login_start",
+      "root:test_setup_vm_flow",
+      "root:test_setup_w13_starts",
+      "root:test_s33g_setup",
+      "root:test_download_layout",
+      "root:test_entrypoint_inventory",
+      "root:test_measure_test_behaviour"
+    ],
+    "tests": 148,
+    "seconds": 15.247,
+    "result": "FAILED (errors=8)",
+    "failures": [
+      "test_a_second_start_is_one_python_launch_and_session_open_reaches_an_authenticated_core (test_engine_session.EngineSessionTests.test_a_second_start_is_one_python_launch_and_session_open_reaches_an_authenticated_core)",
+      "test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs (test_engine_session.EngineSessionTests.test_a_set_up_over_the_protocol_authorises_apply_only_by_this_previews_answer_and_the_engine_survives_runs)",
+      "test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind (test_engine_session.EngineSessionTests.test_end_of_input_mid_run_is_a_cancel_and_leaves_nothing_behind)",
+      "test_reviewed_install_is_its_own_method_with_only_the_project_and_the_pythons_own_recheck (test_engine_session.EngineSessionTests.test_reviewed_install_is_its_own_method_with_only_the_project_and_the_pythons_own_recheck)",
+      "test_the_states_refuse_what_does_not_belong_and_a_malformed_line_leaves_the_run_untouched (test_engine_session.EngineSessionTests.test_the_states_refuse_what_does_not_belong_and_a_malformed_line_leaves_the_run_untouched)",
+      "test_a_full_straight_set_up_starts_python_at_most_twice (test_setup_w13_starts.SetupPythonStartsTests.test_a_full_straight_set_up_starts_python_at_most_twice)",
+      "test_an_update_adds_at_most_one_python_start (test_setup_w13_starts.SetupPythonStartsTests.test_an_update_adds_at_most_one_python_start)",
+      "test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python (test_setup_w13_starts.SetupPythonStartsTests.test_owner_tools_clone_cli_operations_and_the_path_helper_start_no_python)"
+    ]
+  },
+  {
+    "log": "wizard-effects.log",
+    "modules": [
+      "root:test_setup_wizard_effects",
+      "root:test_setup_wizard_progress",
+      "root:test_setup_wizard_terminal",
+      "root:test_setup_vm_step",
+      "root:test_cancel_effects",
+      "root:test_s33e_wizard",
+      "root:test_setup_update_suw_stopped_2"
+    ],
+    "tests": 113,
+    "seconds": 33.806,
+    "result": "FAILED (errors=2)",
+    "failures": [
+      "test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command (test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_2_a_hand_over_left_between_installed_and_complete_says_so_with_a_working_command)",
+      "test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces (test_setup_update_suw_stopped_2.SetupUpdateTests.test_SUW_3_the_wizards_own_rerun_command_quotes_a_path_with_spaces)"
+    ]
+  },
+  {
+    "log": "codex-final.log",
+    "modules": [
+      "codex:tests.test_installer",
+      "codex:tests.test_installer_2",
+      "codex:tests.test_bytecode_update",
+      "codex:tests.test_b4t_takeover_owner",
+      "codex:tests.test_lifetime_cap_guard"
+    ],
+    "tests": 124,
+    "seconds": 50.889,
+    "result": "FAILED (failures=4)",
+    "failures": [
+      "test_clean_project_installs_with_explicit_empty_mapping (tests.test_installer.InstallerTests.test_clean_project_installs_with_explicit_empty_mapping)",
+      "test_install_verify_and_remove (tests.test_installer.InstallerTests.test_install_verify_and_remove)",
+      "test_installed_runtime_creates_registered_project_partition_backup (tests.test_installer.InstallerTests.test_installed_runtime_creates_registered_project_partition_backup)",
+      "test_clean_project_mapping_can_select_packaged_agent (tests.test_installer_2.InstallerTests.test_clean_project_mapping_can_select_packaged_agent)"
+    ]
+  }
+]

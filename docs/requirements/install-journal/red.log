@@ -1,0 +1,90 @@
+First pre-implementation run; oversized subprocess reply line abbreviated.
+FFFFFFF
+======================================================================
+FAIL: test_killed_nth_write_resumes_via_wizard_step_two_and_real_install (test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install) (nth=1)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 108, in test_killed_nth_write_resumes_via_wizard_step_two_and_real_install
+    self.assertTrue(marker.is_file(), 'a killed apply must leave durable recovery intent')
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : a killed apply must leave durable recovery intent
+
+======================================================================
+FAIL: test_killed_nth_write_resumes_via_wizard_step_two_and_real_install (test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install) (nth=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 108, in test_killed_nth_write_resumes_via_wizard_step_two_and_real_install
+    self.assertTrue(marker.is_file(), 'a killed apply must leave durable recovery intent')
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : a killed apply must leave durable recovery intent
+
+======================================================================
+FAIL: test_killed_nth_write_resumes_via_wizard_step_two_and_real_install (test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install) (nth=274)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 108, in test_killed_nth_write_resumes_via_wizard_step_two_and_real_install
+    self.assertTrue(marker.is_file(), 'a killed apply must leave durable recovery intent')
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : a killed apply must leave durable recovery intent
+
+======================================================================
+FAIL: test_killed_nth_write_resumes_via_wizard_step_two_and_real_install (test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install) (nth=602)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 108, in test_killed_nth_write_resumes_via_wizard_step_two_and_real_install
+    self.assertTrue(marker.is_file(), 'a killed apply must leave durable recovery intent')
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : a killed apply must leave durable recovery intent
+
+======================================================================
+FAIL: test_killed_nth_write_resumes_via_wizard_step_two_and_real_install (test_install_journal.InstallJournalTests.test_killed_nth_write_resumes_via_wizard_step_two_and_real_install) (nth=604)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 106, in test_killed_nth_write_resumes_via_wizard_step_two_and_real_install
+    self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 73 != 1 : b'{\n  "action": "update",\n  "apply": true,\n  "errors": [\n    "operational check sandbox preflight failed; validate from an owner shell or approved unsandboxed command boundary"\n  ],\n  "files": [\n    ".agents/skills/implement-change/SKILL.md",\n    ".agents/skills/implement-change/agents/openai.yaml",\n    ".agents/skills/orchestrate-agents/SKILL.md",\n    ".agents/skills/orchestrate-agents/agents/openai.yaml",\n    ".agents/skills/orchestrate-agents/references/contracts.md",\n    ".agents/skills/orchestrate-agents/references/routing.md",\n    ".agents/skills/orchestrate-agents/references/supervision.md",\n    ".agents/skills/plan-change/SKILL.md",\n    ".agents/skills/plan-change/agents/openai.yaml",\n    ".agents/skills/research-evidence/SKILL.md",\n    ".agents/skills/research-evidence/agents/openai.yaml",\n    ".agents/skills/research-evidence/references/dossier.md",\n    ".agents/skills/review-security/SKILL.md",\n    ".agents/skills/review-security/agents/openai.yaml",\n    ".agents/skills/review-security/references/mcp.md",\n    ".agents/skills/verify-result/SKILL.md",\n    ".agents/skills/verify-result/agents/openai.yaml",\n    ".agents/skills/verify-result/references/evidence.md",\n    ".claude/skills/agent-orchestration/SKILL.md",\n    ".codex/.gitignore",\n    ".codex/agents/codex_agents_implementation_worker.toml",\n    ".codex/agents/codex_agents_planner.toml",\n    ".codex/agents/codex_agents_researcher.toml",\n    ".codex/agents/codex_agents_security_reviewer.toml",\n    ".codex/agents/codex_agents_verification_worker.toml",\n  ... [reply abbreviated]
+
+======================================================================
+FAIL: test_new_or_foreign_bytes_without_pending_are_still_refused (test_install_journal.InstallJournalTests.test_new_or_foreign_bytes_without_pending_are_still_refused) (content=b'foreign edit\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/scripts/install.py", line 954, in _project_configuration_plan
+    validate_project_agent_mapping(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        target.path,
+        ^^^^^^^^^^^^
+    ...<3 lines>...
+        fallback_root=BUNDLE_ROOT,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/native-package/.codex/orchestration/codex_agents/routing.py", line 266, in validate_project_agent_mapping
+    raise PolicyError("project agent catalog is not ready")
+codex_agents.routing.PolicyError: project agent catalog is not ready
+
+The above exception was the direct cause of the following exception:
+
+journal_installer.InstallError: project configuration is invalid: project agent catalog is not ready
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 134, in test_new_or_foreign_bytes_without_pending_are_still_refused
+    with self.assertRaisesRegex(self.native.InstallError, 'modified installed file'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "modified installed file" does not match "project configuration is invalid: project agent catalog is not ready"
+
+======================================================================
+FAIL: test_uncommitted_hint_does_not_offer_committing_modified_package_bytes (test_install_journal.InstallJournalTests.test_uncommitted_hint_does_not_offer_committing_modified_package_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/tests/test_install_journal.py", line 146, in test_uncommitted_hint_does_not_offer_committing_modified_package_bytes
+    self.assertNotIn('Commit or discard', text)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'Commit or discard' unexpectedly found in 'Managed paths (.codex, .agents, .claude) have uncommitted changes. Commit or discard them first.'
+
+----------------------------------------------------------------------
+Ran 3 tests in 11.259s
+
+FAILED (failures=7)

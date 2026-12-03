@@ -356,7 +356,8 @@ _INSTALLER_REFUSALS = (
      "This copy of CoCoLo's Claude package is incomplete or damaged, so setup will not use it. Nothing was "
      "changed. Get a fresh copy of CoCoLo from its official source, then run setup again from that copy."),
     (("*managed paths*", "*uncommitted*"),
-     "Managed paths (.codex, .agents, .claude) have uncommitted changes. Commit or discard them first."),
+     "Managed paths (.codex, .agents, .claude) have uncommitted changes. Save any work you need, then restore "
+     "installed package files from the last successful install before updating."),
     (("*top of its working tree*", "*not a usable git*", "*git_target_required*"),
      "The path is not the top folder of a Git working tree. Choose the project root."),
     (("*oversized_file*",),
