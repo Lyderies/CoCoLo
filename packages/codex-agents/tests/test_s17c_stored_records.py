@@ -249,6 +249,16 @@ class BootstrapEvidenceTests(unittest.TestCase):
         self.assertNotIn(first, kept)
         self.assertNotIn(second, kept)
 
+    def older_diagnostic(self, kind, newest):
+        """What the store held when no older copy matched (CI 0.8.78 N3): counts only, no record content."""
+        connection = self.ledger._connection
+        rows = connection.execute("SELECT typeof(content), COUNT(*), SUM(CAST(content AS TEXT) LIKE '%stubprov%'), "
+                                  "SUM(content LIKE '%stubprov%'), MIN(observed_at_ms), MAX(observed_at_ms) FROM records "
+                                  "WHERE record_type=? GROUP BY 1", (kind,)).fetchall()
+        return (f"kind={kind} newest={newest} clock={self.ledger._clock_ms()} sqlite={sqlite3.sqlite_version} "
+                f"like_options={[r[0] for r in connection.execute('PRAGMA compile_options') if 'LIKE' in r[0]]} "
+                f"(content type, rows, text-LIKE matches, blob-LIKE matches, min/max observed): {[tuple(r) for r in rows]}")
+
     @requirements("PP-8.5", why_not_scenario=WHY)
     def test_a_bootstrap_providers_latest_older_billing_and_headroom_per_account_are_kept(self):
         for kind in ("provider_billing", "provider_headroom"):
@@ -261,8 +271,8 @@ class BootstrapEvidenceTests(unittest.TestCase):
                 self.assertIn(newest, kept)
                 older = {row[0] for row in self.ledger._connection.execute(
                     "SELECT record_id FROM records WHERE record_type=? AND observed_at_ms<? AND record_id<>? "
-                    "AND content LIKE '%stubprov%'", (kind, self.ledger._clock_ms() - 9 * DAY_MS, newest))}
-                self.assertTrue(older)
+                    "AND CAST(content AS TEXT) LIKE '%stubprov%'", (kind, self.ledger._clock_ms() - 9 * DAY_MS, newest))}
+                self.assertTrue(older, self.older_diagnostic(kind, newest))
                 self.assertFalse(older & kept)
 
     @requirements("PP-8.5", why_not_scenario=WHY)

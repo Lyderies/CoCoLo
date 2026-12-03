@@ -109,6 +109,7 @@
  "codex:tests.test_codex_verifier_preparation": "integration",
  "codex:tests.test_codex_worker": "integration",
  "codex:tests.test_collector_exit": "integration",
+ "codex:tests.test_collector_exit_b": "integration",
  "codex:tests.test_collector_paths": "unit",
  "codex:tests.test_collector_read_scope": "integration",
  "codex:tests.test_collector_stale": "integration",

@@ -109,6 +109,7 @@
  "codex:tests.test_codex_verifier_preparation": "scenario",
  "codex:tests.test_codex_worker": "scenario",
  "codex:tests.test_collector_exit": "scenario",
+ "codex:tests.test_collector_exit_b": "scenario",
  "codex:tests.test_collector_paths": "unit",
  "codex:tests.test_collector_read_scope": "scenario",
  "codex:tests.test_collector_stale": "scenario",
