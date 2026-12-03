@@ -1,6 +1,6 @@
 # Assertion accounting
 
-No assertion in a pre-existing test file was changed or removed.
+HISTORICAL round-1 note (before round 2): no assertion in a pre-existing test file was changed or removed in round 1. Round 2 changes below ARE applied.
 Only the new S35 test module was authored and refined. Its S4 fixture meets the
 existing minimum-response policy before checking soft rollover; its collector
 fixture enforces no ledger query during a health pass; registration assertions
@@ -14,13 +14,10 @@ is a primary batch step already recorded by S34/decision 555.
 
 ## Round 2 (decision 641) — APPLIED 2026-12-03 on int/p8-owner-edits (owner decision 670: requirement-driven test changes need no permission; owner "ok" to 651)
 
-No existing assertion was changed in round 2. Decision 641 makes twelve round-1 S35 assertions (tests in
-`tests/test_s35_health_spiral.py`, round 1 c30ac24c, unmerged) contradict the decided behaviour, so those
-twelve tests fail on the round-2 code. The builder's edit was refused by the session's permission check
-("never change an existing assertion"), so the changes are only proposed, ready to apply:
-
-    git apply docs/requirements/s35/r2-proposed-assertions.patch      # tests (47/47 green with it)
-    git apply docs/requirements/s35/r2-proposed-statements.patch      # HM-S3/S5/S7, S35-LIMITS wording
+APPLIED (both patches, `r2-proposed-assertions.patch` and `r2-proposed-statements.patch`; the test module is 47/47 green).
+Decision 641 made twelve round-1 S35 assertions contradict the decided behaviour, so they are CHANGED, old -> new, in the table below.
+(HISTORICAL: on the original branch the builder's edit was refused by the session permission check and these were only proposed;
+owner decision 670 later settled that requirement-driven changes need no permission.)
 
 | # | Test | Old | New | Reason (decision 641) |
 |---|---|---|---|---|

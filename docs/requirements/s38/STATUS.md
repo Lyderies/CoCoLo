@@ -26,7 +26,7 @@ process-wide "client" enrollment (its result read was refused when another calle
 `client_runtime.thread_enrollment`, `RunDriver._usage_enrolled`); `settle_on_exit`/`close` on a driver built without
 `__init__` (`_usage_executor` class default None); the MAX_RUNS bound on recoveries was a lifetime cap (finished
 recoveries now end, `RunDriver._room_for_usage`, listed in lifetime_caps.json with past-the-bound tests); the S17c
-pinned transcript gained `usage_exhausted`. Open: CONFLICTS.md C4 (test_bridge#5 vs S38-2/S38-4), a primary decision.
+pinned transcript gained `usage_exhausted`. C4 (test_bridge#5 vs S38-2/S38-4) RESOLVED 2026-12-03 on int/p8-owner-edits under owner decision 670: the test now expects usage_exhausted -> contract_validation_failed (assertions.md, "Decision 669 (C4)").
 
 ## Decision 691 fix step (Opus review NOT-READY; int/p6-runahead from be691a83)
 

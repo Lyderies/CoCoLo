@@ -510,9 +510,11 @@ results: those of open orchestrations, and those still inside their seven-day re
 The space for results is used up, not the store's count: children still running in this project reserve the
 room their results may need (about two at once), and finished results you have not closed are kept, each at
 its written size. This is also the case right after you cancel a run: its small recorded result stays until you
-close its orchestration. Wait for a running child to finish, or close the orchestrations you have finished with
+close its orchestration. Wait for a running child to finish, or close the orchestrations you have finished with that are still open
 (`learning-close-orchestration`; their results retire within seconds, including a cancelled run's), then
-dispatch again. `learning-status` shows `project_capacity.results_in_flight` against how many fit.
+dispatch again. An orchestration that was already closed as unattended (the service closed it after a long
+silence) keeps its results readable until their retention ends, and cannot be closed again; only waiting
+frees that space. `learning-status` shows `project_capacity.results_in_flight` against how many fit.
 
 ## A run's open refused with `open_capacity_full` (or `open_busy` before 0.4.0)
 
