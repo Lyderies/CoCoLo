@@ -3,6 +3,7 @@
  "modules": {
   "codex:tests.test_bytecode_takeover_native": "e2e stage: one real native takeover install, 76 s; CI e2e job (pull requests: pr-e2e; main/nightly: full)",
   "codex:tests.test_bytecode_takeover_native_active": "e2e stage: one real native takeover of an active project, 88 s; CI e2e job (pr-e2e, full)",
+  "codex:tests.test_bytecode_takeover_native_security": "e2e stage: the real installer run as a program, 6 s; CI e2e job (pr-e2e, full)",
   "codex:tests.test_merge_library_adversarial": "exclusive crash campaign (runs alone, the other 15 slots idle), 51 s; CI integration shards",
   "codex:tests.test_merge_library_contract": "exclusive crash campaign, 25 s; CI integration shards",
   "codex:tests.test_merge_library_forward_faults": "exclusive crash campaign, 26 s; CI integration shards",
@@ -10,6 +11,18 @@
   "codex:tests.test_merge_library_owners": "exclusive crash campaign, 24 s; CI integration shards",
   "codex:tests.test_merge_library_recovery_faults": "exclusive crash campaign, 14 s; CI integration shards",
   "root:test_e2e_version_jump": "one real 0.3.x -> 0.4.0 version-jump e2e flow, 124 s, the longest unit (critical path); CI integration shards",
+  "root:test_install": "e2e stage: the real installer run as a program, 50 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_b": "e2e stage: the real installer run as a program, 44 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_c": "e2e stage: the real installer run as a program, 50 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade": "e2e stage: the real installer run as a program, 28 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_b": "e2e stage: the real installer run as a program, 23 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_b_2": "e2e stage: the real installer run as a program, 52 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_c": "e2e stage: the real installer run as a program, 32 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_c_2": "e2e stage: the real installer run as a program, 38 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_d": "e2e stage: the real installer run as a program, 34 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_d_2": "e2e stage: the real installer run as a program, 29 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_claude_upgrade_e": "e2e stage: the real installer run as a program, 32 s; CI e2e job (pr-e2e, full)",
+  "root:test_install_d": "e2e stage: the real installer run as a program, 43 s; CI e2e job (pr-e2e, full)",
   "root:test_setup_sh": "e2e stage: the real setup.sh wizard in a terminal, 244 s over 5 fragments of 60-82 s; CI e2e job (pr-e2e, full)"
  }
 }
