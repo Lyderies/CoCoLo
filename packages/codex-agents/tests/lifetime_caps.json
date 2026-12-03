@@ -3876,11 +3876,25 @@
    "ends": "An alarm threshold, not a store: the rounds counted for a step reset at the next release-branch merge or when the step is merged; the review records themselves are retired oldest-first.",
    "test": "test_R2_H3_review_rounds_come_from_the_review_runner_records"
   },
-  "health_spiral.py::read": {
-   "checks": 4,
-   "kind": "read_only",
-   "ends": "One bounded page (LIMIT) of the ledger per pass for stalled runs and open orchestrations; nothing is kept between passes."
+  "health_spiral.py::_ledger_runs": {
+   "checks": 2,
+   "kind": "count",
+   "ends": "Findings of earlier ledger pages are kept per project (at most 64 of each kind) and rechecked by id every pass; one that no longer qualifies is dropped, and the cursor wraps around after the last page.",
+   "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
   },
+  "health_spiral.py::stalled_page": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "One page (LIMIT 16) of stalled runs per pass, after a stable cursor; nothing but the kept findings is retained between passes.",
+   "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
+  },
+  "health_spiral.py::unclosed_page": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "One page (LIMIT 16) of eligible unclosed orchestrations per pass, after a stable cursor; eligibility is applied before the limit.",
+   "test": "test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported"
+  },
+
   "spiral_records.py::_room": {
    "checks": 1,
    "kind": "count",

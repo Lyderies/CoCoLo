@@ -8024,6 +8024,8 @@
    "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_H3_a_named_release_branch_takes_its_merges_from_history_not_the_snapshot",
    "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_H3_a_stalled_primary_triggers_S7_from_the_runner_records",
    "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_H3_child_stall_and_unclosed_run_come_from_the_ledger_without_any_published_run",
+   "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_H3_missing_or_invalid_local_records_do_not_hide_the_ledger_evidence",
+   "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_H3_more_than_one_page_of_orchestrations_and_stalled_runs_are_all_reported",
    "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_H3_review_rounds_come_from_the_review_runner_records",
    "codex:tests.test_s35_health_spiral.Round2Tests.test_R2_review_records_past_the_row_and_byte_limits_keep_the_newest_rounds",
    "codex:tests.test_s35_spiral_git.ReleaseBranchHistoryTests.test_R2_H3_no_merge_reads_the_release_branch_history_not_the_published_time"
