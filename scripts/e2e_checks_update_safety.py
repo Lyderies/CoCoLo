@@ -86,8 +86,8 @@ FAULTS = {
     # The update does not stop at uncommitted managed files. (L12.4's own red proof.)
     "update_ignores_uncommitted_files": [
         {"module": "setup_wizard.flow",
-         "old": "        if dirty:\n            return \"Uncommitted changes exist in managed paths",
-         "new": "        if False:\n            return \"Uncommitted changes exist in managed paths"}],
+         "old": "        if dirty:\n            return (\"Uncommitted changes exist in managed paths",
+         "new": "        if False:\n            return (\"Uncommitted changes exist in managed paths"}],
     # The hint removal for an earlier service of ANOTHER project than the last one (the second project's update) takes every
     # project's service hint with it, so the first project's service stops. (L12.5's own red proof.)
     "update_stops_other_projects": [
