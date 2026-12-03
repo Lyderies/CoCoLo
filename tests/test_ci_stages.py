@@ -75,6 +75,49 @@ class CiStageTests(unittest.TestCase):
         self.assertIn('kept/original', integration)  # The failing run's own unit logs, not only a rerun.
 
 
+    def test_every_ci_test_run_enforces_time_budgets(self):
+        """Owner 2026-12-03 (PROCESS-0.4.0-builds.md): local budgets are report-only, CI enforces them. Every CI
+        invocation that runs or combines tests passes --enforce-budgets; only the requirement gate (no timings)
+        and the --keep diagnostic rerun of a failed module (|| true) do not."""
+        runs = [line for line in self.text.splitlines() if "scripts/parallel_tests.py" in line]
+        self.assertTrue(runs)
+        for line in runs:
+            if "--requirement-gate" in line or "--keep" in line:
+                continue
+            with self.subTest(line=line.strip()):
+                self.assertIn("--enforce-budgets", line)
+
+
+    def test_every_ci_stage_run_includes_the_ci_only_modules(self):
+        """T-FAST: local runs leave scripts/test-ci-only.json to CI, so every CI stage run must include them."""
+        runs = [line for line in self.text.splitlines() if "scripts/parallel_tests.py" in line and "--stage" in line]
+        self.assertTrue(runs)
+        for line in runs:
+            with self.subTest(line=line.strip()):
+                self.assertIn("--include-ci-only", line)
+
+
+    def test_the_requirement_gate_carries_the_two_strike_budget_history_and_weekly_suite_check(self):
+        """T-FAST: CI budget limits are judged across consecutive runs in the requirements job: every enforced
+        record (both systems, soak too) feeds the history; the previous run's list is fetched failing closed."""
+        gate = self.jobs["requirements"]
+        self.assertIn("actions: read", gate)
+        self.assertIn("pattern: gate-[ue]*\n          path: budget\n", gate)  # unit + e2e (macOS: e2e and integration)
+        self.assertIn("python scripts/budget_history.py", gate)
+        fetch = [line for line in gate.splitlines() if "budget_history.py" in line and "run:" in line]
+        self.assertEqual(1, len(fetch))
+        self.assertNotIn("|| true", fetch[0])
+        self.assertIn("--budget-records budget/*/*.run.json", gate)
+        self.assertIn('--budget-history "$RUNNER_TEMP/previous-budget-history.json"', gate)
+        self.assertIn('--budget-history-out "$RUNNER_TEMP/budget-history.json"', gate)
+        self.assertIn("name: budget-history", gate)
+        self.assertIn("--suite-target", gate)
+        soak = self.jobs["release-replay"]
+        self.assertIn("budget_history.py --artifact budget-history-soak", soak)
+        self.assertIn('--budget-history "$RUNNER_TEMP/previous-budget-history.json"', soak)
+        self.assertIn("name: budget-history-soak", soak)
+
+
     def test_a_piped_test_run_still_fails_its_job(self):
         """A run piped into tee must keep the runner's exit status: GitHub's default shell has no pipefail,
         and the job passed while test_project_driver timed out (PLAN T4c, 2026-11-19)."""
