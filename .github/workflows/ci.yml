@@ -63,6 +63,15 @@ jobs:
         # so the setup tests, which need a trusted interpreter, are given a copy under /usr/local (COCOLO_TEST_PYTHON).
         run: |
           sudo cp -a "$(python -c 'import sys; print(sys.prefix)')" /usr/local/cocolo-python
+          # The earlier builds some tests install refuse any path component another user can write: make the copy root-owned, not group/other-writable.
+          sudo chown -R root /usr/local/cocolo-python
+          sudo chmod -R go-w /usr/local/cocolo-python
+          python - <<'PYCHECK'
+          import os, stat
+          info = os.stat("/usr/local")
+          if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+              raise SystemExit("/usr/local must be owned by root and not writable by group or others for the trusted Python copy; it is not on this runner.")
+          PYCHECK
           /usr/local/cocolo-python/bin/python3 -I -c 'import sys; assert sys.version_info >= (3, 14), sys.version'
           echo "COCOLO_TEST_PYTHON=/usr/local/cocolo-python/bin/python3" >> "$GITHUB_ENV"
       - name: Private runtime folder (as a login session provides)
@@ -132,6 +141,15 @@ jobs:
         # so the setup tests, which need a trusted interpreter, are given a copy under /usr/local (COCOLO_TEST_PYTHON).
         run: |
           sudo cp -a "$(python -c 'import sys; print(sys.prefix)')" /usr/local/cocolo-python
+          # The earlier builds some tests install refuse any path component another user can write: make the copy root-owned, not group/other-writable.
+          sudo chown -R root /usr/local/cocolo-python
+          sudo chmod -R go-w /usr/local/cocolo-python
+          python - <<'PYCHECK'
+          import os, stat
+          info = os.stat("/usr/local")
+          if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+              raise SystemExit("/usr/local must be owned by root and not writable by group or others for the trusted Python copy; it is not on this runner.")
+          PYCHECK
           /usr/local/cocolo-python/bin/python3 -I -c 'import sys; assert sys.version_info >= (3, 14), sys.version'
           echo "COCOLO_TEST_PYTHON=/usr/local/cocolo-python/bin/python3" >> "$GITHUB_ENV"
       - name: Private runtime folder (as a login session provides)
@@ -234,6 +252,15 @@ jobs:
         # so the setup tests, which need a trusted interpreter, are given a copy under /usr/local (COCOLO_TEST_PYTHON).
         run: |
           sudo cp -a "$(python -c 'import sys; print(sys.prefix)')" /usr/local/cocolo-python
+          # The earlier builds some tests install refuse any path component another user can write: make the copy root-owned, not group/other-writable.
+          sudo chown -R root /usr/local/cocolo-python
+          sudo chmod -R go-w /usr/local/cocolo-python
+          python - <<'PYCHECK'
+          import os, stat
+          info = os.stat("/usr/local")
+          if info.st_uid != 0 or info.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+              raise SystemExit("/usr/local must be owned by root and not writable by group or others for the trusted Python copy; it is not on this runner.")
+          PYCHECK
           /usr/local/cocolo-python/bin/python3 -I -c 'import sys; assert sys.version_info >= (3, 14), sys.version'
           echo "COCOLO_TEST_PYTHON=/usr/local/cocolo-python/bin/python3" >> "$GITHUB_ENV"
       - name: Private runtime folder (as a login session provides)

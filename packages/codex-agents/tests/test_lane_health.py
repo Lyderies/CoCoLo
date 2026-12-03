@@ -85,10 +85,16 @@ class LaneHealthTests(unittest.TestCase):
         self.lane.enter_held()
         before = self.lane.view()
         with self.lane._health_lock:  # a writer mid-update must not stop a reader
-            result = []
-            reader = threading.Thread(target=lambda: result.append(self.lane.view()))
+            result, done = [], threading.Event()
+
+            def read():
+                result.append(self.lane.view())
+                done.set()
+
+            reader = threading.Thread(target=read)
             reader.start()
-            reader.join(2)
+            self.assertTrue(done.wait(60), 'the reader waited for the health lock')  # an Event, not a short join (CI busy runners)
+        reader.join()
         self.assertEqual([before], result)
         self.assertEqual(before, self.lane.view())
 
