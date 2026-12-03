@@ -49,6 +49,31 @@ def _runtime_names(source):
     return ()
 
 
+def _preloaded_names(source):
+    """The files the engine's initialize preloads (inproc.preload): every `CLONE / "a" / "b"` path written in that function, read from
+    the source's own inproc.py (never executed), so the manifest follows what the engine loads instead of a hand list."""
+    path = Path(source) / 'scripts' / 'setup_wizard' / 'inproc.py'
+    if not path.is_file() or path.is_symlink():
+        return ()
+    found = []
+
+    def parts(node):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            left = parts(node.left)
+            if left is not None and isinstance(node.right, ast.Constant) and isinstance(node.right.value, str):
+                return left + [node.right.value]
+        if isinstance(node, ast.Name) and node.id == 'CLONE':
+            return []
+        return None
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.FunctionDef) and node.name == 'preload':
+            for sub in ast.walk(node):
+                chain = parts(sub) if isinstance(sub, ast.BinOp) else None
+                if chain:
+                    found.append('/'.join(chain))
+    return tuple(found)
+
+
 def in_manifest(name, runtime):
     if '__pycache__' in name or '/tests/' in name or name.startswith('tests/'):
         return False
@@ -65,7 +90,7 @@ def shipped_files(source):
     if not (source / '.git').exists():
         raise ValueError('the source is not a Git checkout: only tracked files can be shipped')
     listed = subprocess.run(['git', '-C', str(source), 'ls-files', '-z'], check=True, capture_output=True).stdout
-    runtime = _runtime_names(source)
+    runtime = _runtime_names(source) + _preloaded_names(source)
     return sorted(name for name in (item.decode() for item in listed.split(b'\0') if item) if in_manifest(name, runtime))
 
 

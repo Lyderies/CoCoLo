@@ -145,5 +145,33 @@ class DownloadLayoutTests(unittest.TestCase):
         self.assertEqual([], list(holder.iterdir()))
 
 
+class BuiltDownloadWorksTests(unittest.TestCase):
+    """ONE-A: a built download must WORK, not just look right: the engine's own initialize preload runs from the laid-out folder."""
+
+    @requirements('ONE-A', why_not_scenario='Lays out the real repository into a temp folder and loads the engine from there; the download working is the scenario.')
+    def test_the_engine_preload_runs_from_a_built_download(self):
+        from setup_wizard import terminal_release as release
+        from build_download_layout import lay_out
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(os.path.realpath(tmp))
+            builds, dest = base / "builds", base / "download"
+            builds.mkdir()
+            builds.chmod(0o755)
+            for target in release.TARGETS:
+                (builds / ("cocolo-terminal-" + target)).write_bytes(("binary " + target).encode())
+            catalogue = base / "catalogue.json"
+            catalogue.write_text(json.dumps(release.catalogue(builds, release.SOURCE_COMMIT)))
+            with unittest.mock.patch.object(release, "CATALOGUE_PATH", catalogue, create=True):
+                lay_out(ROOT, builds, "darwin-arm64", dest)
+            code = ("import sys; sys.path.insert(0, %r)\n"
+                    "from setup_wizard import inproc\n"
+                    "from pathlib import Path\n"
+                    "assert inproc.CLONE == Path(%r), inproc.CLONE\n"
+                    "inproc.preload()\nprint('ready')\n" % (str(dest / "scripts"), str(dest)))
+            done = subprocess.run([sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c", code],
+                                  cwd=str(base), capture_output=True, text=True, timeout=120)
+            self.assertEqual((0, "ready"), (done.returncode, done.stdout.strip()), done.stderr[-2000:])
+
+
 if __name__ == "__main__":
     unittest.main()
