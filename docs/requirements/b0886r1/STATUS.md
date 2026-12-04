@@ -56,7 +56,7 @@ docs/troubleshooting.md. B0886R1-REVIEW-REPAIR in tests/requirements/b0886r1.jso
 - Expected failure left for the primary: codex:tests.test_runtime_release (digest pin, above).
 - Not run (primary): `--affected 1263498a` and the audits list.
 
-## For the 0.8.87 merge
+## For the 0.8.87 merge (done on batch/0887, see docs/requirements/batch0887/STATUS.md "Merge of batch/0886")
 0.8.87's A3X4-2 `cli.py kept-receipts` owner command (lists/moves kept receipts after "yes") must be reconciled with this
 round's layout at the 0.8.87 merge: test_receipt moves unusable or seal-failing older receipts to
 `<receipt store parent>/kept-receipts/<YYYYMMDD>/<key>.json` (a taken name gets `.N`), folders 0700, files 0600

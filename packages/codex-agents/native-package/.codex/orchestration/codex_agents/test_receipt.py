@@ -72,6 +72,9 @@ _LEFTOVER = re.compile(r'\.tmp-[0-9a-f]{16}')
 # at most this many are kept, beyond that the save is refused.
 MAX_UNSOUND_KEPT = 8
 _UNSOUND = re.compile(r'[0-9a-f]{64}\.unsound-[0-9a-f]{16}')
+# Batch 0.8.87 merge: at most this many receipts kept outside the store (`<store parent>/kept-receipts/<dated>/`) are
+# named one by one by `cli.py kept-receipts`; the rest are counted. Nothing is kept or removed by listing them.
+MAX_KEPT_LISTED = 256
 # A3X5-1: the runner refusal reasons a receipt refusal may name; any other is shown as `other`. No runner text is copied.
 RUNNER_REFUSAL_CODES = frozenset({
     'journal_missing', 'dependencies_not_allowed', 'image_mismatch', 'candidate_unrepresentable', 'invalid_spec',
@@ -1149,17 +1152,33 @@ class ReceiptStore:
 
     def _kept_folder(self):
         """The dated, owner-only folder for receipts moved aside: `<store parent>/kept-receipts/<YYYYMMDD>/` (0700)."""
+        return private_kept_folder(self.root.parent, time.strftime('%Y%m%d', time.gmtime()))
+
+    def moved_aside(self):
+        """Batch 0.8.87 merge: ([(path, plain reason)], how many more) of the files kept whole outside the store in
+        `<store parent>/kept-receipts/<dated>/` (the b0886r1 upgrade's moves, and the owner command's when the
+        owner state holds the store). Reads names only, never follows a link, changes nothing; at most
+        MAX_KEPT_LISTED are named, the rest are counted. A kept-receipts folder that is a link, or not a private
+        folder of this user, raises ValueError (nothing in it is trusted)."""
         folder = self.root.parent / KEPT_FOLDER
-        dated = folder / time.strftime('%Y%m%d', time.gmtime())
-        for part in (folder, dated):
-            try:
-                os.mkdir(part, 0o700)
-            except FileExistsError:
-                pass
-            info = os.lstat(part)
-            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-                raise KeptAsideError('the kept-receipts folder must be owned by this user, mode 0700, and not a link')
-        return dated
+        try:
+            info = os.lstat(folder)
+        except FileNotFoundError:
+            return [], 0
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise ValueError(f'{folder} is not a private folder of this user (mode 0700, not a link)')
+        found, more = [], 0
+        why = 'moved out of the store, whole and unchanged (it could not be rewritten, verified or trusted there)'
+        with os.scandir(folder) as dated_entries:
+            dated = sorted(entry.name for entry in dated_entries if entry.is_dir(follow_symlinks=False))
+        for name in dated:
+            with os.scandir(folder / name) as entries:
+                for item in sorted(entry.name for entry in entries):
+                    if len(found) >= MAX_KEPT_LISTED:
+                        more += 1
+                    else:
+                        found.append((folder / name / item, why))
+        return found, more
 
     def _keep_aside(self, path, info):
         """Move one unusable older receipt whole into the kept folder (0600, never overwriting a name), one log line."""
@@ -1533,33 +1552,67 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
     return receipt if unsound is None else dataclasses.replace(receipt, replaced_unsound=unsound)
 
 
+def private_kept_folder(parent, dated):
+    """`<parent>/kept-receipts/<dated>/`, both folders created 0700 when missing and checked to be private folders of
+    this user, never links (b0886r1). The one layout for receipts kept outside the store; KeptAsideError otherwise."""
+    folder = Path(parent) / KEPT_FOLDER
+    for part in (folder, folder / dated):
+        try:
+            os.mkdir(part, 0o700)
+        except FileExistsError:
+            pass
+        info = os.lstat(part)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise KeptAsideError('the kept-receipts folder must be owned by this user, mode 0700, and not a link')
+    return folder / dated
+
+
 def kept_receipts_command(store_root, *, move=False, to=None, state_root=None, yes=False, ask=None, out=print,
                           now=time.time):
-    """A3X4-2: the owner's `cli.py kept-receipts`. Lists the receipts kept aside as unsound with why each was kept;
-    with `move`, moves them (never deletes) into `to` or a dated folder `<state_root>/kept-receipts/<date-time>`
-    after the owner confirms (typing yes, or `yes=True`). Nothing is removed automatically. Returns the exit code."""
+    """A3X4-2: the owner's `cli.py kept-receipts`. Lists the receipts kept aside as unsound with why each was kept,
+    and (batch 0.8.87 merge) the receipts already kept outside the store in `<store parent>/kept-receipts/<dated>/`
+    (b0886r1's upgrade moves them there whole). With `move`, moves the ones in the store (never deletes) into `to`
+    or the same private dated layout `<state_root>/kept-receipts/<date-time>/` (0700) after the owner confirms (typing
+    yes, or `yes=True`); the ones already outside the store stay where they are. Nothing is ever removed. Returns the
+    exit code."""
     store = ReceiptStore(Path(os.path.abspath(store_root)))
     try:
         kept = store.kept_aside()
     except (ValueError, OSError) as error:
         out(f'The receipt folder {store.root} cannot be read safely ({error}), so nothing was listed or moved.')
         return 1
-    if not kept:
+    if kept:
+        out(f'The receipt store {store.root} keeps {len(kept)} receipt(s) set aside (at most {MAX_UNSOUND_KEPT}); '
+            f'each did not load soundly, so it was kept as evidence instead of being overwritten:')
+        for name, kind, why in kept:
+            out(f'  - {name}: {kind}: {why}')
+    else:
         out(f'The receipt store {store.root} keeps no receipts set aside. Nothing to do.')
+    try:
+        outside, more = store.moved_aside()
+    except (ValueError, OSError) as error:
+        out(f'The kept-receipts folder beside the store cannot be read safely ({error}), so it was not listed.')
+    else:
+        if outside:
+            out(f'{len(outside) + more} file(s) are kept outside the store in {store.root.parent / KEPT_FOLDER}; nothing '
+                f'deletes them, and --move leaves them where they are:')
+            for path, why in outside:
+                out(f'  - {path}: {why}')
+            if more:
+                out(f'  ... and {more} more there, not listed')
+    if not kept:
         return 0
-    out(f'The receipt store {store.root} keeps {len(kept)} receipt(s) set aside (at most {MAX_UNSOUND_KEPT}); each '
-        f'did not load soundly, so it was kept as evidence instead of being overwritten:')
-    for name, kind, why in kept:
-        out(f'  - {name}: {kind}: {why}')
     if not move:
         out(f'Nothing was changed. While {MAX_UNSOUND_KEPT} are kept, a further tampered or unsafe receipt is not '
             f'stored. To move them out of the store (nothing is deleted), run this command again with --move '
             f'(optionally --to FOLDER; the default is a dated folder under the CoCoLo state).')
         return 0
+    dated = None
     if to is not None:
         destination = Path(os.path.abspath(to))
     elif state_root is not None:
-        destination = Path(state_root) / 'kept-receipts' / time.strftime('%Y-%m-%d-%H%M%S', time.localtime(now()))
+        dated = time.strftime('%Y-%m-%d-%H%M%S', time.localtime(now()))
+        destination = Path(state_root) / KEPT_FOLDER / dated
     else:
         out('No folder to move them to was given (--to FOLDER), so nothing was moved.')
         return 1
@@ -1573,6 +1626,9 @@ def kept_receipts_command(store_root, *, move=False, to=None, state_root=None, y
             out('Nothing was moved (not confirmed).')
             return 1
     try:
+        if dated is not None:
+            os.makedirs(state_root, mode=0o700, exist_ok=True)  # as before: a missing owner state is created 0700
+            private_kept_folder(state_root, dated)  # the same private dated layout as b0886r1's moves
         moved, left = store.move_kept_aside(destination)
     except (ValueError, OSError) as error:
         out(f'Stopped: {error}. Nothing was deleted or overwritten; anything already moved is in {destination}.')

@@ -2836,8 +2836,9 @@ def build_parser() -> argparse.ArgumentParser:
     # A3X4-2: owner command; the way out once the receipt store keeps as many unsound receipts as it may.
     kept_receipts = subparsers.add_parser(
         "kept-receipts",
-        help="owner: list the test receipts kept aside as tampered or unsafe, with why each was kept; with --move, "
-        "move them out of the receipt store after you confirm (nothing is deleted)",
+        help="owner: list the test receipts kept aside as tampered or unsafe, with why each was kept, and those "
+        "already kept outside the store (kept-receipts beside it); with --move, move the ones in the store out "
+        "after you confirm (nothing is deleted)",
     )
     kept_receipts.add_argument("--store", required=True, type=Path, help="the receipt folder")
     kept_receipts.add_argument("--move", action="store_true", help="move the kept receipts out of the store after you confirm")

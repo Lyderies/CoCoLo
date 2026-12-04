@@ -121,3 +121,28 @@ test_receipt.py are runtime files: the primary's `--affected 11392eda` run is st
 - Module runs (foreground, one at a time, rc 0, metadata_errors []): test_a4t_custody 21 s, test_runtime_release 13,
   test_verified_bytecode 23, test_lifetime_cap_guard 15, test_s32_runner 15, _git 16, _lifetime 19, _records 14,
   _socket 16, _usage 14, root:test_generate_test_metadata 21. --affected left to the primary.
+
+# Merge of batch/0886 (fix round 1 + S53g round 2, 60968952) into batch/0887 (brief reviews/040-batch0887-int2)
+- Merge commit cb9800ac. Conflicts: catalogue JSON by tools/jsonmerge3.py (test-requirements.json regenerated twice,
+  byte-identical); runtime-releases.json 0.8.86 = batch/0886's value exactly, 0.8.87 refreshed in place;
+  lifetime_caps.json and docs/troubleshooting.md keep every entry/section of both sides; test_receipt.py keeps both
+  sides' constants and classes.
+- Reconcile (one rule: nothing is ever deleted): `cli.py kept-receipts` lists the A3X4-1 `.unsound-*` receipts in the
+  store AND every file kept outside it in `<store parent>/kept-receipts/<dated>/` (b0886r1's upgrade moves;
+  `ReceiptStore.moved_aside`, at most MAX_KEPT_LISTED named, the rest counted; lifetime_caps `test_receipt.py::moved_aside`
+  read_only). `--move` moves only the in-store ones; the default destination `<owner state>/kept-receipts/<date-time>/`
+  is created by the same `private_kept_folder` helper as b0886r1's `_kept_folder` (both levels 0700, owned, not links).
+  The dated folder NAMES still differ (b0886r1 `YYYYMMDD` beside the store; A3X4-2 `YYYY-MM-DD-HHMMSS` under the owner
+  state): both are pinned by existing tests (test_audit_a3_records `^[0-9]{8}$`, test_a2a3_followups
+  `^\d{4}-\d{2}-\d{2}-\d{6}$`), so unifying the name format would change an existing assertion: left for the primary.
+- New test (tests first, c45dfea0): test_audit_a3_records
+  `test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside`. No existing assertion changed or removed.
+- 0.8.87 runtime digest refreshed in place (0.8.86 unchanged).
+- Red -> green: the new test on the merge's test_receipt.py: ValueError (the moved receipt is not listed) -> OK.
+  First green attempt failed test_a2a3_followups `..._moves_them_only_after_confirmation_...` (the owner state did not
+  exist; the old makedirs created it): the command now creates a missing owner state 0700 as before -> green.
+- Module runs (parallel_tests.py --module, one at a time, COCOLO_SKIP_REAL_PODMAN=1, rc 0, metadata_errors []):
+  test_audit_a3_records 19 s, test_a2a3_followups 17, root:test_s53g_enforce 21, _install 35, _lifecycle 34.
+  STOPPED by the primary's test hold (0.8.86 full run): still to run, one at a time: root:test_s53g_enforce_r2,
+  root:test_publish_gate, codex:tests.test_runtime_release, codex:tests.test_verified_bytecode,
+  codex:tests.test_lifetime_cap_guard, root:test_generate_test_metadata.

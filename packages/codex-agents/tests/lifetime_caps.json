@@ -4190,6 +4190,11 @@
    "ends": "A4T-5: the custody record keeps at most CUSTODY_GROUPS_MAX groups; past it the record says so (`truncated`), outstanding() counts custody as unknown (no new session starts) and restore() and release_check() never trust the cut record (release-custody refuses, a restarted runner blocks). Nothing is dropped silently; the groups themselves end as before (ended, or proven gone and released by the owner).",
    "test": "test_a_snapshot_past_the_group_limit_says_so_and_custody_is_unknown"
   },
+  "test_receipt.py::moved_aside": {
+   "checks": 1,
+   "kind": "read_only",
+   "ends": "Batch 0.8.87 merge (A3X4-2 with b0886r1): `cli.py kept-receipts` names at most MAX_KEPT_LISTED receipts kept outside the store in <store parent>/kept-receipts/<dated>/ and counts the rest; listing reads names only and keeps nothing. The kept files themselves are never removed by CoCoLo: the owner moves or deletes them by hand."
+  },
   "test_receipt.py::_why_kept": {
    "checks": 1,
    "kind": "validation",
