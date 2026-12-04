@@ -4287,5 +4287,7 @@
  "codex:tests.test_audit_a2": 2.0,
  "codex:tests.test_audit_a3_records": 2.0,
  "codex:tests.test_s1_child_launch": 20.0,
- "root:test_s1_launch_metadata": 12.0
+ "root:test_s1_launch_metadata": 12.0,
+ "root:test_s53g_enforce": 55.0,
+ "codex:tests.test_s53g_health_enforce": 0.05
 }

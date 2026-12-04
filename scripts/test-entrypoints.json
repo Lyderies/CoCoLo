@@ -87,5 +87,11 @@
     "checks": [
       "codex:tests.test_s32_runner.RunnerTests.test_runner_entry_and_orch_status_start_in_isolated_process"
     ]
+  },
+  "packages/codex-agents/native-package/.codex/orchestration/codex_agents/enforce_guard.py": {
+    "checks": [
+      "root:test_s53g_enforce.FailClosedTests.test_a_missing_interpreter_or_guard_file_or_a_broken_guard_refuses",
+      "root:test_s53g_enforce.BlockingGuardTests.test_launches_from_either_provider_are_refused_by_the_real_hook_process"
+    ]
   }
 }

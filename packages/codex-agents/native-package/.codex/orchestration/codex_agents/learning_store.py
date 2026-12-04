@@ -167,7 +167,7 @@ from .result_contracts import MAX_RESULT_BODY_BYTES
 from .sql_read_budget import SQLReadConnection, SQLReadError
 from . import ledger_waits
 from .health_containers import ContainerCheck
-from . import container_launch, health_resources, health_vm, health_workspaces, memory_holds
+from . import container_launch, health_enforce, health_resources, health_vm, health_workspaces, memory_holds
 from .health_monitor import HealthMonitor
 from .ledger_waits import LEDGER_LOCK_WAIT_MS, LEDGER_REQUEST_WAIT_MS  # noqa: F401 -- E1a, named here too
 from .account_claim_contracts import (
@@ -14323,6 +14323,8 @@ class CollectorServer:
                                   vm=lambda: container_launch.vm_disk(self.state.root))
         # S19b-3 (HM-5): CoCoLo's machine, only while the container switch is on (off as shipped: no podman call).
         health_vm.register(self.health_monitor, self.state, spec=lambda: container_launch.vm_spec(self.state.root))
+        # S53g EN-7: the bypass alarm from the orchestration guard's records, once setup installed the guard's folder.
+        health_enforce.register_if_installed(self.health_monitor, self.state.root)
         self._clients = client_capabilities or load_client_capabilities(
             Path(__file__).resolve().parent.parent / "config" / "learning-clients.json"
         )

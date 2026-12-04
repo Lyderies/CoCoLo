@@ -61,6 +61,8 @@ installs `{"version": 1, "roles": {}, "verifiers": {}}`.
 - Never commit `.codex/hooks.json` (the learning hooks, rendered with absolute paths to this checkout and
   the trusted Python) or `.codex/orchestration/local-install.json`. The installed `.codex/.gitignore`
   ignores both, and each clone gets its own.
+- Never commit `.claude/settings.local.json`: setup puts the orchestration guard's hooks there (absolute paths to
+  your records folder and the trusted Python). Setup's own commits leave it out; add it to your `.gitignore`.
 
 ## Machine files
 
