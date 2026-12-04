@@ -272,7 +272,7 @@ def _build(payload, scope, marker=None):
         from .learning_engine import _read_managed_bytes
         schema = _read_managed_bytes(RUNTIME_ROOT, '.codex/orchestration/schemas/result.schema.json',
                                      max_bytes=MAX_RESULT_BODY_BYTES)
-        bridge.codex_schemas(schema)
+        bridge.codex_schemas(bridge.result_schema_for(schema, assignment), assignment=assignment)
         stage = 'worker_input'
         worker_result = _worker_input(prospective, value['history_endpoint'], value['worker_result'])
         stage = 'read_paths'

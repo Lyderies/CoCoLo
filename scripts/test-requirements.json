@@ -4173,6 +4173,18 @@
   "source": "tests/requirements/ci-0878.json#PY-MIN",
   "statement": "CoCoLo requires Python 3.14 or newer (owner decision PY-MIN, 2026-12-03): every pyproject says requires-python >=3.14, every CI job tests on Python 3.14, and an older interpreter is refused by the setup wizard with: CoCoLo needs Python 3.14 or newer; this computer has X. Install Python 3.14, then run setup again."
  },
+ "R0885-RESULT": {
+  "checks": [
+   "codex:tests.test_review_verdict_required.ReviewLaunchFieldsTests.test_both_provider_launches_require_review_verdicts_and_preserve_the_published_schema",
+   "codex:tests.test_review_verdict_required.ReviewLaunchFieldsTests.test_correct_positive_and_negative_fake_reviews_validate_without_repair",
+   "codex:tests.test_review_verdict_required.ReviewLaunchFieldsTests.test_evidence_coverage_and_uniqueness_still_refuse_bad_reviews",
+   "codex:tests.test_review_verdict_required.ReviewLaunchFieldsTests.test_nonreview_legacy_and_failed_review_results_keep_their_contract",
+   "codex:tests.test_review_verdict_required.ReviewLaunchFieldsTests.test_requirement_catalogue_and_module_registration_have_no_metadata_errors",
+   "codex:tests.test_review_verdict_required.ReviewLaunchFieldsTests.test_schema_does_not_offer_the_null_verdict_that_the_fake_child_gets_fenced_for"
+  ],
+  "source": "tests/requirements/0885.json#R0885-RESULT",
+  "statement": "Bridged review schemas require an explicit non-null verdict on both providers; correct positive/negative reviews validate, missing/null verdicts and missing/duplicate evidence remain refused, and legacy non-review shapes remain compatible."
+ },
  "RECOV-1": {
   "checks": [
    "codex:tests.test_recovery_line.RecoveryTests.test_future_and_null_deadlines_and_clean_stop_are_preserved",

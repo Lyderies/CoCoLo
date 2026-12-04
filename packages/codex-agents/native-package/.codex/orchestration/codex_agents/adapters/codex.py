@@ -159,7 +159,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
         CODEX_SUBAGENT_TOOLS_SETTING = runtime.CODEX_SUBAGENT_TOOLS_SETTING
         CODEX_WEB_SEARCH_SETTING = runtime.CODEX_WEB_SEARCH_SETTING
         model = route["model"]
-        original_schema, strict_schema = runtime.codex_schemas(schema)
+        original_schema, strict_schema = runtime.codex_schemas(schema, assignment=assignment)
         schema_path = runtime._private_file(
             control / "result.schema.json",
             strict_schema,

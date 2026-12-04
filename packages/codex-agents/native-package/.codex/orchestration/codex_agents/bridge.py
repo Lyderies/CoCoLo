@@ -48,6 +48,7 @@ from .contracts import (
     ContractError,
     LedgerError,
     ResultContractError,
+    _is_review_role,
     legacy_result_status,
     result_axes,
     result_preflight,
@@ -1438,14 +1439,23 @@ def _event_label(value: Any) -> str:
     return provider_adapter('codex').bridge__event_label(sys.modules[__name__], value)
 
 
-def codex_schemas(schema: bytes) -> tuple[dict[str, Any], bytes]:
+def codex_schemas(schema: bytes, *, assignment: Any = None) -> tuple[dict[str, Any], bytes]:
     """Use the same schema parse/conversion before readiness and execution."""
     try:
         original_schema = json.loads(schema)
     except (ValueError, RecursionError) as exc:
         raise BridgeRefused("result schema is invalid") from exc
     try:
-        strict = strict_output_schema(original_schema)
+        launch_schema = original_schema
+        if isinstance(assignment, dict) and _is_review_role(assignment.get("role")):
+            # Reviews must state their verdict (H1d-2). The published schema also serves legacy
+            # non-review results; its optional verdict otherwise becomes nullable in strict mode,
+            # then disappears in normalization and fails validate_result as missing_required_fields.
+            launch_schema = copy.deepcopy(original_schema)
+            launch_schema["required"] = list(dict.fromkeys([
+                *launch_schema.get("required", []), "semantic_verdict",
+            ]))
+        strict = strict_output_schema(launch_schema)
     except (ValueError, TypeError, AttributeError, RecursionError) as exc:
         raise BridgeRefused("result schema is not accepted by provider strict mode") from exc
     return original_schema, json.dumps(strict, sort_keys=True).encode()

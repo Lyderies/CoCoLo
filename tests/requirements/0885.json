@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/0885/requirements.md",
+ "requirements": [
+  {
+   "id": "R0885-RESULT",
+   "source": "tests/requirements/0885.json#R0885-RESULT",
+   "statement": "Bridged review schemas require an explicit non-null verdict on both providers; correct positive/negative reviews validate, missing/null verdicts and missing/duplicate evidence remain refused, and legacy non-review shapes remain compatible."
+  }
+ ]
+}

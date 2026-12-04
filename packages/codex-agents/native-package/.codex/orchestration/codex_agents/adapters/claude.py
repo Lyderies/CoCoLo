@@ -350,7 +350,7 @@ class ClaudeAdapter(GateAdapter, ReadOnlyAdapter):
         CLAUDE_TOOLS = runtime.CLAUDE_TOOLS
         model = route["model"]
         # O10 VF-1: the same strict schema a Codex child gets, so the client holds the result to it.
-        original_schema, strict_schema = runtime.codex_schemas(schema)
+        original_schema, strict_schema = runtime.codex_schemas(schema, assignment=assignment)
         settings = runtime._private_file(
             control / "settings.json", runtime.json.dumps(runtime.claude_settings(model)).encode()
         )
