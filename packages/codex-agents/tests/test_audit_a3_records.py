@@ -209,6 +209,39 @@ class ReceiptPrivacyTests(Candidate):
         self.assertIn(str(kept), log.getvalue())
         self.assertTrue((self.store_root / 'receipt.redacted').exists())
 
+    @requirements('A3X4-2', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside(self):
+        """Batch 0.8.87 merge: one rule, nothing is ever deleted. `cli.py kept-receipts` reports both kinds: a
+        receipt the 0.8.86 upgrade moved whole into `<store parent>/kept-receipts/<YYYYMMDD>/` and one set aside in the
+        store as `<key>.unsound-<hex>` (A3X4-1). --move takes the set-aside one out; the moved one stays, unchanged."""
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        issued = self.good(self.ensure(envelope))
+        store, home = self.store(), os.path.expanduser('~')
+        path, raw = self.unusable_legacy(store, issued, home, 'e' * 64)
+        (self.store_root / 'receipt.redacted').unlink()  # the store as 0.8.85 left it
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-q',)).ok)
+        (moved,) = self.kept_root().glob('*/' + path.name)
+        stored = self.store_root / (issued.body['key'] + '.json')
+        body = json.loads(stored.read_bytes())
+        body['exit_code'] = 7
+        stored.write_bytes(json.dumps(body, sort_keys=True, separators=(',', ':')).encode())
+        self.assertEqual('receipt_tampered', self.good(self.ensure(envelope)).replaced_unsound)
+        (aside,) = self.store_root.glob('*.unsound-*')
+        lines = []
+        self.assertEqual(0, tr().kept_receipts_command(self.store_root, out=lines.append), lines)
+        (line,) = [line for line in lines if str(moved) in line]
+        self.assertIn('moved', line)
+        self.assertEqual(1, len([line for line in lines if aside.name in line]), lines)
+        self.assertEqual(raw, moved.read_bytes(), 'listing changed a moved receipt')
+        chosen = self.root / 'owner-chosen'
+        self.assertEqual(0, tr().kept_receipts_command(self.store_root, move=True, to=chosen, yes=True,
+                                                       out=lines.append), lines)
+        self.assertEqual([], list(self.store_root.glob('*.unsound-*')))
+        self.assertTrue((chosen / aside.name).exists())
+        self.assertEqual(raw, moved.read_bytes(), 'the receipt the upgrade moved was moved again or changed')
+
 
 def dict_receipt(receipt, **changes):
     return tr().Receipt({**receipt.body, **changes}, receipt.seal)

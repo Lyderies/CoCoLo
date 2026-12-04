@@ -166,7 +166,8 @@
    "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_an_owner_chosen_folder_is_used_and_nothing_there_is_overwritten",
    "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_full_store_refusal_names_the_owner_command",
    "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_owner_command_lists_each_kept_receipt_with_why_and_changes_nothing",
-   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_owner_command_moves_them_only_after_confirmation_and_never_deletes"
+   "codex:tests.test_a2a3_followups.KeptReceiptsCommandTests.test_the_owner_command_moves_them_only_after_confirmation_and_never_deletes",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside"
   ],
   "source": "tests/requirements/a2a3-followups.json#A3X4-2",
   "statement": "The owner has a plain way out once MAX_UNSOUND_KEPT unsound receipts are kept: the CLI command kept-receipts lists the kept receipts with why each was kept (changing nothing) and, with --move, moves them (never deletes, never overwrites) into an owner-chosen folder or a dated folder under the owner state only after confirmation; the full-store refusal names that command; nothing is removed automatically."
@@ -736,6 +737,7 @@
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried"
   ],
   "source": "tests/requirements/b0886r1.json#B0886R1-RECEIPT-SKIPPED",
