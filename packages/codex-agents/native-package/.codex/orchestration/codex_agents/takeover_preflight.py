@@ -292,6 +292,7 @@ def read_plan(state, project_root, *, runtime_locked=False):
                 stop_op = api.is_file() and any(isinstance(node, ast.Constant) and node.value == 'service.stop_for_update'
                                                for node in ast.walk(ast.parse(api.read_bytes())))
                 process, pid, stop = None, None, 'stop_op' if stop_op else 'signal'
+                same = None  # D-UPD-1 U2: (pid, birth) of this project's own service whose entry path is unproven
                 try:
                     if not captured:
                         captured.append(_peer(endpoint))
@@ -301,9 +302,11 @@ def read_plan(state, project_root, *, runtime_locked=False):
                                                  directory / 'host.lock')):
                         raise TakeoverError('project_store_busy')
                     if stop_op:
-                        from .takeover_process import Kernel, _trusted
+                        from .takeover_process import Kernel, _trusted, same_project_service
                         process = Kernel().identity(pid)
                         if not _trusted(process, Path(service['entry']), state.root, root):
+                            if same_project_service(process, state.root, root):
+                                same = (pid, process['birth'])
                             raise TakeoverError('predecessor_unproven')
                     else:
                         pinned = pin_predecessor(pid, entry=Path(service['entry']), state_root=state.root,
@@ -316,7 +319,7 @@ def read_plan(state, project_root, *, runtime_locked=False):
                     if isinstance(error, TakeoverError) and error.code == 'project_store_busy':
                         raise
                     if unproven is None:
-                        unproven = (service, stop_op, pid, endpoint, scope)
+                        unproven = (service, stop_op, pid, endpoint, scope, same)
                     service = None
                     continue
                 service.update(stop_op=stop_op, service_stop=stop, directory=str(directory),
@@ -325,12 +328,18 @@ def read_plan(state, project_root, *, runtime_locked=False):
                     service.update(pid=pid, birth=process['birth'])
             break
         if service is None and unproven is not None:
-            service, stop_op, pid, endpoint, scope = unproven
+            service, stop_op, pid, endpoint, scope, same = unproven
             lost = children.get(row['project_id'], 0)
-            if stop_op or lost:
+            # D-UPD-1 U2 (decision 1026): an IDLE service whose private owner-only endpoint answered as this uid and
+            # whose launch line names this state and project is stopped through its own authenticated stop operation,
+            # whichever tree it was started from (a source clone, before 0.8.86). It is never signalled. A counted
+            # child keeps the strict proof.
+            if lost or (stop_op and same is None):
                 raise TakeoverError('predecessor_unproven', lost=lost, pid=pid)
-            service.update(stop_op=stop_op, service_stop='hint', directory=str(directory),
+            service.update(stop_op=stop_op, service_stop='stop_op' if stop_op else 'hint', directory=str(directory),
                            project_endpoint=str(endpoint), service_generation=scope.supervisor_generation)
+            if stop_op:
+                service.update(pid=same[0], birth=same[1])
         if live and service is None:
             raise TakeoverError('predecessor_unverified')
         if owner_digest is not None and owner_digest != COLLECTOR_RUNTIME_DIGEST and service is None:

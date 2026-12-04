@@ -603,6 +603,49 @@
   "source": "tests/requirements/s47.json#CR-1",
   "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
  },
+ "DUPD1-U1": {
+  "checks": [
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_a_clone_start_of_an_installed_project_runs_the_installed_copy_not_the_clone",
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_a_clone_start_prefers_the_verified_protected_runtime_copy",
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_a_clone_start_whose_installed_runtime_differs_starts_nothing",
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_a_tree_with_no_install_keeps_the_given_runtime",
+   "codex:tests.test_dupd1_service_launch.ServiceLaunchTests.test_the_projects_own_cli_starts_its_own_installed_entry",
+   "root:test_e2e_dupd1_upgrade_journey.UpgradeJourneyTests.test_idle_service_started_from_clone_a_is_handed_over_by_an_update_from_clone_b"
+  ],
+  "source": "tests/requirements/d-upd-1.json#DUPD1-U1",
+  "statement": "Setup and update start the project service only from the project's protected runtime copy or its installed copy, never from a source clone; a clone-run start of an installed project whose installed runtime is not this build's starts nothing."
+ },
+ "DUPD1-U2": {
+  "checks": [
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_a_launch_line_for_another_project_still_refuses",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_a_launch_line_that_is_not_a_service_entry_still_refuses",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_an_endpoint_directory_others_can_read_still_refuses",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_another_users_process_still_refuses",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_busy_service_from_a_source_clone_keeps_the_strict_refusal",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_idle_service_from_a_source_clone_is_stopped_through_its_endpoint_with_no_signal",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_idle_service_started_from_a_source_clone_is_planned_for_its_own_stop_operation",
+   "codex:tests.test_dupd1_idle_handover.IdleHandoverTests.test_the_planned_idle_stop_is_journaled_in_the_existing_vocabulary",
+   "root:test_e2e_dupd1_upgrade_journey.UpgradeJourneyTests.test_idle_service_started_from_clone_a_is_handed_over_by_an_update_from_clone_b",
+   "root:test_e2e_dupd1_upgrade_journey_busy.BusyUpgradeJourneyTests.test_busy_service_from_clone_a_is_refused_then_handed_over_once_its_child_ends"
+  ],
+  "source": "tests/requirements/d-upd-1.json#DUPD1-U2",
+  "statement": "An idle predecessor service on the project's private owner-only endpoint, answering as this uid, whose launch line names this state and project root, is stopped through its own service.stop_for_update with no signal even when its entry path cannot be proven; with a child run counted, or another project, state root, uid or a non-private endpoint, the update refuses predecessor_unproven and changes nothing."
+ },
+ "DUPD1-U3": {
+  "checks": [
+   "root:test_e2e_dupd1_upgrade_journey.UpgradeJourneyTests.test_idle_service_started_from_clone_a_is_handed_over_by_an_update_from_clone_b",
+   "root:test_e2e_dupd1_upgrade_journey_busy.BusyUpgradeJourneyTests.test_busy_service_from_clone_a_is_refused_then_handed_over_once_its_child_ends"
+  ],
+  "source": "tests/requirements/d-upd-1.json#DUPD1-U3",
+  "statement": "End-to-end journey: a project installed by 0.8.84's setup from clone A, its service running from clone A's source entry, is updated from clone B: idle in one update with the old service gone and the new one running from neither clone; busy refused predecessor_unproven with service, child and files unchanged, then handed over once the child has ended."
+ },
+ "DUPD1-U4": {
+  "checks": [
+   "codex:tests.test_dupd1_service_launch.TroubleshootingTests.test_update_hand_over_says_an_idle_service_is_stopped_through_its_own_endpoint_from_any_clone"
+  ],
+  "source": "tests/requirements/d-upd-1.json#DUPD1-U4",
+  "statement": "docs/troubleshooting.md 'Update hand-over' says an idle service is stopped through its own endpoint from any clone, predecessor_unproven is a busy service, and setup starts services only from the protected or installed copy."
+ },
  "E1-1": {
   "checks": [
    "root:test_login_start.InstallTests.test_E1_1_a_failed_reinstall_does_not_load_an_old_entry_that_was_not_loaded",

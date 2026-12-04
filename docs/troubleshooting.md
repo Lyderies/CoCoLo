@@ -220,17 +220,26 @@ under the restoring runtime for new work.
 verified. Nothing was changed. Use the project's recorded CoCoLo clone and keep
 the installed files intact while investigating.
 
-`predecessor_unproven` means a busy old service could not be confirmed as this
-project's own service. Nothing was changed and its child keeps running. When
-that run ends, the old service stops by itself; then run `./setup.sh --update`.
-An idle service needs no signal proof: withdrawal of its hint lets it stop.
-An installed service runs from its protected runtime copy under
-`~/.codex/agent-orchestration/`; the update accepts that copy's
-`project_host.py` as well as the project's own. If an idle service still cannot
-be confirmed, the message says it has no child run in progress and names its
-process number. Nothing was changed. Retry `./setup.sh --update`. If it is
-refused again, collect `ps -o pid,lstart,command -p <pid>` and the setup output
-and ask for help.
+An idle old service is stopped through its own private endpoint, from any CoCoLo
+clone, with no signal. That covers a service an earlier setup started from a
+CoCoLo source clone (0.8.85 and earlier did): the update checks that no child
+run is counted for the project, that the service answers on the project's
+owner-only runtime folder as your own account, and that its command line names
+this project and state folder. You never need to stop an idle service by hand.
+Setup and update now start the project service only from its protected runtime
+copy under `~/.codex/agent-orchestration/` or the project's installed copy,
+never from a CoCoLo source clone.
+
+`predecessor_unproven` means a busy old service (one with a child run in
+progress) could not be confirmed as this project's own service. Nothing was
+changed and its child keeps running. When that run ends, run
+`./setup.sh --update` again from any clone: the idle service is then stopped
+through its own endpoint. If an idle service is still refused, its command line
+does not name this project and state folder, or it does not answer as your
+account on the project's private runtime folder; the message says it has no
+child run in progress and names its process number. Nothing was changed.
+Collect `ps -o pid,lstart,command -p <pid>` and the setup output and ask for
+help.
 
 `project_store_busy` means another program, such as a backup or records command,
 is using this project's records. Nothing was changed. Let it finish, then run
