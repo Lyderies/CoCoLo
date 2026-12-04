@@ -83,7 +83,8 @@ class StateFolder:
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-@requirements('EN-1')
+@requirements('EN-1', why_not_scenario='The real hook command runs through /bin/sh on JSON a host would send; no live Claude or Codex session '
+                                     'is started, because a real agent launch is the thing the guard must refuse.')
 class BlockingGuardTests(unittest.TestCase):
     def test_launches_from_either_provider_are_refused_by_the_real_hook_process(self):
         state = StateFolder(self)
@@ -115,7 +116,8 @@ class BlockingGuardTests(unittest.TestCase):
         self.assertEqual(len(refused), len(state.log()))
 
 
-@requirements('EN-2')
+@requirements('EN-2', why_not_scenario='The structural detector is called in-process on each command text and tool name; the real hook '
+                                     'process path is the EN-1 scenario.')
 class LaunchDetectionTests(unittest.TestCase):
     def test_every_launch_syntax_is_found(self):
         for command in LAUNCHES:
@@ -185,7 +187,8 @@ class _InstalledBase(ti.UmbrellaInstallTestsBase):
                 for event, groups in hooks.items()}
 
 
-@requirements('EN-3')
+@requirements('EN-3', why_not_scenario='The real umbrella installer runs in an isolated home; the owner installs the managed fragments with '
+                                     'admin rights, which a test cannot do.')
 class InstalledGuardTests(_InstalledBase):
     def test_install_puts_the_guard_in_the_settings_and_managed_fragments_outside_the_project(self):
         summary = self.installed()
@@ -263,7 +266,8 @@ class InstalledGuardTests(_InstalledBase):
                     self.assertEqual(expected, result.returncode, result.stderr)
 
 
-@requirements('EN-4')
+@requirements('EN-4', why_not_scenario='Each failure (bad input, missing interpreter, deadline, signal) is forced on the real hook command '
+                                     'or in-process; a live host cannot be made to fail on demand.')
 class FailClosedTests(unittest.TestCase):
     def setUp(self):
         self.state = StateFolder(self)
@@ -343,7 +347,8 @@ class FailClosedTests(unittest.TestCase):
         self.assertIs(before, signal.getsignal(signal.SIGTERM))
 
 
-@requirements('EN-5')
+@requirements('EN-5', why_not_scenario='Grants are made and used through enforce.py and the guard in an isolated home; the owner terminal '
+                                     'prompt is skipped (require_terminal=False) because a test has no owner.')
 class OwnerExceptionTests(unittest.TestCase):
     def setUp(self):
         home = Path(os.path.realpath(tempfile.mkdtemp(prefix='s53gx')))
@@ -445,7 +450,8 @@ GATE_BENIGN = [
 ]
 
 
-@requirements('EN-10')
+@requirements('EN-10', why_not_scenario='Git commands are decided in-process and through the real hook process; no git command is run, so '
+                                      'nothing can skip a real gate.')
 class PublicationGateBypassTests(unittest.TestCase):
     def test_every_syntax_that_skips_or_replaces_the_gate_is_refused_with_a_plain_reason(self):
         state = StateFolder(self)
@@ -490,7 +496,8 @@ class PublicationGateBypassTests(unittest.TestCase):
         self.assertEqual(2, decide(f'git push --no-verify # {owner["grant"]}')[0])  # single use
 
 
-@requirements('EN-6')
+@requirements('EN-6', why_not_scenario='The real installer installs, updates, rolls back and removes in an isolated home; the strict '
+                                     'lifecycle e2e runs the whole setup.')
 class LifecycleTests(_InstalledBase):
     def test_a_second_install_changes_nothing(self):
         self.installed()
@@ -578,7 +585,8 @@ class LifecycleTests(_InstalledBase):
         self.assertFalse((self.target / '.claude' / 'settings.local.json').exists())
 
 
-@requirements('EN-7', 'EN-8')
+@requirements('EN-7', 'EN-8', why_not_scenario='Records are written by the guard in a temporary owner folder and read back; the '
+                                             'health-monitor alarm over them is codex:tests.test_s53g_health_enforce.')
 class RecordTests(unittest.TestCase):
     def test_records_hold_codes_and_digests_only(self):
         state = StateFolder(self)

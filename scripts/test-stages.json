@@ -652,5 +652,5 @@
  "codex:tests.test_s1_child_launch": "unit",
  "root:test_s1_launch_metadata": "integration",
  "root:test_s53g_enforce": "e2e",
- "codex:tests.test_s53g_health_enforce": "unit"
+ "codex:tests.test_s53g_health_enforce": "integration"
 }

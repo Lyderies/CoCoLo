@@ -24,7 +24,8 @@ def record(code, *, at=NOW - 1000, session='aaaa', host='claude', event=None, ex
             'tool': None, 'exception': exception}
 
 
-@requirements('EN-7', 'EN-8')
+@requirements('EN-7', 'EN-8', why_not_scenario='The real check reads guard log files written in a temporary folder, and one pass '
+                                             'runs on a real HealthMonitor (its worker thread); no collector process is started.')
 class BypassAlarmTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(os.path.realpath(tempfile.mkdtemp(prefix='s53gh')))
@@ -116,7 +117,8 @@ class BypassAlarmTests(unittest.TestCase):
         self.assertEqual([], [f for f in monitor.view(None)['findings'] if f['check'] == 'enforcement'])
 
 
-@requirements('EN-2')
+@requirements('EN-2', why_not_scenario='Reads the bridge constants every CoCoLo child launch uses; the per-path launch argv is '
+                                     'codex:tests.test_s1_child_launch.')
 class ChildSpawnToolsTests(unittest.TestCase):
     def test_cocolo_children_are_started_without_spawn_tools(self):
         # (V) nested spawns: CoCoLo's own read-only children cannot start native children of their own.

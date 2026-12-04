@@ -16,3 +16,8 @@
 | root | test_generate_test_metadata | 8 | pass | 7.474 |
 
 Ruff clean. No full or affected run (named modules only, per brief).
+
+## Merge seams (builder, after the affected run against 7ef0adf5)
+| Seam | Cause | Fix | Evidence | State |
+|---|---|---|---|---|
+| metadata (357, 691) | S53g classes declared requirements without `why_not_scenario` (non-unit layer rule); `test_s53g_health_enforce` was stage unit / layer scenario (incompatible) | rationale on every S53g class decorator; health module is layer component / stage integration (it runs a HealthMonitor thread, so unit refuses it; component still refuses processes and sockets) | `parallel_tests.metadata()` errors 39 -> []; root:test_s1_launch_metadata OK (13.3 s); codex:tests.test_review_verdict_required OK (13.6 s); health module green under its layer guard | committed |
