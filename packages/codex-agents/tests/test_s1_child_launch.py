@@ -18,6 +18,8 @@ from codex_agents.adapters.claude_runner import ClaudeTransport
 ROOT = ORCHESTRATION_ROOT.parents[4]
 PACKAGE = ORCHESTRATION_ROOT / 'codex_agents'
 DOCS = ROOT / 'docs/requirements/0885-s1'
+CLAUDE_DISABLED_PLUGINS = ('cc-plugin-agents-md@builtin', 'cc-plugin-telemetry@builtin',
+                           'cc-plugin-plugin-authoring@builtin', 'cc-plugin-easel@builtin')
 DENIED = {'apps', 'plugins', 'remote_plugin', 'multi_agent', 'multi_agent_v2',
           'image_generation', 'goals', 'browser_use', 'browser_use_external',
           'computer_use', 'in_app_browser', 'hooks', 'skill_mcp_dependency_install'}
@@ -101,7 +103,27 @@ def phase_b_violations(provider, path, argv, model_child):
         missing.append('user/local settings (plugins) not excluded')
     if '--dangerously-skip-permissions' in argv or 'bypassPermissions' in argv:
         missing.append('permission bypass')
+    # P7-7: settings sources cannot turn Claude's built-in plugins off; only settings can (enabledPlugins false).
+    plugins = claude_plugin_settings(argv)
+    if plugins is None or any(plugins.get(name) is not False for name in CLAUDE_DISABLED_PLUGINS):
+        missing.append('built-in plugins not turned off by settings')
     return missing
+
+
+def claude_plugin_settings(argv):
+    """P7-7: the enabledPlugins table of a Claude launch's one --settings value (inline JSON or a settings file
+    still on disk), or None when there is no single readable one."""
+    import json
+    values = option_values(argv, '--settings') + [part.split('=', 1)[1] for part in argv
+                                                   if part.startswith('--settings=')]
+    if len(values) != 1:
+        return None
+    try:
+        text = values[0] if values[0].lstrip().startswith('{') else Path(values[0]).read_text()
+        table = json.loads(text).get('enabledPlugins')
+    except (OSError, ValueError, AttributeError):
+        return None
+    return table if isinstance(table, dict) else None
 
 
 def launches(root):
@@ -122,6 +144,10 @@ def launches(root):
                  '00000000-0000-4000-8000-000000000001'), True))
     (root / 'control').mkdir(exist_ok=True)
     rows.append(('claude', 'billing-worker', ClaudeAdapter().billing_probe_arguments(bridge, root, '/fake/claude'), True))
+    # P7-6/P7-7: the gate's settings file is the one the product renders, so the property can read its plugin table.
+    from codex_agents import hook_config
+    (root/'settings').write_bytes(hook_config.render_gate_hooks('/trusted/python', '/trusted/gate_hook.py',
+                                                               '/private/gate.sock', 'run-1', 'attempt-1', '/private/token'))
     with mock.patch.object(ClaudeAdapter, '_gate_settings_sources', return_value=''):
         rows.append(('claude', 'gate', ClaudeAdapter().gated_command('fixture', settings=str(root/'settings'),
                      cwd=str(root), environ={'HOME': str(root)}), True))
@@ -338,20 +364,24 @@ class ChildLaunchTests(unittest.TestCase):
         self.assertNotIn('features.multi_agent_v2=false', built.argv)
         self.assertIn(COLLAB, built.argv)
 
-    @requirements('S1-4', 'S1-1')
+    @requirements('S1-4', 'S1-1', 'P7-6', 'P7-7')
     def test_phase_b_contracts_every_path(self):
         with tempfile.TemporaryDirectory() as directory:
             rows = launches(Path(directory))
-        self.assertGreaterEqual(len(rows), 19)
-        self.assertEqual(len(rows), len({(provider, path) for provider, path, _, _ in rows}))
-        for provider, path, argv, model_child in rows:
-            # Phase B shape: provider, name, entry_point, script, expected, pending.
-            for name in ('NO-EXTRA-NETWORK', 'NO-AGENT-TOOLS'):
-                case = dict(provider=provider, name=name, entry_point=path,
-                            script={'action': 'inspect-argv'}, expected={'allowed': True},
-                            pending='Real-CLI recording runs later; configuration contract only.')
-                with self.subTest(case=case):
-                    self.assertEqual([], phase_b_violations(provider, path, argv, model_child))
+            self.assertGreaterEqual(len(rows), 19)
+            self.assertEqual(len(rows), len({(provider, path) for provider, path, _, _ in rows}))
+            # P7-7: every Claude model path is in the sweep (settings files are read while they exist).
+            self.assertEqual({'bridge/worker/client-check', 'runner', 'container', 'gate', 'billing-worker',
+                              'billing-direct'},
+                             {path for provider, path, _, model in rows if provider == 'claude' and model})
+            for provider, path, argv, model_child in rows:
+                # Phase B shape: provider, name, entry_point, script, expected, pending.
+                for name in ('NO-EXTRA-NETWORK', 'NO-AGENT-TOOLS'):
+                    case = dict(provider=provider, name=name, entry_point=path,
+                                script={'action': 'inspect-argv'}, expected={'allowed': True},
+                                pending='Real-CLI recording runs later; configuration contract only.')
+                    with self.subTest(case=case):
+                        self.assertEqual([], phase_b_violations(provider, path, argv, model_child))
 
     def test_phase_b_property_rejects_unrestricted_launches(self):
         # Negative controls: the pre-S-1 runner/container vectors and weakened variants fail.
@@ -461,3 +491,107 @@ class CredentialEnvironmentTests(unittest.TestCase):
         self.assertEqual({('codex', 'runner'): False, ('claude', 'runner'): False, ('codex', 'runner-version'): True,
                           ('claude', 'gate'): True},
                          {(provider, path): bool(cocolo_leaks(environment)) for provider, path, environment in one_barrier})
+
+
+class RunnerPluginTests(unittest.TestCase):
+    """P-7 (docs/requirements/p7/REQUIREMENTS.md): the S32 runner's Claude child. Built argv and settings only."""
+
+    @staticmethod
+    def default_argv(**policy):
+        from codex_agents.runner_policy import DEFAULT_POLICY
+        return ClaudeTransport({**DEFAULT_POLICY, **policy}).argv_for('claude-sonnet-5-5', 'medium')
+
+    def plugin_settings(self, argv):
+        import json
+        values = option_values(argv, '--settings')
+        self.assertEqual(1, len(values), argv)
+        self.assertFalse([part for part in argv if part.startswith('--settings=')])
+        return json.loads(values[0])['enabledPlugins']
+
+    @requirements('P7-1')
+    def test_P7_1_claude_runner_turns_every_disabled_builtin_plugin_off(self):
+        from codex_agents import child_launch as module
+        from codex_agents.adapters import claude_runner
+        # One list: the bridge, the billing probe and the runner disable the same built-ins.
+        self.assertIs(module.CLAUDE_DISABLED_PLUGINS, bridge.CLAUDE_DISABLED_PLUGINS)
+        expected = {name: False for name in bridge.CLAUDE_DISABLED_PLUGINS}
+        self.assertEqual(expected, self.plugin_settings(self.default_argv()))
+        # The process the runner actually starts carries it too.
+        with mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
+                mock.patch.object(claude_runner.threading, 'Thread'):
+            ClaudeTransport({}).start('fixture', 'high', '/fixture')
+        self.assertEqual(expected, self.plugin_settings(group.call_args.args[0]))
+        # The settings sit before any prompt separator and the profile is idempotent.
+        argv = self.default_argv()
+        self.assertEqual(argv, module.child_launch('claude', argv, path='runner').argv)
+
+    @requirements('P7-1')
+    def test_P7_1_a_runner_command_with_its_own_settings_is_refused(self):
+        for command in (['claude', '--settings', '{"enabledPlugins":{}}'], ['claude', '--settings=/tmp/x.json'],
+                        ['claude', '--settings', '/fixture/settings.json']):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                self.default_argv(command=command)
+
+    @requirements('P7-2')
+    def test_P7_2_only_the_accepted_privacy_builtin_is_left_on(self):
+        settings = self.plugin_settings(self.default_argv())
+        self.assertNotIn('cc-plugin-privacy@builtin', settings)
+        self.assertEqual({'cc-plugin-privacy'}, set(bridge.CLAUDE_ALLOWED_BUILTIN_PLUGINS))
+        self.assertTrue(all(value is False for value in settings.values()))
+
+    @requirements('P7-3', 'P7-4')
+    def test_P7_3_4_permission_mode_and_tools_stay_as_decided(self):
+        from codex_agents import runner as runner_module
+        argv = self.default_argv()
+        self.assertEqual(['auto'], option_values(argv, '--permission-mode'))
+        self.assertNotIn('--dangerously-skip-permissions', argv)
+        for mode in ('bypassPermissions', 'dontAsk', None):
+            self.assertIn('permission_mode is not allowed', runner_module.validate_policy({'permission_mode': mode}))
+        self.assertEqual([], option_values(argv, '--tools'))
+        denied = set(','.join(option_values(argv, '--disallowed-tools')).split(','))
+        self.assertTrue(AGENTS | NETWORK <= denied, sorted(AGENTS | NETWORK - denied))
+        self.assertIn('--disable-slash-commands', argv)
+        self.assertFalse({'Bash', 'Write', 'Edit'} & denied)
+        self.assertEqual([], phase_b_violations('claude', 'runner', argv, True))
+
+    @requirements('P7-6')
+    def test_P7_6_container_and_gate_turn_the_same_builtin_plugins_off(self):
+        import json
+        from codex_agents import child_launch as module, hook_config
+        expected = {name: False for name in module.CLAUDE_DISABLED_PLUGINS}
+        self.assertEqual(expected, self.plugin_settings(list(ClaudeAdapter().container_command({'prompt': 'fixture'}))))
+        rendered = json.loads(hook_config.render_gate_hooks('/trusted/python', '/trusted/gate_hook.py',
+                                                            '/private/gate.sock', 'run-1', 'attempt-1', '/private/token'))
+        self.assertEqual(expected, rendered['enabledPlugins'])
+        # The gate accepts only exactly its rendering: a gate file without the plugin table is refused.
+        without = dict(rendered)
+        del without['enabledPlugins']
+        with self.assertRaises(hook_config.HookConfigError):
+            hook_config.check_gate_settings((json.dumps(without, sort_keys=True) + '\n').encode())
+
+    @requirements('P7-7')
+    def test_P7_7_the_s1_property_refuses_a_claude_child_with_builtin_plugins_on(self):
+        import json
+        argv = self.default_argv()
+        self.assertEqual([], phase_b_violations('claude', 'runner', argv, True))
+        index = argv.index('--settings') + 1
+        one_on = json.loads(argv[index])
+        one_on['enabledPlugins']['cc-plugin-telemetry@builtin'] = True
+        one_missing = json.loads(argv[index])
+        del one_missing['enabledPlugins']['cc-plugin-easel@builtin']
+        with tempfile.TemporaryDirectory() as directory:
+            hooks_only = Path(directory) / 'settings.json'
+            hooks_only.write_text('{"hooks":{}}')
+            for label, built in (
+                    ('no settings', argv[:index-1] + argv[index+1:]),
+                    ('a plugin left on', [*argv[:index], json.dumps(one_on), *argv[index+1:]]),
+                    ('a plugin missing', [*argv[:index], json.dumps(one_missing), *argv[index+1:]]),
+                    ('a settings file without the table', [*argv[:index], str(hooks_only), *argv[index+1:]]),
+                    ('an unreadable settings file', [*argv[:index], str(Path(directory) / 'gone.json'), *argv[index+1:]]),
+                    ('two settings', [*argv, '--settings', argv[index]])):
+                with self.subTest(label):
+                    self.assertIn('built-in plugins not turned off by settings',
+                                  phase_b_violations('claude', 'runner', built, True))
+        # The property's list is the product's list.
+        from codex_agents import child_launch as module
+        self.assertEqual(CLAUDE_DISABLED_PLUGINS, module.CLAUDE_DISABLED_PLUGINS)

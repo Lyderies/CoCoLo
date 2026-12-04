@@ -5,6 +5,7 @@ No child receives CoCoLo's own credentials or endpoints (A2M1-1).
 Existing launch contracts remain stable, including resumed turns.
 Diagnostics and interactive owner login cannot execute a model turn.
 """
+import json
 import os
 import posixpath
 import pwd
@@ -21,6 +22,19 @@ CODEX_SUBAGENT_TOOLS_SETTING = 'features.multi_agent_v2={enabled=false,disable_n
 CODEX_WEB_SEARCH_SETTING = 'web_search="disabled"'
 CODEX_APPROVAL_SETTING = 'approval_policy="never"'
 CLAUDE_DENIED_TOOLS = 'Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,WebSearch,ToolSearch'
+# Claude's built-in plugins are on unless settings turn them off; --setting-sources cannot. One list for every child
+# that disables them (the bridge and billing probe through claude_settings, the runner through flag settings, P7-1).
+# cc-plugin-privacy is the one accepted built-in (CI-4, bridge.CLAUDE_ALLOWED_BUILTIN_PLUGINS) and is not listed.
+CLAUDE_DISABLED_PLUGINS = (
+    "cc-plugin-agents-md@builtin",
+    "cc-plugin-telemetry@builtin",
+    "cc-plugin-plugin-authoring@builtin",
+    "cc-plugin-easel@builtin",
+)
+# P7-1/P7-6: flag settings that turn them off, for the Claude children that load no settings file of CoCoLo's own
+# (the runner and the fixed in-image command; the gate renders the same table into its settings file).
+CLAUDE_PLUGINS_OFF = {name: False for name in CLAUDE_DISABLED_PLUGINS}
+CLAUDE_PLUGINS_OFF_SETTINGS = json.dumps({'enabledPlugins': CLAUDE_PLUGINS_OFF}, separators=(',', ':'))
 # A2M1-1: the only CoCoLo variables a child keeps. Each is a process-custody marker that grants nothing: the per-run
 # tag (process_tree.RUN_TAG_VARIABLE) and the test runner's custody marker and unit number, by which a stop or a
 # leak check finds every descendant. Every other COCOLO_* name (the owner token, the core socket, any later one)
@@ -158,6 +172,18 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         else:
             controls += ['--disallowed-tools', ','.join(sorted(CLAUDE_DENIED_TOOLS.split(',')))]
         boundary = arguments.index('--') if '--' in arguments else len(arguments)
+        given = [i for i, arg in enumerate(arguments[:boundary]) if arg == '--settings' or arg.startswith('--settings=')]
+        if path == 'runner':
+            # P7-1: built-in plugins off. Settings of the caller's own (the policy's command) could turn them back
+            # on, so only this profile's own value, once, is accepted (a reapplied profile).
+            if not given:
+                controls += ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]
+            elif len(given) > 1 or arguments[given[0]:given[0]+2] != ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]:
+                raise ValueError('runner child settings cannot be overridden')
+        elif path == 'container' and not given:
+            # P7-6: the fixed in-image command gets the same table. A contained bridge argv already carries the
+            # bridge's own settings file (claude_settings, built from the same list), which is kept.
+            controls += ['--settings', CLAUDE_PLUGINS_OFF_SETTINGS]
         arguments[boundary:boundary] = controls
     return ChildLaunch(arguments, environment)
 

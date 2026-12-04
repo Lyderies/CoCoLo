@@ -4266,6 +4266,58 @@
   "source": "docs/requirements/rsd-s3/requirements.md#P4-REPORT",
   "statement": "**P4-REPORT \u2014 Measure the pre-handoff window.**\nA script under scripts/ measures packet return to the directory fsync under load\nand prints p99. It is a report with no numeric acceptance gate."
  },
+ "P7-1": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_1_a_runner_command_with_its_own_settings_is_refused",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_1_claude_runner_turns_every_disabled_builtin_plugin_off"
+  ],
+  "source": "tests/requirements/p7.json#P7-1",
+  "statement": "Every Claude runner child launch (child_launch path runner) carries --settings JSON that sets enabledPlugins false for every built-in in CLAUDE_DISABLED_PLUGINS, the one list the bridge and billing probe also use; a runner argv that already carries its own --settings is refused; reapplying the profile is idempotent."
+ },
+ "P7-2": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_2_only_the_accepted_privacy_builtin_is_left_on"
+  ],
+  "source": "tests/requirements/p7.json#P7-2",
+  "statement": "The only built-in plugin a runner child may still list is cc-plugin-privacy (CI-4): it is not in the disabled settings and stays the one accepted built-in."
+ },
+ "P7-3": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_3_4_permission_mode_and_tools_stay_as_decided"
+  ],
+  "source": "tests/requirements/p7.json#P7-3",
+  "statement": "The runner's Claude child runs in the policy's permission mode, default auto (owner D2); validate_policy allows only auto, default, acceptEdits and plan, and no permission bypass is passed."
+ },
+ "P7-4": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_3_4_permission_mode_and_tools_stay_as_decided"
+  ],
+  "source": "tests/requirements/p7.json#P7-4",
+  "statement": "The runner's Claude child (the orchestrator session) keeps Bash, Write and Edit; agent, network and Skill tools stay unreachable (S-1)."
+ },
+ "P7-5": {
+  "checks": [
+   "codex:tests.test_a4t_custody.CustodyTroubleshooting.test_P7_5_the_owner_section_explains_unknown_custody_and_release"
+  ],
+  "source": "tests/requirements/p7.json#P7-5",
+  "statement": "docs/troubleshooting.md has a plain owner section 'Runner says custody unknown / custody.json unreadable': what unknown custody means, why no new session starts, how orch release-custody proves processes are gone (and never signals), and, for an unreadable or cut custody.json, owner steps that check the processes listed in the runner log are gone before the file is moved aside (never deleted)."
+ },
+ "P7-6": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_6_container_and_gate_turn_the_same_builtin_plugins_off"
+  ],
+  "source": "tests/requirements/p7.json#P7-6",
+  "statement": "The dormant Claude in-image container command and the Claude gated transport turn the same built-in plugins off from the one CLAUDE_DISABLED_PLUGINS list: the fixed container command carries --settings JSON with enabledPlugins false (a contained bridge argv keeps the bridge's own settings file, built from the same list), and the gate settings file the product renders (the only one check_gate_settings accepts) carries the same enabledPlugins table."
+ },
+ "P7-7": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_7_the_s1_property_refuses_a_claude_child_with_builtin_plugins_on"
+  ],
+  "source": "tests/requirements/p7.json#P7-7",
+  "statement": "The S-1 Phase B property over every built launch requires, for every Claude model child (bridge, runner, container, gate, billing), exactly one --settings value whose enabledPlugins sets every CLAUDE_DISABLED_PLUGINS entry false, not only --setting-sources; negative controls (no settings, a plugin left on or missing, a settings file without the table or unreadable, two settings) are refused."
+ },
  "P9-1": {
   "checks": [
    "codex:tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_claim_with_two_attestation_limit_keeps_cited_tied_history",
