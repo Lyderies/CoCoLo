@@ -641,5 +641,9 @@
  "root:test_e2e_version_jump": "integration",
  "root:test_cancel_effects": "integration",
  "codex:tests.test_stale_pending_binding": "integration",
- "root:test_s50a_terminal_source": "integration"
+ "root:test_s50a_terminal_source": "integration",
+ "codex:tests.test_dupd1_service_launch": "integration",
+ "codex:tests.test_dupd1_idle_handover": "integration",
+ "root:test_e2e_dupd1_upgrade_journey": "e2e",
+ "root:test_e2e_dupd1_upgrade_journey_busy": "e2e"
 }

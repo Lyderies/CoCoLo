@@ -1,4 +1,4 @@
-"""VJ: a project on the installed 0.8.74 build (source 46ee2492) updates straight to this build in ONE setup run.
+"""VJ: a project on the installed 0.8.74 build (source 018e6970, formerly 46ee2492) updates straight to this build in ONE setup run.
 
 Requirements (docs/requirements/version-jump/RESULT.md):
  VJ-1 the update from the 0.8.74 source over a project it installed succeeds (exit 0) without an intermediate build.
@@ -25,7 +25,7 @@ from e2e_checks_run import drive_lifecycle  # noqa: E402
 from e2e_core import CLAUDE_MODEL, PROBE  # noqa: E402
 from test_framework import requirements  # noqa: E402
 
-FROM_REF = os.environ.get("COCOLO_JUMP_FROM", "46ee2492")  # the commit the 0.8.74 install was made from
+FROM_REF = os.environ.get("COCOLO_JUMP_FROM", "018e6970")  # the 0.8.74 install source (46ee2492 before the 2026-12-04 history clean-up; same product code)
 HEAD_VERSION = uh.HEAD_VERSION
 JUDGE_WHY = 'Pure judge functions over fixed scenes; the real lifecycle is VersionJumpTests.'
 

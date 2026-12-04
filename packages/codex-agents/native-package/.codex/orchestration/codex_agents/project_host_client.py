@@ -279,9 +279,50 @@ def ensure_project_host(state_root, orchestration_root, project_root, *, timeout
     if serving():
         return True
     try:
-        return _start(state, entry, root, serving, timeout, report=report)
+        with _service_entry(entry, root) as chosen:
+            if chosen is None:
+                return False
+            return _start(state, chosen, root, serving, timeout, report=report)
     except OSError:
         return False
+
+
+@contextlib.contextmanager
+def _service_entry(entry, root):
+    """D-UPD-1 U1 (decision 1026): the entry this project's service starts from, or None to start nothing.
+
+    An installed project's service runs only from its protected runtime copy (verified as its launch target and held
+    against pruning while it starts) or from its installed copy, never from the tree this client runs from, such as
+    a source clone setup runs in: an update could not prove a service started from there. Only this build's runtime
+    is started. A tree with no install manifest (never set up) has no installed copy and keeps the given entry."""
+    from .host_commands import (HostCommandError, _copy_root, _require_manifest, _runtime_contents,
+                                launch_target_problem, pin_runtime_copy, runtime_digest)
+    installed = root / '.codex' / 'orchestration' / HOST_ENTRY
+    if entry == installed.resolve():
+        yield entry
+        return
+    try:
+        _require_manifest(root)
+    except HostCommandError:
+        yield entry
+        return
+    try:
+        digest = runtime_digest(_runtime_contents(root))
+    except (HostCommandError, OSError, ValueError):
+        digest = None
+    if digest != COLLECTOR_RUNTIME_DIGEST:
+        yield None
+        return
+    with contextlib.ExitStack() as stack:
+        chosen = installed
+        try:
+            copy = _copy_root(root, digest, None)
+            if launch_target_problem(copy, root) is None:
+                stack.enter_context(pin_runtime_copy(copy))
+                chosen = copy / '.codex' / 'orchestration' / HOST_ENTRY
+        except (HostCommandError, OSError):
+            pass  # no verified copy (or setup is replacing it now): the installed copy is this same runtime
+        yield chosen
 
 
 def _start(state, entry, root, serving, timeout, *, report=None):

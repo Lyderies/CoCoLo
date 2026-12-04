@@ -4276,5 +4276,11 @@
  "root:test_test_framework_review": 0.23,
  "root:test_test_stages": 8.12,
  "root:test_wizard_clock": 0.64,
- "root:test_s50a_terminal_source": 2.0
+ "root:test_s50a_terminal_source": 2.0,
+ "codex:tests.test_dupd1_service_launch": 2.5,
+ "codex:tests.test_dupd1_idle_handover": 1.0,
+ "root:test_e2e_dupd1_upgrade_journey": 50.0,
+ "root:test_e2e_dupd1_upgrade_journey.UpgradeJourneyTests.test_idle_service_started_from_clone_a_is_handed_over_by_an_update_from_clone_b": 50.0,
+ "root:test_e2e_dupd1_upgrade_journey_busy": 52.0,
+ "root:test_e2e_dupd1_upgrade_journey_busy.BusyUpgradeJourneyTests.test_busy_service_from_clone_a_is_refused_then_handed_over_once_its_child_ends": 52.0
 }

@@ -188,16 +188,36 @@ class Kernel:
             pin.close()
 
 
-def _trusted(identity, entry, state_root, project_root):
-    argv = identity['argv']
+def _entry_index(argv):
     # Fixed interpreter flags only; arbitrary -c/-m programs are never entries.
     index = 1
     while index < len(argv) and argv[index] in ('-I', '-B', '-S', '-u'):
         index += 1
     if argv[index:index + 2] == ['-X', 'pycache_prefix=/dev/null']:
         index += 2
+    return index
+
+
+def _trusted(identity, entry, state_root, project_root):
+    argv = identity['argv']
+    index = _entry_index(argv)
     return (identity['uid'] == os.getuid() and index < len(argv)
             and Path(argv[index]).resolve() == entry.resolve()
+            and argv[index + 1:] == ['--state-root', str(state_root), '--project-root', str(project_root)])
+
+
+def same_project_service(identity, state_root, project_root):
+    """D-UPD-1 U2: this uid's project service for exactly this state and project, whatever tree it was started from.
+
+    Weaker than `_trusted` (the entry path is not proven), so it only ever authorizes the IDLE service's own
+    authenticated `service.stop_for_update`, never a signal."""
+    argv = identity['argv']
+    index = _entry_index(argv)
+    if identity['uid'] != os.getuid() or index >= len(argv) or argv[index].startswith('-'):
+        return False
+    entry = Path(argv[index])
+    return (entry.is_absolute() and entry.name == 'project_host.py'
+            and entry.parent.parts[-2:] == ('.codex', 'orchestration')
             and argv[index + 1:] == ['--state-root', str(state_root), '--project-root', str(project_root)])
 
 

@@ -1,0 +1,21 @@
+{
+ "authority": "docs/requirements/d-upd-1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "DUPD1-U1",
+   "statement": "Setup and update start the project service only from the project's protected runtime copy or its installed copy, never from a source clone; a clone-run start of an installed project whose installed runtime is not this build's starts nothing."
+  },
+  {
+   "id": "DUPD1-U2",
+   "statement": "An idle predecessor service on the project's private owner-only endpoint, answering as this uid, whose launch line names this state and project root, is stopped through its own service.stop_for_update with no signal even when its entry path cannot be proven; with a child run counted, or another project, state root, uid or a non-private endpoint, the update refuses predecessor_unproven and changes nothing."
+  },
+  {
+   "id": "DUPD1-U3",
+   "statement": "End-to-end journey: a project installed by 0.8.84's setup from clone A, its service running from clone A's source entry, is updated from clone B: idle in one update with the old service gone and the new one running from neither clone; busy refused predecessor_unproven with service, child and files unchanged, then handed over once the child has ended."
+  },
+  {
+   "id": "DUPD1-U4",
+   "statement": "docs/troubleshooting.md 'Update hand-over' says an idle service is stopped through its own endpoint from any clone, predecessor_unproven is a busy service, and setup starts services only from the protected or installed copy."
+  }
+ ]
+}

@@ -641,5 +641,9 @@
  "root:test_e2e_version_jump": "scenario",
  "root:test_cancel_effects": "scenario",
  "codex:tests.test_stale_pending_binding": "scenario",
- "root:test_s50a_terminal_source": "scenario"
+ "root:test_s50a_terminal_source": "scenario",
+ "codex:tests.test_dupd1_service_launch": "component",
+ "codex:tests.test_dupd1_idle_handover": "component",
+ "root:test_e2e_dupd1_upgrade_journey": "scenario",
+ "root:test_e2e_dupd1_upgrade_journey_busy": "scenario"
 }
