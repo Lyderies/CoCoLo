@@ -701,3 +701,32 @@ class TruncatedDescendants(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def custody_troubleshooting(text):
+    """P7-5: the owner's section of docs/troubleshooting.md for a runner that reports unknown custody."""
+    title = '## Runner says custody unknown / custody.json unreadable'
+    if title not in text:
+        return None
+    section = text.split(title, 1)[1].split('\n## ', 1)[0]
+    return ' '.join(section.split())
+
+
+class CustodyTroubleshooting(unittest.TestCase):
+    __why_not_scenario__ = 'A documentation check: reads docs/troubleshooting.md only; no process is started.'
+
+    @requirements('P7-5')
+    def test_P7_5_the_owner_section_explains_unknown_custody_and_release(self):
+        root = Path(__file__).resolve().parents[3]
+        section = custody_troubleshooting((root / 'docs/troubleshooting.md').read_text())
+        self.assertIsNotNone(section)
+        for words in ('counts as *unknown*', 'unknown is treated as still running', 'No new session starts',
+                      'cleanup_failed', 'orch release-custody', 'never stops or signals anything',
+                      'its start time differs', 'computer has restarted', 'changes nothing',
+                      'could not be read, so nothing in it can be checked', 'Do not just delete it',
+                      'looks like "nothing recorded"', '`cleanup_failed` entries', 'Only then move the file aside',
+                      'mv .orch/custody.json'):
+            self.assertIn(words, section)
+        # Moving the file comes only after checking that the listed processes are gone.
+        self.assertLess(section.index('Find the processes the earlier sessions had'), section.index('mv .orch/custody.json'))
+        self.assertNotIn('rm ', section)

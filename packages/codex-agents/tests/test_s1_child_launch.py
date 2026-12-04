@@ -461,3 +461,65 @@ class CredentialEnvironmentTests(unittest.TestCase):
         self.assertEqual({('codex', 'runner'): False, ('claude', 'runner'): False, ('codex', 'runner-version'): True,
                           ('claude', 'gate'): True},
                          {(provider, path): bool(cocolo_leaks(environment)) for provider, path, environment in one_barrier})
+
+
+class RunnerPluginTests(unittest.TestCase):
+    """P-7 (docs/requirements/p7/REQUIREMENTS.md): the S32 runner's Claude child. Built argv and settings only."""
+
+    @staticmethod
+    def default_argv(**policy):
+        from codex_agents.runner_policy import DEFAULT_POLICY
+        return ClaudeTransport({**DEFAULT_POLICY, **policy}).argv_for('claude-sonnet-5-5', 'medium')
+
+    def plugin_settings(self, argv):
+        import json
+        values = option_values(argv, '--settings')
+        self.assertEqual(1, len(values), argv)
+        self.assertFalse([part for part in argv if part.startswith('--settings=')])
+        return json.loads(values[0])['enabledPlugins']
+
+    @requirements('P7-1')
+    def test_P7_1_claude_runner_turns_every_disabled_builtin_plugin_off(self):
+        from codex_agents import child_launch as module
+        from codex_agents.adapters import claude_runner
+        # One list: the bridge, the billing probe and the runner disable the same built-ins.
+        self.assertIs(module.CLAUDE_DISABLED_PLUGINS, bridge.CLAUDE_DISABLED_PLUGINS)
+        expected = {name: False for name in bridge.CLAUDE_DISABLED_PLUGINS}
+        self.assertEqual(expected, self.plugin_settings(self.default_argv()))
+        # The process the runner actually starts carries it too.
+        with mock.patch.object(claude_runner.orch_proc, 'ProcGroup') as group, \
+                mock.patch.object(claude_runner.threading, 'Thread'):
+            ClaudeTransport({}).start('fixture', 'high', '/fixture')
+        self.assertEqual(expected, self.plugin_settings(group.call_args.args[0]))
+        # The settings sit before any prompt separator and the profile is idempotent.
+        argv = self.default_argv()
+        self.assertEqual(argv, module.child_launch('claude', argv, path='runner').argv)
+
+    @requirements('P7-1')
+    def test_P7_1_a_runner_command_with_its_own_settings_is_refused(self):
+        for command in (['claude', '--settings', '{"enabledPlugins":{}}'], ['claude', '--settings=/tmp/x.json'],
+                        ['claude', '--settings', '/fixture/settings.json']):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                self.default_argv(command=command)
+
+    @requirements('P7-2')
+    def test_P7_2_only_the_accepted_privacy_builtin_is_left_on(self):
+        settings = self.plugin_settings(self.default_argv())
+        self.assertNotIn('cc-plugin-privacy@builtin', settings)
+        self.assertEqual({'cc-plugin-privacy'}, set(bridge.CLAUDE_ALLOWED_BUILTIN_PLUGINS))
+        self.assertTrue(all(value is False for value in settings.values()))
+
+    @requirements('P7-3', 'P7-4')
+    def test_P7_3_4_permission_mode_and_tools_stay_as_decided(self):
+        from codex_agents import runner as runner_module
+        argv = self.default_argv()
+        self.assertEqual(['auto'], option_values(argv, '--permission-mode'))
+        self.assertNotIn('--dangerously-skip-permissions', argv)
+        for mode in ('bypassPermissions', 'dontAsk', None):
+            self.assertIn('permission_mode is not allowed', runner_module.validate_policy({'permission_mode': mode}))
+        self.assertEqual([], option_values(argv, '--tools'))
+        denied = set(','.join(option_values(argv, '--disallowed-tools')).split(','))
+        self.assertTrue(AGENTS | NETWORK <= denied, sorted(AGENTS | NETWORK - denied))
+        self.assertIn('--disable-slash-commands', argv)
+        self.assertFalse({'Bash', 'Write', 'Edit'} & denied)
+        self.assertEqual([], phase_b_violations('claude', 'runner', argv, True))

@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/p7/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "P7-1",
+   "source": "tests/requirements/p7.json#P7-1",
+   "statement": "Every Claude runner child launch (child_launch path runner) carries --settings JSON that sets enabledPlugins false for every built-in in CLAUDE_DISABLED_PLUGINS, the one list the bridge and billing probe also use; a runner argv that already carries its own --settings is refused; reapplying the profile is idempotent."
+  },
+  {
+   "id": "P7-2",
+   "source": "tests/requirements/p7.json#P7-2",
+   "statement": "The only built-in plugin a runner child may still list is cc-plugin-privacy (CI-4): it is not in the disabled settings and stays the one accepted built-in."
+  },
+  {
+   "id": "P7-3",
+   "source": "tests/requirements/p7.json#P7-3",
+   "statement": "The runner's Claude child runs in the policy's permission mode, default auto (owner D2); validate_policy allows only auto, default, acceptEdits and plan, and no permission bypass is passed."
+  },
+  {
+   "id": "P7-4",
+   "source": "tests/requirements/p7.json#P7-4",
+   "statement": "The runner's Claude child (the orchestrator session) keeps Bash, Write and Edit; agent, network and Skill tools stay unreachable (S-1)."
+  },
+  {
+   "id": "P7-5",
+   "source": "tests/requirements/p7.json#P7-5",
+   "statement": "docs/troubleshooting.md has a plain owner section 'Runner says custody unknown / custody.json unreadable': what unknown custody means, why no new session starts, how orch release-custody proves processes are gone (and never signals), and, for an unreadable or cut custody.json, owner steps that check the processes listed in the runner log are gone before the file is moved aside (never deleted)."
+  }
+ ]
+}
