@@ -4,25 +4,26 @@ Builder: code-writing exception (NATIVE-LAUNCHES.md). Worktree ~/Code/temp/cocol
 base fix/audit-a4-runner 7c71b022. Requirements: REQUIREMENTS.md here (A4T-2, A4T-3). Assertion changes:
 assertions.md (none edited). A4T-1 (records/authority) is NOT built: it waits for owner decision 1048.
 
-## State
-- 2026-12-05 resume (second builder): the first builder's uncommitted product edits were reviewed and kept, with three
-  fixes: (1) ProcGroup identity at launch accepts the leader's record when its parent is this process (an unreaped
-  child, a zombie too) instead of requiring pgid == pid (a fast-exiting child's zombie may not report its group on
-  macOS, which would have made every short git call unknown for good); (2) Runner.shutdown clears the custody journal
-  in a finally (a failed save_state must not leave a dead runner's writer set for later groups); (3)
-  _earlier_sessions_ended first settles restored records already proven ended (released, no longer journalled).
-  Committed as WORK IN PROGRESS, NOT YET RUN (tests paused by the primary for the 0.8.86 full run).
-- Written: requirements, registry source tests/requirements/a4t-custody.json, test module
-  packages/codex-agents/tests/test_a4t_custody.py (registered in test-layers/stages/timings), product code
-  (runner_proc custody, runner restore/journal/blocking, runner_archive SKIP). ruff clean.
-- NOT YET RUN: the primary paused all test runs (0.8.86 full run). Next steps when allowed, one at a time:
-  1. red on the base: stash runner_proc.py, runner.py, runner_archive.py; run
-     `TMPDIR=<short> COCOLO_SKIP_REAL_PODMAN=1 $PY -B -m unittest tests.test_a4t_custody` from packages/codex-agents;
-  2. green with the product files back; then tests.test_audit_a4r_runner, test_s32_runner*, test_s1_child_launch,
-     test_s36e_goal_runner, test_codex_gate_transport (named modules, small);
-  3. regenerate scripts/test-requirements.json twice (byte-identical) and parallel_tests --module metadata check;
-  4. record-shape change (custody.json, runner_archive SKIP): also test_s32_runner_records (backup/restore) and the
-     runtime digest/integrity module the primary names (the runtime digest is NOT refreshed here, by the brief).
+## State (2026-12-05, second builder: DONE, green; not pushed, not installed, runtime digest NOT refreshed)
+- Commits: 14d924c2 tests first (A4T-2/A4T-3); 0171bd2a product code; 3ecfb382 A4T-4 tests first; c641da20 A4T-4
+  release-custody; then the fixture race fix + registry + this file.
+- Red on the base (worktree at 14d924c2 = base 7c71b022 + tests, added and removed with git worktree):
+  tests.test_a4t_custody 10 of 10 fail (7 failures, 3 errors), 4 s. A4T-4 red before its code: 4 of 4 error
+  (release-custody is not a command), 0.2 s.
+- Green on the branch: tests.test_a4t_custody 14/14 (8 s; three repeat runs 14/14). tools/run-tests.sh, one module
+  at a time: test_audit_a4r_runner 38 OK 15 s; test_s32_runner 13 OK 2 s; test_s32_runner_git 13 OK 2 s;
+  test_s32_runner_lifetime 11 OK 5 s; test_s32_runner_records 8 OK 1 s; test_s32_runner_socket 1 OK 2 s;
+  test_s32_runner_usage 2 OK 1 s; test_s36e_goal_runner 50 OK 1 s; test_codex_gate_transport 13 OK 0 s;
+  test_s1_child_launch 9/10, 18 s: test_package_launch_inventory fails on the BASE too (enforce_guard.py, S53g
+  17bbb95d, is missing from tests/fixtures/s1-launch-inventory.json: builder _Analysis.command, sink
+  default_ancestry:run); nothing of this unit is in that difference.
+- Metadata: scripts/test-requirements.json regenerated twice with --catalogue (byte-identical); parallel_tests
+  --module codex:tests.test_a4t_custody: failed_units [], no A4T metadata error (the remaining metadata errors are
+  base S53g modules: why_not_scenario missing, test_s53g_health_enforce stage/layer).
+- A fixture race found in the parallel run (the setsid fixture printed the child's pid before the child had called
+  setsid) is fixed in the fixture: the leader waits for a byte the child writes after setsid; no assertion changed.
+- Resume fixes kept from the first review: identity at launch by parent (zombie-safe); shutdown clears the journal
+  in a finally; restored records already proven ended are settled first.
 
 ## Design (for review)
 - runner_proc: identity = pid + kernel start time (process_tree.process_record) + parent (runner pid/start time),
@@ -41,13 +42,15 @@ assertions.md (none edited). A4T-1 (records/authority) is NOT built: it waits fo
 - Runner: _restore_custody() right after load_state; _earlier_sessions_ended() first in the try block (before
   _close_orphan_launches, so launch accounting stays open while earlier processes may live); _replacement_allowed()
   also blocks on orch_proc.outstanding(). The plain alert tells the owner to stop the processes, and that deleting
-  .orch/custody.json is the way past a record that can never be proven (decision for the primary: an explicit owner
-  command instead).
+  .orch/custody.json was the way past a record that can never be proven; A4T-4 replaced it with
+  `orch_runner.py release-custody` (proof required: pid absent with group and session empty, or a different start
+  time; refuses with plain reasons, never signals, refuses while a runner holds the lock, logs custody_released).
 
 ## Open for the primary / owner
-- A same-boot pid reuse of a recorded leader blocks until the owner removes custody.json (the brief's "mismatched
-  identity is unknown"). Kernel rules (a pid is not reused while it is a live group or session id) would allow
-  treating it as proof; not done, by the brief.
+- A same-boot pid reuse of a recorded leader blocks the runner (the brief's "mismatched identity is unknown") until
+  the owner runs `orch_runner.py release-custody`, which accepts a different start time as proof (A4T-4).
+- release-custody cannot release an UNREADABLE custody.json (nothing in it can be checked): it refuses with that
+  reason. Whether the owner gets a further override for that case is a decision for the primary/owner.
 - TODO (A3X3-1, from fix/a2a3-followups 1b1f2a2e): runner.py's `record project` path
   (spiral_records.write_project call, ~:2296 here) must pass now_ms=int(time.time()*1000) once that unit's now_ms
   parameter is merged. This base's write_project has no now_ms parameter, so the call is unchanged here.

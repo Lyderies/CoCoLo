@@ -23,16 +23,19 @@ from tests.support import ORCHESTRATION_ROOT
 
 FIX = Path(__file__).parent / 'fixtures' / 's32'
 
-# The leader forks a child that starts its own session (setsid) and ignores SIGTERM, prints that child's pid, then
-# waits for a line on stdin and exits.
+# The leader forks a child that starts its own session (setsid) and ignores SIGTERM; once the child says it has done
+# both (a byte on a pipe), the leader prints that child's pid, then waits for a line on stdin and exits.
 SETSID_FIXTURE = (
     "import os, signal, sys, time\n"
+    "r, w = os.pipe()\n"
     "pid = os.fork()\n"
     "if pid == 0:\n"
     "    os.setsid()\n"
     "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "    os.write(w, b'x')\n"
     "    time.sleep(60)\n"
     "    os._exit(0)\n"
+    "os.read(r, 1)\n"
     "sys.stdout.write('%d\\n' % pid)\n"
     "sys.stdout.flush()\n"
     "sys.stdin.readline()\n"

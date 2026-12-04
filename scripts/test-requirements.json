@@ -203,6 +203,41 @@
   "source": "tests/requirements/audit-a4r.json#A4R-9",
   "statement": "Runner tests prove the boundaries they claim: compaction reaches the real full condition, a retried hand-off is refused at a real exceeded cap, the git race is injected at a function that exists, and process control is exercised with real disposable fake children (blocked stdin, early EOF, descendants, failed cleanup, no replacement on cleanup failure)."
  },
+ "A4T-2": {
+  "checks": [
+   "codex:tests.test_a4t_custody.Identity.test_launch_records_pid_start_time_parent_and_session",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_restarted_runner_stops_a_crashed_runners_live_child_before_any_session",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_is_found_by_descent_and_stopped_after_its_leader_exits",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-2",
+  "statement": "Runner session processes are identified by pid plus kernel start time and by descent (parent chain and session id recorded at launch); a setsid descendant is found by descent while it lives and is signalled only after its identity is re-verified; unfinished custody is saved at launch and restored after a runner crash, and a restarted runner starts no session while any recorded process of an earlier session may live (unknown counts as live)."
+ },
+ "A4T-3": {
+  "checks": [
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_an_unreadable_custody_record_blocks_and_a_reboot_retires_old_records",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_externally_reaped_leader_is_unknown_and_never_reported_ended",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_unknown_group_blocks_the_next_session_with_a_plain_reason",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_unreadable_process_list_is_unknown",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_permission_error_at_the_enumeration_seam_is_unknown"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-3",
+  "statement": "Custody results are live, empty or unknown with a plain reason; an externally reaped leader, a PermissionError at the enumeration seam, an unreadable process list or a mismatched identity is unknown, never empty; unknown blocks replacement and new sessions; ProcGroup.end() is True only when emptiness is proven."
+ },
+ "A4T-4": {
+  "checks": [
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_recorded_process_may_live_and_changes_nothing",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_runner_holds_the_project",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_an_absent_leaders_process_group_still_has_a_process",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-4",
+  "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
+ },
  "AP3": {
   "checks": [
    "codex:tests.test_candidate_evidence_lookup.CandidateEvidenceLookupTests.test_AP3_digest_index_is_additive_on_first_open",
