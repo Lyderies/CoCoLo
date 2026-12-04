@@ -46,3 +46,37 @@ child ran leaves its run `ready` for good, holding every reservation).
     one finished, unclosed review leaves a committed result (as tonight); two reviews whose child returns no result are
     refused; the third is admitted and returns its result. Red on the base: the third is refused
     result_capacity_busy and the refusals carry no cause.
+
+## Round 2 (brief reviews/040-dcap1-fix-r2; findings: the CoCoLo freeze analysis, criteria dcap1-coverage and prevention,
+## the verifier's additions as requirements). Test first for each (tests/test_dcap1_dispatch.py).
+- DCAP1-5 (MED, safety). Settlement fails CLOSED when the worker-pool snapshot raises: the run is skipped and asked
+  again later (capped backoff), never treated as an absent worker. Test: SettlementFailsClosedTests (snapshot raises
+  while the worker is queued: nothing settled, retried, settled only once the worker is readable and not queued).
+- DCAP1-6 (MED). No run holds capacity in this service until a restart:
+  - a job that ended `retired` (or `unknown`) without a committed result is reported by `failure()` like `unknown`
+    (`retired` is reachable only after `published`, so this is a guard), and settled by the same proof-gated path;
+  - a job gone unknown after the lane left the unpublished states: the lane already holds the result, so it commits
+    and the run releases normally (test: job unknown partway through publication); a publication the lane can never
+    commit (refused for good, or still failing at the run's deadline) fails the run `run_failed` as before, and the
+    run is now settled by the same proof-gated path instead of held until the next service;
+  - no premature release: missing, corrupt, `spawning`/`launched` or unknown-version journal entries, and a
+    surviving descendant (no `process_gone` proof), keep the run held and asked again.
+  - Out of scope, unchanged: a lane whose writer faulted (`unknown`, `run_unavailable`) cannot write a store closure in
+    this service; the next service's lost-run sweep settles it.
+- DCAP1-7 (LOW/MED). A valid child result (worker returned, no error code) whose hand-over (`lane.submit`, the owner's
+  result) fails transiently is retried with a capped backoff until the run's hard deadline; only a permanent refusal
+  (the dispatch no longer authorized or in conflict, an invalid packet) or the deadline ends the job (`unknown`, with
+  the step's fixed code as its cause).
+- DCAP1-8. Client-side causes are persisted: after any client-side `dispatch_unavailable` (other than a stopped job,
+  which the driver knows), the client tells the run driver (`run.dispatch_cause`, best effort); the run keeps it per
+  attempt (`client_failure` {cause, detail} in learning-run-status) and learning-status `last_dispatch_failure` shows
+  it (reason `dispatch_unavailable`, cause, detail, age). A later `dispatch_never_submitted` keeps it: run status keeps
+  `client_failure`, and the service's last failure names it as its detail. `cause_detail` accepts only members of
+  `dispatch_api.CAUSE_DETAILS`, a fixed catalogue (history, control, transport, dispatch, preparation and run-driver
+  codes, worker packet codes, service-hint codes, a few fixed step names), never any identifier.
+- DCAP1-9. The 30 s (5 s without a cause) wait for a stopped dispatch's cause passes only the remaining wait into
+  each run.describe; a blocking exchange never runs past the limit.
+- DCAP1-10 (diagnostic). learning-status `project_service.result_holders` {live, committed_unclosed, retiring}: the
+  store's result reservations by state, so "2 of 3, busy" explains itself (a committed unclosed result's bytes count).
+- Also tested: a submission racing the 600 s boundary launches nothing after settlement (LateSubmissionTests); a
+  settlement cut between the account and the store, then a restart, finishes once (SettlementRestartTests).
