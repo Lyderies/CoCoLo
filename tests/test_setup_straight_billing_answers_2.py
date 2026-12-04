@@ -3,12 +3,10 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_framework import requirements  # noqa: E402
 from test_setup_straight_billing_answers import SetupStraightTests as _HomeSetupStraightTests  # noqa: E402
 
 
 class SetupStraightTests(_HomeSetupStraightTests):
-    @requirements('TESTSPEED2-1', 'TESTSPEED2-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds and fixture setup were changed; the requirement is how fast and how cheaply they run, not a new outcome (TESTSPEED2).')
     def test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked(self):
         # Owner decision 37: an answers-file re-run skips the billing statements when this project's
         # attestation is already signed and current, as an update does; `billing_sign_again: true` signs again.

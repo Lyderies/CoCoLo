@@ -9,15 +9,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from setup_straight_support import SetupStraightSupport  # noqa: E402
-from test_framework import requirements  # noqa: E402
 
 
 class SetupStraightTests(SetupStraightSupport):
 
 
 
-    @requirements('TESTSPEED2-1', 'TESTSPEED2-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds and fixture setup were changed; the requirement is how fast and how cheaply they run, not a new outcome (TESTSPEED2).')
-    @requirements('TESTSPEED2-1', 'TESTSPEED2-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds and fixture setup were changed; the requirement is how fast and how cheaply they run, not a new outcome (TESTSPEED2).')
     def test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_2(self):
         # Review 040-screens-r1 MED-1 (owner decisions 36 and 37), cases 3 and 4 of six (decision 751).
         self.check_signature_cases(('replaced key', 'no identity'))

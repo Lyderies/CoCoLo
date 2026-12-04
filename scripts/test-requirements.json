@@ -31,36 +31,57 @@
   "checks": [
    "codex:tests.test_s32_runner_socket.RunnerSocketTests.test_core_death_does_not_own_runner"
   ],
+  "lifecycle_checks": [
+   "lifecycle:api1_runner_survives_core_death_and_file_commands"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Headless core. Check: the core starts with no screen; the runner keeps running and `orch` commands fall back to the files when the core dies."
  },
  "API-10": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api10_files_stay_canonical_a_restart_answers_the_same"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Files stay canonical. Check: deleting the core's cache and restarting gives identical answers; records survive a restart."
  },
  "API-11": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api11_events_are_ordered_gap_free_and_have_the_envelope"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Ordered events. Check: events have a gap-free increasing seq and the envelope {seq, ts, kind, data, v}."
  },
  "API-12": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api12_resume_replays_exactly_the_missed_events_an_old_cursor_is_expired"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Resume. Check: `events.subscribe from_seq` replays exactly the missed events; an expired cursor returns cursor_expired with a snapshot."
  },
  "API-13": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api13_kind_filter_and_a_slow_subscriber_is_dropped_without_delaying_others"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Filtering and bounds. Check: a kind filter works; a slow subscriber is dropped without delaying others or the writer."
  },
  "API-14": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api14_events_carry_ids_and_summaries_never_secrets_or_transcripts"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Events carry no secrets. Check: events hold ids and summaries only; a planted secret and transcript text never appear."
  },
  "API-15": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api15_canned_questions_are_answered_from_records_and_nothing_is_queued"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Records-first answers. Check: canned questions (status, usage, CI, versions, history, why stopped) are answered from records with sources, as_of and tokens_used 0, and nothing is written to the inbox."
  },
@@ -70,6 +91,9 @@
    "codex:tests.test_s32_runner.RunnerTests.test_separate_core_subscriber_sees_runner_reply_from_records",
    "codex:tests.test_s32_runner_lifetime.RunnerLifetimeTests.test_query_delivery_real_fake_session"
   ],
+  "lifecycle_checks": [
+   "lifecycle:api16_api17_runner_delivers_queries_and_untrusted_pushes"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Forwarding at safe points. Check: a judgment question is queued only in the inbox, delivered at a safe point as at most 300 tokens with a TTL; query.reply produces query.answered for the asker."
  },
@@ -78,51 +102,81 @@
    "codex:tests.test_s32_runner.RunnerTests.test_safe_point_query_and_untrusted_push",
    "codex:tests.test_s32_runner_lifetime.RunnerLifetimeTests.test_query_delivery_real_fake_session"
   ],
+  "lifecycle_checks": [
+   "lifecycle:api16_api17_runner_delivers_queries_and_untrusted_pushes"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Talk is labelled and capped. Check: context.push is labelled by source, capped (2 KB, 10 per minute), delivered as quoted untrusted data, and never counted as an owner decision."
  },
  "API-18": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api18_tokens_are_256_bit_hashed_revocable_and_minted_only_at_the_owners_terminal"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Tokens. Check: 256-bit, stored hashed, revocable, minted only at the owner's terminal (refused over the API); an agent token defaults to read plus context.push."
  },
  "API-19": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api19_each_scope_may_call_exactly_its_methods_and_the_rest_is_forbidden"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Scope matrix. Check: read, confirm and owner scopes each allow exactly their methods; others return forbidden."
  },
  "API-2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api2_socket_private_short_stale_replaced_no_tcp"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Socket. Check: socket mode 0600 in a 0700 directory, path under 104 bytes, a stale socket is replaced, no TCP listener."
  },
  "API-20": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api20_only_the_owner_role_answers_a_decision"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Decisions. Check: decision.answer works for the owner role only."
  },
  "API-21": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api21_a_control_needs_two_steps_executes_once_and_the_id_is_bound"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Two-step confirm. Check: a control call first returns confirm_required with an id; the second call within 60 s executes once; reuse, expiry and a different token or params are refused."
  },
  "API-22": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api22_walled_actions_are_refused_even_with_an_owner_token"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Owner-only wall. Check: install, update, setup, reviewed install, live-record writes, billing attestation, client-range widening and token minting are refused over the API even with an owner token."
  },
  "API-23": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api23_every_change_is_a_command_line_every_refusal_an_audit_line_and_no_secret_in_either"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Audit. Check: every change and confirm is a commands.jsonl line; every refusal is an audit.jsonl line (rotated separately, so refusals cannot push changes out); each line has caller, method, outcome; no token or secret appears."
  },
  "API-24": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api24_request_string_method_time_connection_and_subscription_caps"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Limits. Check: request size, string length, method time, connection count and subscription count are capped with fixed error codes."
  },
  "API-25": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api25_no_provider_names_in_contract_provider_detail_only_under_extra"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Provider neutrality. Check: no provider name in method, event or field names; provider detail only under `extra`."
  },
@@ -143,31 +197,49 @@
  },
  "API-4": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api4_framing_json_rpc_lines_parse_error_and_oversize"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Framing. Check: JSON-RPC 2.0 as newline-delimited JSON; a malformed line gets a parse error and the connection lives; an oversize line is refused."
  },
  "API-5": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api5_handshake_version_and_gate"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Handshake and versioning. Check: `initialize` returns protocol version and features; a major mismatch is refused; any other method before it is refused."
  },
  "API-6": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api6_schema_lists_the_contract_seq_at_everywhere_and_adapters_agree"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "One contract. Check: `schema.get` lists methods, event kinds and error codes; every response carries `seq_at`; the in-process adapter and the socket give identical results."
  },
  "API-7": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api7_state_units_and_runs_equal_the_record_files"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "State, units and runs. Check: state.get, units.list/get/history and runs.list equal the record files field for field."
  },
  "API-8": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api8_usage_history_ci_versions_equal_records_and_unknown_is_never_a_number"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Usage, history, CI, versions. Check: values equal the records; unreadable or missing data is \"unknown\", never a guessed number."
  },
  "API-9": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:api9_health_findings_have_a_code_and_a_plain_text"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 9",
   "statement": "Health. Check: health.get gives each finding with a plain reason code and text."
  },
@@ -1153,46 +1225,81 @@
  },
  "G1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g1_every_step_exits_zero_or_refuses_as_expected"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Every step exits 0, or refuses with a reason the step expects; a bare run_unavailable, account_unavailable or probe_unavailable is a failure."
  },
  "G2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g2_claude_primary_worker_answers_match_oracle_in_history",
+   "lifecycle:g2_codex_primary_worker_answers_match_oracle_in_history"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Worker: every answer value matches the oracle; each required evidence outcome is pass or observed."
  },
  "G3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g3_claude_primary_verifier_passes_every_item_in_history",
+   "lifecycle:g3_claude_primary_verifier_ready_passes_every_item_in_history",
+   "lifecycle:g3_codex_primary_verifier_passes_every_item_in_history"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Verifier: opened for the worker's digest; each required evidence outcome is pass; no discrepancy; verdict pass or ready."
  },
  "G4": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g4_claude_primary_qa_accepted_after_verifier_ready_in_history",
+   "lifecycle:g4_claude_primary_qa_accepted_in_history",
+   "lifecycle:g4_codex_primary_qa_accepted_in_history"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Operational QA: accepted: true."
  },
  "G5": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g5_after_close_every_claimed_run_released_next_probe_gets_a_slot_and_nothing_active"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Capacity: after close, a supported per-run read shows every claimed run released, and the next billing probe gets a slot; final statistics show zero active or pending runs."
  },
  "G6": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g6_update_never_needs_the_collector_stopped_by_hand_and_ends_healthy_on_the_new_build"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "An update never needs the collector stopped by hand, also with a child running, and finishes with the collector healthy on the new build."
  },
  "G7": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g7_update_from_v0_3_1_keeps_counts_by_kind",
+   "lifecycle:g7_update_from_v0_3_2_keeps_counts_by_kind",
+   "lifecycle:g7_update_from_v0_3_3_keeps_counts_by_kind",
+   "lifecycle:g7_update_from_v0_3_4_keeps_counts_by_kind"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Records keep their history across every update: counts by kind, never content."
  },
  "G8": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g8_no_private_value_in_any_output"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "No private value (keys, fingerprints, paths under the temporary HOME) appears in any output that is saved, logged, reported or read by an AI helper (including the status command); a screen shown to the owner may show one only when the owner needs it to proceed or troubleshoot (owner decision 36)."
  },
  "G9": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:g9_report_is_content_free_json_with_phases_seconds_reasons"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A content-free JSON report with phases, seconds, reason codes and pass or fail per requirement is written, kept as the CI artifact."
  },
@@ -1213,6 +1320,7 @@
  },
  "GEN-3": {
   "checks": [
+   "root:test_generate_test_metadata.GeneratorTests.test_owner_977_unsupported_speed_claims_are_not_evidence",
    "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included"
   ],
   "source": "tests/requirements/gen.json#GEN-3",
@@ -1992,41 +2100,72 @@
  },
  "L1.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l1_fresh_install_scripted_setup"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A fresh install through the scripted setup (S1 answers file and passphrase) finishes with every step ok, the protected command rule installed and the collector ready."
  },
  "L1.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l1_setup_again_with_answers_changes_nothing",
+   "lifecycle:l1_update_on_installed_project_changes_nothing"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Setup run again on an installed project changes nothing: same files, same digests, no new records except its own checks; an answers-file re-run skips signing a billing statement that is already signed and current unless the answers ask to sign again (owner decision 37)."
  },
  "L10.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l10_1_hook_events_are_ingested_for_the_registered_checkout",
+   "lifecycle:l10_1_events_outside_the_checkout_or_for_an_unregistered_project_are_not_recorded"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Hook events are recorded for a registered project's checkout and not for an unregistered project or from outside the checkout (the owner dropped the recording switch, PLAN-0.4.0.md decision at line 1363)."
  },
  "L10.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l10_2_history_lives_in_the_project_store_and_the_cycle_runs"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "The learning history moves to the project store; learning-run-cycle runs."
  },
  "L10.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l10_3_unexpired_events_are_kept_and_a_future_clock_is_refused",
+   "lifecycle:l10_3_an_expired_backup_is_removed_by_retention",
+   "lifecycle:l10_3_expired_raw_events_are_removed_and_their_summary_kept"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Retention removes expired raw events and keeps their summaries (controllable clock)."
  },
  "L11.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l11_1_backup_verifies_and_matches_the_ledger"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "learning-backup-project and learning-verify-backup succeed."
  },
  "L11.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l11_2_update_failed_part_way_is_rolled_back_records_unchanged_next_attempt_succeeds"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A failed upgrade forced part-way leaves the records unchanged, the installer's automatic rollback of a failed update works and the next attempt succeeds."
  },
  "L12.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l12_1_update_from_v0_3_1_succeeds_and_the_full_run_passes_again",
+   "lifecycle:l12_1_update_from_v0_3_2_succeeds_and_the_full_run_passes_again",
+   "lifecycle:l12_1_update_from_v0_3_3_succeeds_and_the_full_run_passes_again",
+   "lifecycle:l12_1_update_from_v0_3_4_succeeds_and_the_full_run_passes_again"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "From each earlier release tag (v0.3.1 on), with history built on it, an update to HEAD succeeds and the full run passes again."
  },
@@ -2037,21 +2176,35 @@
  },
  "L12.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l12_3_update_with_a_running_child_goes_ahead_and_the_child_ends_lost",
+   "lifecycle:l12_3_finished_result_stays_recordable_after_the_update",
+   "lifecycle:l12_3_no_half_installed_file_at_any_step"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "An update with a child really running goes ahead: the old child ends lost, status names the hand-over, finished results stay recordable, and nothing is half-installed at any step."
  },
  "L12.4": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l12_4_update_with_uncommitted_managed_files_is_refused_and_changes_nothing"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "An update with uncommitted managed files is refused."
  },
  "L12.5": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l12_5_second_project_updated_after_the_first_works_and_the_first_still_works"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A second project updated after the first works (no other project stops working)."
  },
  "L12.6a": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l12_6a_over_512_admission_records_and_128_mib_still_open_dispatch_and_upgrade"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "History built on an earlier release with more than 512 admission records and a ledger over 128 MiB still opens, dispatches and upgrades (unbounded admission history)."
  },
@@ -2062,16 +2215,26 @@
  },
  "L12.7": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_closes_by_itself_on_this_build",
+   "lifecycle:l12_7_a_dispatch_refused_at_its_claim_on_a_long_history_is_closed_by_the_next_service"
+  ],
   "source": "DESIGN-0.3.3-claim-capture.md",
   "statement": "A dispatch refused at its claim on a project with long history closes by itself, and after an update from the release before, the next service closes any such run an earlier version left (0.3.3 C2, C3, C3f)."
  },
  "L13.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l13_1_session_guard_refuses_each_unsafe_session_with_its_reason"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A session with danger-full-access, an unknown host, or opened above the project is refused with its reason."
  },
  "L13.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l13_2_protected_copy_refuses_a_project_it_is_not_bound_to"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "The protected copy refuses a project it is not bound to."
  },
@@ -2079,6 +2242,9 @@
   "checks": [
    "codex:tests.test_account_settlement_lifecycle.StatusAgreementTests.test_L14_1_a_settled_lost_run_reads_abandoned_in_the_report_as_in_learning_status",
    "codex:tests.test_account_settlement_lifecycle.StatusAgreementTests.test_L14_1_learning_status_counts_the_projects_orchestrations_by_state"
+  ],
+  "lifecycle_checks": [
+   "lifecycle:l14_1_status_commands_give_the_right_values_at_each_phase_and_none_is_private"
   ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "learning-status, learning-run-status, earlier_version_runs and learning-orchestration-report give the right values at each phase, and none is private."
@@ -2092,21 +2258,33 @@
    "codex:tests.test_project_service_startup.ProjectServiceStartupTests.test_L15_1_deletion_removes_the_projects_history_store",
    "codex:tests.test_project_service_startup.ProjectServiceStartupTests.test_L15_1_hint_lock_contention_is_unknown_never_not_running"
   ],
+  "lifecycle_checks": [
+   "lifecycle:l15_1_delete_project_removes_records_and_service_leaves_the_other_untouched"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "learning-delete-project removes the project's records and services and leaves another project untouched."
  },
  "L16.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l16_1_hooks_and_account_calls_at_once_lose_and_duplicate_nothing"
+  ],
   "source": "PLAN-0.4.0.md M4b E2/E3",
   "statement": "Hook events from two projects and account calls arriving at once, through the installed product, are each written or answered exactly once: every event is in the ledger once (its own project, counted again by the collector's status), every account request id is recorded once however often it is sent, and the owner queue refuses nothing inside its limits (E2: hooks and account calls at once; no lost or duplicated request)."
  },
  "L16.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l16_2_small_project_gets_its_turns_while_the_large_projects_backlog_drains"
+  ],
   "source": "PLAN-0.4.0.md M4b E2/E3",
   "statement": "While a large project's hook backlog drains, a small project's events are written among them, not after them: no project is starved (E2: fair turns; the one-turn-per-round order itself is proved by the in-process owner load test, because real processes never queue deeply enough to show it)."
  },
  "L16.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l16_3_health_stays_responsive_and_the_collector_is_not_restarted"
+  ],
   "source": "PLAN-0.4.0.md M4b E2/E3",
   "statement": "Health keeps answering within its limit while the load runs, the plain health never refuses, and the same single collector process is ready and unrestarted afterwards (E2: health stays responsive; E3: the sole owner serves the load)."
  },
@@ -2140,6 +2318,9 @@
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_pipeline_request_bounds_refuse_plainly_without_writes"
   ],
+  "lifecycle_checks": [
+   "lifecycle:l19_1_pipeline_accepts_within_bounds_and_refuses_beyond"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P1: a candidate is accepted into the pipeline within its bounds and refused beyond them with a plain reason."
  },
@@ -2148,6 +2329,9 @@
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project",
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_pipeline_records_each_step_in_dependency_order"
   ],
+  "lifecycle_checks": [
+   "lifecycle:l19_2_pipeline_records_steps_in_order"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P2: the candidate moves through its pipeline steps in order with each step recorded."
  },
@@ -2155,16 +2339,25 @@
   "checks": [
    "codex:tests.test_s39c_project_routing.CanaryAndGrantTests.test_p1_p3_end_state_is_recorded_and_routes_from_project"
   ],
+  "lifecycle_checks": [
+   "lifecycle:l19_3_project_pipeline_records_and_routes_end_state"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Candidate pipeline P3: the pipeline's end state is recorded and the learning refusal (LEARNING_MOVED_ERROR) no longer applies."
  },
  "L2.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l2_1_owner_key_configured_and_wrong_passphrase_refused"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "The owner key is configured; a wrong passphrase is refused with its fixed reason and changes nothing."
  },
  "L2.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l2_2_replacing_owner_key_refuses_old_signatures_accepts_new"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Replacing the owner key refuses signatures made with the old key and accepts the new one's."
  },
@@ -2174,56 +2367,99 @@
    "codex:tests.test_s40_conformance.ReviewCorrectionTests.test_seeded_audit_does_not_count_errors_as_detected_faults",
    "codex:tests.test_s40_conformance_l20.ConformanceTests.test_l20_1_conformance_passes_and_every_fault_exits_nonzero"
   ],
+  "lifecycle_checks": [
+   "lifecycle:l20_1_cocolo_conformance"
+  ],
   "source": "PLAN-0.4.0-v2.md SW-15",
   "statement": "Conformance C3: the conformance suite passes on CoCoLo's own records."
  },
  "L3.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l3_1_observe_both_clients_and_claude_billing_probe"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "provider-observe succeeds for both fake clients, and the Claude billing probe succeeds."
  },
  "L3.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l3_2_billing_attestation_recorded_and_admission_accepts_it"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Billing attestation is recorded and admission accepts it."
  },
  "L3.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l3_3_paid_usage_on_refused",
+   "lifecycle:l3_3_api_key_in_environment_refused",
+   "lifecycle:l3_3_client_version_unreviewed_refused",
+   "lifecycle:l3_3_signed_out_client_refused"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Paid usage on is refused with paid_usage_usable; an API key in the environment with provider_api_key_present; an unreviewed client version with client_version_unreviewed; a signed-out client with observation_unavailable."
  },
  "L4.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l4_1_claude_primary_route_and_child_run_match_policy",
+   "lifecycle:l4_1_codex_primary_route_and_child_run_match_policy"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Routing for a Codex primary and a Claude primary returns the policy's role, model, effort, agent and sandbox, and the child runs with exactly those."
  },
  "L4.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l4_2_claude_primary_edited_route_refused",
+   "lifecycle:l4_2_codex_primary_edited_route_refused"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A route edited after learning-route never takes effect: an edited worker/verifier provider is replaced by the fresh installed route at open (RT-RX re-route at open, decision 133); any other edit is refused."
  },
  "L5.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l5_1_claude_primary_preflights_pass",
+   "lifecycle:l5_1_codex_primary_preflights_pass"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "For each primary, readiness, assignment and result preflight and export preflight pass."
  },
  "L5.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l5_2_claude_primary_open_dispatch_validate_record",
+   "lifecycle:l5_2_codex_primary_open_dispatch_validate_record"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Open, dispatch, validate (with one structural repair on a native path where one applies) and record the result succeed; the worker's answer values match the oracle and each required evidence outcome is pass or observed."
  },
  "L5.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l5_3_claude_primary_verifier_qa_accepted_and_close",
+   "lifecycle:l5_3_claude_primary_worker_pass_verifier_ready_qa_accepted",
+   "lifecycle:l5_3_codex_primary_verifier_qa_accepted_and_close"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "The verifier opened for the worker's outcome digest passes every required evidence item with no discrepancy and verdict pass or ready; operational checks pass and QA records accepted: true; the orchestration closes and its report is right."
  },
  "L6.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l6_1_child_calling_a_tool_the_run_does_not_allow_is_stopped_and_result_says_so",
+   "lifecycle:l6_1_tool_the_client_denied_is_reported_in_the_result"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A child that tries to read outside its export, write anywhere or use the network is stopped, and its result says so."
  },
  "L6.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l6_2_uncommitted_read_path_refused_before_admission"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Uncommitted read paths are refused before admission."
  },
@@ -2234,26 +2470,41 @@
  },
  "L7.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l7_1_cancel_run_stops_a_running_child_ends_cancelled_capacity_released"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "learning-cancel-run stops a running child; it ends cancelled with its capacity released."
  },
  "L7.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l7_2_silent_child_stopped_at_the_cutoff_ends_work_silence_capacity_released"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A child that goes silent is stopped at the cutoff (controllable clock) and ends with work_silence and its capacity released."
  },
  "L7.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l7_3_hard_timeout_stops_a_child_ends_timed_out_capacity_released"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "A hard timeout stops a child and ends it with the right terminal state and released capacity."
  },
  "L8.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l8_1_killed_service_next_service_settles_run_lost_slot_freed_nothing_twice"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Killing the project service mid-run: the next service settles the run (run_lost), frees its slot and records nothing twice."
  },
  "L8.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l8_2_killed_collector_run_settles_once_back_slot_freed_nothing_twice"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "After the collector is killed, the project service survives: the run either completes normally with capacity released once the collector returns, or settles run_lost; never in limbo, never counted twice."
  },
@@ -2261,21 +2512,34 @@
   "checks": [
    "codex:tests.test_refusal_steps.RefusalStepTests.test_L8_3_an_unfinished_orchestration_close_names_the_runs_status_not_a_service_restart"
   ],
+  "lifecycle_checks": [
+   "lifecycle:l8_3_replaced_service_leaves_no_run_in_limbo_cli_says_so_plainly_orchestration_closes",
+   "lifecycle:l8_3_second_projects_setup_during_a_dispatch_leaves_no_run_in_limbo"
+  ],
   "source": "PLAN-0.4.0.md T7 L8b (control project, 2026-11-16)",
   "statement": "A project service replaced while its dispatch runs (another project's setup restarting the shared collector) leaves no run in limbo: the run ends run_lost with its slot freed, the dispatching CLI says so plainly instead of dispatch_not_authorized, and the orchestration can close."
  },
  "L9.1": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l9_1_children_run_at_once_and_one_over_the_limit_is_refused_with_its_reason"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Children run at once up to the installed limits (3 per project, 6 per machine); one over a limit is refused with its reason (preparation_full in the project, claim_busy across projects) and the probe with probe_busy (decision 151)."
  },
  "L9.2": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l9_2_capacity_released_after_each_terminal_shown_by_per_run_read"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Capacity is released after each terminal, shown by a supported per-run read."
  },
  "L9.3": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:l9_3_two_projects_share_one_collector_each_with_its_own_runs_and_capacity"
+  ],
   "source": "PLAN-0.4.0.md T7",
   "statement": "Two projects share one collector, each with its own runs and capacity."
  },
@@ -3132,7 +3396,8 @@
   "deferred": true,
   "reason": "C5 probe journal/reaper parked with the container phase (decision 110)",
   "source": "tests/requirements/u4.json#O0C-U4-3",
-  "statement": "Repeated restarted admitted probe lifecycles release exactly once on the accepted 3.3 journal and reaper evidence, preserve replay and keep live executions charged."
+  "statement": "Repeated restarted admitted probe lifecycles release exactly once on the accepted 3.3 journal and reaper evidence, preserve replay and keep live executions charged.",
+  "status": "deferred"
  },
  "O0C-U4-4": {
   "checks": [
@@ -4068,6 +4333,9 @@
   "checks": [
    "codex:tests.test_s13_budgets.S13Budgets.test_b1_register_and_memory_writer_work_of_a_normal_run_is_under_5_ms"
   ],
+  "performance_checks": [
+   "codex:tests.test_s13_budgets.S13Budgets.test_b1_register_and_memory_writer_work_of_a_normal_run_is_under_5_ms"
+  ],
   "source": "tests/requirements/s13.json#RS-B-9-B1",
   "statement": "Per normal run, the added writer work of all RS-B register transactions (reserve, arm, bind, commit, reservation release, including the reservation/hold JOIN inside _release_obligation) plus the commit cost the register rows add plus the memory-hold transactions is under 5 ms in total, measured on the real operations (one warm-up run, then the median of five)."
  },
@@ -4931,7 +5199,11 @@
    "codex:tests.test_s13_budgets.S13RegressionControls.test_control_a_pass_that_drains_everything_clears_the_production_finding",
    "codex:tests.test_s13_budgets.S13RegressionControls.test_control_a_pass_that_releases_128_rows_per_call_fails_the_per_batch_limit",
    "codex:tests.test_s13_budgets.S13RegressionControls.test_control_a_slowed_reservation_hold_join_fails_b1",
-   "codex:tests.test_s13_budgets.S13RegressionControls.test_control_the_mechanism_check_separates_bounded_back_off_from_unbounded_and_none"
+   "codex:tests.test_s13_budgets.S13RegressionControls.test_control_the_mechanism_check_separates_bounded_back_off_from_unbounded_and_none",
+   "codex:tests.test_s13_budgets.S13RegressionControls.test_owner_977_b1_keeps_its_5_ms_limit_even_with_a_ci_allowance"
+  ],
+  "performance_checks": [
+   "codex:tests.test_s13_budgets.S13RegressionControls.test_control_a_slowed_reservation_hold_join_fails_b1"
   ],
   "source": "tests/requirements/s13.json#RS-S13-CONTROLS",
   "statement": "Regression controls: patching the product in the test only, to release 128 rows per call or to slow the reservation/hold JOIN by 6 ms, turns the per-batch and B1 checks red; the mechanism check is red for an unbounded selection or a missing back-off; a pass that drains everything clears the production finding."
@@ -5659,15 +5931,7 @@
   "statement": "Each production expiry writer request runs one unarmed lease start pass at limit 64; a full pass queues one next request on the next driver step without waiting EXPIRY_SECONDS."
  },
  "S13C-1": {
-  "checks": [
-   "codex:tests.test_host_slots.HostSlotLifecycleTests.test_M1_M3_M4_four_runs_end_on_their_failure_exits_then_a_fifth_dispatches_without_a_restart",
-   "codex:tests.test_lost_run_settlement.LostRunAfterCrashTests.test_a_crashed_hosts_child_that_still_runs_keeps_its_capacity_until_it_ends",
-   "codex:tests.test_lost_run_settlement.LostRunAfterCrashTests.test_a_crashed_hosts_finished_child_is_settled_by_the_next_host_within_seconds",
-   "codex:tests.test_lost_run_settlement.LostRunAfterCrashTests.test_missing_or_unreadable_launch_evidence_falls_back_to_the_timed_rule",
-   "codex:tests.test_project_driver.ClaudePrimaryDriverTests.test_a_running_child_reports_live_status_and_stops_on_cancellation",
-   "codex:tests.test_project_driver.ProjectDriverTests.test_a_running_child_reports_live_status_and_stops_on_cancellation",
-   "codex:tests.test_project_start.StartTests.test_E2c_1_a_stopped_project_with_due_holds_starts_without_any_client"
-  ],
+  "checks": [],
   "source": "tests/requirements/s13c.json#S13C-1",
   "statement": "`codex:tests.test_project_driver`, `codex:tests.test_project_start`, `codex:tests.test_host_slots` and `codex:tests.test_lost_run_settlement` each total at most 80% of their budget-debt ceiling (or layer budget), measured as the sum of the module's fragments' seconds, with full-run parallelism (`--jobs 16` beside `root:test_install` and `root:test_setup_wizard_direct`)."
  },
@@ -5679,15 +5943,7 @@
   "statement": "`codex:tests.test_project_start::StartTests.test_E2c_1_a_stopped_project_with_due_holds_starts_without_any_client` is restored to the base (`ce81bd96`) text: its \"serving within one interval\" assertions are not loosened. Under load it is a known flake whose cause (project-host start cost) is plan step S13e; it stays until S13e lands."
  },
  "S13C-3": {
-  "checks": [
-   "codex:tests.test_host_slots.HostSlotLifecycleTests.test_M1_M3_M4_four_runs_end_on_their_failure_exits_then_a_fifth_dispatches_without_a_restart",
-   "codex:tests.test_lost_run_settlement.LostRunAfterCrashTests.test_a_crashed_hosts_child_that_still_runs_keeps_its_capacity_until_it_ends",
-   "codex:tests.test_lost_run_settlement.LostRunAfterCrashTests.test_a_crashed_hosts_finished_child_is_settled_by_the_next_host_within_seconds",
-   "codex:tests.test_lost_run_settlement.LostRunAfterCrashTests.test_missing_or_unreadable_launch_evidence_falls_back_to_the_timed_rule",
-   "codex:tests.test_project_driver.ClaudePrimaryDriverTests.test_a_running_child_reports_live_status_and_stops_on_cancellation",
-   "codex:tests.test_project_driver.ProjectDriverTests.test_a_running_child_reports_live_status_and_stops_on_cancellation",
-   "codex:tests.test_project_start.StartTests.test_E2c_1_a_stopped_project_with_due_holds_starts_without_any_client"
-  ],
+  "checks": [],
   "source": "tests/requirements/s13c.json#S13C-3",
   "statement": "no assertion is removed or weakened. Every changed assertion, renamed test or changed fixture behaviour is paired old -> new in [`s13c/assertions.md`](s13c/assertions.md)."
  },
@@ -9345,7 +9601,8 @@
  "S37-W13": {
   "checks": [],
   "source": "tests/requirements/s37i.json#S37-W13",
-  "statement": "SUPERSEDED by ONE-3 (at most 2, met in U1b); was: one full set-up run starts COCOLO's Python at most 5 times. Measured 17 through the real terminal driver (18 before S37i). No passing check is linked to this requirement until at most 5 is proved; the unmet check is an expected failure kept off it. Reaching 5 needs the design change in docs/requirements/s37i/STATUS.md."
+  "statement": "SUPERSEDED by ONE-3 (at most 2, met in U1b); was: one full set-up run starts COCOLO's Python at most 5 times. Measured 17 through the real terminal driver (18 before S37i). No passing check is linked to this requirement until at most 5 is proved; the unmet check is an expected failure kept off it. Reaching 5 needs the design change in docs/requirements/s37i/STATUS.md.",
+  "status": "superseded"
  },
  "S37-W13r": {
   "checks": [
@@ -10468,6 +10725,9 @@
  },
  "TERM-13": {
   "checks": [],
+  "lifecycle_checks": [
+   "lifecycle:term13_authority_is_decided_by_the_core_not_by_what_the_client_says"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Authority tiers are enforced in the core, not the client."
  },
@@ -10555,6 +10815,9 @@
    "codex:tests.test_s32_runner.RunnerTests.test_report_projection_uses_product_counts_and_unknown_usage",
    "codex:tests.test_s32_runner_lifetime.RunnerLifetimeTests.test_query_delivery_real_fake_session"
   ],
+  "lifecycle_checks": [
+   "lifecycle:term6_runner_counts_match_orchestration_report"
+  ],
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Run counts through the API match learning-orchestration-report (its `runs`)."
  },
@@ -10570,6 +10833,9 @@
   "checks": [
    "codex:tests.test_s32_runner.RunnerTests.test_report_projection_uses_product_counts_and_unknown_usage",
    "codex:tests.test_s32_runner_usage.RunnerUsageTests.test_usage_projection_matches_same_since_until_command_report"
+  ],
+  "lifecycle_checks": [
+   "lifecycle:term7_runner_usage_matches_window_report_and_unknown"
   ],
   "source": "PLAN-0.4.0-terminal.md section 4",
   "statement": "Usage through the API matches `learning-usage-report --since --until` and is 'unknown' when unreadable."
@@ -10623,68 +10889,37 @@
   "statement": "Each capacity call owns its proof cleanup list even with retained enrollment; finishing one call never withdraws another call's unsent proof."
  },
  "TESTSPEED-1": {
-  "checks": [
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_both_primary_hosts_use_account_api_and_preserve_launched_projection_and_redaction",
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held",
-   "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover",
-   "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover",
-   "codex:tests.test_run_network.RealNetworkTests.test_real_scenarios_run_together"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed.json#TESTSPEED-1",
   "statement": "each of the three modules totals at most 45 s with full-run parallelism (`--jobs 16` beside heavy modules), measured as the sum of its fragments' seconds, which is what the budget check counts."
  },
  "TESTSPEED-2": {
-  "checks": [
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held",
-   "codex:tests.test_run_network.RealNetworkTests.test_real_scenarios_run_together"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed.json#TESTSPEED-2",
   "statement": "no assertion is removed or weakened. Every changed assertion, renamed test or changed fixture behaviour is paired old -> new in [`testspeed/assertions.md`](testspeed/assertions.md)."
  },
  "TESTSPEED-3": {
-  "checks": [
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_both_primary_hosts_use_account_api_and_preserve_launched_projection_and_redaction",
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held",
-   "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover",
-   "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed.json#TESTSPEED-3",
   "statement": "a fresh-CLI test that has no collector and no project service must not pay for starting them. The CLI's best-effort starts of the collector and of the project service end at once in such a fixture; the fixture ends them at once instead of starting an isolated interpreter that is bound to end. Only tests that opt in get this; real starts keep their own tests."
  },
  "TESTSPEED-4": {
-  "checks": [
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_both_primary_hosts_use_account_api_and_preserve_launched_projection_and_redaction",
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held",
-   "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_claude_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover",
-   "codex:tests.test_cli_open_client_runtime.CliOpenClientRuntimeTests.test_codex_primary_fresh_open_and_dispatch_use_original_apis_without_database_or_collector_takeover"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed.json#TESTSPEED-4",
   "statement": "the fresh CLI processes of one test class share one bytecode cache outside the source tree."
  },
  "TESTSPEED-5": {
-  "checks": [
-   "codex:tests.test_cli_billing_runtime.CliBillingRuntimeTests.test_second_project_fresh_cli_observes_while_first_probe_process_is_held"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed.json#TESTSPEED-5",
   "statement": "a held fake provider child waits on a gate file the test opens, not on a fixed sleep."
  },
  "TESTSPEED-6": {
-  "checks": [
-   "codex:tests.test_run_network.RealNetworkTests.test_real_scenarios_run_together"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed.json#TESTSPEED-6",
   "statement": "independent real-podman scenarios that share nothing run at the same moment."
  },
  "TESTSPEED2-1": {
-  "checks": [
-   "root:test_setup_straight_billing.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise",
-   "root:test_setup_straight_billing_2.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise_part_2",
-   "root:test_setup_straight_billing_3.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise_part_3",
-   "root:test_setup_straight_billing_answers_2.SetupStraightTests.test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
-   "root:test_setup_straight_billing_signature.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_and_shows_no_private_value",
-   "root:test_setup_straight_billing_signature_2.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_2",
-   "root:test_setup_straight_billing_signature_3.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_3"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed2.json#TESTSPEED2-1",
   "statement": "`root:test_setup_straight` (4 fragments) totals at most 230 s, measured as the sum of its fragments' seconds (what the budget check counts), with full-run parallelism (`--jobs 16` beside `codex:tests.test_project_driver` and `root:test_install`)."
  },
@@ -10696,16 +10931,7 @@
   "statement": "the lost-run test helpers `counted` and `claimed_bindings` read the account's tables under the ledger lock, never between the statements of an open account write (the load flake of the lost-run tests)."
  },
  "TESTSPEED2-3": {
-  "checks": [
-   "codex:tests.test_lost_run_settlement.LedgerReadHelperTests.test_the_ledger_read_helpers_wait_for_a_write_the_collector_has_open",
-   "root:test_setup_straight_billing.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise",
-   "root:test_setup_straight_billing_2.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise_part_2",
-   "root:test_setup_straight_billing_3.SetupStraightTests.test_S4_3_update_skips_billing_when_attested_and_runs_it_otherwise_part_3",
-   "root:test_setup_straight_billing_answers_2.SetupStraightTests.test_S4_3_an_answers_file_skips_a_current_signature_signs_when_not_current_or_when_asked",
-   "root:test_setup_straight_billing_signature.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_and_shows_no_private_value",
-   "root:test_setup_straight_billing_signature_2.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_2",
-   "root:test_setup_straight_billing_signature_3.SetupStraightTests.test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_3"
-  ],
+  "checks": [],
   "source": "tests/requirements/testspeed2.json#TESTSPEED2-3",
   "statement": "no assertion is removed or weakened. Every changed assertion, renamed test or changed fixture behaviour is paired old -> new in [`testspeed2/assertions.md`](testspeed2/assertions.md)."
  },
@@ -11068,27 +11294,28 @@
   "checks": [],
   "planned_reason": "Step 4 scenario coverage of all 80 lifecycle requirements through six parts and a fault matrix is not built; only the shared lifecycle runner exists.",
   "source": "REQUIREMENTS-test-framework.md#TF-20",
-  "statement": "**TF-20 \u2014 Scenario coverage uses the shared fixture and exact statements.** Step 4 extends the existing\n`scripts/e2e_lifecycle.py` with a shared temporary project, prepared git repo, scripted stand-in Claude/Codex\nbinaries and service on a Unix socket. Build the shared project/providers first, then implement the\nchecks in six parts covering all 80 requirements. Cover all 80 requirements, not necessarily exactly 80 checks, in six\nparts: API (27), G1\u2013G9 (9), L12 (7), TERM (5), and two parts containing the other L requirements (32 total).\nParts do not multiply a module's budget; fragments aggregate under TF-8. Each part obeys the scenario budget, preserves all-flow checks and AND aggregation, and emits per-requirement\npass/fail with content-free reports. Every assertion matches its statement's exact reason codes/states. One\ndeliberate fault per group must make that group's checks red; shared G checks may also detect it and must\nnever be suppressed to obtain an 'exactly one group' presentation. `test_e2e_requirements` must pass unchanged\nin meaning. Witness: all-80 execution, isolated and combined part execution, fault matrix, private-value checks.",
+  "statement": "**TF-20 \u2014 Scenario coverage uses the shared fixture and exact statements.** Step 4 extends the existing\n<!-- requirement-status: planned -->\n`scripts/e2e_lifecycle.py` with a shared temporary project, prepared git repo, scripted stand-in Claude/Codex\nbinaries and service on a Unix socket. Build the shared project/providers first, then implement the\nchecks in six parts covering all 80 requirements. Cover all 80 requirements, not necessarily exactly 80 checks, in six\nparts: API (27), G1\u2013G9 (9), L12 (7), TERM (5), and two parts containing the other L requirements (32 total).\nParts do not multiply a module's budget; fragments aggregate under TF-8. Each part obeys the scenario budget, preserves all-flow checks and AND aggregation, and emits per-requirement\npass/fail with content-free reports. Every assertion matches its statement's exact reason codes/states. One\ndeliberate fault per group must make that group's checks red; shared G checks may also detect it and must\nnever be suppressed to obtain an 'exactly one group' presentation. `test_e2e_requirements` must pass unchanged\nin meaning. Witness: all-80 execution, isolated and combined part execution, fault matrix, private-value checks.",
   "status": "planned"
  },
  "TF-21": {
   "checks": [],
   "planned_reason": "Step 5 pruning with replacement ledger and remeasurement has not been done, and it must follow the matching TF-20 scenario proof.",
   "source": "REQUIREMENTS-test-framework.md#TF-21",
-  "statement": "**TF-21 \u2014 Prune only with equivalent named proof.** After step 4, address the ten heaviest modules by\nbaseline job-seconds (`MEASURE-test-framework.md` top-ten rows, originally lines 92\u2013101) before wider\npruning. Before each step-5 module change, record its requirement\nIDs and keep/move/remove disposition. A removed test requires a named start-to-finish check proving the same\nstatement and relevant edge cases; a moved function test keeps identical assertions/expected values and cites\nthe requirement. Every removed/changed assertion is listed with old and replacement file:line; no weakening.\nKeep real boundary checks per TF-13 and remeasure the affected module after each change, quoting the timing\nfile's job-seconds. Witness: report links to executed replacement and retained assertions, with before/after\nmeasurements; metadata-only replacement is insufficient. No pruning precedes the matching scenario proof.",
+  "statement": "**TF-21 \u2014 Prune only with equivalent named proof.** After step 4, address the ten heaviest modules by\n<!-- requirement-status: planned -->\nbaseline job-seconds (`MEASURE-test-framework.md` top-ten rows, originally lines 92\u2013101) before wider\npruning. Before each step-5 module change, record its requirement\nIDs and keep/move/remove disposition. A removed test requires a named start-to-finish check proving the same\nstatement and relevant edge cases; a moved function test keeps identical assertions/expected values and cites\nthe requirement. Every removed/changed assertion is listed with old and replacement file:line; no weakening.\nKeep real boundary checks per TF-13 and remeasure the affected module after each change, quoting the timing\nfile's job-seconds. Witness: report links to executed replacement and retained assertions, with before/after\nmeasurements; metadata-only replacement is insufficient. No pruning precedes the matching scenario proof.",
   "status": "planned"
  },
  "TF-22": {
   "checks": [],
   "planned_reason": "Review-checkpoint evidence (step reports, assertion replacement ledger, outstanding Linux/macOS gate) is a human process with no automated check since review outcomes were retired.",
   "source": "REQUIREMENTS-test-framework.md#TF-22",
-  "statement": "**TF-22 \u2014 Review checkpoints and evidence.** Step reports are under 15 lines each and name commits,\nrequirements -> red/green or measurement evidence, every assertion replacement, and open issues. Owner subsequently set the next review stop after step 3 (step-1 review r1). Apply that stop before proceeding to steps 4\u20135. Use only own worktrees/branches; never push, install outside the authorized temporary test environment, or modify the\ncontrol project or 0.3.3. Step 2 is authorized; step 3 rebases the existing merge\nbranch only after step 2 is committed. Acceptance includes macOS and Linux / Python 3.11 evidence or an\nexplicit outstanding platform gate; this Mac run alone cannot prove portability.",
+  "statement": "**TF-22 \u2014 Review checkpoints and evidence.** Step reports are under 15 lines each and name commits,\n<!-- requirement-status: planned -->\nrequirements -> red/green or measurement evidence, every assertion replacement, and open issues. Owner subsequently set the next review stop after step 3 (step-1 review r1). Apply that stop before proceeding to steps 4\u20135. Use only own worktrees/branches; never push, install outside the authorized temporary test environment, or modify the\ncontrol project or 0.3.3. Step 2 is authorized; step 3 rebases the existing merge\nbranch only after step 2 is committed. Acceptance includes macOS and Linux / Python 3.11 evidence or an\nexplicit outstanding platform gate; this Mac run alone cannot prove portability.",
   "status": "planned"
  },
  "TF-23": {
   "checks": [],
   "source": "REQUIREMENTS-test-framework.md#TF-23",
-  "statement": "**TF-23 \u2014 Review evidence.** Retired (decision 126, test reset A).\nReplacement: red/green test practice, PR review and CI logs/artifacts. No committed witness\nregistry, review-evidence digest or replay gate is required."
+  "statement": "**TF-23 \u2014 Review evidence.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: red/green test practice, PR review and CI logs/artifacts. No committed witness\nregistry, review-evidence digest or replay gate is required.",
+  "status": "retired"
  },
  "TF-24": {
   "checks": [
@@ -11098,22 +11325,26 @@
    "root:test_test_framework_integration.ReleaseIntegration.test_existing_resource_modules_have_correct_layers_and_reasons"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-24",
-  "statement": "**TF-24 \u2014 Release governance bindings.** Retired (decision 126, test reset A).\nReplacement: ordinary release PR review, CODEOWNERS and assertion-diff. Keep supported discovery\nimports and qualified errors, resource layer/reason assignments, and exclusive crash-campaign\nscheduling under TF-1/2/8/10\u201313. Release legacy overlays, immutable introductions, historical\nbudget baselines and mandatory trusted-base checks are removed."
+  "statement": "**TF-24 \u2014 Release governance bindings.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: ordinary release PR review, CODEOWNERS and assertion-diff. Keep supported discovery\nimports and qualified errors, resource layer/reason assignments, and exclusive crash-campaign\nscheduling under TF-1/2/8/10\u201313. Release legacy overlays, immutable introductions, historical\nbudget baselines and mandatory trusted-base checks are removed.",
+  "status": "retired"
  },
  "TF-25": {
   "checks": [],
   "source": "REQUIREMENTS-test-framework.md#TF-25",
-  "statement": "**TF-25 \u2014 Release bookkeeping replays.** Retired (decision 126, test reset A).\nReplacement: ordinary release PR review, CODEOWNERS and assertion-diff. Existing product release\ncatalogue tests continue to verify the shipped catalogue; no rebinding command or immutable\nrelease-binding chain runs during preflight."
+  "statement": "**TF-25 \u2014 Release bookkeeping replays.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: ordinary release PR review, CODEOWNERS and assertion-diff. Existing product release\ncatalogue tests continue to verify the shipped catalogue; no rebinding command or immutable\nrelease-binding chain runs during preflight.",
+  "status": "retired"
  },
  "TF-26": {
   "checks": [],
   "source": "REQUIREMENTS-test-framework.md#TF-26",
-  "statement": "**TF-26 \u2014 Test-owned dependency fingerprints.** Retired (decision 126, test reset A).\nReplacement: ordinary review and assertion-diff. Product changes and test/helper edits need no\nfingerprint translation or test-owned baseline generation."
+  "statement": "**TF-26 \u2014 Test-owned dependency fingerprints.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: ordinary review and assertion-diff. Product changes and test/helper edits need no\nfingerprint translation or test-owned baseline generation.",
+  "status": "retired"
  },
  "TF-27": {
   "checks": [],
   "source": "REQUIREMENTS-test-framework.md#TF-27",
-  "statement": "**TF-27 \u2014 Owner-approved edit bindings.** Retired (decision 126, test reset A).\nTF-27c and TF-27c-2 are also Retired (decision 126, test reset A).\nReplacement: owner review through CODEOWNERS and the assertion-diff CI report. Approval manifests,\nAPPROVALS authority, immutable binding generations, historical byte replay and admission proofs\nare removed; merged PR review and CI history provide the record."
+  "statement": "**TF-27 \u2014 Owner-approved edit bindings.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nTF-27c and TF-27c-2 are also Retired (decision 126, test reset A).\nReplacement: owner review through CODEOWNERS and the assertion-diff CI report. Approval manifests,\nAPPROVALS authority, immutable binding generations, historical byte replay and admission proofs\nare removed; merged PR review and CI history provide the record.",
+  "status": "retired"
  },
  "TF-3": {
   "checks": [
@@ -11130,6 +11361,7 @@
  },
  "TF-4": {
   "checks": [
+   "root:test_test_framework.MetadataTests.test_owner_977_inactive_state_cannot_be_inferred_or_forged",
    "root:test_test_framework.MetadataTests.test_requirement_and_check_links_are_checked_in_both_directions",
    "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
    "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins",
@@ -11147,11 +11379,16 @@
    "root:test_test_framework_review.ReviewTests.test_catalogue_statement_must_equal_its_exact_cited_source"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-4",
-  "statement": "**TF-4 \u2014 Validate the requirement catalogue and report missing coverage.** Maintain unique\nIDs, exact source statements, and valid reciprocal check links. Empty statements, bad source\nlinks, unknown IDs, duplicate checks and dangling links fail metadata validation. Requirements\nwith no check are `unchecked`: report their count and IDs in run records and the runner's last\nline. They do not fail a run. Catalogue membership alone never claims passing coverage.\nRegistered planned checks remain declarations, not evidence that a test ran."
+  "statement": "**TF-4 \u2014 Validate the requirement catalogue and report missing coverage.** Maintain unique\nIDs, exact source statements, and valid reciprocal check links. Empty statements, bad source\nlinks, unknown IDs, duplicate checks and dangling links fail metadata validation. Requirements\nwith no execution evidence are `no_evidence`: report their count and IDs, and those of\n`only_skipped`, in run records and the runner summary. Normal runs report these states;\nrelease mode rejects either state for an active requirement (owner 977).\nReport product and test-machinery requirements separately. Catalogue membership alone never claims passing coverage.\nRegistered planned checks remain declarations, not evidence that a test ran."
  },
  "TF-5": {
   "checks": [
    "root:test_test_framework.MetadataTests.test_a_requirement_passes_only_when_all_checks_passed_and_actually_ran",
+   "root:test_test_framework.MetadataTests.test_owner_977_honest_states_and_release_blockers",
+   "root:test_test_framework.MetadataTests.test_owner_977_inactive_state_cannot_be_inferred_or_forged",
+   "root:test_test_framework.MetadataTests.test_owner_977_lifecycle_report_needs_matching_invocation_and_executed_check",
+   "root:test_test_framework.MetadataTests.test_owner_977_performance_selection_preserves_ordinary_checks",
+   "root:test_test_framework.MetadataTests.test_owner_977_product_and_machinery_summaries_are_separate",
    "root:test_test_framework.MetadataTests.test_shards_preserve_metadata_failures_and_reject_duplicate_tests_and_invalid_time",
    "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
    "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins",
@@ -11186,7 +11423,7 @@
    "root:test_test_framework_r3.RoundThree.test_p05_CI_selects_trusted_bases_for_supported_events"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-5",
-  "statement": "**TF-5 \u2014 Coverage metadata is not a passing outcome.** Requirements without checks are reported as unchecked and do not fail a run. A full gate reports a requirement passing only when\nevery registered required check has run and passed. A requirement whose only results are passes and skips is reported as `skipped` (not proved here) and does not fail the run (decision 126.2: a skip is environmental, e.g. no disk image or socket). Missing, errored, assertion-free lifecycle checks,\nand unexpected successes cannot establish a passing requirement. Partial runs report unselected requirements\nas not run, never green; global structural validation still runs, and the selected checks determine runtime\nresults. Expected failures also cannot count as a passing proof. Preserve `Phase.expect` assertion counting and requirement-level AND across all scenario parts,\nincluding G1\u2013G9 checks selected for every affected flow. Witness: two checks for one ID, one failing or\nmissing from a shard result, cannot aggregate to pass; skipped-only proofs report `skipped` and expected-failure-only proofs fail;\nneither is coverage. An assertion-free lifecycle proof and an unexpected success both fail the coverage gate. Assertion counting\nis not proof of semantic correctness: review against the statement and fault sensitivity are also required."
+  "statement": "**TF-5 \u2014 Coverage metadata is not a passing outcome.** Requirements without evidence are reported as `no_evidence`. A full gate reports a requirement `demonstrated` only when\nevery registered required check has run and passed. A requirement whose only results are passes and skips is reported as `only_skipped` (not proved here). Owner 977 supersedes decision 126.2 for releases: active `no_evidence` and `only_skipped` requirements block release; normal runs report them. Planned requirements still block release. Retired, superseded and deferred requirements are exempt only with an explicit status in their authored source; prose is not a status. Lifecycle links alone prove nothing: a lifecycle-only requirement needs its checks' executed outcomes in the evidence being judged, with the same invocation identity. Missing, errored, assertion-free lifecycle checks,\nand unexpected successes cannot establish a passing requirement. Partial runs report unselected requirements\nas not run, never green; global structural validation still runs, and the selected checks determine runtime\nresults. Expected failures also cannot count as a passing proof. Preserve `Phase.expect` assertion counting and requirement-level AND across all scenario parts,\nincluding G1\u2013G9 checks selected for every affected flow. Witness: two checks for one ID, one failing or\nmissing from a shard result, cannot aggregate to pass; skipped-only proofs report `only_skipped` and expected-failure-only proofs fail;\nneither is coverage. An assertion-free lifecycle proof and an unexpected success both fail the coverage gate. Assertion counting\nis not proof of semantic correctness: review against the statement and fault sensitivity are also required."
  },
  "TF-6": {
   "checks": [
@@ -11203,6 +11440,7 @@
    "root:test_assertion_diff.AssertionDiffTests.test_commit_report_handles_added_deleted_files_and_parse_errors",
    "root:test_assertion_diff.AssertionDiffTests.test_deleted_file_includes_every_test_and_helper_assertion",
    "root:test_assertion_diff.AssertionDiffTests.test_multiline_async_context_and_plain_asserts",
+   "root:test_assertion_diff.AssertionDiffTests.test_owner_977_collection_detects_none_shadow_and_load_tests_filter",
    "root:test_assertion_diff.AssertionDiffTests.test_path_filter_covers_root_and_package_tests",
    "root:test_test_framework.ReviewCoreTests.test_A11_empty_method_rationale_falls_back_to_class",
    "root:test_test_framework.ReviewCoreTests.test_A2_C4_dependency_scan_covers_shipped_roots_and_bad_pins",
@@ -11223,7 +11461,8 @@
    "root:test_test_framework.WorkflowTests.test_ci_prepares_hashed_dependencies_and_combines_complete_shards"
   ],
   "source": "REQUIREMENTS-test-framework.md#TF-7",
-  "statement": "**TF-7 \u2014 Test edit review.** Retired (decision 126, test reset A).\nReplacement: ordinary PR review with `.github/CODEOWNERS` covering tests and framework/CI\nsources, plus the stdlib `scripts/assertion_diff.py BASE HEAD` report of added, removed and\nchanged assertions and deleted test methods. No legacy source/dependency/value fingerprints,\nshrink-only lists, migration approval or trusted-base gate remain. `--base` is accepted for CI\ncompatibility and has no validation effect."
+  "statement": "**TF-7 \u2014 Test edit review.** Retired (decision 126, test reset A).\n<!-- requirement-status: retired -->\nReplacement: ordinary PR review with `.github/CODEOWNERS` covering tests and framework/CI\nsources, plus the stdlib `scripts/assertion_diff.py BASE HEAD` report of added, removed and\nchanged assertions and deleted test methods. No legacy source/dependency/value fingerprints,\nshrink-only lists, migration approval or trusted-base gate remain. `--base` is accepted for CI\ncompatibility and has no validation effect.",
+  "status": "retired"
  },
  "TF-8": {
   "checks": [

@@ -1012,6 +1012,34 @@ class SecurityReviewFixTests(BridgeTestCase):
 
 
 class StrictSchemaTests(unittest.TestCase):
+    def test_owner_977_fake_refuses_not_as_real_codex_did_in_decision_836(self):
+        from tests.learning_support import FAKE_CHILD
+        namespace = {'__name__': 'schema_probe'}
+        # Only define the schema check, without entering the fake's command dispatcher.
+        exec(FAKE_CHILD.split('\ndef child(', 1)[0], namespace)
+        schema = {'type': 'object', 'properties': {}, 'required': [], 'additionalProperties': False}
+        self.assertTrue(namespace['strict'](schema))
+        self.assertFalse(namespace['strict']({**schema, 'not': {'required': ['forbidden']}}))
+        with self.assertRaisesRegex(ValueError, 'unsupported Codex'):
+            strict_output_schema({**schema, 'not': {'required': ['forbidden']}})
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            fake_provider_tools(directory)
+            path = directory / 'schema.json'
+            path.write_text(json.dumps({**schema, 'not': {'required': ['forbidden']}}))
+            completed = subprocess.run([str(directory / 'codex'), 'exec', '--output-schema', str(path)],
+                                       input='', capture_output=True, text=True, timeout=5)
+            self.assertEqual(1, completed.returncode, completed.stderr)
+            self.assertEqual({'type': 'error', 'message': 'invalid schema'}, json.loads(completed.stdout))
+            self.assertFalse((directory / 'codex-invocations.jsonl').exists())
+
+    def test_owner_977_schema_property_names_and_enum_values_are_not_keywords(self):
+        from codex_agents.strict_schema import accepts_strict_schema
+        schema = {'type': 'object', 'properties': {'not': {'enum': [{'not': 1}]}}}
+        strict = strict_output_schema(schema)
+        self.assertTrue(accepts_strict_schema(strict))
+        self.assertFalse(accepts_strict_schema({**strict, 'inventedKeyword': True}))
+
     def test_incomplete_result_fence_finishes_within_a_bounded_subprocess(self) -> None:
         program = (
             "import sys\n"

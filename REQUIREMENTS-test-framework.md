@@ -79,18 +79,20 @@ assertion-diff make their edits reviewable without a frozen grandfather list.
 **TF-4 — Validate the requirement catalogue and report missing coverage.** Maintain unique
 IDs, exact source statements, and valid reciprocal check links. Empty statements, bad source
 links, unknown IDs, duplicate checks and dangling links fail metadata validation. Requirements
-with no check are `unchecked`: report their count and IDs in run records and the runner's last
-line. They do not fail a run. Catalogue membership alone never claims passing coverage.
+with no execution evidence are `no_evidence`: report their count and IDs, and those of
+`only_skipped`, in run records and the runner summary. Normal runs report these states;
+release mode rejects either state for an active requirement (owner 977).
+Report product and test-machinery requirements separately. Catalogue membership alone never claims passing coverage.
 Registered planned checks remain declarations, not evidence that a test ran.
 
 
-**TF-5 — Coverage metadata is not a passing outcome.** Requirements without checks are reported as unchecked and do not fail a run. A full gate reports a requirement passing only when
-every registered required check has run and passed. A requirement whose only results are passes and skips is reported as `skipped` (not proved here) and does not fail the run (decision 126.2: a skip is environmental, e.g. no disk image or socket). Missing, errored, assertion-free lifecycle checks,
+**TF-5 — Coverage metadata is not a passing outcome.** Requirements without evidence are reported as `no_evidence`. A full gate reports a requirement `demonstrated` only when
+every registered required check has run and passed. A requirement whose only results are passes and skips is reported as `only_skipped` (not proved here). Owner 977 supersedes decision 126.2 for releases: active `no_evidence` and `only_skipped` requirements block release; normal runs report them. Planned requirements still block release. Retired, superseded and deferred requirements are exempt only with an explicit status in their authored source; prose is not a status. Lifecycle links alone prove nothing: a lifecycle-only requirement needs its checks' executed outcomes in the evidence being judged, with the same invocation identity. Missing, errored, assertion-free lifecycle checks,
 and unexpected successes cannot establish a passing requirement. Partial runs report unselected requirements
 as not run, never green; global structural validation still runs, and the selected checks determine runtime
 results. Expected failures also cannot count as a passing proof. Preserve `Phase.expect` assertion counting and requirement-level AND across all scenario parts,
 including G1–G9 checks selected for every affected flow. Witness: two checks for one ID, one failing or
-missing from a shard result, cannot aggregate to pass; skipped-only proofs report `skipped` and expected-failure-only proofs fail;
+missing from a shard result, cannot aggregate to pass; skipped-only proofs report `only_skipped` and expected-failure-only proofs fail;
 neither is coverage. An assertion-free lifecycle proof and an unexpected success both fail the coverage gate. Assertion counting
 is not proof of semantic correctness: review against the statement and fault sensitivity are also required.
 
@@ -102,6 +104,7 @@ the rationale fails and names its ID. Untagged tests do not claim requirement co
 Rationale alone never authorizes deleting another proof.
 
 **TF-7 — Test edit review.** Retired (decision 126, test reset A).
+<!-- requirement-status: retired -->
 Replacement: ordinary PR review with `.github/CODEOWNERS` covering tests and framework/CI
 sources, plus the stdlib `scripts/assertion_diff.py BASE HEAD` report of added, removed and
 changed assertions and deleted test methods. No legacy source/dependency/value fingerprints,
@@ -237,6 +240,7 @@ If a current test contradicts its requirement, stop on it and record test name, 
 the already-identified oracle corrections are requirement-driven work, not permission to fit expectations to code.
 
 **TF-20 — Scenario coverage uses the shared fixture and exact statements.** Step 4 extends the existing
+<!-- requirement-status: planned -->
 `scripts/e2e_lifecycle.py` with a shared temporary project, prepared git repo, scripted stand-in Claude/Codex
 binaries and service on a Unix socket. Build the shared project/providers first, then implement the
 checks in six parts covering all 80 requirements. Cover all 80 requirements, not necessarily exactly 80 checks, in six
@@ -248,6 +252,7 @@ never be suppressed to obtain an 'exactly one group' presentation. `test_e2e_req
 in meaning. Witness: all-80 execution, isolated and combined part execution, fault matrix, private-value checks.
 
 **TF-21 — Prune only with equivalent named proof.** After step 4, address the ten heaviest modules by
+<!-- requirement-status: planned -->
 baseline job-seconds (`MEASURE-test-framework.md` top-ten rows, originally lines 92–101) before wider
 pruning. Before each step-5 module change, record its requirement
 IDs and keep/move/remove disposition. A removed test requires a named start-to-finish check proving the same
@@ -258,6 +263,7 @@ file's job-seconds. Witness: report links to executed replacement and retained a
 measurements; metadata-only replacement is insufficient. No pruning precedes the matching scenario proof.
 
 **TF-22 — Review checkpoints and evidence.** Step reports are under 15 lines each and name commits,
+<!-- requirement-status: planned -->
 requirements -> red/green or measurement evidence, every assertion replacement, and open issues. Owner subsequently set the next review stop after step 3 (step-1 review r1). Apply that stop before proceeding to steps 4–5. Use only own worktrees/branches; never push, install outside the authorized temporary test environment, or modify the
 control project or 0.3.3. Step 2 is authorized; step 3 rebases the existing merge
 branch only after step 2 is committed. Acceptance includes macOS and Linux / Python 3.11 evidence or an
@@ -284,11 +290,13 @@ to claim the framework implementation is green overall.
 
 
 **TF-23 — Review evidence.** Retired (decision 126, test reset A).
+<!-- requirement-status: retired -->
 Replacement: red/green test practice, PR review and CI logs/artifacts. No committed witness
 registry, review-evidence digest or replay gate is required.
 
 
 **TF-24 — Release governance bindings.** Retired (decision 126, test reset A).
+<!-- requirement-status: retired -->
 Replacement: ordinary release PR review, CODEOWNERS and assertion-diff. Keep supported discovery
 imports and qualified errors, resource layer/reason assignments, and exclusive crash-campaign
 scheduling under TF-1/2/8/10–13. Release legacy overlays, immutable introductions, historical
@@ -296,17 +304,20 @@ budget baselines and mandatory trusted-base checks are removed.
 
 
 **TF-25 — Release bookkeeping replays.** Retired (decision 126, test reset A).
+<!-- requirement-status: retired -->
 Replacement: ordinary release PR review, CODEOWNERS and assertion-diff. Existing product release
 catalogue tests continue to verify the shipped catalogue; no rebinding command or immutable
 release-binding chain runs during preflight.
 
 
 **TF-26 — Test-owned dependency fingerprints.** Retired (decision 126, test reset A).
+<!-- requirement-status: retired -->
 Replacement: ordinary review and assertion-diff. Product changes and test/helper edits need no
 fingerprint translation or test-owned baseline generation.
 
 
 **TF-27 — Owner-approved edit bindings.** Retired (decision 126, test reset A).
+<!-- requirement-status: retired -->
 TF-27c and TF-27c-2 are also Retired (decision 126, test reset A).
 Replacement: owner review through CODEOWNERS and the assertion-diff CI report. Approval manifests,
 APPROVALS authority, immutable binding generations, historical byte replay and admission proofs
