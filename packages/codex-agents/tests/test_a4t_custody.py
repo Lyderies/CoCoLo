@@ -703,6 +703,261 @@ if __name__ == '__main__':
     unittest.main()
 
 
+
+# --- A4-T custody fix round 1 (review a4t-custody + verifier) ---------------------------------------------------------
+# Started by the test in a session of its own (an earlier runner's group); waits for a line, THEN forks a child that
+# calls setsid and ignores SIGTERM (after the last journal write), prints the child's pid and stays alive.
+LATE_SETSID_FIXTURE = (
+    "import os, signal, sys, time\n"
+    "sys.stdout.write('ready\\n'); sys.stdout.flush()\n"
+    "sys.stdin.readline()\n"
+    "r, w = os.pipe()\n"
+    "pid = os.fork()\n"
+    "if pid == 0:\n"
+    "    os.setsid()\n"
+    "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    "    os.write(w, b'x')\n"
+    "    time.sleep(60)\n"
+    "    os._exit(0)\n"
+    "os.read(r, 1)\n"
+    "sys.stdout.write('%d\\n' % pid); sys.stdout.flush()\n"
+    "time.sleep(60)\n"
+    "os._exit(0)\n")
+# The leader forks a child that moves to a process group of its own (same session), prints its pid, waits for a line
+# on stdin and exits.
+SESSION_MOVER_FIXTURE = (
+    "import os, sys, time\n"
+    "r, w = os.pipe()\n"
+    "pid = os.fork()\n"
+    "if pid == 0:\n"
+    "    os.setpgid(0, 0)\n"
+    "    os.write(w, b'x')\n"
+    "    time.sleep(60)\n"
+    "    os._exit(0)\n"
+    "os.read(r, 1)\n"
+    "sys.stdout.write('%d\\n' % pid); sys.stdout.flush()\n"
+    "sys.stdin.readline()\n"
+    "os._exit(0)\n")
+# The leader forks D, which calls setsid and prints its pid; once the file argv[1] exists D forks E (in D's session
+# and group; E writes its pid to argv[2] after D has gone) and D exits at once (the classic daemon double fork without
+# a second setsid). The leader waits for a line on stdin and exits.
+DAEMON_FIXTURE = (
+    "import os, sys, time\n"
+    "go, out = sys.argv[1], sys.argv[2]\n"
+    "r, w = os.pipe()\n"
+    "pid = os.fork()\n"
+    "if pid == 0:\n"
+    "    os.setsid()\n"
+    "    os.write(w, b'x')\n"
+    "    end = time.time() + 30\n"
+    "    while not os.path.exists(go) and time.time() < end:\n"
+    "        time.sleep(0.02)\n"
+    "    if os.fork() == 0:\n"
+    "        time.sleep(0.3)\n"
+    "        open(out + '.tmp', 'w').write(str(os.getpid()))\n"
+    "        os.replace(out + '.tmp', out)\n"
+    "        time.sleep(60)\n"
+    "        os._exit(0)\n"
+    "    os._exit(0)\n"
+    "os.read(r, 1)\n"
+    "sys.stdout.write('%d\\n' % pid); sys.stdout.flush()\n"
+    "sys.stdin.readline()\n"
+    "os._exit(0)\n")
+SLEEPER = "import time\ntime.sleep(60)\n"
+
+
+class FixRound1Custody(Base):
+    """A4-T custody fix round 1: parent-chain adoption after a restart, session checks for unidentified records,
+    persisted inspection uncertainty, the sessions and groups of recorded descendants, stale ownership before a group
+    signal, journal failures, malformed records and a boot identity that is proof only when it can be trusted."""
+
+    def started(self, script, *args, **kw):
+        p = self.own(subprocess.Popen([sys.executable, '-I', '-c', script] + list(args), stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, start_new_session=True, **kw))
+        return p
+
+    def wait_for(self, fn, seconds=10.0):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if fn():
+                return True
+            time.sleep(0.02)
+        return bool(fn())
+
+    def entry(self, pid, born, boot, descendants=()):
+        return {'leader': {'pid': pid, 'birth': born}, 'pgid': pid, 'sid': pid, 'boot': boot,
+                'descendants': [{'pid': p, 'birth': b} for p, b in descendants]}
+
+    @requirements('A4T-2')
+    def test_a_restarted_runner_adopts_a_late_setsid_child_through_the_parent_chain_before_signalling(self):
+        leader = self.started(LATE_SETSID_FIXTURE)
+        self.assertEqual(b'ready\n', read_line(leader.stdout))
+        lborn = birth(leader.pid)
+        self.addCleanup(self.reap, leader.pid, lborn)
+        boot = self.rp.boot_id()
+        data = {'version': 1, 'boot': boot, 'groups': [self.entry(leader.pid, lborn, boot)]}   # the last journal write
+        leader.stdin.write(b'go\n')
+        leader.stdin.flush()
+        child = int(read_line(leader.stdout))
+        cborn = birth(child)
+        self.addCleanup(self.reap, child, cborn)
+        self.assertNotEqual(leader.pid, os.getsid(child), 'fixture: the child did not leave the session')
+        group = [g for g in self.rp.restore(data) if g.pid == leader.pid][0]
+        self.assertNotEqual('empty', group.custody().state)
+        recorded = [d['pid'] for e in self.rp.snapshot()['groups'] for d in e.get('descendants', [])]
+        self.assertIn(child, recorded, 'the child found through its live parent was not journalled')
+        ended = group.end(((signal.SIGTERM, 1), (signal.SIGKILL, 1)))
+        self.assertTrue(gone_within(child, cborn), 'the late setsid child survived the earlier session\'s end')
+        self.assertTrue(ended)
+
+    @requirements('A4T-3')
+    def test_an_unidentified_record_is_not_empty_while_its_session_has_a_process(self):
+        leader = self.started(SESSION_MOVER_FIXTURE)
+        mover = int(read_line(leader.stdout))
+        mborn = birth(mover)
+        self.addCleanup(self.reap, mover, mborn)
+        self.assertEqual(leader.pid, os.getsid(mover))
+        self.assertNotEqual(leader.pid, os.getpgid(mover), 'fixture: the child did not leave the group')
+        leader.stdin.write(b'\n')
+        leader.stdin.flush()
+        leader.wait(10)                 # the leader is gone and collected; its session still has the child
+        boot = self.rp.boot_id()
+        for data, legacy in ((None, [leader.pid]),
+                             ({'version': 1, 'boot': boot, 'groups': [
+                                 {'leader': {'pid': leader.pid, 'birth': None}, 'unverified': 'recorded without '
+                                  'its start time', 'boot': boot}]}, ())):
+            with self.subTest(legacy=bool(legacy)):
+                group = [g for g in self.rp.restore(data, legacy) if g.pid == leader.pid][0]
+                self.assertNotEqual('empty', group.custody().state, 'a session member was missed')
+                self.assertFalse(group.end(((signal.SIGTERM, 0.2),)))
+                self.assertTrue(same_alive(mover, mborn), 'an unidentified record signalled a process')
+
+    @requirements('A4T-3')
+    def test_inspection_uncertainty_is_journalled_and_survives_a_restart(self):
+        g = self.group(SETSID_FIXTURE)
+        escapee = int(read_line(g._p.stdout))
+        eborn = birth(escapee)
+        self.addCleanup(self.reap, escapee, eborn)
+        real_record, real_gone = self.rp._record, self.rp._gone
+        with mock.patch.object(self.rp, '_record', lambda pid: None if pid == escapee else real_record(pid)), \
+                mock.patch.object(self.rp, '_gone', lambda pid: False if pid == escapee else real_gone(pid)):
+            self.assertEqual('live', g.custody().state)
+            data = self.rp.snapshot()
+        entry = [e for e in data['groups'] if e['leader']['pid'] == g.pid][0]
+        self.assertNotIn(escapee, [d['pid'] for d in entry['descendants']], 'fixture: it was adopted anyway')
+        g.write('go\n')
+        self.assertTrue(self.wait_for(g.exited))
+        os.waitpid(g.pid, 0)            # the runner crashed: its leader was collected elsewhere
+        self.assertTrue(same_alive(escapee, eborn))
+        group = [x for x in self.rp.restore(data) if x.pid == g.pid][0]
+        self.assertNotEqual('empty', group.custody().state, 'the uninspected process was forgotten by the restart')
+        released, blockers = self.rp.release_check(data)
+        self.assertTrue(blockers, 'release-custody would release a process that was never inspected')
+
+    @requirements('A4T-2')
+    def test_a_session_left_by_a_recorded_descendant_is_checked_after_it_exits(self):
+        go, out = self.project / 'go', self.project / 'e.pid'
+        g = self.rp.ProcGroup([sys.executable, '-I', '-c', DAEMON_FIXTURE, str(go), str(out)])
+        self.addCleanup(self.release, g)
+        daemon = int(read_line(g._p.stdout))
+        self.assertTrue(self.wait_for(lambda: daemon in [d['pid'] for d in g.record()['descendants']]))
+        go.write_text('')
+        self.assertTrue(self.wait_for(out.exists))
+        late = int(out.read_text())
+        lborn = birth(late)
+        self.addCleanup(self.reap, late, lborn)
+        self.assertEqual(daemon, os.getsid(late), 'fixture: E is not in D\'s session')
+        g.write('\n')
+        self.assertTrue(self.wait_for(g.exited))
+        with mock.patch.object(self.rp, 'KILL_BOUND_S', 0.5):
+            ended = g.end(((signal.SIGTERM, 0.5), (signal.SIGKILL, 1)))
+        self.assertTrue(gone_within(late, lborn), 'a process left in a recorded descendant\'s session survived')
+        self.assertTrue(ended)
+
+    @requirements('A4T-3')
+    def test_a_group_is_never_signalled_through_stale_ownership(self):
+        g = self.group(SLEEPER, stdin=False)
+        os.kill(g.pid, signal.SIGKILL)  # still our unreaped child: the pid is safe to signal here
+        os.waitpid(g.pid, 0)            # something else collects the leader
+        real_killpg = os.killpg
+        with mock.patch.object(self.rp.os, 'killpg', side_effect=real_killpg) as killpg:
+            g.signal_group(signal.SIGTERM)
+        self.assertNotIn(g.pid, [c.args[0] for c in killpg.call_args_list], 'a collected group id was signalled')
+        self.assertEqual('unknown', g.custody().state)
+
+    @requirements('A4T-2', 'A4T-3')
+    def test_a_failed_custody_journal_write_blocks_new_sessions_until_a_write_succeeds(self):
+        g = self.group(SLEEPER, stdin=False)
+        self.addCleanup(self.rp.set_journal, None)
+        writes = []
+
+        def failing(snapshot):
+            raise OSError('disk full (fixture)')
+        self.rp.set_journal(failing)
+        left = [c for pid, c in self.rp.outstanding() if c.state == 'unknown']
+        self.assertTrue(left, 'a custody record that could not be written was not reported')
+        self.assertIn('custody', left[0].reason)
+        self.rp.set_journal(writes.append)
+        self.assertTrue(writes)
+        self.assertEqual([], [c for pid, c in self.rp.outstanding() if pid != g.pid])
+
+    @requirements('A4T-4')
+    def test_release_checks_every_descendant_and_refuses_malformed_records(self):
+        live = self.started(SLEEPER)
+        lborn = birth(live.pid)
+        proc = subprocess.Popen([sys.executable, '-I', '-c', 'pass'], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, start_new_session=True)
+        from codex_agents import process_tree
+        rec = process_tree.process_record(proc.pid)
+        proc.wait(10)
+        gone = {'pid': proc.pid, 'birth': rec[2]}
+        boot = self.rp.boot_id()
+        cases = {
+            'unverified leader': {'leader': {'pid': gone['pid'], 'birth': None}, 'pgid': gone['pid'],
+                                  'sid': gone['pid'], 'boot': boot,
+                                  'descendants': [{'pid': live.pid, 'birth': lborn}]},
+            'descendants not a list': dict(self.entry(gone['pid'], gone['birth'], boot), descendants='junk'),
+            'descendant without identity': dict(self.entry(gone['pid'], gone['birth'], boot),
+                                                descendants=[{'pid': 'x'}]),
+            'past the descendant limit': self.entry(gone['pid'], gone['birth'], boot,
+                                                    [(gone['pid'], gone['birth'])] * 2 + [(live.pid, lborn)]),
+        }
+        with mock.patch.object(self.rp, 'CUSTODY_DESCENDANTS_MAX', 2):
+            for name, entry in cases.items():
+                with self.subTest(name):
+                    data = {'version': 1, 'boot': boot, 'groups': [entry]}
+                    released, blockers = self.rp.release_check(data)
+                    self.assertTrue(blockers, 'release approved with %s' % name)
+                    group = self.rp.restore(data)[0]
+                    self.assertNotEqual('empty', group.custody().state, name)
+        self.assertTrue(same_alive(live.pid, lborn), 'release_check signalled something')
+
+    @requirements('A4T-2', 'A4T-4')
+    def test_a_changed_boot_id_is_no_proof_while_the_recorded_process_lives(self):
+        live = self.started(SLEEPER)
+        lborn = birth(live.pid)
+        for boot in ('darwin:1.000000', 'another-boot'):
+            with self.subTest(boot=boot):
+                data = {'version': 1, 'boot': boot, 'groups': [self.entry(live.pid, lborn, boot)]}
+                group = self.rp.restore(data)[0]
+                self.assertNotEqual('empty', group.custody().state, 'a live recorded process was taken as ended')
+                released, blockers = self.rp.release_check(data)
+                self.assertIn(live.pid, [p for p, _ in blockers])
+        self.assertTrue(same_alive(live.pid, lborn))
+
+    @requirements('A4T-4')
+    def test_release_custody_retires_an_unreadable_record_after_a_restart(self):
+        data = {'version': 1, 'boot': 'earlier-boot', 'groups': [
+            {'leader': {'pid': 0, 'birth': None}, 'unverified': 'the record of earlier sessions\' processes '
+             '(custody.json) could not be read', 'boot': 'earlier-boot'}]}
+        released, blockers = self.rp.release_check(data)
+        self.assertEqual([], blockers)
+        self.assertEqual(['restarted'], [r['proof'] for r in released])
+        now = self.rp.boot_id()
+        same = {'version': 1, 'boot': now, 'groups': [dict(data['groups'][0], boot=now)]}
+        self.assertTrue(self.rp.release_check(same)[1], 'the same boot is no proof for an unreadable record')
+
+
 def custody_troubleshooting(text):
     """P7-5: the owner's section of docs/troubleshooting.md for a runner that reports unknown custody."""
     title = '## Runner says custody unknown / custody.json unreadable'

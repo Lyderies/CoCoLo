@@ -328,6 +328,10 @@
  },
  "A4T-2": {
   "checks": [
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_changed_boot_id_is_no_proof_while_the_recorded_process_lives",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_failed_custody_journal_write_blocks_new_sessions_until_a_write_succeeds",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_restarted_runner_adopts_a_late_setsid_child_through_the_parent_chain_before_signalling",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_session_left_by_a_recorded_descendant_is_checked_after_it_exits",
    "codex:tests.test_a4t_custody.Identity.test_launch_records_pid_start_time_parent_and_session",
    "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start",
    "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
@@ -342,6 +346,10 @@
  },
  "A4T-3": {
   "checks": [
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_failed_custody_journal_write_blocks_new_sessions_until_a_write_succeeds",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_group_is_never_signalled_through_stale_ownership",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_an_unidentified_record_is_not_empty_while_its_session_has_a_process",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_inspection_uncertainty_is_journalled_and_survives_a_restart",
    "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
    "codex:tests.test_a4t_custody.RunnerCrash.test_an_unreadable_custody_record_blocks_and_a_reboot_retires_old_records",
    "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty",
@@ -355,6 +363,9 @@
  },
  "A4T-4": {
   "checks": [
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_a_changed_boot_id_is_no_proof_while_the_recorded_process_lives",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_release_checks_every_descendant_and_refuses_malformed_records",
+   "codex:tests.test_a4t_custody.FixRound1Custody.test_release_custody_retires_an_unreadable_record_after_a_restart",
    "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_recorded_process_may_live_and_changes_nothing",
    "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_runner_holds_the_project",
    "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_an_absent_leaders_process_group_still_has_a_process",
