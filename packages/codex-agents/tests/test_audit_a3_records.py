@@ -430,6 +430,19 @@ class SealCrashTests(SpiralCase):
                     self.assert_stopped(self.block())
 
 
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written(self):
+        self.note(10, seal_root=self.state)
+        record, generation = self.usage_file().read_bytes(), (self.state / 'usage-seal').iterdir()
+        kept = {path.name: path.read_bytes() for path in generation}
+        with mock.patch.object(sr(), 'MAX_USAGE_BYTES', len(record) + 4):  # the next record is just past the limit
+            with self.assertRaises(ValueError):
+                self.note(10.123456789, observed_ms=NOW + 1, seal_root=self.state)
+        self.assertEqual(record, self.usage_file().read_bytes())  # neither the record nor the pending one written
+        self.assertEqual(kept, {path.name: path.read_bytes() for path in (self.state / 'usage-seal').iterdir()})
+        self.assertIsNone(self.block())
+
+
 class SealRootTests(SpiralCase):
     """V4 (verifier, round 1): the runner seals with its --state-root; `orch record project` with a different state
     root, or none, can never lock out the runner's launches."""

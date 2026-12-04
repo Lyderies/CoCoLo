@@ -1124,7 +1124,7 @@ class ReceiptStore:
         return migrated
 
     def _kept_folder(self):
-        """The dated, owner-only folder for receipts moved aside: `<store parent>/kept-receipts/<YYYYMMDD>/` (0700)."""
+        """The dated, owner-only folder for receipts moved aside: kept-receipts/YYYYMMDD/ beside the store (0700)."""
         folder = self.root.parent / KEPT_FOLDER
         dated = folder / time.strftime('%Y%m%d', time.gmtime())
         for part in (folder, dated):

@@ -119,6 +119,7 @@
  },
  "A3-USAGE-SEAL": {
   "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
    "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner",
@@ -467,6 +468,7 @@
  },
  "B0886R1-SEAL": {
   "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_a_usage_record_over_its_size_limit_is_refused_before_anything_is_written",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
    "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
    "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner"
