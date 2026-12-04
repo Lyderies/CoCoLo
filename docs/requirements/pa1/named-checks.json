@@ -1,0 +1,40 @@
+[
+ {
+  "module": "test_test_framework",
+  "exit": 0,
+  "wall_seconds": 1.094
+ },
+ {
+  "module": "test_test_framework_review",
+  "exit": 0,
+  "wall_seconds": 0.046
+ },
+ {
+  "module": "test_test_framework_r2",
+  "exit": 0,
+  "wall_seconds": 0.082
+ },
+ {
+  "module": "test_test_framework_r3",
+  "exit": 0,
+  "wall_seconds": 5.351
+ },
+ {
+  "module": "test_test_framework_affected",
+  "exit": 1,
+  "wall_seconds": 0.158
+ },
+ {
+  "module": "test_generate_test_metadata",
+  "exit": 0,
+  "wall_seconds": 7.59
+ },
+ {
+  "module": "test_e2e_process_cleanup",
+  "exit": 1,
+  "wall_seconds": 28.12
+ },
+ {
+  "measured_child_peak_rss_bytes": 171147264
+ }
+]

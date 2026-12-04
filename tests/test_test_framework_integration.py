@@ -1,9 +1,15 @@
 """First full-suite integration witnesses (TF-23/24)."""
 import json
+import contextlib
+import io
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import uuid
 from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -64,6 +70,162 @@ class ReleaseIntegration(unittest.TestCase):
             planned=runner.units('codex',{campaign:140})
         self.assertEqual(1,len(planned),'campaign fragments multiply fixture contention')
         self.assertEqual(['tests.test_merge_library_contract'],planned[0][2])
+
+
+@requirements(why_not_scenario='Negative controls for runner admission, discovery and worker environment.')
+class PhaseA1RunnerDefects(unittest.TestCase):
+    @requirements('TF-10')
+    def test_ci_flag_survives_filter_and_local_flag_is_explicit(self):
+        for ci, expected in [('true', '1'), ('', '0')]:
+            with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': ci}, clear=True):
+                self.assertEqual(expected, runner.worker_environment().get('COCOLO_TEST_CI'))
+                self.assertNotIn('GITHUB_ACTIONS', runner.worker_environment())
+
+    @requirements('TF-10')
+    def test_test_environment_reads_have_no_dropped_dependencies(self):
+        from test_environment_guard import dropped_environment_reads
+        failures = []
+        # These assertions observe values seeded by their own fixtures, never parent inputs.
+        local_fixture_reads = {
+            'tests/test_install.py': {'XDG_STATE_HOME'},  # isolate_home() patches this value
+            'packages/codex-agents/tests/test_verified_bytecode.py': {'COCOLO_SETUP_COMPILED'},  # _process(run)
+            'packages/codex-agents/tests/test_billing_gate.py': {'ANTHROPIC_API_KEY'},  # mutation('api key')
+        }
+        for suite in runner.SUITES.values():
+            for path in sorted((suite / 'tests').rglob('test_*.py')):
+                allowed = runner.WORKER_ENVIRONMENT | local_fixture_reads.get(path.relative_to(ROOT).as_posix(), set())
+                failures.extend(f'{path.relative_to(ROOT)}:{line}: {key}' for line, key in
+                                dropped_environment_reads(path.read_text(), allowed))
+        self.assertEqual([], failures)
+
+    @requirements('TF-10')
+    def test_environment_guard_detects_aliases_and_ignores_writes(self):
+        from test_environment_guard import dropped_environment_reads
+        source = ('import os as system\nfrom os import getenv as read, environ as env\n'
+                  'a=system.environ.get("CI")\nb=read("TOKEN")\nc=env["OTHER"]\n'
+                  'system.environ["WRITTEN"]="x"\nd=env.get("COCOLO_TEST_CI")\n')
+        self.assertEqual([(3, 'CI'), (4, 'TOKEN'), (5, 'OTHER')],
+                         dropped_environment_reads(source, runner.WORKER_ENVIRONMENT))
+
+    @requirements('TF-8')
+    def test_debt_has_one_authority_and_never_lowered_ceilings(self):
+        # One authority; merging the two former files keeps the LARGER ceiling per module (rule 238A: never lowered).
+        debt = json.loads((ROOT / 'scripts/test-budget-debt-0850.json').read_text())['modules']
+        self.assertFalse((ROOT / 'scripts/test-budget-debt.json').exists())
+        for module, ceiling in {'codex:tests.test_bridge': 368.25, 'codex:tests.test_project_driver': 613.02,
+                                'root:test_setup_sh': 269.61, 'codex:tests.test_trial_run_driver_bugs': 115.5}.items():
+            self.assertGreaterEqual(debt[module], ceiling, module)
+
+    @requirements('TF-1', 'TF-9')
+    def test_inventory_and_discovery_timeout_a_hanging_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'tests').mkdir()
+            (root / 'scripts').mkdir()
+            (root / 'scripts/test-layers.json').write_text('{}')
+            (root / 'tests/test_hang.py').write_text('import time\ntime.sleep(30)\n')
+            with mock.patch.object(runner, 'ROOT', root), mock.patch.object(runner, 'SUITES', {'root': root}), \
+                    mock.patch.object(runner, '_CURRENT_DISCOVERY', None), \
+                    mock.patch.object(runner, 'DISCOVERY_TIMEOUT_SECONDS', .2, create=True):
+                for action in (runner.inventory, lambda: runner.discover('root')):
+                    started = time.monotonic()
+                    with self.assertRaisesRegex(ValueError, 'root: test discovery timed out'):
+                        action()
+                    self.assertLess(time.monotonic() - started, 3)
+
+    @requirements('TF-1')
+    def test_memory_caps_jobs_and_swap_blocks_only_heavy_runs(self):
+        from runner_resources import default_jobs, check_heavy_run
+        self.assertEqual(2, default_jobs(10, 2500, 1000))
+        self.assertEqual(8, default_jobs(10, 50000, 1000))
+        self.assertEqual(1, default_jobs(1, 100, 1000))
+        with self.assertRaisesRegex(ValueError, 'swap.*half'):
+            check_heavy_run(True, False, (100, 51))
+        check_heavy_run(True, False, (100, 50))
+        check_heavy_run(False, False, (100, 99))
+        check_heavy_run(True, True, (100, 99))
+
+    @requirements('TF-1')
+    def test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override(self):
+        with mock.patch.object(runner.runner_resources, 'swap_usage', return_value=(100, 51)), \
+                mock.patch.object(runner, 'run', return_value=0) as run, \
+                contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(1, runner.main(['--jobs', '4', '--affected', '601207c0']))
+            run.assert_not_called()
+            self.assertIn('swap is over half used', error.getvalue())
+            self.assertEqual(0, runner.main(['--jobs', '4', '--ignore-swap', '--affected', '601207c0']))
+            run.assert_called_once()
+
+    @requirements('TF-8')
+    def test_partial_ci_rerun_fails_before_discovery(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(runner, 'run') as run, \
+                mock.patch.object(runner.framework, 'budget_strikes') as budget, \
+                contextlib.redirect_stderr(io.StringIO()) as error:
+            paths = [Path(folder) / 'old.json', Path(folder) / 'rerun.json']
+            for path, invocation in zip(paths, ['run-1', 'run-2'], strict=True):
+                path.write_text(json.dumps({'invocation_id': invocation}))
+            self.assertEqual(1, runner.main(['--requirement-gate', *map(str, paths)]))
+        run.assert_not_called()
+        budget.assert_not_called()
+        self.assertIn('rerun the whole workflow', error.getvalue())
+
+    @requirements('TF-8')
+    def test_full_ci_rerun_can_still_start(self):
+        with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'GITHUB_RUN_ATTEMPT': '2'}), \
+                mock.patch.object(runner, 'run', return_value=0) as run:
+            self.assertEqual(0, runner.main(['--jobs', '1', '--module', 'root:test_test_framework']))
+        run.assert_called_once()
+
+    @requirements('TF-1')
+    def test_marker_custody_checks_birth_identity_and_leaves_unrelated_pid(self):
+        import runner_resources as custody
+        samples = {101: ('birth-a', {'COCOLO_TEST_CUSTODY': 'ours', 'COCOLO_TEST_UNIT_TOKEN': 'unit'}),
+                   102: ('birth-b', {'COCOLO_TEST_CUSTODY': 'other'}),
+                   103: ('old-birth', {'COCOLO_TEST_CUSTODY': 'ours', 'COCOLO_TEST_UNIT_TOKEN': 'unit'})}
+        with mock.patch.object(custody, 'process_samples', side_effect=[samples, {}]), \
+                mock.patch.object(custody, 'identity', side_effect=lambda pid: {101: 'birth-a', 103: 'new-birth'}[pid]), \
+                mock.patch.object(custody, 'stop_process') as stop:
+            leaks = custody.reap_marked_processes('ours', 'unit')
+        self.assertEqual([101], [row['pid'] for row in leaks])
+        stop.assert_called_once_with(101, 'birth-a')
+
+    @requirements('TF-1')
+    def test_detached_children_are_reaped_and_unrelated_child_survives(self):
+        import runner_resources as custody
+        try:
+            custody.process_samples()
+        except PermissionError as error:
+            self.skipTest(str(error))
+        with tempfile.TemporaryDirectory() as folder:
+            marker = 'fixture-' + uuid.uuid4().hex
+            pidfile = Path(folder) / 'pid'
+            unrelated = subprocess.Popen([sys.executable, '-B', '-c', 'import time; time.sleep(20)'])
+            try:
+                for detach in ('os.setsid()', 'os.setsid(); child=os.fork();\nif child: os._exit(0)'):
+                    code = ('import os,time\nfrom pathlib import Path\n'
+                            'if os.fork(): os._exit(0)\n' + detach + '\n'
+                            f'Path({str(pidfile)!r}).write_text(str(os.getpid()))\ntime.sleep(20)\n')
+                    launcher = subprocess.Popen([sys.executable, '-B', '-c', code],
+                                                env={**os.environ, 'COCOLO_TEST_CUSTODY': marker})
+                    pid = None
+                    try:
+                        launcher.wait(timeout=3)
+                        deadline = time.monotonic() + 3
+                        while not pidfile.exists() and time.monotonic() < deadline:
+                            time.sleep(.01)
+                        pid = int(pidfile.read_text())
+                        leaks = custody.reap_marked_processes(marker)
+                        self.assertIn(pid, [row['pid'] for row in leaks])
+                        self.assertIsNone(custody.identity(pid))
+                        self.assertIsNone(unrelated.poll())
+                    finally:
+                        launcher.wait(timeout=3)
+                        if pid is not None and custody.identity(pid) is not None:
+                            custody.stop_process(pid, custody.identity(pid))
+                        pidfile.unlink(missing_ok=True)
+            finally:
+                unrelated.terminate()
+                unrelated.wait(timeout=3)
 
 
 

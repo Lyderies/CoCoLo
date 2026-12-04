@@ -42,10 +42,22 @@ def ci_factor():
     """The budget policy's CI factor (scripts/test-budget-policy.json) on GitHub runners, 1 elsewhere (CI 0.8.79 run 5:
     5.83 ms on a shared runner against the 5 ms limit; the same T-FAST rule the module budgets use)."""
     import json
-    if os.environ.get('GITHUB_ACTIONS') != 'true':
+    if os.environ.get('COCOLO_TEST_CI') != '1':
         return 1.0
     policy = Path(__file__).resolve().parents[3] / 'scripts' / 'test-budget-policy.json'
     return float(json.loads(policy.read_text(encoding='utf-8'))['ci_factor'])
+
+
+@requirements('TF-10', why_not_scenario='CI timing policy must depend only on the explicit worker flag.')
+class WorkerCIPolicyTests(unittest.TestCase):
+    def test_ci_factor_uses_only_worker_flag(self):
+        import json
+        policy = Path(__file__).resolve().parents[3] / 'scripts/test-budget-policy.json'
+        factor = float(json.loads(policy.read_text())['ci_factor'])
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '1'}, clear=True):
+            self.assertEqual(factor, ci_factor())
+        with mock.patch.dict(os.environ, {'COCOLO_TEST_CI': '0'}, clear=True):
+            self.assertEqual(1., ci_factor())
 
 
 def check_b1(test, value):

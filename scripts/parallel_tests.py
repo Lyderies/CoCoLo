@@ -53,6 +53,7 @@ import time
 
 import test_framework as framework
 import e2e_processes
+import runner_resources
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITES = {"root": ROOT, "codex": ROOT / "packages" / "codex-agents", "claude": ROOT / "packages" / "claude-agents"}
@@ -75,6 +76,7 @@ _RESULT = re.compile(r"^(OK|FAILED)(?: \((.*)\))?$", re.M)
 # run names it and shows where it waits instead of hanging silently (the slowest takes ~1 min).
 UNIT_SECONDS = 600
 PROGRESS_SECONDS = 60
+DISCOVERY_TIMEOUT_SECONDS = 60
 # With COCOLO_TEST_STAGE=unit, starting a process, opening a socket or sleeping raises, so
 # a unit test that does any of them fails and names what it did.
 _RUNNER = (
@@ -95,6 +97,8 @@ WORKER_ENVIRONMENT = frozenset({
     'COCOLO_WORKER_TIMEOUT', 'HYPOTHESIS_STORAGE_DIRECTORY', 'COCOLO_E2E_REGISTRY',
     # Keep coverage.py's subprocess patch active through nested test runners.
     'COVERAGE_PROCESS_CONFIG',
+    # Explicit opt-in test controls predating the COCOLO_TEST_ prefix.
+    'COCOLO_JUMP_FROM', 'COCOLO_ML_REAL_IMAGES', 'COCOLO_S14G_DUMP_PLANS', 'COCOLO_SIGTERM_STRESS_SECONDS',
 })
 
 
@@ -146,8 +150,12 @@ def shared_pycache_environment(prefix: Path, suite: str, module: str) -> dict[st
 
 def worker_environment():
     """Decision 100: shared local/CI discovery and worker allowlist."""
-    return {key: value for key, value in os.environ.items()
-            if key in WORKER_ENVIRONMENT or key.startswith('COCOLO_TEST_')}
+    environment = {key: value for key, value in os.environ.items()
+                   if key in WORKER_ENVIRONMENT or key.startswith('COCOLO_TEST_')}
+    # The CI platform variable is parent-only; nested runners inherit the explicit test control.
+    environment['COCOLO_TEST_CI'] = ('1' if os.environ.get('GITHUB_ACTIONS') == 'true' else
+                                     os.environ.get('COCOLO_TEST_CI', '0'))
+    return environment
 
 
 def run_record_path(save=None):
@@ -190,9 +198,19 @@ def discover(suite: str) -> dict[str, list[str]]:
         "print(json.dumps(found))\n"
     )
     environment = {**worker_environment(), **EXTRA_ENV.get(suite, {})}
-    output = subprocess.run([sys.executable, "-B", "-c", code], cwd=cwd, env=environment,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+    output = discovery_process(suite, code, cwd, environment).stdout
     return json.loads(output)
+
+
+def discovery_process(suite, code, cwd, environment):
+    try:
+        result = subprocess.run([sys.executable, '-B', '-c', code], cwd=cwd, env=environment,
+                                capture_output=True, text=True, timeout=DISCOVERY_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise ValueError(f'{suite}: test discovery timed out after {DISCOVERY_TIMEOUT_SECONDS:g}s') from None
+    if result.returncode:
+        raise ValueError(f'{suite}: test discovery failed: {result.stderr[-1500:]}')
+    return result
 
 
 # Real persistence campaigns are I/O intensive. Preserve their entire module in one
@@ -284,10 +302,7 @@ def inventory():
     for suite, cwd in SUITES.items():
         code = (f"import sys,json; sys.path.insert(0,{str(FRAMEWORK_SCRIPTS)!r}); sys.path.insert(0,'.'); "
                 f"from test_framework import inventory_suite; print(json.dumps(inventory_suite({suite!r}, {layers!r})))")
-        result = subprocess.run([sys.executable, '-B', '-c', code], cwd=cwd,
-                                env={**worker_environment(), **EXTRA_ENV.get(suite, {})}, capture_output=True, text=True)
-        if result.returncode:
-            raise ValueError(f'{suite}: test discovery failed: {result.stderr[-1500:]}')
+        result = discovery_process(suite, code, cwd, {**worker_environment(), **EXTRA_ENV.get(suite, {})})
         found.update(framework.decode_json(result.stdout))
     return found
 
@@ -469,6 +484,7 @@ def preflight_failure(message, jobs, save, started):
     print(json.dumps(detail, indent=1), flush=True)
     return 1
 
+@runner_resources.with_process_custody
 def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         wanted: set[str] = frozenset(STAGE_NAMES), modules: dict[str, set[str]] | None = None,
         part: tuple[int, int] = (1, 1), profile: str = 'ci', *,
@@ -484,8 +500,6 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     try:
         discovered, stages, layers, catalogue, metadata_errors = metadata()
         debt_path = ROOT/'scripts/test-budget-debt-0850.json'
-        if not debt_path.exists():
-            debt_path = ROOT/'scripts/test-budget-debt.json'
         budget_debt = framework.decode_json(debt_path.read_text())
         ci_only = ci_only_modules()
         policy = budget_policy() if enforce_budgets else None
@@ -562,6 +576,8 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
             return preflight_failure('cannot record coverage: ' + str(error), jobs, save, preflight_started)
     running, results, started = {}, [], time.monotonic()
     environment = worker_environment()
+    custody_marker = environment['COCOLO_TEST_CUSTODY']
+    process_leaks = []
     # A soak module may use its whole layer budget (decision 175: release-gate replays run under --profile soak).
     default_timeout = max(UNIT_SECONDS, framework.BUDGETS['soak']) if profile == 'soak' else UNIT_SECONDS
     worker_timeout = float(os.environ.get('COCOLO_WORKER_TIMEOUT', default_timeout))
@@ -588,6 +604,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                          "COCOLO_TEST_STAGE": stage_of(suite, name, stages),
                          "COCOLO_TEST_LAYER": layers[f'{suite}:{name.split("#")[0]}'],
                          "COCOLO_TEST_MODULE": f'{suite}:{name.split("#")[0]}',
+                         "COCOLO_TEST_UNIT_TOKEN": str(counter),
                          "COCOLO_WORKER_TIMEOUT": str(worker_timeout),
                          "COCOLO_TEST_RUN_FOLDER": str(base), "COCOLO_TEST_PROFILE": profile, "HYPOTHESIS_STORAGE_DIRECTORY": str(folder / 'hypothesis'),
                          "COCOLO_TEST_RESULTS": str(folder.with_suffix('.results.json')),
@@ -611,6 +628,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
             for process in [p for p in running if p.poll() is not None]:
                 suite, name, names, log, handle, began, folder = running.pop(process)
                 reap_worker_group(process, folder / 'e2e-worlds')
+                process_leaks.extend(runner_resources.reap_marked_processes(custody_marker, folder.name))
                 handle.close()
                 output = log.read_text(errors="replace")
                 result_file = folder.with_suffix('.results.json')
@@ -630,6 +648,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                                 "timed_out": process.pid in timed_out_workers or (time.monotonic() - began >= worker_timeout and not result_file.exists()),
                                 "log_tail": "\n".join(output.splitlines()[-80:]),
                                 "outcomes": {suite + ':' + key: value for key, value in record['outcomes'].items()},
+                                "peak_rss_bytes": record.get('peak_rss_bytes'),
                                 "violations": record['violations']})
                 if returncode != 0:
                     timed_out = results[-1]['timed_out']
@@ -660,7 +679,10 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                 process.wait(timeout=2)
                 entry[4].close()
         finally:
-            signal.signal(signal.SIGTERM, previous_term)
+            try:
+                process_leaks.extend(runner_resources.reap_marked_processes(custody_marker))
+            finally:
+                signal.signal(signal.SIGTERM, previous_term)
     elapsed = time.monotonic() - started
     recording_seconds = None
     if recorder is not None:
@@ -679,6 +701,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                                     expected_fragments=expected_fragments,
                                     origin='ci' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'local')
     detail['profile'], detail['metadata_errors'] = profile, metadata_errors
+    detail['process_leaks'] = process_leaks
     if recording_seconds is not None:
         detail['recording_seconds'] = recording_seconds
     outcomes = {key: value for row in results for key, value in row['outcomes'].items()}
@@ -748,7 +771,10 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
 def main(argv: list[str] | None = None) -> int:
     global REVIEW_BASE
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    parser.add_argument('--jobs', type=int, help='workers; default min(cpu-2, available RAM / worker RSS)')
+    parser.add_argument('--worker-rss-mib', type=int, default=runner_resources.DEFAULT_WORKER_RSS_MIB,
+                        help='measured per-worker memory reservation in MiB (default: %(default)s)')
+    parser.add_argument('--ignore-swap', action='store_true', help='CI override where swap usage is not meaningful')
     parser.add_argument("--suite", action="append", choices=sorted(SUITES))
     parser.add_argument("--stage", action="append", choices=STAGE_NAMES, help="run only these stages")
     parser.add_argument("--save-timings", type=Path, help="write this run's measurements here")
@@ -798,6 +824,11 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, ValueError) as error:
             print(str(error), file=sys.stderr)
             return 1
+        # A failed-jobs rerun downloads a mixture of invocation attempts. Refuse before any budget/gate work.
+        invocations = {record.get('invocation_id') for record in records}
+        if len(invocations) != 1 or None in invocations or '' in invocations:
+            print('mixed or missing invocation identity: rerun the whole workflow (Re-run all jobs).', file=sys.stderr)
+            return 1
         # T-FAST: two-strike budget rule across consecutive CI runs, and the weekly total-suite check.
         try:
             budget_records = ([framework.decode_json(path.read_text()) for path in args.budget_records]
@@ -843,8 +874,22 @@ def main(argv: list[str] | None = None) -> int:
             print(f'{"OVER BUDGET" if enforce_budgets else "OVER BUDGET (report-only)"}: {entry["module"]} '
                   f'{entry["seconds"]:.3f}s > {entry["budget"]:.3f}s', flush=True)
         return 1 if (enforce_budgets and report['budget_failures']) or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('passed', 'unchecked', 'skipped') for value in report['requirements'].values())) else 0
+    if args.worker_rss_mib < 1:
+        parser.error('--worker-rss-mib must be positive')
+    if args.jobs is None:
+        try:
+            available = runner_resources.available_memory()
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            available = args.worker_rss_mib * runner_resources.MIB
+            print('Cannot inspect available memory; defaulting to one worker.', file=sys.stderr)
+        args.jobs = runner_resources.default_jobs(os.cpu_count(), available, args.worker_rss_mib * runner_resources.MIB)
     if args.jobs < 1:
         parser.error('--jobs must be positive')
+    try:
+        runner_resources.check_heavy_run(not args.module, args.ignore_swap or os.environ.get('GITHUB_ACTIONS') == 'true')
+    except ValueError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     suites = args.suite or sorted(SUITES)
     modules = None
     if args.module:

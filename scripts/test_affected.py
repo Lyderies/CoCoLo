@@ -11,7 +11,7 @@ import sys
 CACHE = '.cocolo-test-cache/coverage-map.json'
 # Run-control metadata the preflight of EVERY run validates (so a broken edit still fails the affected run itself):
 # a change selects the test modules that read the file, not the whole suite (T-FAST, owner 2026-12-03).
-METADATA = ('scripts/test-timings.json', 'scripts/test-requirements.json', 'scripts/test-budget-debt.json',
+METADATA = ('scripts/test-timings.json', 'scripts/test-requirements.json',
             'scripts/test-budget-debt-0850.json', 'scripts/test-ci-only.json',
             'scripts/test-budget-policy.json')
 METADATA_DIRECTORY = 'tests/requirements/'
