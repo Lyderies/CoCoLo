@@ -2,7 +2,9 @@
 
 `src/` is the tracked tree from local terminal commit `50180c9` (branch
 `term/batch-0880`), the Bubble Tea terminal shipped with CoCoLo 0.8.80 and later.
-Its Go files, `go.mod` and `go.sum` are imported without changes. There is no
+Its Go implementation and test assertions, `go.mod` and `go.sum` are unchanged.
+Working notes are omitted; test fixture files remain, and comments citing
+unpublished working notes point to the CoCoLo decisions history. There is no
 vendored module cache, repository metadata or built executable in this import.
 
 The source now lives in `Lyderies/CoCoLo`, at `packages/terminal/src`.
@@ -10,7 +12,8 @@ The source now lives in `Lyderies/CoCoLo`, at `packages/terminal/src`.
 repository and subdirectory. Its `source_commit` is a full **main repository**
 commit, not the historical standalone terminal commit.
 
-The initial catalogue remains pending with null digests. Its bootstrap commit is
+The initial catalogue remains pending with null digests. Its `source_commit` and
+`source_repository` are placeholders until the S50a release build. Its bootstrap commit is
 `601207c0e0ee1e3e07caca9b166a38ced90e8f07`; commit the imported source before the
 S50a release build replaces that value with the repository's then-current HEAD.
 The script refuses uncommitted terminal source.
@@ -38,17 +41,16 @@ manual candidate builds. Each artifact includes all four binaries, SHA256SUMS
 and a candidate catalogue. The download layout still ships only the catalogue
 and a binary whose digest it authorizes, rather than this source tree.
 
-The only import changes replace 25 machine temporary-directory prefixes with
-`/tmp/cocolo-fixture`, satisfying the identifier guard without changing source
-or test assertions. The affected files are:
+The retained `src/testdata/engine-fixture.jsonl` replaces 22 machine temporary-directory
+prefixes with `/tmp/cocolo-fixture`, satisfying the identifier guard without
+changing test assertions. Under `src/docs/`, only the files opened by Go tests
+remain: the five S33b screen snapshots, the S33f round-two core contract, the
+S36g reply fixture and its nine screen snapshots.
 
-- `src/testdata/engine-fixture.jsonl` (22 prefixes)
-- `src/docs/s33a-r4/RED-3.log` (1 prefix)
-- `src/docs/s33a-r4/RED-base-repro.log` (1 prefix)
-- `src/docs/s33a-r4/RED-base.log` (1 prefix)
-
-`source-origin.json` records the full origin commit and SHA256 of every original
-file, plus the imported SHA256 for these four exceptions. A test verifies the
-complete file manifest, all imported hashes, and byte-identical Go/module files.
+`source-origin.json` records the full origin commit and SHA256 of every retained
+file, the fixture's original/imported hashes, original hashes for comment-only
+citation edits, and a list of dropped working notes with their reason. A test
+requires exact equality between the retained tree and the manifest, verifies all
+imported hashes, and checks that only the required docs fixtures remain.
 Ruff's single per-file F401 exception preserves an unused historical `shutil`
 import in `src/testdata/prepare_engine_project.py` without altering that helper.

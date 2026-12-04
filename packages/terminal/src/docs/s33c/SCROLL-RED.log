@@ -1,5 +1,0 @@
---- FAIL: TestS33cSmallScreenScroll (0.01s)
-    s33c_test.go:161: Up must move immediately after reaching the bottom
-FAIL
-FAIL	cocolo-terminal-proto	0.349s
-FAIL

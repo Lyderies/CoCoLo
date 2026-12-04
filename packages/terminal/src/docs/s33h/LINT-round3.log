@@ -1,2 +1,0 @@
-gofmt s33h_test.go: clean.
-git diff --check: passed.

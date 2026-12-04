@@ -1,7 +1,0 @@
-# mutation: docs/s33a-r4/MUTATION-fix1.patch applied (round-4 code otherwise): FIX-1 stays green, the new R4-9f goes red
---- PASS: TestFix1_LateSnapshotFromOldProjectIgnored (0.01s)
-    r4_test.go:839: beta: unexpected "Alpha unit" in:
---- FAIL: TestR4_9f_OldReadBeforeNewProjectsFirstRead (0.00s)
-FAIL
-FAIL	cocolo-terminal-proto	0.341s
-FAIL

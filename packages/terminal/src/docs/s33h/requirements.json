@@ -1,9 +1,0 @@
-{
-  "unit": "s33h",
-  "authority": "docs/s33h/requirements.md",
-  "requirements": {
-    "S33H-UI": ["TestS33hReadOnlyCoreSettings", "TestS33hUnknownEmptyAndMalformed", "TestS33hLongRulesScrollAt80x24", "TestS33hWriterKindsAndDroppedCount", "TestS33hFixedEngineReserveAndGoalState", "TestS33hRound2CapturedSettings"],
-    "TERM-20": ["TestS33hReadOnlyCoreSettings", "TestS33hUnknownEmptyAndMalformed", "TestS33hWriterKindsAndDroppedCount", "TestS33hFixedEngineReserveAndGoalState", "TestS33hRound2CapturedSettings"],
-    "TERM-17": ["TestS33hReadOnlyCoreSettings"]
-  }
-}

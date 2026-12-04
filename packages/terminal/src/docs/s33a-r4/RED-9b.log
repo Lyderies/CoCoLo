@@ -1,7 +1,0 @@
-# mutation: docs/s33a-r4/MUTATION-9b.patch applied (fixed code otherwise)
-    r4_test.go:551: provider Codex -> Claude should bring Claude's middle model Sonnet: {Task:Code with a clear spec Provider:Claude Model:Haiku Effort:medium Fallback:Claude Sonnet high; Local: later release}
---- FAIL: TestR4_9b_CustomEditsExact (0.02s)
---- PASS: TestT5Term35f_Custom (0.04s)
-FAIL
-FAIL	cocolo-terminal-proto	0.386s
-FAIL

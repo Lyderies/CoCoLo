@@ -18,7 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// ---- a stand-in engine that speaks the session API of U2c (docs/requirements/one-exe-u2c-STATUS.md) ----
+// ---- a stand-in engine that speaks the session API of U2c (working note not published; see the CoCoLo decisions history) ----
 
 func TestFlowHelperProcess(t *testing.T) {
 	cfgText := os.Getenv("COCOLO_FAKE_FLOW")

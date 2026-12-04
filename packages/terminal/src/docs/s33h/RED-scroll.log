@@ -1,7 +1,0 @@
---- FAIL: TestS33hLongRulesScrollAt80x24 (0.00s)
-    s33h_test.go:98: End followed by Up must move back through the rules
-FAIL
-FAIL	cocolo-terminal-proto	0.365s
-FAIL
-Wall seconds: 0.906
-Host-tool shim attempts: []

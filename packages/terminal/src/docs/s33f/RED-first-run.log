@@ -1,8 +1,0 @@
---- FAIL: TestS33fFirstRunPersonalPreferences (0.00s)
-    s33f_test.go:453: first run cannot choose mouse, density, colour and per-type viewer
---- FAIL: TestS33fNewRoutingCanBeConfigured (0.00s)
-    s33f_test.go:468: an empty core routing record permanently blocks initial configuration
-FAIL
-FAIL	cocolo-terminal-proto	0.308s
-FAIL
-Host-tool shim attempts: []

@@ -1,6 +1,0 @@
---- FAIL: TestS33fQueuedCustomisationsKeepEveryChoice (0.01s)
-    s33f_test.go:368: queued pane edit lost: [conversation]
-FAIL
-FAIL	cocolo-terminal-proto	0.345s
-FAIL
-Host-tool shim attempts: []

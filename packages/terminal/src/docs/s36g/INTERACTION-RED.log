@@ -1,6 +1,0 @@
---- FAIL: TestS36gStepReorderThroughCore (0.00s)
-    s36g_test.go:423: step reorder did not request core confirmation
-FAIL
-FAIL	cocolo-terminal-proto	0.342s
-FAIL
-Host-tool shim attempts: []
