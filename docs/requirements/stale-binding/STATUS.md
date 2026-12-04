@@ -58,3 +58,7 @@ All Codex commands below ran from packages/codex-agents with PYTHONPATH=../../sc
 Catalogue regenerated twice byte-identical; final SHA256 543859a18aff87a5f94769a7a10d58f1079fc2ce168728c6ea4f0ddce6800330. Ruff check . and git diff --check pass. Existing assertions changed: none. No new reason codes or package version change.
 
 Primary native/socket handoff (per brief): rerun tests.test_health_hygiene outside the sandbox; run tests.test_project_execution_processes and tests.test_upgrade_handover for the cleanup/release composition and real update. Those two full native/socket modules were not run by this builder. No permission refusals were worked around.
+
+## Raw evidence removed (decision 1017)
+
+7 raw evidence file(s) were kept in this folder (2026-12-04): fix-r1-green-focused.txt, fix-r1-prior-layout-red.txt, fix-r1-red.txt, fix-r2-green.txt, fix-r2-red.txt, red-on-85aaede2.txt, red.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.

@@ -1,7 +1,7 @@
 # B4s requirement map (ANALYSIS-0.4.0-rsb-b4-b7.md §2; REQUIREMENTS-account-settlement.md)
 Code: packages/codex-agents/native-package/.codex/orchestration/codex_agents/ (RT). Tests in packages/codex-agents/tests/:
 S = test_account_settlement.py (store), W = test_account_settlement_wire.py, D = test_account_settlement_driver.py.
-Red: de132086 (docs/requirements/b4s/red.md). No schema step (20 stays). Changed assertions: assertions.md.
+Red: de132086 (red.md (raw file, kept privately by the owner)). No schema step (20 stays). Changed assertions: assertions.md.
 
 | Req | Code (file:line) | Tests |
 |---|---|---|

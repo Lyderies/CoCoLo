@@ -259,3 +259,7 @@ Boundary witnesses for the gate byte, received-byte and connection caps (`test_g
 `hook_config.read_gate_settings` shared by hash/validate/spawn (`test_s18_security_corrections`), dormant persisted files
 documented in s18.md and s24.md (lifecycle coverage assigned to S28), runtime digest 0.8.77 refreshed. No existing
 assertion changed; `lifetime_caps.json`: two entries repointed to the new witnesses, one entry added.
+
+## Raw evidence removed (decision 1017)
+
+21 raw evidence file(s) were kept in this folder (2026-11-28 to 2026-12-04): green-initial.txt, red-hook.txt, red-outbound.txt, red-protocol.txt, red-start.txt, red.txt, registered-green.txt, registered-red.txt, round2-final-green.txt, round2-final-timings.json, round2-final-timings.json.run.json, round2-initial-green.txt, round2-red-routing.txt, round2-red.txt, round2-registered-green.txt, round2-registered-timings.json, round2-registered-timings.json.run.json, round2-supplemental-red.txt, round2-targeted-green.txt, round3-red.txt, transport-green.txt. They held raw test output (red and green runs), timings and affected-test selections for this unit; the results they showed are stated in this unit's other documents. The raw logs are kept privately by the owner and are no longer in the public repository.
