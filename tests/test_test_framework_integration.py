@@ -152,10 +152,11 @@ class PhaseA1RunnerDefects(unittest.TestCase):
         resources = runner.runner_resources
         for free in (84, 20):
             with self.subTest(free=free), mock.patch.object(resources.sys, 'platform', 'darwin'), \
-                    mock.patch.object(resources, 'swap_usage', return_value=(100, 99)), \
+                    mock.patch.object(resources, 'swap_usage', return_value=(100, 99)) as swap, \
                     mock.patch.object(resources.subprocess, 'run', return_value=mock.Mock(
                         stdout=f'System-wide memory free percentage: {free}%')) as probe:
                 resources.check_heavy_run(True, False)
+                swap.assert_not_called()  # 99% swap used never decides admission (review LOW 2)
                 probe.assert_called_once_with(['memory_pressure', '-Q'], capture_output=True,
                                               text=True, check=True, timeout=5)
 
