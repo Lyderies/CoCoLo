@@ -234,7 +234,7 @@ def combine_measurements(reports):
         raise ValueError('no shard reports')
     first = reports[0]
     if not first.get('invocation_id') or any(r.get('invocation_id') != first['invocation_id'] for r in reports):
-        raise ValueError('mixed or missing invocation identity')
+        raise ValueError('mixed or missing invocation identity: rerun the whole workflow (Re-run all jobs)')
     count = first['shard'][1]
     if len(reports) != count or {r['shard'][0] for r in reports} != set(range(1, count + 1)):
         raise ValueError('missing or repeated shards')
@@ -291,7 +291,7 @@ def combine_run_records(reports, release=False):
     groups = {}
     for report in reports:
         if report.get('invocation_id') != first.get('invocation_id'):
-            raise ValueError('mixed invocation identity')
+            raise ValueError('mixed invocation identity: rerun the whole workflow (Re-run all jobs)')
         if any(report['plan'][key] != first['plan'][key] for key in ('catalogue', 'profile', 'layers', 'stages', 'budget_debt')):
             raise ValueError('incompatible requirement/source/layer plan')
         groups.setdefault(report['plan_digest'], []).append(report)

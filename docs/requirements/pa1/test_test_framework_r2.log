@@ -1,0 +1,62 @@
+SUITE JOB SECONDS: 0 (target 13440, reported)
+{
+ "invocation_id": "gate-ci",
+ "requirements": {
+  "R1": "awaiting_soak",
+  "R2": "passed",
+  "R3": "awaiting_soak",
+  "P1": "planned"
+ },
+ "profile": "ci",
+ "awaiting_soak": [
+  "R1",
+  "R3"
+ ],
+ "planned": [
+  "P1"
+ ],
+ "unchecked_requirement_ids": [],
+ "unchecked_requirement_count": 0,
+ "job_seconds": 0.1
+}
+Requirements awaiting soak (2): R1, R3
+Requirements planned (1): P1
+SUITE JOB SECONDS: 0 (target 13440, reported)
+SUITE JOB SECONDS: 0 (target 13440, reported)
+{
+ "requirements": {
+  "R": "awaiting_soak"
+ },
+ "planned": []
+}
+SUITE JOB SECONDS: 0 (target 13440, reported)
+{
+ "requirements": {
+  "R": "skipped"
+ },
+ "planned": []
+}
+Requirements proved only by skipped checks (1): R
+SUITE JOB SECONDS: 0 (target 13440, reported)
+{
+ "invocation_id": "r2",
+ "requirements": {
+  "TF-5": "passed"
+ },
+ "profile": "ci",
+ "awaiting_soak": [],
+ "planned": [],
+ "unchecked_requirement_ids": [],
+ "unchecked_requirement_count": 0,
+ "job_seconds": 0.4
+}
+SUITE JOB SECONDS: 0 (target 13440, reported)
+..requirements failed/not_run: {'P1': 'planned'}
+........mixed or missing invocation identity: rerun the whole workflow (Re-run all jobs).
+mixed or missing invocation identity: rerun the whole workflow (Re-run all jobs).
+.requirements failed/not_run: {'TF-5': 'not_run'}
+....
+----------------------------------------------------------------------
+Ran 15 tests in 0.010s
+
+OK

@@ -372,7 +372,9 @@ class RecordingTests(unittest.TestCase):
     def test_cli_routes_dependency_modes_and_ordinary_runs_without_coverage(self):
         for args, options in [([], {}), (['--record-coverage'], {'record_coverage': True}),
                               (['--affected', 'BASE'], {'affected_base': 'BASE'})]:
-            with self.subTest(args=args), mock.patch.object(runner, 'run', return_value=0) as run:
+            with self.subTest(args=args), mock.patch.object(runner, 'run', return_value=0) as run, \
+                    mock.patch.object(runner.runner_resources, 'swap_usage', return_value=(0, 0)), \
+                    mock.patch.object(runner.runner_resources, 'available_memory', return_value=2**60):
                 self.assertEqual(0, runner.main(args))
                 self.assertEqual(options, run.call_args.kwargs)
         for args in [['--record-coverage', '--module', 'root:test_sample'], ['--affected', 'BASE', '--stage', 'unit'],
