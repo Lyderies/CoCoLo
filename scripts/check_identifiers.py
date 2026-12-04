@@ -63,10 +63,9 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("home-path", re.compile(r"\b[A-Za-z]:\\+Users\\+[A-Za-z0-9._-]+", re.IGNORECASE)),
     ("hostname", re.compile(r"\b[A-Za-z0-9-]+\.local\b(?!\.)")),
     ("hostname", re.compile(r"\b[A-Za-z0-9]+-MacBook(?:-[A-Za-z0-9]+)*\b")),
-    # Start only at a candidate boundary (linear time on long non-email lines), or right after a unified-diff '+' marker, and
-    # the local part starts at a letter or digit: a marker before a decorator (+@dataclasses.dataclass) is not an address,
+    # A match starts only at a local-part boundary (linear time on long lines), may carry leading marks, and needs a letter or digit, so a marker before a decorator (+@dataclasses.dataclass) is not an address,
     # and an address after a marker (+alice@...) is matched from its first letter (R0886-S2 combined with the publish gate).
-    ("email", re.compile(r"(?:(?<![A-Za-z0-9._%+-])|(?<=\+))[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
+    ("email", re.compile(r"(?<![A-Za-z0-9._%+-])[._%+-]*[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
 )
 ALLOWED_EMAILS = (
     re.compile(r"^\d+\+[A-Za-z0-9-]+@users\.noreply\.github\.com$"),
@@ -158,6 +157,7 @@ def load_required_denylist() -> tuple[str, ...]:
 
 
 def email_allowed(address: str) -> bool:
+    address = address.lstrip("._%+-")  # a match may start at a diff marker or punctuation before the local part
     return any(pattern.fullmatch(address) for pattern in ALLOWED_EMAILS)
 
 
