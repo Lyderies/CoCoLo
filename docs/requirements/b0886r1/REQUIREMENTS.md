@@ -44,3 +44,15 @@ A real 0.8.85 (7ef0adf5) preservation journey: data produced by 0.8.85 code (led
 published bundles, usage, review history, an outstanding claim) is opened by 0.8.86 and verified and reused, not only
 loaded. The A3 legacy receipt fixture keeps a consistent original command and binding key, and is verified and reused
 after migration. Budget rules apply (an e2e module within its stage budget).
+
+## Verifier additions (vresult.json, primary message 2026-12-05)
+Severity per the verifier: R2 LOW-MED, R3 LOW, R5 LOW (all still fixed); R4 confirmed MEDIUM regression against decision 243.
+- V1: CHANGELOG 0.8.86 lists A2-M1, the EN-10/S53g guard, PG-18..21 and this round's fixes, in plain words.
+- V2: oversized or non-0600 legacy receipts skipped by `_migrate_locked` do not stay unredacted for ever: their raw
+  output and command are redacted or removed (or retried), and receipt.redacted is never written while one is skipped.
+- V3: the strict reviews.jsonl rule never locks out review recording on a 0.8.85 history with a malformed or
+  unknown-version row without a plain refusal naming an owner repair (a CLI command that moves the bad rows aside,
+  never deletes) and a troubleshooting entry.
+- V4: the runner seals with its --state-root while `orch record project` takes its own --state-root: a snapshot with
+  a different root, or none, can never lock out launches (a snapshot never starts the seal; once sealed, another root
+  fails verification and writes no usage).

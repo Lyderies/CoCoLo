@@ -269,6 +269,123 @@ class UsageSealTests(SpiralCase):
         self.assertEqual(20, sr().read_usage(self.records)[PROV]['used_pct'])
 
 
+class Crash(Exception):
+    """An interruption injected between two durable writes of a sealed usage publication."""
+
+
+class SealCrashTests(SpiralCase):
+    """B0886R1-SEAL: an interruption between any two writes never lets a lower, removed or unsealed record authorise."""
+
+    def crash_during(self, when, used, observed_ms):
+        """note_usage interrupted right before ('before') or right after ('after') usage.json is published."""
+        real = sr()._publish
+
+        def publish(fd, name, data, limit):
+            if name == 'usage.json' and when == 'before':
+                raise Crash
+            real(fd, name, data, limit)
+            if name == 'usage.json' and when == 'after':
+                raise Crash
+        with mock.patch.object(sr(), '_publish', publish), self.assertRaises(Crash):
+            self.note(used, observed_ms=observed_ms, seal_root=self.state)
+
+    def assert_stopped(self, reason):
+        self.assertIsNotNone(reason)
+        self.assertTrue(reason.startswith('USAGE LIMIT'), reason)
+
+    def substitutes(self, earlier):
+        unsealed = json.dumps(dict(v=1, providers={PROV: dict(
+            used_pct=0, checked_ms=NOW, handoff_planned=False, resets_ms=None, unknown_ms=None)}))
+        return (('restore the earlier lower record', lambda: earlier is not None and self.usage_file().write_bytes(earlier)),
+                ('remove the record', lambda: self.usage_file().unlink(missing_ok=True)),
+                ('substitute an unsealed record', lambda: self.usage_file().write_text(unsealed)))
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record(self):
+        for when in ('before', 'after'):
+            for attack in range(3):
+                with self.subTest(when=when, attack=attack):
+                    self.setUp()
+                    self.note(10, seal_root=self.state)
+                    self.assertIsNone(self.block())
+                    earlier = self.usage_file().read_bytes()
+                    self.crash_during(when, 99, NOW + 1)
+                    self.assert_stopped(self.block())  # the interrupted 99% reading already counts
+                    name, substitute = self.substitutes(earlier)[attack]
+                    substitute()
+                    self.assert_stopped(self.block())
+                    self.assertNotEqual(10, (sr().read_usage(self.records, seal_root=self.state).get(PROV) or {})
+                                        .get('used_pct'), name)
+                    # recovery: the next sealed writer completes the interrupted publication and goes on
+                    self.note(50, observed_ms=NOW + 2, seal_root=self.state)
+                    self.assertEqual(50, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+                    self.assertIsNone(self.block())
+                    for _name, again in self.substitutes(earlier):  # after recovery the old ways still fail
+                        before = self.usage_file().read_bytes()
+                        again()
+                        self.assert_stopped(self.block())
+                        self.usage_file().write_bytes(before)
+                    self.assertIsNone(self.block())
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record(self):
+        for when in ('before', 'after'):
+            for attack in (1, 2):
+                with self.subTest(when=when, attack=attack):
+                    self.setUp()
+                    self.crash_during(when, 99, NOW + 1)
+                    self.assert_stopped(self.block())
+                    self.substitutes(None)[attack][1]()
+                    self.assert_stopped(self.block())
+
+
+class SealRootTests(SpiralCase):
+    """V4 (verifier, round 1): the runner seals with its --state-root; `orch record project` with a different state
+    root, or none, can never lock out the runner's launches."""
+
+    def runner(self):
+        from codex_agents.runner import Runner, load_policy
+        runner = Runner(self.records.parent.parent, load_policy(), out=io.StringIO(), clock=lambda: NOW / 1000,
+                        settings_root=self.state)
+        runner.session.provider = PROV
+        return runner
+
+    def record_project(self, state_root, used, checked_ms):
+        from codex_agents.runner import main
+        snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
+                        usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})
+        argv = ['record', 'project ' + json.dumps(snapshot), '--project', str(self.records.parent.parent)]
+        if state_root is not None:
+            argv += ['--state-root', str(state_root)]
+        with mock.patch('sys.stderr', io.StringIO()):
+            try:
+                return main(argv)
+            except SystemExit as stop:
+                return stop.code
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner(self):
+        for named in (True, False):  # another state root, or none
+            with self.subTest(another_root=named):
+                self.setUp()
+                other = self.root / 'other-state'
+                other.mkdir(mode=0o700)
+                root = other if named else None
+                # before the runner's first sealed write: a snapshot never starts the seal under another root
+                self.assertEqual(0, self.record_project(root, 30, NOW - 10))
+                runner = self.runner()
+                self.assertIsNone(runner._launch_usage_block(PROV))
+                runner._note_window(dict(primary=dict(used_percent=40, resets_at=NOW / 1000 + 3600),
+                                         observed=NOW / 1000))
+                self.assertIn('seal', json.loads(self.usage_file().read_text()))
+                self.assertIsNone(runner._launch_usage_block(PROV))
+                # after it: the snapshot is refused or takes only the hand-off plan; the runner still launches
+                self.record_project(root, 1, NOW + 5)
+                self.assertIsNone(runner._launch_usage_block(PROV))
+                self.assertEqual(40, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+                self.assertFalse((other / 'usage-seal').exists())  # nothing sealed under another root
+
+
 class ReviewHistoryTests(SpiralCase):
     @requirements('A3-REVIEW-CORRUPT', 'A3-UPGRADE', why_not_scenario=WHY)
     def test_corrupt_review_history_is_refused_reported_and_never_rewritten(self):
