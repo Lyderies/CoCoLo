@@ -17,6 +17,7 @@ import time
 import weakref
 
 from .account_claim_contracts import _BRIDGE, _DIGEST, _HANDLE, _PROJECT, _RUN, matches
+from .child_launch import without_cocolo_variables
 from .execution_activity import ActivityBuffer, ActivityUnavailable
 from .liveness_clock import LIVENESS_STOP_REASONS
 from .process_tree import RUN_TAG, RUN_TAG_VARIABLE, ProcessTree, process_record
@@ -714,7 +715,9 @@ class OwnedExecutionRegistry:
                     if entry.stop_requested:
                         self._request_container_stop(entry)  # C3: asked for while it was being created
                 arguments = launcher.attach_arguments(started)
-                options = {**options, "env": {**os.environ, RUN_TAG_VARIABLE: run_tag},
+                # The container client starts from this process's environment, without CoCoLo's own
+                # credentials or endpoints (A2M1-1).
+                options = {**options, "env": {**without_cocolo_variables(os.environ), RUN_TAG_VARIABLE: run_tag},
                            "stdin": subprocess.DEVNULL}
             journal = self.launch_journal
             if journal is not None and launcher is None:
