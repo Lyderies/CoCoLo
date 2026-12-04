@@ -4302,6 +4302,22 @@
   "source": "tests/requirements/p7.json#P7-5",
   "statement": "docs/troubleshooting.md has a plain owner section 'Runner says custody unknown / custody.json unreadable': what unknown custody means, why no new session starts, how orch release-custody proves processes are gone (and never signals), and, for an unreadable or cut custody.json, owner steps that check the processes listed in the runner log are gone before the file is moved aside (never deleted)."
  },
+ "P7-6": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_6_container_and_gate_turn_the_same_builtin_plugins_off"
+  ],
+  "source": "tests/requirements/p7.json#P7-6",
+  "statement": "The dormant Claude in-image container command and the Claude gated transport turn the same built-in plugins off from the one CLAUDE_DISABLED_PLUGINS list: the fixed container command carries --settings JSON with enabledPlugins false (a contained bridge argv keeps the bridge's own settings file, built from the same list), and the gate settings file the product renders (the only one check_gate_settings accepts) carries the same enabledPlugins table."
+ },
+ "P7-7": {
+  "checks": [
+   "codex:tests.test_s1_child_launch.ChildLaunchTests.test_phase_b_contracts_every_path",
+   "codex:tests.test_s1_child_launch.RunnerPluginTests.test_P7_7_the_s1_property_refuses_a_claude_child_with_builtin_plugins_on"
+  ],
+  "source": "tests/requirements/p7.json#P7-7",
+  "statement": "The S-1 Phase B property over every built launch requires, for every Claude model child (bridge, runner, container, gate, billing), exactly one --settings value whose enabledPlugins sets every CLAUDE_DISABLED_PLUGINS entry false, not only --setting-sources; negative controls (no settings, a plugin left on or missing, a settings file without the table or unreadable, two settings) are refused."
+ },
  "P9-1": {
   "checks": [
    "codex:tests.test_signature_inputs.RetainedAttestationClaimTests.test_public_claim_with_two_attestation_limit_keeps_cited_tied_history",

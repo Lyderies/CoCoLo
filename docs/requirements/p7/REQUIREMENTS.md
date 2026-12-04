@@ -45,22 +45,17 @@ plugin-authoring can register a tool and a hook, easel).
 | P7-2 | The only built-in plugin a runner child may still list is `cc-plugin-privacy` (not disabled). | bridge.py CI-4 `CLAUDE_ALLOWED_BUILTIN_PLUGINS = {"cc-plugin-privacy"}`; decision 1053 PB-2 ("allows exactly one built-in Claude plugin, cc-plugin-privacy, as the product's existing CI-4 list does"). |
 | P7-3 (unchanged, pinned) | The runner child's permission mode is the policy's `permission_mode`, default `auto`; `validate_policy` allows only auto, default, acceptEdits, plan; no permission bypass. | DESIGN-0.4.0-orchestrator-runner.md "D2 DECIDED: `--permission-mode auto`, as the interactive orchestrator runs now"; runner.py `validate_policy`; S-1 Phase B property ("permission bypass"). |
 | P7-4 (unchanged, pinned) | Bash, Write and Edit stay available to the runner child; agent, network and Skill tools stay unreachable. | The runner session IS the orchestrator ("You are the orchestrator, continuing from a hand-off", runner_policy preamble); D2 "as the interactive orchestrator runs now"; S32 sessions are coding sessions (AUDIT P-7). S-1 decision 1029: the runner's agent, web and Skill tools were removed (CLAUDE_DENIED_TOOLS, --disable-slash-commands). |
+| P7-6 (fix round 2, primary decision) | The dormant Claude in-image container command and the Claude gated transport turn the same built-ins off from the one list: the fixed container command gets `--settings` with the `enabledPlugins` table (a contained bridge argv keeps the bridge's own settings file, built by `claude_settings` from the same list); the gate settings file `hook_config.render_gate_hooks` renders carries the same `enabledPlugins` table, and `check_gate_settings` accepts only exactly that rendering. | Primary decision on open question 3 ("the same S-1 defect class (plugins off for every child)"); decision 1021. |
+| P7-7 (fix round 2, primary decision) | The S-1 Phase B property (`phase_b_violations`, run over every built launch in `launches()`) requires for every Claude model child exactly one `--settings` value (inline JSON or a settings file) whose `enabledPlugins` sets every `CLAUDE_DISABLED_PLUGINS` entry false, not only `--setting-sources`. The sweep names every Claude model path (bridge, runner, container, gate, billing worker, billing direct). Negative controls: no settings, a plugin left on, a plugin missing, a settings file without the table, an unreadable file, two settings. | Primary decision ("must assert the plugin-off settings on every Claude path ... with a negative control"). |
 | P7-5 | docs/troubleshooting.md has a plain owner section "Runner says custody unknown / custody.json unreadable": what unknown custody means, why no new session starts, how `orch release-custody` proves processes are gone (it never signals), and for an unreadable or cut custody.json owner steps that check the processes listed in the runner log are gone before the file is moved aside (never deleted). | Brief Part 2; A4T-4 ("replaces 'delete custody.json by hand'"); A4T-3 (unknown blocks, plain reason); A4T-5/6 (cut records); a4t-custody residuals ("a deleted file looks like 'nothing recorded'"). |
 
-Tests: `codex:tests.test_s1_child_launch` `RunnerPluginTests` (P7-1..4) and `codex:tests.test_a4t_custody`
+Tests: `codex:tests.test_s1_child_launch` `RunnerPluginTests` (P7-1..4, P7-6, P7-7) and
+`ChildLaunchTests.test_phase_b_contracts_every_path` (P7-6, P7-7) and `codex:tests.test_a4t_custody`
 `CustodyTroubleshooting` (P7-5) (no live provider; assert on built argv and the
 settings JSON).
 
-## Open questions for the primary (behaviour NOT changed here)
-1. No init-frame check on the runner. The bridge and probes stop a child whose init frame lists any plugin other
-   than cc-plugin-privacy (`init_plugin_not_allowed` / `init_plugin_not_disabled`); the runner does not read the
-   init frame, so an unknown future built-in plugin would still load. Adding a fail-closed check (and what the
-   runner does then: stop, alert, retry) is a new runner behaviour that no requirement names.
-2. The runner has no explicit `--tools` allowlist: it gets every built-in tool except the S-1 denials. Whether the
-   orchestrator session should be held to a named list is not settled by any requirement.
-3. Same plugin gap on other Claude paths (outside P-7's runner scope): the dormant fixed in-image container command
-   (`ClaudeAdapter.container_command`, `--setting-sources` not passed, no plugin settings) and the gated transport
-   (`gated_command`: its `--settings` is the gate hook file, which sets no `enabledPlugins`). The S-1 Phase B
-   property (`phase_b_violations`) checks only `--setting-sources`, so it does not catch built-in plugins.
-4. A live re-record of the runner child on the current Claude (as AUDIT P-7 asks) is needed to show the init
-   frame lists only cc-plugin-privacy; `--settings` with a JSON string was not probed live here (no provider calls).
+## Open questions -> primary decisions (2026-12-05)
+1. Runner init-frame plugin check: NOT built here (primary); follow-up in STATUS.md.
+2. Runner `--tools` allowlist: NOT built here (primary); follow-up in STATUS.md.
+3. Container and gate plugin gap, and the S-1 property checking only `--setting-sources`: fixed in this unit (P7-6, P7-7).
+4. Live re-record of the runner child (and `--settings` as a JSON string on the real client): Phase B / S47c.
