@@ -17,6 +17,14 @@ NOT in this unit: A4T-1 (authoritative records out of the child's reach); it wai
   (never by a saved numeric pid alone). Unfinished groups are saved (custody.json, written at launch and on every
   change) AND restored after a runner crash; a restarted runner starts no session while any recorded process of a
   previous session may still live (unknown counts as live).
+- A4T-4 (primary, 2026-12-05; replaces "delete custody.json by hand"). A plain owner command,
+  `orch_runner.py release-custody [--project DIR]`, releases the recorded custody only after proving every recorded
+  process is gone: its pid is absent, or that pid now has a different kernel start time (the kernel does not hand a
+  pid to a new process while it is still a live process group or session id). A recorded leader whose pid is absent
+  also needs its process group and session empty. While any recorded process may still live (same start time, a
+  record that cannot be read or checked, a group or session member left) it refuses with a plain reason per pid and
+  changes nothing. It never signals anything, refuses while a runner holds the project, and records what it released
+  (events.jsonl `custody_released`).
 
 ## What this cannot catch (residual for the S26 boundary)
 - Tracking is by polling (every TRACK_INTERVAL_S and at every check). A descendant that double-forks and whose

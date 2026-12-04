@@ -395,5 +395,133 @@ class RunnerCrash(Base):
         self.assertEqual(1, len(seen))
 
 
+
+class OwnerRelease(Base):
+    """A4T-4: `orch_runner.py release-custody` releases recorded custody only with proof, never signals anything,
+    and replaces deleting custody.json by hand."""
+
+    def release_cmd(self):
+        import contextlib
+        import io
+        from codex_agents import runner as runner_module
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = runner_module.main(['release-custody', '--project', str(self.project)])
+        return rc, out.getvalue()
+
+    def write_custody(self, groups):
+        state = self.project / '.orch'
+        state.mkdir(mode=0o700, exist_ok=True)
+        boot = getattr(self.rp, 'boot_id', lambda: None)()
+        path = state / 'custody.json'
+        path.write_text(json.dumps({'version': 1, 'boot': boot, 'groups': [dict(g, boot=boot) for g in groups]}))
+        return path
+
+    def sentinel(self, name='sentinel-hits'):
+        hits = self.project / name
+        proc = self.own(subprocess.Popen([sys.executable, '-I', '-c', SENTINEL_FIXTURE, str(hits)],
+                                         stdout=subprocess.PIPE, start_new_session=True))
+        self.assertEqual('ready\n', read_line(proc.stdout).decode())
+        return proc, hits
+
+    def exited_identity(self):
+        """{pid, birth} of a process that ran and was reaped (its pid is absent now)."""
+        from codex_agents import process_tree
+        proc = subprocess.Popen([sys.executable, '-I', '-c', 'pass'], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, start_new_session=True)
+        rec = process_tree.process_record(proc.pid)      # unreaped (maybe a zombie): still this process's record
+        proc.wait(10)
+        self.assertIsNotNone(rec, 'fixture: no record of the short process')
+        return {'pid': proc.pid, 'birth': rec[2]}
+
+    def released_events(self):
+        events = self.project / '.orch' / 'events.jsonl'
+        if not events.exists():
+            return []
+        return [e for e in map(json.loads, events.read_text().splitlines()) if e.get('kind') == 'custody_released']
+
+    @requirements('A4T-4')
+    def test_release_refuses_while_a_recorded_process_may_live_and_changes_nothing(self):
+        sentinel, hits = self.sentinel()
+        path = self.write_custody([{'leader': {'pid': sentinel.pid, 'birth': birth(sentinel.pid)},
+                                    'pgid': sentinel.pid, 'sid': sentinel.pid, 'descendants': []}])
+        before = path.read_bytes()
+        rc, out = self.release_cmd()
+        self.assertNotEqual(0, rc)
+        self.assertIn('pid %d' % sentinel.pid, out)
+        self.assertIn('still running', out)
+        self.assertEqual(before, path.read_bytes(), 'a refused release changed the record')
+        self.assertEqual([], self.released_events())
+        path.write_text('{not json')
+        rc, out = self.release_cmd()
+        self.assertNotEqual(0, rc)
+        self.assertIn('could not be read', out)
+        self.assertEqual(b'{not json', path.read_bytes())
+        self.assertIsNone(sentinel.poll())
+        self.assertFalse(hits.exists(), 'release-custody signalled a process')
+
+    @requirements('A4T-4')
+    def test_release_refuses_while_an_absent_leaders_process_group_still_has_a_process(self):
+        from codex_agents import process_tree
+        leader = self.own(subprocess.Popen([sys.executable, '-I', '-c', HOLDER_FIXTURE], stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.PIPE, start_new_session=True))
+        holder = int(read_line(leader.stdout))
+        holder_birth = birth(holder)
+        self.addCleanup(self.reap, holder, holder_birth)
+        rec = process_tree.process_record(leader.pid)
+        leader.wait(10)
+        self.assertTrue(same_alive(holder, holder_birth), 'fixture: the group member is not running')
+        path = self.write_custody([{'leader': {'pid': leader.pid, 'birth': rec[2]}, 'pgid': leader.pid,
+                                    'sid': leader.pid, 'descendants': []}])
+        before = path.read_bytes()
+        rc, out = self.release_cmd()
+        self.assertNotEqual(0, rc)
+        self.assertIn('pid %d' % leader.pid, out)
+        self.assertIn('process group', out)
+        self.assertEqual(before, path.read_bytes())
+        self.assertTrue(same_alive(holder, holder_birth), 'release-custody signalled a process')
+
+    @requirements('A4T-4')
+    def test_release_refuses_while_a_runner_holds_the_project(self):
+        import fcntl
+        path = self.write_custody([{'leader': self.exited_identity(), 'descendants': []}])
+        before = path.read_bytes()
+        fd = os.open(self.project / '.orch' / 'runner.lock', os.O_CREAT | os.O_RDWR, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        rc, out = self.release_cmd()
+        self.assertNotEqual(0, rc)
+        self.assertIn('runner is running', out)
+        self.assertEqual(before, path.read_bytes())
+
+    @requirements('A4T-4', 'A4T-2')
+    def test_release_with_proof_records_what_it_released_and_lets_the_runner_start(self):
+        self.keep_signals()
+        sentinel, hits = self.sentinel()
+        gone = self.exited_identity()
+        reused = {'pid': sentinel.pid, 'birth': '1.000000'}     # that pid now has a different start time
+        self.write_custody([
+            {'leader': gone, 'pgid': gone['pid'], 'sid': gone['pid'], 'descendants': [reused]},
+            {'leader': reused, 'pgid': reused['pid'], 'sid': reused['pid'], 'descendants': [],
+             'lost': 'its first process was collected by something else'}])
+        rc, out = self.release_cmd()
+        self.assertEqual(0, rc, out)
+        self.assertEqual([], json.loads((self.project / '.orch' / 'custody.json').read_text())['groups'])
+        events = self.released_events()
+        self.assertEqual(1, len(events))
+        released = {(p['pid'], p['proof']) for p in events[0]['released']}
+        self.assertIn((gone['pid'], 'absent'), released)
+        self.assertIn((sentinel.pid, 'different'), released)
+        self.assertEqual('owner', events[0]['by'])
+        self.assertIn('released', out.lower())
+        seen = []
+        r = self.fake_runner()
+        with mock.patch.dict(os.environ, FAKE_LOG=str(self.project / 'fake.jsonl')), self.guarded(r, seen):
+            r.run(first_message='x')
+        self.assertEqual(1, len(seen), 'the runner still blocked after the release')
+        self.assertIsNone(sentinel.poll())
+        self.assertFalse(hits.exists(), 'release-custody or the runner signalled an unrelated process')
+
+
 if __name__ == '__main__':
     unittest.main()

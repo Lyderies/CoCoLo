@@ -10,6 +10,11 @@
    "id": "A4T-3",
    "source": "tests/requirements/a4t-custody.json#A4T-3",
    "statement": "Custody results are live, empty or unknown with a plain reason; an externally reaped leader, a PermissionError at the enumeration seam, an unreadable process list or a mismatched identity is unknown, never empty; unknown blocks replacement and new sessions; ProcGroup.end() is True only when emptiness is proven."
+  },
+  {
+   "id": "A4T-4",
+   "source": "tests/requirements/a4t-custody.json#A4T-4",
+   "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
   }
  ]
 }
