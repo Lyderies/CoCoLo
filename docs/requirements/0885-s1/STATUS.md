@@ -1,5 +1,30 @@
 # S-1 status
 
+## Fix round 2 (final): order-independent S-1 property
+
+Starting HEAD `93c5ead1`. The 16 new S-1 subcases assumed one bridge-shaped argv
+order. `test_phase_b_contracts_every_path` now asserts the property per path
+(`phase_b_violations`, see [assertions.md](assertions.md)); a new negative-control
+test rejects unrestricted/weakened vectors. Three paths truly lacked the property
+(no pre-S-1 assertion pins them): Claude runner (Agent/Web tools reachable, user
+settings/plugins, inherited MCP), Codex in-image container (no feature disables),
+Claude in-image container (no strict MCP, default settings sources). They now get
+the shared restrictions (`child_launch.py`: `runner`/`container` paths; both
+runners keep their original environment rule). Every existing path with a pinned
+contract (bridge, gate, billing, observation, diagnostics) is unchanged.
+
+Red: with the runner/container restrictions reverted, 10 Phase B subcases and
+`test_runner_process_argv` fail. Green, native via `tools/run-tests.sh`, one module
+at a time: test_bridge 173 OK 205.7 s; test_s18_security_corrections 22 OK 3.0 s;
+test_s32_runner_lifetime 11 OK 1.8 s; test_s15_contract_caps 26 OK 0.6 s;
+test_review_verdict_required 11 OK 13.4 s; test_s1_child_launch 10 OK 17.7 s;
+test_s32_runner 13 OK 1.5 s; test_s32_round2 22 OK 4.7 s; test_s20_image 11 OK;
+test_s20_logins 8 OK; test_prompt_stdin 18 OK 1.0 s; codex/claude gate transport
+13+6 OK; test_s17c_installed_catalogue 31 OK; root test_s1_launch_metadata 1 OK
+13.1 s; root test_linux_limits_check 61 OK 0.3 s. Expected only:
+test_runtime_release current-version digest pin (pending the version bump).
+Catalogue generated twice, identical and equal to the committed file; ruff clean.
+
 ## Fix round 1 on the merged head
 
 Worktree branch: `fix/0885-result-fields`, starting HEAD `5c7a365d`. No commit,

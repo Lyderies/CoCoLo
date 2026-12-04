@@ -56,9 +56,9 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
             environment.pop(key, None)
     elif path == 'runner':
         environment.pop('CODEX_EFFORT' if provider == 'codex' else 'CLAUDE_CODE_EFFORT_LEVEL', None)
-    if path not in {'restricted', 'runner'} and not (provider == 'codex' and path in {'bridge', 'gate'}):
-        return ChildLaunch(arguments, environment)
-    if provider == 'claude' and path == 'runner':
+    # Paths with an existing exact contract keep it; the runner and the fixed
+    # in-image container commands lacked the S-1 restrictions and receive them.
+    if path not in {'restricted', 'runner', 'container'} and not (provider == 'codex' and path in {'bridge', 'gate'}):
         return ChildLaunch(arguments, environment)
     if provider == 'codex':
         settings = (CODEX_SUBAGENT_TOOLS_SETTING, CODEX_WEB_SEARCH_SETTING)
@@ -106,8 +106,10 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
             boundary += 1
         arguments[boundary:boundary] = controls
     else:
-        environment.update(DISABLE_AUTOUPDATER='1', DISABLE_NON_ESSENTIAL_MODEL_CALLS='1',
-                           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
+        if path == 'restricted':
+            # The runner keeps its original single-variable environment rule.
+            environment.update(DISABLE_AUTOUPDATER='1', DISABLE_NON_ESSENTIAL_MODEL_CALLS='1',
+                               CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
         # Preserve each path's narrower --tools allowlist and gated hook settings.
         # Explicit empty MCP configuration prevents inherited external servers.
         controls = []

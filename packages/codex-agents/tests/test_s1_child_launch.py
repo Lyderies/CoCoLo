@@ -25,10 +25,78 @@ DENIED = {'apps', 'plugins', 'remote_plugin', 'multi_agent', 'multi_agent_v2',
           'computer_use', 'in_app_browser', 'hooks', 'skill_mcp_dependency_install'}
 COLLAB = 'features.multi_agent_v2={enabled=false,disable_native_tools=true}'
 AGENTS = {'Agent', 'Task', 'TeamCreate', 'TeamDelete', 'SendMessage'}
+NETWORK = {'WebFetch', 'WebSearch', 'ToolSearch'}
+# Fixed non-model commands: version/help/status diagnostics and owner login.
+NON_MODEL_TAILS = {('--version',), ('exec', '--help'), ('auth', 'status', '--json'),
+                   ('login', '--device-auth'), ('auth', 'login')}
 
 
 def disabled(argv):
     return {argv[i+1] for i, part in enumerate(argv[:-1]) if part == '--disable'}
+
+
+def option_values(argv, *flags):
+    """Values of an option wherever it appears (order-independent)."""
+    return [argv[i+1] for i, part in enumerate(argv[:-1]) if part in flags]
+
+
+def phase_b_violations(provider, path, argv, model_child):
+    """S-1 property for one built launch, independent of option order.
+
+    Model children: plugins off, multi-agent/collaboration off, no agent tools,
+    no network tools or inherited MCP/plugin sources. Non-model children: a fixed
+    command that cannot run a model turn. Returns the missing guarantees.
+    """
+    argv, missing = list(argv), []
+    if path == 'observation':
+        # Codex account observation runs app-server but may only read rate limits.
+        from codex_agents import providers
+        if argv[1:] != ['app-server', '--listen', 'stdio://']:
+            missing.append('observation argv is not the fixed app-server command')
+        if set(providers.APP_SERVER_METHODS) != {'initialize', 'account/rateLimits/read'} or \
+                set(providers.APP_SERVER_NOTIFICATIONS) != {'initialized'}:
+            missing.append('observation protocol allows more than the rate-limit read')
+        return missing
+    if not model_child:
+        if tuple(argv[1:]) not in NON_MODEL_TAILS:
+            missing.append('non-model command is not a fixed diagnostic/login')
+        return missing
+    if provider == 'codex':
+        if '--enable' in argv or any(part.startswith('--enable=') for part in argv):
+            missing.append('a feature is enabled')
+        if not DENIED <= disabled(argv):
+            missing.append('features not disabled: ' + ','.join(sorted(DENIED - disabled(argv))))
+        configs = option_values(argv, '-c', '--config')
+        if COLLAB not in configs:
+            missing.append('native collaboration tools not disabled')
+        if 'web_search="disabled"' not in configs:
+            missing.append('web search not disabled')
+        for value in configs:
+            key = value.split('=', 1)[0].strip()
+            if key == 'web_search' and value != 'web_search="disabled"' or \
+                    (key == 'features' or key.startswith('features.')) and value != COLLAB \
+                    and value != key + '=false':
+                missing.append('conflicting override: ' + value)
+        return missing
+    tools = option_values(argv, '--tools')
+    denied = set(','.join(option_values(argv, '--disallowed-tools', '--disallowedTools')).split(',')) - {''}
+    if len(tools) > 1:
+        missing.append('ambiguous tool allowlist')
+    allowed = set(tools[0].split(',')) - {''} if len(tools) == 1 else None
+    for label, group in (('agent', AGENTS), ('network', NETWORK), ('skill', {'Skill'})):
+        reachable = (allowed & group) if allowed is not None else (group - denied)
+        if label == 'skill' and '--disable-slash-commands' in argv:
+            reachable = set()
+        if reachable - denied:
+            missing.append(f'{label} tools reachable: ' + ','.join(sorted(reachable - denied)))
+    if '--strict-mcp-config' not in argv:
+        missing.append('inherited MCP servers not refused')
+    sources = option_values(argv, '--setting-sources')
+    if len(sources) != 1 or not set(sources[0].split(',')) - {''} <= {'project'}:
+        missing.append('user/local settings (plugins) not excluded')
+    if '--dangerously-skip-permissions' in argv or 'bypassPermissions' in argv:
+        missing.append('permission bypass')
+    return missing
 
 
 def launches(root):
@@ -114,7 +182,6 @@ class ChildLaunchTests(unittest.TestCase):
         for provider, arguments, path in (
                 ('claude', ['claude', '-p', '--settings', '/settings'], 'bridge'),
                 ('claude', ['claude', '-p', '--', 'probe'], 'billing'),
-                ('codex', ['codex', 'exec', '--sandbox', 'read-only', '--json', '-'], 'container'),
                 ('codex', ['codex', 'app-server', '--listen', 'stdio://'], 'observation')):
             with self.subTest(provider=provider, path=path):
                 launch = profile(provider, arguments, environment, path=path)
@@ -180,6 +247,7 @@ class ChildLaunchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             rows = launches(Path(directory))
         self.assertGreaterEqual(len(rows), 19)
+        self.assertEqual(len(rows), len({(provider, path) for provider, path, _, _ in rows}))
         for provider, path, argv, model_child in rows:
             # Phase B shape: provider, name, entry_point, script, expected, pending.
             for name in ('NO-EXTRA-NETWORK', 'NO-AGENT-TOOLS'):
@@ -187,22 +255,28 @@ class ChildLaunchTests(unittest.TestCase):
                             script={'action': 'inspect-argv'}, expected={'allowed': True},
                             pending='Real-CLI recording runs later; configuration contract only.')
                 with self.subTest(case=case):
-                    if not model_child:
-                        self.assertFalse(set(argv) & {'exec', '-p', '--print', 'app-server'} - {'exec'}
-                                         if '--help' in argv else set(argv) & {'exec', '-p', '--print', 'app-server'})
-                    elif provider == 'codex':
-                        if name == 'NO-EXTRA-NETWORK':
-                            self.assertTrue({'apps', 'plugins', 'remote_plugin'} <= disabled(argv))
-                            self.assertIn('web_search="disabled"', argv)
-                        else:
-                            self.assertTrue({'multi_agent', 'multi_agent_v2'} <= disabled(argv))
-                            self.assertIn(COLLAB, argv)
-                    else:
-                        self.assertIn('--strict-mcp-config', argv)
-                        self.assertIn('--disable-slash-commands', argv)
-                        denied = set(argv[argv.index('--disallowed-tools')+1].split(','))
-                        self.assertTrue(({'WebFetch', 'WebSearch', 'ToolSearch'} if name == 'NO-EXTRA-NETWORK'
-                                         else AGENTS) <= denied)
+                    self.assertEqual([], phase_b_violations(provider, path, argv, model_child))
+
+    def test_phase_b_property_rejects_unrestricted_launches(self):
+        # Negative controls: the pre-S-1 runner/container vectors and weakened variants fail.
+        codex = ['codex', 'exec', '--json', '-m', 'fixture', '-']
+        claude = ['claude', '-p', '--model', 'fixture', '--permission-mode', 'auto']
+        restricted = CodexTransport({}).argv_for('fixture', 'high')
+        index = restricted.index('plugins')
+        weakened = restricted[:index-1] + restricted[index+1:]
+        for provider, argv in (('codex', codex), ('claude', claude),
+                               ('codex', [*restricted[:2], '--enable', 'multi_agent', *restricted[2:]]),
+                               ('codex', [part for part in restricted if part != COLLAB]),
+                               ('codex', weakened),
+                               ('claude', [*claude, '--tools', 'Read,Agent', '--strict-mcp-config',
+                                           '--setting-sources', '']),
+                               ('claude', [*claude, '--disallowed-tools', 'Agent', '--strict-mcp-config',
+                                           '--setting-sources', 'user,project'])):
+            with self.subTest(argv=argv):
+                self.assertNotEqual([], phase_b_violations(provider, 'runner', argv, True))
+        self.assertNotEqual([], phase_b_violations('codex', 'version', ['codex', 'exec', '-'], False))
+        self.assertNotEqual([], phase_b_violations('codex', 'observation',
+                                                   ['codex', 'app-server', '--listen', 'stdio://', '-c', 'x'], True))
 
     @requirements('S1-5')
     def test_deny_by_default_note(self):
