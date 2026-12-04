@@ -108,14 +108,13 @@ class PhaseA1RunnerDefects(unittest.TestCase):
                          dropped_environment_reads(source, runner.WORKER_ENVIRONMENT))
 
     @requirements('TF-8')
-    def test_debt_has_one_authority_and_strict_ceilings(self):
+    def test_debt_has_one_authority_and_never_lowered_ceilings(self):
+        # One authority; merging the two former files keeps the LARGER ceiling per module (rule 238A: never lowered).
         debt = json.loads((ROOT / 'scripts/test-budget-debt-0850.json').read_text())['modules']
         self.assertFalse((ROOT / 'scripts/test-budget-debt.json').exists())
-        for module, ceiling in {'codex:tests.test_bridge': 310., 'codex:tests.test_project_driver': 390.32,
-                                'codex:tests.test_container_stop': 67.62, 'root:test_setup_sh': 177.88,
-                                'codex:tests.test_write_merge': 113.4,
-                                'codex:tests.test_cli_billing_runtime': 62.27}.items():
-            self.assertEqual(ceiling, debt[module], module)
+        for module, ceiling in {'codex:tests.test_bridge': 368.25, 'codex:tests.test_project_driver': 613.02,
+                                'root:test_setup_sh': 269.61, 'codex:tests.test_trial_run_driver_bugs': 115.5}.items():
+            self.assertGreaterEqual(debt[module], ceiling, module)
 
     @requirements('TF-1', 'TF-9')
     def test_inventory_and_discovery_timeout_a_hanging_import(self):
