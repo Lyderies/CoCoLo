@@ -315,7 +315,7 @@
  "codex:tests.test_review_qa": "integration",
  "codex:tests.test_review_runner": "unit",
  "codex:tests.test_review_runner_provenance": "unit",
- "codex:tests.test_review_verdict_required": "unit",
+ "codex:tests.test_review_verdict_required": "integration",
  "codex:tests.test_route_exhausted": "unit",
  "codex:tests.test_route_exhausted_live": "integration",
  "codex:tests.test_route_exhausted_open": "integration",
