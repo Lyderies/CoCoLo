@@ -55,3 +55,44 @@ tests.test_s32_runner_lifetime tests.test_s32_runner_git tests.test_s1_child_lau
 tests.test_orch_16_goal tests.test_ch_touched_files tests.test_audit_a3_records tests.test_s35_health_spiral
 tests.test_s36b_goal_records tests.test_s36b_goal_log_bounds tests.test_s36d_goal_engine tests.test_core_api_goal
 tests.test_s33g_check_client tests.test_s33h_settings
+
+## Fix round 1 (branch fix/a4r-r1, worktree ~/Code/temp/cocolo-a4rr1, base batch/0887 6a7918d2)
+Findings: reviews/040-a4r-review-run-20261205-092045 result.json + vresult.json. New tests: FixRound1 in
+tests/test_audit_a4r_runner.py (12 tests; all red on the base for the reason named, then green).
+- HIGH retire_prefix (A4R-6): `runner_intake.retire_prefix(dfd, name, offset, expect)` works only through the .orch
+  descriptor compact_inbox opens from the project (O_NOFOLLOW walk); source O_NOFOLLOW, temp O_EXCL|O_NOFOLLOW, rename
+  and cleanup by name in that fd, identity checked on the opened source (no path.stat re-resolution); the folder flock is
+  taken on the same fd. CommandLedger takes `anchor` (the runner passes the project): the stream is opened through an
+  anchored folder fd. Tests: inbox_compaction_never_writes_through_a_swapped_state_folder (swap injected right after the
+  source opens), ..._refuses_a_linked_state_folder, the_command_stream_is_never_read_through_a_linked_records_folder.
+- MED publish_reports: `locked(core.dir, project)`, preliminary check removed. Test: report_publishing_never_locks_...
+- MED (verifier) dir_fd fail-open: a directory not under its given anchor raises UnsafeRecord. Test:
+  an_anchored_write_outside_its_anchor_is_refused (atomic_write, append_bytes, open_lock, remove).
+- MED (verifier) hand-off pruning: Records uses `runner_records.unlink_names` (one anchored fd); the runner's
+  handoff-*.md pruning lists and unlinks through one anchored fd (`_prune_handoff_files`, refused -> logged) and
+  do_handoff creates handoffs/ via dir_fd. Tests: handoff_pruning_never_unlinks_through_a_swapped_folder,
+  handoff_file_pruning_never_unlinks_through_a_linked_folder.
+- MED A4R-4 Codex feed: ProcGroup.feed(text, timeout, cancel, on_error) records `feed_error` and calls on_error before
+  closing stdin; CodexTransport passes cancel=self.stopping and ends the turn's group on failure; _read_turn treats a
+  feed failure as not finished -> `_eof` -> runner retires through A4R-3. Test: a_codex_feed_that_fails_ends_the_session
+  (real FAKE_NOREAD child, deadline and STOP subtests).
+- MED A4R-3: `_retire_session` confirms only `close(...) is True`. Test: an_unknown_close_answer_is_not_confirmed_cleanup.
+- MED A4R-8: when a result is consumed, the next queued turn's mark advances to the current text. Test:
+  a_queued_turn_is_never_answered_with_the_previous_turns_text.
+- LOW fixed: `bool(is_error)` (a_truthy_is_error_is_a_failed_result); U+2028/U+2029/U+0085 escaped in the quoted
+  hand-off block (quoted_handoff_escapes_unicode_line_breaks); E2 block_reason assertion; A4R-9 traceability.
+- Runs (tools/run-tests.sh): test_audit_a4r_runner 52 OK (18.5 s); 22 runner modules 458 tests (56 s), one fail =
+  test_s32_round2 lock-call pin (mapped, assertions.md item 3), then 22 OK; test_codex_gate_transport +
+  test_s1_launch_inventory OK; test_runtime_release fails only on the runtime digest (not refreshed, by rule).
+  scripts/test-requirements.json regenerated twice, byte-identical.
+
+### Follow-ups (LOW, not fixed in round 1)
+- log_event raises UnsafeRecord inside the A4R-3 retirement path (fails closed; changing it changes the existing
+  SafeWrites assertion that it raises): catch and alert through display.
+- cmd_say: state_dir.mkdir and core_api._records_lock(state_dir) resolve .orch by path before the anchored append
+  (owner CLI path).
+- Reads still resolve their folder by path (state.json, records JSON, decisions/proposals): anchor read_bounded too.
+- Event queue bounded by count only (EVENTS_MAX x LINE_MAX); state.json 64 MiB to json.loads.
+- Test strength: early-EOF test gives the old child 1 s grace and patches begin_session; no_replacement test patches
+  ProcGroup.empty; E1 test clears ledger.pending by hand.
+- The installed-helper children_check under -I -B -S has no integration test (orch_proc.run mocked).

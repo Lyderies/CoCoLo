@@ -233,7 +233,7 @@ class RunnerGitHardeningTests(unittest.TestCase):
             self.read_everything()
         self.assertEqual([], self.ran())
 
-    @requirements('S32-GIT-HARDENED')
+    @requirements('S32-GIT-HARDENED', 'A4R-9')
     def test_a_filter_defined_after_every_check_still_never_runs(self):
         # Decision 676: a check followed by a porcelain read is a race (an include written in between defines
         # filter.late.clean and info/attributes activates it); the change view reads helper-free plumbing only.

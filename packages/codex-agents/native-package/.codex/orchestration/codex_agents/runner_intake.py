@@ -41,8 +41,9 @@ def _h(b):
 
 
 class CommandLedger:
-    def __init__(self, path):
+    def __init__(self, path, anchor=None):
         self.path = Path(path)
+        self.anchor = anchor    # A4-R fix round 1: the stream is opened through its folder reached from here, no link
         self.generation = 0
         self.offset = 0
         self.skipping = False
@@ -185,9 +186,16 @@ class CommandLedger:
         """Pass each new complete line (bytes, at most LINE_MAX) to handle(line); the offset moves past exactly the
         lines handled or skipped. A handler that raises stops the pass before its line (the line is read again).
         Stops while PENDING_MAX acknowledgements are outstanding or IDS_MAX ids are held in this generation."""
-        from .runner_records import open_regular
+        from .runner_records import dir_fd, open_regular
         try:                    # A4R-5: no link, no FIFO (never blocks), a regular file only; reads stay bounded
-            fh = os.fdopen(open_regular(self.path), "rb")
+            if self.anchor is None:
+                fh = os.fdopen(open_regular(self.path), "rb")
+            else:               # A4-R fix round 1: no linked folder below the anchor either
+                dfd = dir_fd(self.path.parent, self.anchor, create=False)
+                try:
+                    fh = os.fdopen(open_regular(self.path.name, dir_fd=dfd), "rb")
+                finally:
+                    os.close(dfd)
         except OSError:
             return
         with fh:
@@ -247,27 +255,44 @@ class CommandLedger:
         return True
 
 
-def retire_prefix(path, offset):
-    """Caller owns the stream's directory lock; retire durable consumed bytes atomically."""
+def retire_prefix(dfd, name, offset, expect=None):
+    """Retire the first `offset` bytes of the stream `name` in the folder `dfd` (the caller holds that folder's lock
+    and reached it from its anchor without following a link). A4-R fix round 1: every step goes through `dfd` (source
+    opened O_NOFOLLOW, temp created O_EXCL|O_NOFOLLOW, rename and cleanup by name in it); a folder swapped meanwhile
+    is never followed. `expect` ({dev, ino}) is checked on the opened source, not on a path: another file is left
+    alone (None). Returns the new stream identity {dev, ino}."""
     import shutil
-    from .runner_records import _exclusive_temp, open_regular
-    source_fd = open_regular(path)
-    try:
-        fd, tmp = _exclusive_temp(path)
-    except BaseException:
-        os.close(source_fd)
-        raise
-    try:
-        with os.fdopen(source_fd, 'rb') as source, os.fdopen(fd, 'wb') as target:
-            source.seek(offset)
-            shutil.copyfileobj(source, target, 65536)
-            target.flush()
-            os.fsync(target.fileno())
-        os.replace(tmp, path)
-        directory = os.open(path.parent, os.O_RDONLY)
+    from .runner_records import _NOFOLLOW, _CLOEXEC, open_regular
+    source_fd = open_regular(name, dir_fd=dfd)
+    with os.fdopen(source_fd, "rb") as source:
+        info = os.fstat(source.fileno())
+        if expect is not None and {"dev": info.st_dev, "ino": info.st_ino} != expect:
+            return None
+        for _ in range(100):
+            tmp = "%s.%d.%s.tmp" % (name, os.getpid(), os.urandom(8).hex())
+            try:
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _CLOEXEC, 0o600, dir_fd=dfd)
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise FileExistsError("no free temp name next to %s" % name)
         try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
-    finally:
-        tmp.unlink(missing_ok=True)
+            with os.fdopen(fd, "wb") as target:
+                source.seek(offset)
+                shutil.copyfileobj(source, target, 65536)
+                target.flush()
+                os.fsync(target.fileno())
+                new = os.fstat(target.fileno())
+            os.replace(tmp, name, src_dir_fd=dfd, dst_dir_fd=dfd)
+        except BaseException:
+            try:
+                os.unlink(tmp, dir_fd=dfd)
+            except OSError:
+                pass
+            raise
+    try:
+        os.fsync(dfd)           # the rename itself survives a power loss
+    except OSError:
+        pass
+    return {"dev": new.st_dev, "ino": new.st_ino}

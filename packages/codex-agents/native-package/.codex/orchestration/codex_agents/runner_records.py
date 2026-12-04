@@ -116,13 +116,14 @@ def read_tail(path, cap=RECORD_MAX):
 def dir_fd(directory, anchor=None, create=True):
     """An fd of `directory`. Every component below `anchor` (trusted, as the owner named it; default the directory
     itself) is opened O_NOFOLLOW|O_DIRECTORY, so a symlinked .orch or records folder is refused (ELOOP/ENOTDIR);
-    missing components are created 0700."""
+    missing components are created 0700. A directory that is not under the anchor it was given is refused
+    (UnsafeRecord), never reached by its own path (A4-R fix round 1: the refusal no longer fails open)."""
     directory = Path(directory)
     anchor = directory if anchor is None else Path(anchor)
     try:
         parts = directory.relative_to(anchor).parts
     except ValueError:
-        anchor, parts = directory, ()
+        raise UnsafeRecord("records path is not under its anchor") from None
     if create:
         anchor.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(anchor, os.O_RDONLY | _DIRECTORY | _CLOEXEC)
@@ -210,6 +211,25 @@ def remove(path, anchor=None):
         os.unlink(path.name, dir_fd=dfd)
     except FileNotFoundError:
         pass
+    finally:
+        os.close(dfd)
+
+
+def unlink_names(directory, names, anchor=None):
+    """Unlink plain file `names` in `directory`, all through one descriptor of it reached from `anchor` without
+    following a link (A4-R fix round 1: a folder swapped for a link is refused, never pruned through)."""
+    names = list(names)
+    if not names:
+        return
+    dfd = dir_fd(directory, anchor, create=False)
+    try:
+        for name in names:
+            if not name or "/" in name or name in (".", ".."):
+                raise UnsafeRecord("not a plain record name")
+            try:
+                os.unlink(name, dir_fd=dfd)
+            except FileNotFoundError:
+                pass
     finally:
         os.close(dfd)
 
@@ -445,8 +465,8 @@ class Records:
             small = {"version": r["version"], "kind": "summary", "created": r["created"],
                      "session": r.get("session"), "summary": r["summary"], "next": r.get("next", {})}
             atomic_write(self._hdir() / ("h-%04d.json" % r["version"]), small, anchor=self.anchor)
-        for old in self.handoffs()[:-MAX_HANDOFFS]:
-            (self._hdir() / ('h-%04d.json' % old['version'])).unlink(missing_ok=True)
+        unlink_names(self._hdir(), ["h-%04d.json" % old["version"] for old in self.handoffs()[:-MAX_HANDOFFS]],
+                     self.anchor)       # A4-R fix round 1: one anchored folder descriptor, never a path
         atomic_write(self.dir / "handoff.json", self.get(), anchor=self.anchor)
         return version
 

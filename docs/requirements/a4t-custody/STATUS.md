@@ -54,3 +54,39 @@ assertions.md (none edited). A4T-1 (records/authority) is NOT built: it waits fo
 - TODO (A3X3-1, from fix/a2a3-followups 1b1f2a2e): runner.py's `record project` path
   (spiral_records.write_project call, ~:2296 here) must pass now_ms=int(time.time()*1000) once that unit's now_ms
   parameter is merged. This base's write_project has no now_ms parameter, so the call is unchanged here.
+
+## Fix round 1 (2026-12-05; worktree ~/Code/temp/cocolo-a4rr1, branch fix/a4r-r1 after A4-R round 1 61d67da8)
+Findings: reviews/040-a4t-custody-review-run-20261205-093049 (result.json, vresult.json; verifier followed where they
+differ). Tests first: tests/test_a4t_custody.py FixRound1Custody, 9 tests, all red on 61d67da8 (14 failures incl.
+subtests, 4.2 s), then green. Code: runner_proc.py only.
+- HIGH restart adoption (A4T-2): RecordedGroup._adopt adopts descendants of verified live recorded processes by parent
+  chain, and members of groups/sessions a recorded descendant led; journalled (_publish) in custody() before end()
+  signals; the tracker adopts for restored groups. Test: a_restarted_runner_adopts_a_late_setsid_child_...
+- HIGH unidentified records (A4T-3): `_id_absent` (gone + group empty + session empty) for legacy/unverified records.
+  Test: an_unidentified_record_is_not_empty_while_its_session_has_a_process (legacy and unverified subtests).
+- HIGH persisted uncertainty: ProcGroup.uncertain journalled (`uncertain`), restored and checked by release_check;
+  cleared only by adoption, a complete rescan or proof (verifier MED: no longer sticky). Test:
+  inspection_uncertainty_is_journalled_and_survives_a_restart.
+- MED descendant's own group/session (verifier NEW): checked/adopted in both custody paths. Test:
+  a_session_left_by_a_recorded_descendant_is_checked_after_it_exits (daemon double fork without a second setsid).
+- MED stale ownership: signal_group re-checks waitid(WNOWAIT) before killpg; _adopt checks exited() before session
+  adoption (verifier NEW: reused session id). Test: a_group_is_never_signalled_through_stale_ownership.
+- MED journal failure: outstanding() reports a failed custody write as unknown until a write succeeds (truncation was
+  already marked by A4T-5/6). Test: a_failed_custody_journal_write_blocks_new_sessions_until_a_write_succeeds.
+- MED release_check: every descendant checked independent of the leader record; malformed/oversized lists refused;
+  restore uses the same validation. Test: release_checks_every_descendant_and_refuses_malformed_records.
+- Possible HIGH boot id: macOS kern.bootsessionuuid; old "darwin:" ids never proof; a changed boot is never proof
+  while a recorded identity is alive. Test: a_changed_boot_id_is_no_proof_while_the_recorded_process_lives.
+- MED pid-0 unreadable record: release-custody releases it only on a trusted boot change. Test:
+  release_custody_retires_an_unreadable_record_after_a_restart.
+- Runs (tools/run-tests.sh): test_a4t_custody 28 OK x3 (15.4 s each); 15 runner modules incl. test_audit_a4r_runner,
+  s32 x9, socket, s1_child_launch, s36e, codex_gate_transport, audit_a3, s35: 273 OK (42.8 s). ruff clean.
+  scripts/test-requirements.json regenerated twice, byte-identical. Runtime digest NOT refreshed.
+
+### Follow-ups (not fixed in round 1)
+- Keep a copy of an unreadable custody.json before it is overwritten by the `unverified` pid-0 entry (verifier MED,
+  evidence preservation); boot_id() None still makes a pid-0 block permanent until the file is removed by the owner.
+- Fixture cleanup `reap()` ignores gone_within's result (LOW); HOLDER_FIXTURE comment says "own process group" but the
+  Popen does not set one (LOW, comment).
+- Documented residuals unchanged (double fork between polls, fork-to-journal window, check-then-signal race,
+  child-writable records = A4T-1 at S26).

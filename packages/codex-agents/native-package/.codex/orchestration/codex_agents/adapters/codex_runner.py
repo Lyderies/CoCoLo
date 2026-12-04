@@ -136,7 +136,15 @@ class CodexTransport(Adapter):
         done = threading.Event()
         threading.Thread(target=self._read_turn, args=(proc, timer, meter, done), daemon=True).start()
         threading.Thread(target=self._watch, args=(proc, meter, done), daemon=True).start()
-        proc.feed(text, self.policy.get("stdin_write_timeout_s", 10))   # own thread, bounded (A4R-4)
+        proc.feed(text, self.policy.get("stdin_write_timeout_s", 10), cancel=self.stopping,
+                  on_error=lambda error, p=proc: self._feed_failed(p))     # own thread, bounded, STOP-cancelled (A4R-4)
+
+    @staticmethod
+    def _feed_failed(proc):
+        """A4R-4 (fix round 1): the prompt did not reach the turn whole. Its group is ended at once (it never runs on
+        a partial prompt); the turn's reader then reports the session ended (`_eof`), and the runner retires it
+        through its close-before-replace step (A4R-3)."""
+        proc.end(((signal.SIGTERM, 1), (signal.SIGKILL, 2)))
 
     @staticmethod
     def _deadline_kill(proc):
@@ -387,6 +395,8 @@ class CodexTransport(Adapter):
                 time.sleep(self._cleanup_retry_s)
             if not proc.released:
                 return                  # closed while still owned: orch_proc.retry_unfinished keeps at it
+        if getattr(proc, "feed_error", None) is not None:
+            finished = False            # A4R-4: a turn whose prompt write failed never completes; the session ends
         with self._lock:
             ended = self._ended if not finished else None
         if ended is not None and self.thread_id is not None:        # ended for the plan window, mid-turn

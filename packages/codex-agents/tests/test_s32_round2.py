@@ -99,7 +99,7 @@ class Corrections(unittest.TestCase):
         replacement._answer_turn()
         self.assertEqual('answered', c.call('queries.get', {'id': q})['query']['state'])
 
-    @requirements('S32-R2-H2')
+    @requirements('S32-R2-H2', 'A4R-9')
     def test_compact_keeps_audit_bytes_inode_and_id_history(self):
         from codex_agents import runner_intake
         r, core = self.core()
@@ -197,7 +197,7 @@ class Corrections(unittest.TestCase):
         r = self.runner()
         with mock.patch.object(runner_records, 'locked', wraps=runner_records.locked) as lock:
             r.publish_reports({}, None)
-        lock.assert_called_once_with(r.core.dir)
+        lock.assert_called_once_with(r.core.dir, r.project)     # A4-R fix round 1: the same lock, reached from the project
 
     @requirements('S32-R2-L2')
     def test_bad_thread_cannot_reach_argv_or_glob(self):
