@@ -24,3 +24,70 @@
 - Catalogue twice byte-identical / 7.402 s, SHA256 `2f9fafd783de5cc82de53731945e7eee3dae317cdc86b820c14165ef45fa4c29`. Root Ruff and diff checks clean. No full/affected or unrelated failure-module run. Evidence and exact remaining native command are in `../prompt-stdin/STATUS.md` and `fix-r2-*` files beside it.
 - All task-owned test commands/workers finished; fake providers reaped. Global `ps` remains sandbox-denied. No commit, install or push.
 
+## Linux CI crash-safe install, fix round 2 of 2 (LAST)
+
+Baseline `2668f8ca`, branch `merge/batch-0883`. **Test fixture / measurement
+harness fixes only.** No shipped runtime or installer code changed; the 0.8.83
+runtime digest remains `44fa69b96c73eefee062c80a2a2e7bb62637f2e8cca4fd3910fca7caba53925e`.
+No release entry, older version, workflow, schema, runtime limit or refusal was changed.
+
+- **SW-3 / RS-B-B4t-0 / RS-B-B4t-10:** `tests/test_install_journal.py:60`
+  built through `installer._python()` but loaded the fault-injected native installer
+  in the runner process. Linux CI uses toolcache Python for that runner and a real
+  copy at `/usr/local/cocolo-python` for installs (`.github/workflows/ci.yml:61`).
+  On this Mac the two executable paths resolve to the same Homebrew binary.
+  Interpreter identity is part of the immutable bytecode key
+  (`bytecode_runtime.py:231`); the runner could neither enumerate the installed
+  cache nor find the candidate interpreter folder, so the exact-file walk reported
+  `.cocolo-bytecode` before writing a marker. This is a fixture mismatch, rather
+  than a platform branch, stale staging directory or directory ordering defect.
+- The fixture queries the actual installer interpreter and prefix and uses them
+  for in-process hook checks and bytecode identity. It first asserts identical
+  Python version, magic and optimization, so fault injection cannot silently
+  simulate compilation by a different Python build. All production checks remain
+  active. Decision 937's forged-marker, project-configuration, obsolete-cache and
+  wrong-interpreter refusal assertions are unchanged and pass.
+- **Deterministic macOS red -> green:** copied the runner's actual executable to
+  `.test-scratch/ci-toolcache-python` (a file copy, not a symlink), retaining
+  `COCOLO_TEST_PYTHON=/opt/homebrew/bin/python3` for real installers. The original
+  `test_pending_skips_only_listed_paths_at_the_new_digest` failed with the exact
+  CI `.cocolo-bytecode` refusal: [red](install-journal-linux-red.log), 1 / 4.027 s.
+  The final module passes all **17 / 77.029 s** with those distinct paths:
+  [green](install-journal-linux-green.log). The added witness also forces a
+  distinct runner path on every OS and verifies intent, wizard recovery and completion.
+- **RS-B-B7-5 is independent:** the [full CI job](https://github.com/Lyderies/CoCoLo/actions/runs/47232237783/job/144702063931)
+  reports S3 retirement medians **589.388 / 54.204 ms**, despite equal VM samples
+  `[38797,39108,39428]` at 0 / 100,000 tombstones. B3/B4/B5 passed; the measurement
+  does not consume install-journal results. [Original numeric evidence](ci0883-b7b-evidence.json)
+  also records B2's separate startup overrun, without relabelling it. The retirement
+  timer enclosed a Python callback for every SQLite VM instruction
+  (`packages/codex-agents/scripts/measure_b7b.py:348`). The harness now measures
+  VM counts and wall time on separate fresh ten-result passes, one warm-up plus
+  three samples each. Real commits, result/context deletion, failure statuses and
+  every limit remain. A new guard in the existing measurement test is
+  [red on the old nesting](b7b-counter-red.log), 1 / 1.872 s; the final medians
+  are **8.490 / 7.451 ms**, with identical VM samples across tombstone populations.
+  CI scheduling/I/O variance can still affect real wall-clock budgets; native
+  service-startup measurements remain unmeasured in this socket-denied sandbox.
+- Requested serial verification: root `PYTHONPATH=scripts:tests
+  COCOLO_SKIP_REAL_PODMAN=1 TMPDIR=<scratch> $PY -B -m unittest
+  tests.test_install_journal`: **17 passed / 78.285 s** ([log](install-journal-green.log)).
+  From `packages/codex-agents`, the same environment and Python with
+  `-m unittest tests.test_b7b_budgets tests.test_runtime_release`: **6 tests OK /
+  11.464 s**, one existing socket-startup subtest skipped ([log](b7b-runtime-green.log)).
+  `$PY` is the brief's durable `cocolo-tfvenv/bin/python`; every test run used `-B`.
+- Existing assertions changed/removed: **none**, as recorded in [assertions.md](assertions.md).
+  The new journal witness is catalogued under both existing B4t requirement IDs;
+  its module's layer, stage and timing registrations already exist. Catalogue
+  regenerated twice byte-identical, SHA-256
+  `bb2e357e58580ab2b02bd023ab1c7a76c1baf57d4e25d9c3f00e19acb0271757`
+  ([proof](crash-r2-catalogue.log)).
+- Serial registry proof, `scripts/parallel_tests.py --module
+  root:test_generate_test_metadata --jobs 1`: **5 passed / 7.371 worker seconds**,
+  `metadata_errors: []`, `failed_units: []`, no budget failures
+  ([log](crash-r2-metadata.log)). Full-repository [Ruff](crash-r2-ruff.log) and
+  `git diff --check` are clean. No affected/full run was requested or run; only
+  the brief's modules and catalogue metadata check ran. All task-owned test
+  sessions and subprocesses returned, and the copied executable/scratch files
+  were removed. No commit, live install, push or service change.
+

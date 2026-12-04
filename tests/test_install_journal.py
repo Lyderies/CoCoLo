@@ -60,6 +60,29 @@ class InstallJournalTests(unittest.TestCase):
         self.base, _ = installed_base(self, 'codex-install-journal', self.build)
         self.target = self.base / 'target'
         self.native = effects.load_from_source('journal_installer', installer.CODEX_INSTALLER)
+        # In Linux CI the runner uses toolcache Python while package subprocesses
+        # use its trusted /usr/local copy. In-process fault injection must model
+        # that same interpreter, including the cache key and rendered hooks.
+        python = installer._python()
+        context = json.loads(subprocess.run(
+            [python, '-I', '-B', '-S', '-c',
+             'import json, sys; sys.path.insert(0, sys.argv[1]); '
+             'import bytecode_runtime; print(json.dumps(dict(identity=bytecode_runtime._identity(), '
+             'prefix=sys.base_prefix)))',
+             str(installer.ORCHESTRATION)], capture_output=True, text=True, check=True, timeout=10).stdout)
+        identity = context['identity']
+        runner = self.native.bytecode_runtime._identity()
+        self.assertEqual({k: v for k, v in runner.items() if k != 'python'},
+                         {k: v for k, v in identity.items() if k != 'python'},
+                         'in-process bytecode injection requires the same Python build as the installer')
+        from codex_agents import host_commands
+        python_context = SimpleNamespace(**vars(self.native.sys))
+        python_context.executable = python
+        python_context.prefix = python_context.base_prefix = context['prefix']
+        for patcher in (mock.patch.object(host_commands, 'sys', python_context),
+                        mock.patch.object(self.native.bytecode_runtime, '_identity', side_effect=lambda: dict(identity))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.saved = self.base / 'saved-target'
         shutil.copytree(self.target, self.saved)
 
@@ -202,6 +225,25 @@ class InstallJournalTests(unittest.TestCase):
             self.native.install(self.target, apply=True, update=True)
         self.assertGreaterEqual(sync.call_count, 2, 'intent file and containing directory must be fsynced')
         return json.loads((self.target / PENDING).read_bytes())
+
+    def test_native_fixture_uses_the_installer_python_when_the_runner_differs(self):
+        python = installer._python()
+        # Linux CI runs tests in toolcache Python, but installs with its trusted
+        # /usr/local copy. Exercise distinct executable identities on every OS.
+        with mock.patch.object(self.native.sys, 'executable', str(self.base / 'toolcache-python')), \
+                mock.patch.object(installer, '_python', return_value=python):
+            target = self.native._target_root(self.target)
+            try:
+                manifest = self.native._load_manifest(target)
+                self.assertEqual([], self.native.orchestration_extras(target, manifest, self.native._bundle_files()))
+            finally:
+                target.close()
+            pending = self.leave_pending()
+            self.assertEqual(python, pending['python'])
+            self.wizard()
+            done = installer.operate('install', self.target, apply=True)
+            self.assertTrue(done['ok'], done)
+            self.assertFalse((self.target / PENDING).exists())
 
     def test_forged_marker_and_uncommitted_manifest_cannot_claim_an_owner_edit(self):
         pending = self.leave_pending()

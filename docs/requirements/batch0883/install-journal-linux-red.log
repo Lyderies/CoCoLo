@@ -1,0 +1,21 @@
+F
+======================================================================
+FAIL: test_pending_skips_only_listed_paths_at_the_new_digest (tests.test_install_journal.InstallJournalTests.test_pending_skips_only_listed_paths_at_the_new_digest)
+----------------------------------------------------------------------
+journal_installer.InstallError: <scratch>/target/.codex/orchestration holds files the orchestrator does not install: .cocolo-bytecode; remove them and run ./setup.sh again
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<repo>/tests/test_install_journal.py", line 414, in test_pending_skips_only_listed_paths_at_the_new_digest
+    self.leave_pending()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "<repo>/tests/test_install_journal.py", line 201, in leave_pending
+    self.assertRaisesRegex(RuntimeError, 'power loss'):
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "power loss" does not match "<scratch>/target/.codex/orchestration holds files the orchestrator does not install: .cocolo-bytecode; remove them and run ./setup.sh again"
+
+----------------------------------------------------------------------
+Ran 1 test in 4.027s
+
+FAILED (failures=1)

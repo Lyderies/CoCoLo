@@ -15,3 +15,19 @@ child now makes the escaped member leave by a double fork (ESCAPED_STUBBORN), th
 Root cause (Opus): with the prompt on stdin the run's watchdog starts before the fake's readiness signal, so it adopted and ended a plain
 start_new_session member; on 0.8.82 the test passed only by racing that poll (a 1.5 s pause before the cancel fails it on 0.8.82 too).
 Product unchanged; the ordering is slightly safer.
+
+## Linux CI crash-safe install, fix round 2 (LAST)
+
+Baseline `2668f8ca`: existing assertions changed or removed: **none** (old -> new: none).
+The install-journal fixture now uses the real installer's queried interpreter identity
+and prefix for in-process fault injection, after asserting that runner and installer
+have identical Python version, magic and optimization. The existing real process
+crashes, wrong-interpreter refusal and decision-937 forged-marker assertions remain.
+A new distinct-runner witness checks cache admission, durable intent, wizard recovery
+and completion even when the runner's executable differs.
+
+The B7b measurement test adds an assertion that a wall timer cannot run inside the
+SQLite VM counter. Every prior threshold, sample/median check, VM comparison, failed
+status check and socket-unavailable skip is unchanged. The harness now measures
+instruction counts and elapsed time on separate fresh ten-result retirement passes,
+with one warm-up and three samples for each; it retains real commits and file removal.
