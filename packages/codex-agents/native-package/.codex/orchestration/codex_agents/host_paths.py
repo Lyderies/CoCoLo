@@ -171,6 +171,11 @@ def home_spellings() -> tuple[str, ...]:
     found: set[str] = set()
     candidates: list[str] = [os.environ.get("HOME") or ""]
     try:
+        # B0886R1-HOME: the account database's spelling as written (an alias survives realpath otherwise).
+        candidates.append(str(pwd.getpwuid(os.getuid()).pw_dir or ""))
+    except (KeyError, OSError, ValueError):
+        pass
+    try:
         candidates.append(str(account_home()))
     except (KeyError, OSError, ValueError):
         pass

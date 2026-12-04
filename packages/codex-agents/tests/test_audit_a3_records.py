@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sqlite3
+import stat
 import tempfile
 import time
 import unittest
@@ -72,33 +73,38 @@ class ReceiptPrivacyTests(Candidate):
         # Reuse goes through the redacted, reloaded receipt.
         self.assertTrue(self.ensure(command=command, runner=FakeRunner()).reused)
 
-    def legacy(self, store, issued, home):
-        """A 0.8.85 receipt: no `redaction`, the raw tail and the literal command, sealed with the store's key."""
+    def legacy(self, store, issued, home, command=None):
+        """A 0.8.85 receipt: no `redaction`, the raw tail and the literal command it was made for (so its binding key
+        still matches it: B0886R1-UPGRADE), sealed with the store's key."""
         body = {k: v for k, v in issued.body.items() if k != 'redaction'}
         body.update(output_tail='%s\n%s\nRan 3 tests in 0.001s\nOK' % (SECRET_LINE, home),
-                    command=list(COMMAND) + ['--token=supersecretvalue123'])
+                    command=list(issued.body['command'] if command is None else command))
         return store.sign(body)
 
-    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', why_not_scenario=WHY)
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-UPGRADE', why_not_scenario=WHY)
     def test_a_0885_receipt_still_reads_and_is_rewritten_redacted(self):
         module = tr()
-        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
-        issued = self.ensure()
-        store, home = self.store(), os.path.expanduser('~')
-        old = self.legacy(store, issued, home)
+        issued, command, home = self.private_run()  # made for a command with private arguments (literal in 0.8.85)
+        store = self.store()
+        old = self.legacy(store, issued, home, command)
+        self.assertIn('--token=supersecretvalue123', old.body['command'])
         self.assertTrue(store.parse(old.to_bytes()).ok, 'an older receipt still parses')
         path = self.store_root / (issued.body['key'] + '.json')
         path.write_bytes(old.to_bytes())
         self.assertIn(SECRET_LINE.encode(), path.read_bytes())
         # Not usable or exportable as it is.
         verified = module.verify_envelope(self.envelope())
-        self.assertEqual('receipt_not_redacted', store.verify(old, verified, COMMAND, IMAGE).reason)
+        self.assertEqual('receipt_not_redacted', store.verify(old, verified, command, IMAGE).reason)
         loaded = store.load(issued.body['key'])
         self.assertTrue(loaded.ok, repr(loaded))
         self.assertEqual(module.REDACTION, loaded.body['redaction'])
         self.assertEqual('Ran 3 tests in 0.001s\nOK', loaded.body['output_tail'])
         self.assert_private_free(path.read_bytes(), home)
         self.assert_private_free(loaded.to_bytes(), home)
+        # B0886R1-UPGRADE: after migration it verifies for the very command it was made for, and is reused.
+        self.assertTrue(store.verify(loaded, verified, command, IMAGE).ok)
+        reused = self.ensure(command=command, runner=FakeRunner())
+        self.assertTrue(reused.ok and reused.reused, repr(reused))
         # Shown records are redacted too (a review bundle published before the audit).
         shown = module.redacted_body(json.loads(old.to_bytes()))
         self.assert_private_free(json.dumps(shown).encode(), home)
@@ -117,6 +123,91 @@ class ReceiptPrivacyTests(Candidate):
         self.ensure(command=COMMAND + ('-v',))
         self.assert_private_free(path.read_bytes(), home)
         self.assertEqual(tr().REDACTION, json.loads(path.read_bytes())['redaction'])
+
+
+    def unusable_legacy(self, store, issued, home, key, mode=0o644, padding=0, extra=b''):
+        """An older receipt the upgrade cannot rewrite (not 0600, or oversized), holding raw output."""
+        raw = self.legacy(store, dict_receipt(issued, key=key), home).to_bytes() + b' ' * padding + extra
+        path = self.store_root / (key + '.json')
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(raw)
+        os.chmod(path, mode)
+        return path, raw
+
+    def kept_root(self):
+        return self.store_root.parent / 'kept-receipts'  # in the owner's state, beside the store, never the project
+
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_an_older_receipt_the_upgrade_cannot_rewrite_is_moved_aside_whole_never_deleted(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        made = {name: self.unusable_legacy(store, issued, home, letter * 64, mode, padding)
+                for name, letter, mode, padding in (('shared', 'a', 0o644, 0),
+                                                    ('oversized', 'b', 0o600, tr().MAX_RECEIPT_BYTES))}
+        (self.store_root / 'receipt.redacted').unlink()  # the store as 0.8.85 left it
+        log = io.StringIO()
+        with mock.patch('sys.stderr', log):
+            self.assertTrue(self.ensure(command=COMMAND + ('-v',)).ok)
+        for name, (path, raw) in made.items():
+            with self.subTest(receipt=name):
+                self.assertFalse(path.exists(), 'an unusable older receipt stayed in the store with its raw output')
+                (kept,) = self.kept_root().glob('*/' + path.name)
+                self.assertEqual(raw, kept.read_bytes())  # nothing lost
+                self.assertEqual(0o600, stat.S_IMODE(kept.stat().st_mode))
+                self.assertEqual(0o700, stat.S_IMODE(kept.parent.stat().st_mode))
+                self.assertRegex(kept.parent.name, r'^[0-9]{8}$')  # dated
+                self.assertIn(str(kept), log.getvalue())
+        self.assertEqual(0o700, stat.S_IMODE(self.kept_root().stat().st_mode))
+        self.assertEqual(2, len([line for line in log.getvalue().splitlines() if 'kept-receipts' in line]))
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
+        # A later one with the same name never overwrites what was kept.
+        path, again = self.unusable_legacy(store, issued, home, 'a' * 64, extra=b'\n')
+        (self.store_root / 'receipt.redacted').unlink()
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-y',)).ok)
+        kept = sorted(self.kept_root().glob('*/' + path.name + '*'))
+        self.assertEqual(sorted([made['shared'][1], again]), sorted(item.read_bytes() for item in kept))
+
+    @requirements('A3-RECEIPT-PRIVACY', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_the_upgrade_marker_waits_until_the_move_is_confirmed_and_a_failed_move_is_retried(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        path, raw = self.unusable_legacy(store, issued, home, 'c' * 64)
+        (self.store_root / 'receipt.redacted').unlink()
+        with mock.patch.object(tr().os, 'link', side_effect=PermissionError('not movable')), \
+                mock.patch('sys.stderr', io.StringIO()):
+            self.ensure(command=COMMAND + ('-w',))
+        self.assertFalse((self.store_root / 'receipt.redacted').exists())  # retried on the next save
+        self.assertEqual(raw, path.read_bytes())  # never deleted
+        with mock.patch('sys.stderr', io.StringIO()):
+            self.assertTrue(self.ensure(command=COMMAND + ('-x',)).ok)
+        self.assertFalse(path.exists())
+        (kept,) = self.kept_root().glob('*/' + path.name)
+        self.assertEqual(raw, kept.read_bytes())
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
+
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', 'B0886R1-RECEIPT-SKIPPED', why_not_scenario=WHY)
+    def test_an_older_receipt_that_fails_its_seal_is_moved_aside_whole_never_deleted(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        path, raw = self.unusable_legacy(store, issued, home, 'd' * 64, mode=0o600)
+        raw = raw.replace(SECRET_LINE.encode(), SECRET_LINE.encode()[::-1])  # edited after sealing: fails its seal
+        path.write_bytes(raw)
+        self.assertFalse(store.parse(raw).ok)
+        (self.store_root / 'receipt.redacted').unlink()
+        log = io.StringIO()
+        with mock.patch('sys.stderr', log):
+            self.assertTrue(self.ensure(command=COMMAND + ('-z',)).ok)
+        self.assertFalse(path.exists())
+        (kept,) = self.kept_root().glob('*/' + path.name)
+        self.assertEqual(raw, kept.read_bytes())  # nothing lost
+        self.assertEqual(0o600, stat.S_IMODE(kept.stat().st_mode))
+        self.assertIn(str(kept), log.getvalue())
+        self.assertTrue((self.store_root / 'receipt.redacted').exists())
 
 
 def dict_receipt(receipt, **changes):
@@ -267,6 +358,123 @@ class UsageSealTests(SpiralCase):
         self.assertIsNone(self.block())
         # Unsealed readers (the health display) still read the sealed shape.
         self.assertEqual(20, sr().read_usage(self.records)[PROV]['used_pct'])
+
+
+class Crash(Exception):
+    """An interruption injected between two durable writes of a sealed usage publication."""
+
+
+class SealCrashTests(SpiralCase):
+    """B0886R1-SEAL: an interruption between any two writes never lets a lower, removed or unsealed record authorise."""
+
+    def crash_during(self, when, used, observed_ms):
+        """note_usage interrupted right before ('before') or right after ('after') usage.json is published."""
+        real = sr()._publish
+
+        def publish(fd, name, data, limit):
+            if name == 'usage.json' and when == 'before':
+                raise Crash
+            real(fd, name, data, limit)
+            if name == 'usage.json' and when == 'after':
+                raise Crash
+        with mock.patch.object(sr(), '_publish', publish), self.assertRaises(Crash):
+            self.note(used, observed_ms=observed_ms, seal_root=self.state)
+
+    def assert_stopped(self, reason):
+        self.assertIsNotNone(reason)
+        self.assertTrue(reason.startswith('USAGE LIMIT'), reason)
+
+    def substitutes(self, earlier):
+        unsealed = json.dumps(dict(v=1, providers={PROV: dict(
+            used_pct=0, checked_ms=NOW, handoff_planned=False, resets_ms=None, unknown_ms=None)}))
+        return (('restore the earlier lower record', lambda: earlier is not None and self.usage_file().write_bytes(earlier)),
+                ('remove the record', lambda: self.usage_file().unlink(missing_ok=True)),
+                ('substitute an unsealed record', lambda: self.usage_file().write_text(unsealed)))
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record(self):
+        for when in ('before', 'after'):
+            for attack in range(3):
+                with self.subTest(when=when, attack=attack):
+                    self.setUp()
+                    self.note(10, seal_root=self.state)
+                    self.assertIsNone(self.block())
+                    earlier = self.usage_file().read_bytes()
+                    self.crash_during(when, 99, NOW + 1)
+                    self.assert_stopped(self.block())  # the interrupted 99% reading already counts
+                    name, substitute = self.substitutes(earlier)[attack]
+                    substitute()
+                    self.assert_stopped(self.block())
+                    self.assertNotEqual(10, (sr().read_usage(self.records, seal_root=self.state).get(PROV) or {})
+                                        .get('used_pct'), name)
+                    # recovery: the next sealed writer completes the interrupted publication and goes on
+                    self.note(50, observed_ms=NOW + 2, seal_root=self.state)
+                    self.assertEqual(50, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+                    self.assertIsNone(self.block())
+                    for _name, again in self.substitutes(earlier):  # after recovery the old ways still fail
+                        before = self.usage_file().read_bytes()
+                        again()
+                        self.assert_stopped(self.block())
+                        self.usage_file().write_bytes(before)
+                    self.assertIsNone(self.block())
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record(self):
+        for when in ('before', 'after'):
+            for attack in (1, 2):
+                with self.subTest(when=when, attack=attack):
+                    self.setUp()
+                    self.crash_during(when, 99, NOW + 1)
+                    self.assert_stopped(self.block())
+                    self.substitutes(None)[attack][1]()
+                    self.assert_stopped(self.block())
+
+
+class SealRootTests(SpiralCase):
+    """V4 (verifier, round 1): the runner seals with its --state-root; `orch record project` with a different state
+    root, or none, can never lock out the runner's launches."""
+
+    def runner(self):
+        from codex_agents.runner import Runner, load_policy
+        runner = Runner(self.records.parent.parent, load_policy(), out=io.StringIO(), clock=lambda: NOW / 1000,
+                        settings_root=self.state)
+        runner.session.provider = PROV
+        return runner
+
+    def record_project(self, state_root, used, checked_ms):
+        from codex_agents.runner import main
+        snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
+                        usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})
+        argv = ['record', 'project ' + json.dumps(snapshot), '--project', str(self.records.parent.parent)]
+        if state_root is not None:
+            argv += ['--state-root', str(state_root)]
+        with mock.patch('sys.stderr', io.StringIO()):
+            try:
+                return main(argv)
+            except SystemExit as stop:
+                return stop.code
+
+    @requirements('A3-USAGE-SEAL', 'B0886R1-SEAL', why_not_scenario=WHY)
+    def test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner(self):
+        for named in (True, False):  # another state root, or none
+            with self.subTest(another_root=named):
+                self.setUp()
+                other = self.root / 'other-state'
+                other.mkdir(mode=0o700)
+                root = other if named else None
+                # before the runner's first sealed write: a snapshot never starts the seal under another root
+                self.assertEqual(0, self.record_project(root, 30, NOW - 10))
+                runner = self.runner()
+                self.assertIsNone(runner._launch_usage_block(PROV))
+                runner._note_window(dict(primary=dict(used_percent=40, resets_at=NOW / 1000 + 3600),
+                                         observed=NOW / 1000))
+                self.assertIn('seal', json.loads(self.usage_file().read_text()))
+                self.assertIsNone(runner._launch_usage_block(PROV))
+                # after it: the snapshot is refused or takes only the hand-off plan; the runner still launches
+                self.record_project(root, 1, NOW + 5)
+                self.assertIsNone(runner._launch_usage_block(PROV))
+                self.assertEqual(40, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+                self.assertFalse((other / 'usage-seal').exists())  # nothing sealed under another root
 
 
 class ReviewHistoryTests(SpiralCase):
