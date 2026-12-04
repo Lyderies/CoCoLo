@@ -170,6 +170,8 @@ class UsageRecovery:
                         'running', 'failed', 'cancelled'})
     INTERRUPTED_MESSAGE = ('The resend did not finish (the send failed or CoCoLo\'s service restarted); '
                            'this run has stopped and was not sent again.')
+    CLEANUP_UNCONFIRMED_MESSAGE = ('CoCoLo\'s service restarted before the cut-off run\'s cleanup was confirmed; '
+                                   'this run has stopped and was not sent again.')
 
     def __init__(self, request_id, task, *, owner):
         self.request_id, self.task, self.owner = request_id, deepcopy(task), owner
@@ -253,6 +255,11 @@ class UsageRecovery:
         self.state = 'failed'
         self.message = self.INTERRUPTED_MESSAGE
 
+    def cleanup_unconfirmed(self):
+        """A4D-2: a cut-off run whose preparation was not confirmed retired before a restart is never resent."""
+        if self.mid_run and self.state in {'waiting_for_usage', 'usage_exhausted'}:
+            self.state, self.message = 'failed', self.CLEANUP_UNCONFIRMED_MESSAGE
+
     def resent(self, reply, *, now_ms):
         if self.state == 'cancelled':
             return reply
@@ -287,6 +294,18 @@ class UsageRecovery:
         for name in fields - {'request_id', 'task', 'owner'}:
             setattr(restored, name, value[name])
         return restored
+
+
+class SweepResult(dict):
+    """A4D-1: a lost-run sweep's answer: handle -> (host class, 'released' or 'held'), and what it could not settle.
+
+    `complete` is True only when the sweep listed every journal entry and read each one, and no entry or recovery
+    step failed; `pending` holds the handles it left unsettled (an outstanding process intent of any instance
+    included). A plain mapping says neither, so it never counts as a clean stop."""
+
+    def __init__(self, lost=(), *, complete=False, pending=frozenset()):
+        super().__init__(lost)
+        self.complete, self.pending = complete is True, frozenset(pending)
 
 
 def _wall_ms():
@@ -759,6 +778,10 @@ class RunDriver:
                     self._executor.submit(self._usage_enrolled, run_control_client, self._state.root, self._root, 'project.cancel',
                         entry['originals']['orchestration_handle'], handle, attempt, host_client=enrolled.host_client)
             self._reply(connection, self._usage_view(request['run_handle']))
+            return
+        if request['operation'] == 'run.usage_cancel':
+            # A4D-3: no usage recovery has this handle; it is never taken as another operation (the recorded hint).
+            self._reply(connection, {'state': 'refused', 'reason_code': 'usage_recovery_not_found'})
             return
         if request['operation'] == 'run.check':
             # S10 review r1: asked by the opening CLI before the account admits anything (no binding, provenance,
@@ -1316,6 +1339,9 @@ class RunDriver:
                         self._memory.retired_preparation(handle)
                     self._giving_back.remove(handle)
                     self._cleanup_retry.pop(handle, None)
+                    key = self._prepared_runs().pop(handle, None)
+                    if key is not None:
+                        self._note_retired(key)  # A4D-2: retired, so its workspace is confirmed gone
                 elif state == 'unknown':
                     # Its workspace may still be there: kept, and its removal asked for again later.
                     if self._memory is not None:
@@ -1491,12 +1517,18 @@ class RunDriver:
     def _restore_usage_fields(entry):
         """The journal's optional per-request fields (decision 691), each checked; None when absent."""
         restored = {}
-        active = entry.get('active')
-        if active is not None:
-            if (type(active) is not list or len(active) != 2 or type(active[0]) is not str
-                    or type(active[1]) is not int):
-                raise ValueError()
-            restored['active'] = (active[0], active[1])
+        for name in ('active', 'cut'):
+            value = entry.get(name)
+            if value is not None:
+                if (type(value) is not list or len(value) != 2 or type(value[0]) is not str
+                        or type(value[1]) is not int):
+                    raise ValueError()
+                restored[name] = (value[0], value[1])
+        for name in ('cut_retired', 'active_retired'):  # A4D-2: confirmed retirements, stored once known
+            if name in entry:
+                if type(entry[name]) is not bool:
+                    raise ValueError()
+                restored[name] = entry[name]
         for name in ('attempted_at',):
             if name in entry:
                 if type(entry[name]) is not int or entry[name] < 0:
@@ -1543,12 +1575,16 @@ class RunDriver:
                 recovery = UsageRecovery.restore(entry['recovery'])
                 if (recovery.request_id != handle or type(entry['originals']) is not dict
                         or entry.keys() - {'recovery', 'originals', 'reply', 'active', 'attempted_at',
-                                           'reset_source', 'cutoff'}):
+                                           'reset_source', 'cutoff', 'cut', 'cut_retired', 'active_retired'}):
                     raise ValueError()
                 restored[handle] = {'originals': entry['originals'], **self._restore_usage_fields(entry),
                                     'recovery': recovery, 'future': None}
                 # S38-6: a resend in flight when the last service stopped is never sent again; it stops plainly.
                 recovery.interrupted()
+                # A4D-2: nothing of the cut-off run is in this service's memory; only a stored confirmation of its
+                # preparation's retirement may still allow its resend. Without one it stops plainly.
+                if restored[handle].get('cut_retired') is not True:
+                    recovery.cleanup_unconfirmed()
             self._usage = restored
         except (ValueError, TypeError, KeyError):
             raise HistoryError('history_service_unavailable') from None
@@ -1556,18 +1592,22 @@ class RunDriver:
             if descriptor != -1:
                 os.close(descriptor)
 
-    def _persist_usage(self):
+    def _persist_usage(self, replace=None):
         # The project host is the sole writer, as for its launch journal. No
         # partial result body is part of this record. An uncertain in-flight
         # resend remains resending after restart and is never sent twice.
+        # A4D-4: `replace` (handle -> entry) is written in place of the live entry: a change is durable before
+        # the live entry shows it.
         if not hasattr(self, '_usage_path'):
             return  # In-memory driver fixtures have no persistence owner.
+        entries = {handle: (replace or {}).get(handle, entry) for handle, entry in self._usage.items()}
         value = {'version': 1, 'project_id': self._scope.project_id, 'requests': {
             handle: {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals'],
                      **{name: entry[name] for name in ('reply', 'attempted_at', 'reset_source', 'cutoff')
                         if entry.get(name) is not None},
-                     **({'active': list(entry['active'])} if entry.get('active') is not None else {})}
-            for handle, entry in self._usage.items()}}
+                     **{name: entry[name] for name in ('cut_retired', 'active_retired') if entry.get(name) is True},
+                     **{name: list(entry[name]) for name in ('active', 'cut') if entry.get(name) is not None}}
+            for handle, entry in entries.items()}}
         body = canonical_json(value)
         if len(body) > 5 * 1_048_576:
             raise HistoryError('history_service_unavailable')
@@ -1659,9 +1699,11 @@ class RunDriver:
                 'resets': recovery.resets, 'orchestration_handle': entry['originals']['orchestration_handle'],
                 'replacement_run_handle': reply.get('run_handle') or (active[0] if active else None)}
 
-    def _queue_usage_cutoff(self, run):
-        # Called only after release and preparation retirement. A resend is
-        # collected by its existing future, preserving the one-resend budget.
+    def _queue_usage_cutoff(self, run, *, retired=False):
+        # Called only after release. A resend is collected by its existing future,
+        # preserving the one-resend budget. A4D-2: `retired` only when the run's
+        # preparation was retired (cleaned); its resend waits for that confirmation
+        # (`_note_retired`), which is stored with the recovery.
         if run.key[0] in self._usage or any(entry.get('active') == run.key for entry in self._usage.values()):
             return
         if not self._room_for_usage():
@@ -1675,8 +1717,28 @@ class RunDriver:
             'assignment': deepcopy(prospective.assignment), 'parent_grant': deepcopy(prospective.parent_grant),
             'route': deepcopy(prospective.route)},
             # S38-8: the provider that ran out is held until its measured reset (or the minimum wait).
-            **({'cutoff': {'provider': provider, 'at': self._wall_clock()}} if type(provider) is str else {})}
+            **({'cutoff': {'provider': provider, 'at': self._wall_clock()}} if type(provider) is str else {}),
+            'cut': run.key, 'cut_retired': retired is True}
         self._persist_usage()
+
+    def _note_retired(self, key):
+        """A4D-2: the run `key`'s preparation is retired (its workspace confirmed gone). A recovery cut off on that
+        run (or whose resent run it is) may now be resent; the confirmation is stored before it counts."""
+        changed = False
+        for entry in getattr(self, '_usage', {}).values():
+            if entry.get('cut') == key and entry.get('cut_retired') is not True:
+                entry['cut_retired'] = changed = True
+            if entry.get('active') == key and entry.get('active_retired') is not True:
+                entry['active_retired'] = changed = True
+        if changed:
+            try:
+                self._persist_usage()
+            except Exception:
+                pass  # Kept here and written with the next change; a restart before that stops it plainly.
+
+    def _prepared_runs(self):
+        """A4D-2: given-back preparation handle -> its run's key, for a released run whose cleanup was unknown."""
+        return self.__dict__.setdefault('_prepared_keys', {})
 
     def _usage_enrolled(self, function, *args, **options):
         """Helper thread: the client calls of a usage resend enroll under this host's own thread-bound owner.
@@ -1756,70 +1818,86 @@ class RunDriver:
         only the account's data starts a resend, and two resends are at least USAGE_RETRY_MIN_MS apart.
         """
         reader = self._usage_reader or self._usage_executor
-        for entry in self._usage.values():
-            recovery, future = entry['recovery'], entry['future']
-            if future is not None:
-                if not future.done():
-                    if entry.get('active') is not None and entry.get('active_persisted') != entry['active']:
-                        entry['active_persisted'] = entry['active']
-                        self._persist_usage()  # Decision 691 L6: the replacement run is known at once.
-                    continue
-                try:
-                    reply = future.result()
-                except Exception:
-                    entry['future'] = None
-                    if entry.pop('reading_reset', False):
-                        continue  # A failed reset read sends nothing; it is read again later.
-                    if entry.pop('open_attempted', False):
-                        recovery.interrupted()
-                        self._stop_usage_replacement(entry)
-                    else:
-                        recovery.not_sent()
-                        entry.pop('reset_source', None)
-                    self._persist_usage()
-                    continue
-                if (type(reply) is dict and reply.get('open', {}).get('terminal_state') == 'usage_exhausted'
-                        and entry.get('active') in self._runs):
-                    # Keep the reservation resending until the original driver's
-                    # account release and preparation retirement are confirmed.
-                    # A restart in this interval must never authorize a resend.
-                    continue
+        for handle, entry in list(self._usage.items()):
+            try:
+                self._step_usage_entry(handle, entry, reader)
+            except Exception:
+                pass  # A4D-4: one recovery's failure (a persist, a submit) never stops the others; asked again later
+
+    def _step_usage_entry(self, handle, entry, reader):
+        """One recovery's owner-thread step (see `_step_usage`)."""
+        recovery, future = entry['recovery'], entry['future']
+        if future is not None:
+            if not future.done():
+                if entry.get('active') is not None and entry.get('active_persisted') != entry['active']:
+                    entry['active_persisted'] = entry['active']
+                    self._persist_usage()  # Decision 691 L6: the replacement run is known at once.
+                return
+            try:
+                reply = future.result()
+            except Exception:
                 entry['future'] = None
-                entry.pop('open_attempted', None)
                 if entry.pop('reading_reset', False):
-                    if recovery.state not in {'cancelled', 'failed'}:
-                        recovery.refused(reset_at_ms=reply)
-                        entry['reset_source'] = 'account'
-                        self._persist_usage()
-                    continue
-                recovery.resent(reply, now_ms=self._wall_clock())
-                entry['reply'] = reply
-                entry['reset_source'] = 'account'  # A refused resend's reset is the account route's own.
-                if (recovery.state != 'cancelled' and reply.get('ready') and
-                        reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
-                    recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
-                    provider = reply.get('route', {}).get('provider')
-                    if type(provider) is str:
-                        entry['cutoff'] = {'provider': provider, 'at': self._wall_clock()}
+                    return  # A failed reset read sends nothing; it is read again later.
+                if entry.pop('open_attempted', False):
+                    recovery.interrupted()
+                    self._stop_usage_replacement(entry)
+                else:
+                    recovery.not_sent()
+                    entry.pop('reset_source', None)
                 self._persist_usage()
-                continue
-            if recovery.state not in {'waiting_for_usage', 'usage_exhausted'}:
-                continue
-            now = self._wall_clock()
-            unconfirmed = recovery.reset_at_ms is None or (
-                entry.get('reset_source') == 'caller' and now >= recovery.reset_at_ms)
-            if unconfirmed:
-                if now >= entry.get('read_reset_at', 0):
-                    entry['reading_reset'] = True
-                    entry['read_reset_at'] = now + 60_000
-                    entry['future'] = reader.submit(self._usage_enrolled, self._usage_reset, entry)
-            elif (now >= entry.get('attempted_at', -USAGE_RETRY_MIN_MS) + USAGE_RETRY_MIN_MS
-                  and recovery.begin_resend(now_ms=now, actor='cocolo',
-                      cleanup_confirmed=entry.get('active') not in self._runs if hasattr(self, '_runs') else True)):
-                entry['attempted_at'] = now
-                entry['open_attempted'] = False
-                self._persist_usage()  # Commit the resend reservation before any I/O.
-                entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
+                return
+            if (type(reply) is dict and reply.get('open', {}).get('terminal_state') == 'usage_exhausted'
+                    and entry.get('active') in self._runs):
+                # Keep the reservation resending until the original driver's
+                # account release and preparation retirement are confirmed.
+                # A restart in this interval must never authorize a resend.
+                return
+            entry['future'] = None
+            entry.pop('open_attempted', None)
+            if entry.pop('reading_reset', False):
+                if recovery.state not in {'cancelled', 'failed'}:
+                    recovery.refused(reset_at_ms=reply)
+                    entry['reset_source'] = 'account'
+                    self._persist_usage()
+                return
+            recovery.resent(reply, now_ms=self._wall_clock())
+            entry['reply'] = reply
+            entry['reset_source'] = 'account'  # A refused resend's reset is the account route's own.
+            if (recovery.state != 'cancelled' and reply.get('ready') and
+                    reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
+                recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
+                # A4D-2: the resent run was cut off; its own preparation's retirement gates the next resend.
+                entry['cut'], entry['cut_retired'] = entry.get('active'), entry.get('active_retired') is True
+                provider = reply.get('route', {}).get('provider')
+                if type(provider) is str:
+                    entry['cutoff'] = {'provider': provider, 'at': self._wall_clock()}
+            self._persist_usage()
+            return
+        if recovery.state not in {'waiting_for_usage', 'usage_exhausted'}:
+            return
+        now = self._wall_clock()
+        unconfirmed = recovery.reset_at_ms is None or (
+            entry.get('reset_source') == 'caller' and now >= recovery.reset_at_ms)
+        if unconfirmed:
+            if now >= entry.get('read_reset_at', 0):
+                entry['reading_reset'] = True
+                entry['read_reset_at'] = now + 60_000
+                entry['future'] = reader.submit(self._usage_enrolled, self._usage_reset, entry)
+        elif now >= entry.get('attempted_at', -USAGE_RETRY_MIN_MS) + USAGE_RETRY_MIN_MS:
+            # A4D-2: a cut-off run's resend waits for its preparation's confirmed retirement, as stored with the
+            # recovery (never inferred from this service's memory of runs, which a restart empties).
+            cleanup = entry.get('cut') is not None and entry.get('cut_retired') is True
+            trial = UsageRecovery.restore(recovery.snapshot())
+            if not trial.begin_resend(now_ms=now, actor='cocolo', cleanup_confirmed=cleanup):
+                return
+            # A4D-4: the resend reservation is durable before it shows here and before any I/O; a failed write
+            # leaves the recovery waiting (asked again), never resending with nothing sent.
+            self._persist_usage(replace={handle: {**entry, 'recovery': trial, 'attempted_at': now}})
+            recovery.begin_resend(now_ms=now, actor='cocolo', cleanup_confirmed=cleanup)
+            entry['attempted_at'] = now
+            entry['open_attempted'] = False
+            entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
 
     def _stop_usage_replacement(self, entry):
         """S38-6: a replacement run whose resend failed after its open is asked to stop (it frees its capacity)."""
@@ -1909,7 +1987,10 @@ class RunDriver:
     def step(self):
         if self._closed:
             return
-        self._step_usage()
+        try:
+            self._step_usage()
+        except Exception:
+            pass  # A4D-4: usage recovery never stops this step's sweep, settlement and fences
         if self._memory is not None:
             self._release_registers()
             if self._memory_start.state == 'failed':
@@ -2504,10 +2585,12 @@ class RunDriver:
                     self._preparation.retire(run.prepared)
                     if self._memory is not None:
                         self._memory.retired_preparation(run.prepared)
+                    self._note_retired(run.key)
                 else:
                     # O0c M4: its workspace removal did not finish. It is given back like any other
                     # preparation: its removal is asked again and its slot retired once clean.
                     self._giving_back.append(run.prepared)
+                    self._prepared_runs()[run.prepared] = run.key  # A4D-2: its retirement is noted then
                 try:
                     # Its tombstone keeps the slot, so the same submit can never launch again.
                     self._dispatch.retire_released(run.context)
@@ -2525,7 +2608,7 @@ class RunDriver:
                                                  run.released_at + PUBLISHED_VIEW_SECONDS)
                 run.state = 'released'
                 if run.usage_cutoff:
-                    self._queue_usage_cutoff(run)
+                    self._queue_usage_cutoff(run, retired=state == 'cleaned')
 
     def _forget_retired(self):
         """Free the monitor slots of retired runs.
@@ -2877,7 +2960,9 @@ class RunDriver:
         inspected = set()
         entries = journal.entries()
         pending, process_pending, stops, unreachable = set(), set(), set(), set()
-        complete = True
+        complete = True  # no entry was unreadable and no step failed (the recovery notes are published only then)
+        # A4D-1: a clean stop also needs this listing to hold every entry file (a plain list does not say so).
+        listed = getattr(entries, 'complete', False) is True
         call = getattr(self, '_call', None)
         if call is not None:
             call.recovery_unreachable = unreachable
@@ -2896,6 +2981,11 @@ class RunDriver:
                             inspected.add(launch_journal_key(entry))
                             if entry['outcome'] != 'fenced':
                                 lost[handle] = (host_client, 'released')
+                        elif own and entry['instance'] == journal.instance:
+                            # A4D-1: this instance's own outstanding intent (a failed `_forget_intent`, or a claim
+                            # sent with no answer) is not settled at its own stop: held for the next service.
+                            lost[handle] = (host_client, 'held')
+                            pending.add(handle)
                         elif entry['instance'] != journal.instance and stopped.setdefault(
                                 entry['instance'], journal.instance_stopped(entry['instance'])) is True:
                             try:
@@ -3018,7 +3108,7 @@ class RunDriver:
                               stop_failed=len(stops), account_unreachable=len(unreachable & pending))
                 notes.publish(counts, runs={'needs_settlement': pending, 'needs_process_evidence': process_pending,
                                             'stop_failed': stops, 'account_unreachable': unreachable & pending})
-            return lost
+            return SweepResult(lost, complete=complete and listed, pending=pending)
         finally:
             if call is not None:
                 call.recovery_unreachable = None
@@ -3339,7 +3429,10 @@ class RunDriver:
         try:
             lost = self._settle_lost(True)
             # Decision 179: verified only when every run it knows of is released, not just when the pass ran.
-            settled = all(status == 'released' for _client, status in lost.values())
+            # A4D-1: and only when the sweep reached every entry and left nothing pending (an unreadable entry, an
+            # outstanding intent of this or an older instance): an empty answer alone proves nothing.
+            settled = (isinstance(lost, SweepResult) and lost.complete and not lost.pending
+                       and all(status == 'released' for _client, status in lost.values()))
         except Exception:
             pass
         finally:
