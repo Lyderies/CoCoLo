@@ -313,6 +313,29 @@ class StructureTests(unittest.TestCase):
         self.assertEqual([], missing, 'Every provider builder must use child_launch.')
 
     @requirements('S1-2')
+    def test_listed_detectors_are_exempt_only_while_they_cannot_launch(self):
+        from tests.s1_launch_structure import DETECTORS
+        sources = self.sources()
+        base, missing = inventory(sources)
+        self.assertEqual(sorted(DETECTORS), base['detectors'])
+        self.assertEqual([], missing)
+        for key, reason in DETECTORS.items():
+            self.assertTrue(reason.strip(), key)
+            path, qualified = key.split(':')
+            method = qualified.rsplit('.', 1)[-1]
+            header = '    def %s(self, ' % method
+            self.assertEqual(1, sources[path].count(header), key)
+            head, rest = sources[path].split(header, 1)
+            line_end = rest.index('\n') + 1  # the first body line of the detector
+            for sink in ('subprocess.run(["codex", "exec", "-"])\n', 'subprocess.Popen(words)\n'):
+                with self.subTest(detector=key, sink=sink):
+                    changed = head + header + rest[:line_end] + '        ' + sink + rest[line_end:]
+                    launched, unprofiled = inventory({**sources, path: changed})
+                    self.assertNotIn(key, launched['detectors'])
+                    self.assertIn(key, launched['builders'])
+                    self.assertIn(key, unprofiled)
+
+    @requirements('S1-2')
     def test_new_launch_and_bypass_controls(self):
         sources = self.sources()
         base, _ = inventory(sources)

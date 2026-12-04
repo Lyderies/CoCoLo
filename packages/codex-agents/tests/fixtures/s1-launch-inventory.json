@@ -23,6 +23,9 @@
     "providers.py:read_client_version",
     "runner.py:Runner.codex_unavailable_reason"
   ],
+  "detectors": [
+    "enforce_guard.py:_Analysis.command"
+  ],
   "sinks": [
     "adapters/app_server.py:ReadOnlyAppServerSession.__init__:popen",
     "adapters/claude.py:ClaudeAdapter.bridge__run_claude_billing_probe:run_child",
@@ -41,6 +44,7 @@
     "collector_runtime.py:_start_collector_locked:Popen",
     "container_runtime.py#_GUARD::Popen",
     "container_runtime.py:run_guarded:Popen",
+    "enforce_guard.py:default_ancestry:run",
     "git_plumbing.py:_bounded_git_output:Popen",
     "git_plumbing.py:run_git:run",
     "host_paths.py:darwin_directory:run",

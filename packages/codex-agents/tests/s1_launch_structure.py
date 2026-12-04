@@ -20,6 +20,14 @@ BUILDERS = {
     'billing_probe_worker.py': ('_prepare',),
 }
 
+# Reviewed functions that only READ launch text (they decide whether a command would start an agent) and build no argv.
+# The launch-literal heuristic names them because they hold 'codex'/'exec'/'-p'; each is listed with its reason, is
+# pinned under 'detectors' in the inventory, and stops being exempt the moment it contains any process sink.
+DETECTORS = {
+    'enforce_guard.py:_Analysis.command': 'S53g guard: parses one shell command (words, wrappers, git flags) to find an '
+                                         'agent launch it must refuse; it never starts a process or returns an argv.',
+}
+
 PROFILE_SINKS = {
     'adapters/app_server.py:ReadOnlyAppServerSession.__init__',
     'adapters/claude.py:GatedLaunch.spawn',
@@ -42,7 +50,7 @@ def name(node):
 
 
 def inventory(sources):
-    sinks, builders, missing = [], [], []
+    sinks, builders, missing, detectors = [], [], [], []
     for path, source in sorted(sources.items()):
         tree = ast.parse(source)
         # Container guards and other static Python programs are code too. A new
@@ -59,6 +67,7 @@ def inventory(sources):
                     embedded, unprofiled = inventory({path + '#' + label: value})
                     sinks.extend(embedded['sinks'])
                     builders.extend(embedded['builders'])
+                    detectors.extend(embedded['detectors'])
                     missing.extend(unprofiled)
         aliases = set(SINKS)
         # Process factories can be imported/assigned aliases. Pin those calls too,
@@ -71,6 +80,12 @@ def inventory(sources):
             for item in ast.walk(tree):
                 if isinstance(item, ast.Assign) and name(item.value) in aliases:
                     aliases.update(target.id for target in item.targets if isinstance(target, ast.Name))
+        def is_sink(node):
+            return isinstance(node, ast.Call) and (name(node.func) in aliases or (
+                    isinstance(node.func, ast.BoolOp) and any(name(n) in aliases for n in node.func.values))
+                    or isinstance(node.func, ast.Attribute) and name(node.func.value) in {'subprocess', 'orch_proc'}
+                    and node.func.attr in {'run', 'call', 'check_call', 'check_output', 'create_subprocess_exec'})
+
         def visit(node, scope=()):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 scope = (*scope, node.name)
@@ -80,14 +95,15 @@ def inventory(sources):
                 # Catch new adapter builders even before somebody registers their name.
                 literal_launch = path != 'child_launch.py' and bool(strings & {'exec', 'app-server', '--print', '-p', '--version'}) and bool(
                     strings & {'codex', 'claude', '/usr/local/bin/codex', '/usr/local/bin/claude'})
-                if qualified in BUILDERS.get(path, ()) or literal_launch:
+                listed_detector = (path + ':' + qualified in DETECTORS and qualified not in BUILDERS.get(path, ())
+                                   and not any(is_sink(n) for n in ast.walk(node)))
+                if listed_detector:
+                    detectors.append(path + ':' + qualified)
+                elif qualified in BUILDERS.get(path, ()) or literal_launch:
                     builders.append(path + ':' + qualified)
                     if not any(isinstance(n, ast.Call) and name(n.func) == 'child_launch' for n in ast.walk(node)):
                         missing.append(path + ':' + qualified)
-            if isinstance(node, ast.Call) and (name(node.func) in aliases or (
-                    isinstance(node.func, ast.BoolOp) and any(name(n) in aliases for n in node.func.values))
-                    or isinstance(node.func, ast.Attribute) and name(node.func.value) in {'subprocess', 'orch_proc'}
-                    and node.func.attr in {'run', 'call', 'check_call', 'check_output', 'create_subprocess_exec'}):
+            if is_sink(node):
                 sinks.append(path + ':' + '.'.join(scope) + ':' + (name(node.func) or 'popen'))
                 owner = path + ':' + '.'.join(scope)
                 if owner in PROFILE_SINKS:
@@ -100,4 +116,4 @@ def inventory(sources):
             for child in ast.iter_child_nodes(node):
                 visit(child, scope)
         visit(tree)
-    return {'sinks': sorted(sinks), 'builders': sorted(builders)}, sorted(missing)
+    return {'sinks': sorted(sinks), 'builders': sorted(builders), 'detectors': sorted(detectors)}, sorted(missing)

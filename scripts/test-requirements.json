@@ -6326,6 +6326,7 @@
  },
  "S1-2": {
   "checks": [
+   "codex:tests.test_s1_child_launch.StructureTests.test_listed_detectors_are_exempt_only_while_they_cannot_launch",
    "codex:tests.test_s1_child_launch.StructureTests.test_new_launch_and_bypass_controls",
    "codex:tests.test_s1_child_launch.StructureTests.test_package_launch_inventory",
    "root:test_s1_launch_metadata.MetadataTests.test_registered_launch_contracts"
