@@ -1540,14 +1540,16 @@ class RunDriver:
     def _restore_usage_fields(entry):
         """The journal's optional per-request fields (decision 691), each checked; None when absent."""
         restored = {}
-        for name in ('active', 'cut'):
+        # A4D-2 (review F1): `active_retired` is the key of the run whose preparation was confirmed retired, so it
+        # can only ever count for that run, never a later replacement.
+        for name in ('active', 'cut', 'active_retired'):
             value = entry.get(name)
             if value is not None:
                 if (type(value) is not list or len(value) != 2 or type(value[0]) is not str
                         or type(value[1]) is not int):
                     raise ValueError()
                 restored[name] = (value[0], value[1])
-        for name in ('cut_retired', 'active_retired'):  # A4D-2: confirmed retirements, stored once known
+        for name in ('cut_retired',):  # A4D-2: the cut-off run's confirmed retirement, stored once known
             if name in entry:
                 if type(entry[name]) is not bool:
                     raise ValueError()
@@ -1628,8 +1630,9 @@ class RunDriver:
             handle: {'recovery': entry['recovery'].snapshot(), 'originals': entry['originals'],
                      **{name: entry[name] for name in ('reply', 'attempted_at', 'reset_source', 'cutoff')
                         if entry.get(name) is not None},
-                     **{name: entry[name] for name in ('cut_retired', 'active_retired') if entry.get(name) is True},
-                     **{name: list(entry[name]) for name in ('active', 'cut') if entry.get(name) is not None}}
+                     **{name: entry[name] for name in ('cut_retired',) if entry.get(name) is True},
+                     **{name: list(entry[name]) for name in ('active', 'cut', 'active_retired')
+                        if entry.get(name) is not None}}
             for handle, entry in entries.items()}}
         body = canonical_json(value)
         if len(body) > 5 * 1_048_576:
@@ -1751,8 +1754,8 @@ class RunDriver:
         for entry in getattr(self, '_usage', {}).values():
             if entry.get('cut') == key and entry.get('cut_retired') is not True:
                 entry['cut_retired'] = changed = True
-            if entry.get('active') == key and entry.get('active_retired') is not True:
-                entry['active_retired'] = changed = True
+            if entry.get('active') == key and entry.get('active_retired') != key:
+                entry['active_retired'], changed = key, True  # bound to this run (review F1)
         if changed:
             try:
                 self._persist_usage()
@@ -1890,8 +1893,10 @@ class RunDriver:
             if (recovery.state != 'cancelled' and reply.get('ready') and
                     reply.get('open', {}).get('terminal_state') == 'usage_exhausted'):
                 recovery.exhausted(reset_at_ms=None, partial=None, discard=lambda partial: None)
-                # A4D-2: the resent run was cut off; its own preparation's retirement gates the next resend.
-                entry['cut'], entry['cut_retired'] = entry.get('active'), entry.get('active_retired') is True
+                # A4D-2: the resent run was cut off; its own preparation's retirement gates the next resend. A
+                # confirmation recorded for an earlier active run (one rerouted away from) never counts (review F1).
+                cut = entry['cut'] = entry.get('active')
+                entry['cut_retired'] = cut is not None and entry.get('active_retired') == cut
                 provider = reply.get('route', {}).get('provider')
                 if type(provider) is str:
                     entry['cutoff'] = {'provider': provider, 'at': self._wall_clock()}
@@ -1920,7 +1925,16 @@ class RunDriver:
             recovery.begin_resend(now_ms=now, actor='cocolo', cleanup_confirmed=cleanup)
             entry['attempted_at'] = now
             entry['open_attempted'] = False
-            entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
+            try:
+                entry['future'] = self._usage_executor.submit(self._usage_enrolled, self._send_usage, entry)
+            except Exception:
+                # A4D-4 (review F2): the send never started (nothing was opened), so it is not left resending with
+                # no send in flight: like a send that failed before its open, it used one of its two chances and
+                # waits again for a reset the account measures (or stops plainly after the second).
+                for name in ('open_attempted', 'attempted_at', 'reset_source'):
+                    entry.pop(name, None)
+                recovery.not_sent()
+                self._persist_usage()
 
     def _stop_usage_replacement(self, entry):
         """S38-6: a replacement run whose resend failed after its open is asked to stop (it frees its capacity)."""

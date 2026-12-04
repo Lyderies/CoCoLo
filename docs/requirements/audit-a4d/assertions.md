@@ -30,3 +30,17 @@ No existing assertion was weakened or removed. Changed tests, old -> new, with t
    the finding said 24) run again with every assertion of their Codex-primary originals.
 5. New, not a change: tests/test_project_driver.py `HostRedactionBindingTests` (A4D-5, real host refusal of a changed
    digested body). The fake-host `HomeRedactionRunnerTests` in test_review_runner.py is unchanged.
+
+## Fix round 1 (review 040-a4d-review-run-20261205-092727, F1-F3)
+No existing assertion was weakened or removed.
+
+6. tests/test_project_driver.py `test_D1_...recorded_by_the_next_service_from_the_stored_context` (review F3, strengthened):
+   added right after `start_project_host` (before any `learning-record-host-result`): a bounded wait (30 s) then
+   `assertEqual((('recorded', host), 1), (stored_context, recorder_rows()))` and `assertEqual(['service'], recorded_by())`;
+   at the end, after the unchanged `assertEqual(1, recorder_rows())`, added `assertEqual(['service'], recorded_by())`. Only
+   that line's comment changed ("by whichever recorder came first" -> "exactly one recovered outcome"). Every other
+   assertion is unchanged. Mutation proof: with `service_record.record_pass` kept stopped across the restart the new
+   assertion fails (`('committed', host), 0`) where the old test passed through the explicit record.
+7. New, not a change: tests/test_audit_a4d_driver.py
+   `CutoffRetirementGateTests.test_a_resent_run_cut_off_again_gates_on_its_own_retirement_never_an_earlier_runs` (F1) and
+   `UsageStepContainmentTests.test_a_send_that_cannot_be_submitted_is_never_left_resending` (F2).

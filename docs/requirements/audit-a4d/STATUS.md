@@ -40,3 +40,30 @@ step(); record written in verify).
 - Runtime files changed (project_driver.py, launch_journal.py, review_runner.py): runtime digest NOT refreshed.
 - Path C: needs the affected run (`parallel_tests.py --affected bab8d074`) and the security review.
 - Follow-ups: REQUIREMENTS.md list; sibling test_l6_2 uses the same ungranted path (assertions.md item 3).
+
+## Fix round 1 (branch fix/a4d-r1, base batch/0887 6a7918d2; brief reviews/040-a4d-fix-r1/brief.md)
+Review 040-a4d-review-run-20261205-092727 (worker + verifier, both not-ready): three MEDs, fixed test first.
+- F1 (A4D-2): `active_retired` was a bool never cleared, so a run rerouted to (B) inherited the retirement confirmed for an
+  earlier active run (A) and its cutoff could be resent early, also after a restart. Now `active_retired` is the confirmed
+  run's key (journal: [handle, attempt]; a bool is refused on read, 0.8.87 is installed nowhere) and a cutoff promotes it
+  to `cut_retired` only when it equals the cut-off run's key. Reachable on a first request's resend whose open was
+  refused before launch and rerouted. Test red on base (cut_retired True for B) -> green.
+- F2 (A4D-4): `_usage_executor.submit` raising after the reservation left the recovery `resending` with no future forever.
+  Now it is `not_sent` (nothing opened), attempted_at/reset_source dropped, persisted; the second such failure ends it
+  `failed`. Test red on base (`resending`) -> green.
+- F3 (A4D-5): D1 now waits (bounded) for the restarted service's own record (`recorded`, 1 row, recorded_by `service`)
+  before any explicit record. Green on the product; a mutation keeping record_pass stopped makes it fail.
+- Tests (tools/run-tests.sh, codex): test_audit_a4d_driver, test_s38_usage_recovery, test_s38_usage_recovery_live,
+  test_s40_standard, test_e2a_wake_wire, test_project_driver.StoredContextRestartTests: 139 OK, 58.3 s.
+  parallel_tests --module codex:tests.test_audit_a4d_driver: metadata_errors []. Catalogue regenerated twice,
+  byte-identical. ruff clean. Runtime digest NOT refreshed (project_driver.py changed).
+
+### LOW follow-ups (from the round-1 verifier; not fixed here)
+- The AccountError clean-stop test only asserts settle_on_exit False; also assert HANDLE in `_settle_lost(True).pending`.
+- The live `recovery.begin_resend` after the trial is not checked (adopt the trial or assert True).
+- `active_persisted` is set before its persist; a failed persist is not retried, so the replacement run's identity may
+  not reach disk before a restart.
+- review_runner finish: `load('result.json')`/`load('vresult.json')` around record_round are unguarded (review_runner.py
+  not in this round's scope).
+- l6_2_a's order spy cannot see an earlier check inside the stubbed validate_assignment.
+- Unverified by the verifier: what the lost sweep does with an older instance's intent whose instance_stopped is not True.
