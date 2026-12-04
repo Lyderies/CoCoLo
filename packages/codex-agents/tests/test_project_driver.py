@@ -236,7 +236,6 @@ class ProjectDriverTests(DriverHarness):
         self.assertEqual([], [entry for entry in self.stopped_runs if len(entry) == 2 and entry[0] in
                               {'recording_open', 'claiming', 'registering', 'terminal', 'releasing'}])
 
-    @__import__('test_framework').requirements('S13C-1', 'S13C-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds, interpreters or waits were changed; the requirement is how fast and how reliably they run, not a new outcome (S13C).')
     def test_a_running_child_reports_live_status_and_stops_on_cancellation(self):
         context, route_path, orchestration, run_handle = self.open_run()
         # The child starts, then goes quiet well inside every bound.

@@ -29,6 +29,86 @@ class MetadataTests(unittest.TestCase):
         options.update(changes)
         return self.fw.validate_metadata(**options)
 
+    @requirements('TF-5', why_not_scenario='Owner 977: synthetic outcomes distinguish evidence from catalogue links.')
+    def test_owner_977_honest_states_and_release_blockers(self):
+        self.assertEqual('no_evidence', self.fw.coverage({'UNRUN': {'checks': ['root:m.unrun']}}, {})['UNRUN'])
+        catalogue = {
+            'PRODUCT': {'checks': ['root:m.a']},
+            'EMPTY': {'checks': []},
+            'SKIP': {'checks': ['root:m.b']},
+            'LIFE': {'checks': [], 'lifecycle_checks': ['lifecycle:journey']},
+            'PLAN': {'checks': [], 'status': 'planned'},
+            'OLD': {'checks': [], 'status': 'retired'},
+            'NEXT': {'checks': [], 'status': 'superseded'},
+            'LATER': {'checks': [], 'status': 'deferred'},
+        }
+        outcomes = {'root:m.a': 'passed', 'root:m.b': 'skipped'}
+        expected = dict(PRODUCT='demonstrated', EMPTY='no_evidence', SKIP='only_skipped',
+                        LIFE='no_evidence', PLAN='planned', OLD='retired', NEXT='superseded', LATER='deferred')
+        self.assertEqual(expected, self.fw.coverage(catalogue, outcomes))
+        row = dict(suite='root', unit='m', seconds=.01, names=['m.a', 'm.b'], returncode=0, outcomes=outcomes)
+        report = self.fw.measurements([row], {'root:m': 'unit'}, {'root:m': 'unit'}, jobs=1,
+                                      elapsed=.01, selection=['root:m'], catalogue=catalogue)
+        result = self.fw.combine_run_records([report])
+        self.assertEqual(['EMPTY', 'LIFE'], result['no_evidence_requirement_ids'])
+        self.assertEqual(2, result['no_evidence_requirement_count'])
+        self.assertEqual(['SKIP'], result['only_skipped_requirement_ids'])
+        self.assertEqual(1, result['only_skipped_requirement_count'])
+        with self.assertRaisesRegex(ValueError, 'EMPTY.*no_evidence.*SKIP.*only_skipped'):
+            self.fw.combine_run_records([report], release=True)
+        outcomes['lifecycle:journey'] = 'passed'
+        self.assertEqual('demonstrated', self.fw.coverage(catalogue, outcomes)['LIFE'])
+        outcomes['lifecycle:journey'] = 'failed'
+        self.assertEqual('failed', self.fw.coverage(catalogue, outcomes)['LIFE'])
+        catalogue['PRODUCT']['lifecycle_checks'] = ['lifecycle:journey']
+        self.assertEqual('failed', self.fw.coverage(catalogue, outcomes)['PRODUCT'])
+
+    @requirements('TF-4', 'TF-5', why_not_scenario='Owner 977: requirement state must match its authored source.')
+    def test_owner_977_inactive_state_cannot_be_inferred_or_forged(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / 'source.json'
+            path.write_text(json.dumps({'requirements': [{'id': 'R', 'statement': 'Retired in prose.'}]}))
+            row = {'statement': 'Retired in prose.', 'source': 'source.json#R', 'checks': [], 'status': 'retired'}
+            self.assertTrue(self.fw.validate_sources(root, {'R': row}))
+            path.write_text(json.dumps({'requirements': [{'id': 'R', 'statement': row['statement'], 'status': 'retired'}]}))
+            self.assertEqual([], self.fw.validate_sources(root, {'R': row}))
+
+    @requirements('TF-5', why_not_scenario='Owner 977: machinery evidence must not inflate product evidence.')
+    def test_owner_977_product_and_machinery_summaries_are_separate(self):
+        catalogue = {name: {'checks': []} for name in ('PRODUCT', 'TF-5', 'TESTSPEED-1', 'S13C-1', 'E2EREAL-1')}
+        summary = self.fw.evidence_summary(catalogue, self.fw.coverage(catalogue, {}))
+        self.assertEqual({'PRODUCT': 'no_evidence'}, summary['product_requirements'])
+        self.assertEqual(set(catalogue) - {'PRODUCT'}, set(summary['meta_requirements']))
+
+    @requirements('TF-5', why_not_scenario='Owner 977: performance evidence is absent until the marked check ran.')
+    def test_owner_977_performance_selection_preserves_ordinary_checks(self):
+        import parallel_tests as runner
+        inventory = {'root:m': {'root:m.fast': {'requirements': []},
+                                'root:m.timing': {'requirements': [], 'stage': 'performance'}}}
+        ordinary = runner.select_test_stages(inventory, {'root:m': 'integration'}, {'unit', 'integration', 'e2e'})
+        performance = runner.select_test_stages(inventory, {'root:m': 'integration'}, {'performance'})
+        self.assertEqual(['root:m.fast'], list(ordinary['root:m']))
+        self.assertEqual(['root:m.timing'], list(performance['root:m']))
+        self.assertEqual(inventory, runner.select_test_stages(inventory, {'root:m': 'integration'}, {'integration', 'performance'}))
+        catalogue = {'B1': {'checks': ['root:m.timing'], 'performance_checks': ['root:m.timing']}}
+        self.assertEqual('no_evidence', self.fw.coverage(catalogue, {})['B1'])
+        self.assertEqual('demonstrated', self.fw.coverage(catalogue, {'root:m.timing': 'passed'})['B1'])
+
+    @requirements('TF-5', why_not_scenario='Owner 977: consume actual lifecycle entries, never their declared links or summary.')
+    def test_owner_977_lifecycle_report_needs_matching_invocation_and_executed_check(self):
+        catalogue = {'LIFE': {'checks': [], 'lifecycle_checks': ['lifecycle:journey']}}
+        report = self.fw.measurements([], {}, {}, jobs=1, elapsed=0, selection=[], catalogue=catalogue,
+                                      invocation_id='build')
+        evidence = {'invocation_id': 'build', 'checks': [], 'requirements': {'LIFE': {'passed': True}}}
+        self.assertEqual('no_evidence', self.fw.combine_run_records([report], lifecycle_reports=[evidence])['requirements']['LIFE'])
+        evidence['checks'] = [{'check': 'journey', 'passed': True, 'failure': None}]
+        self.assertEqual('demonstrated', self.fw.combine_run_records([report], lifecycle_reports=[evidence])['requirements']['LIFE'])
+        evidence['invocation_id'] = 'older-build'
+        with self.assertRaisesRegex(ValueError, 'invocation'):
+            self.fw.combine_run_records([report], lifecycle_reports=[evidence])
+
     @requirements('TF-2', why_not_scenario='Verify layer is required for every module even outside selection using isolated framework fixtures.')
     def test_layer_is_required_for_every_module_even_outside_selection(self):
         self.assertEqual([], self.errors())
@@ -85,9 +165,9 @@ class MetadataTests(unittest.TestCase):
             if status is not None:
                 outcomes['two'] = status
             with self.subTest(status=status):
-                self.assertNotEqual('passed', self.fw.coverage(doc, outcomes)['TF-5'])
-        self.assertEqual('passed', self.fw.coverage(doc, {'one': 'passed', 'two': 'passed'})['TF-5'])
-        self.assertEqual('not_run', self.fw.coverage(doc, {})['TF-5'])
+                self.assertNotEqual('demonstrated', self.fw.coverage(doc, outcomes)['TF-5'])
+        self.assertEqual('demonstrated', self.fw.coverage(doc, {'one': 'passed', 'two': 'passed'})['TF-5'])
+        self.assertEqual('no_evidence', self.fw.coverage(doc, {})['TF-5'])
 
     @requirements('TF-8', 'TF-9', why_not_scenario='Verify module budgets sum fragments and name every offender using isolated framework fixtures.')
     def test_module_budgets_sum_fragments_and_name_every_offender(self):
@@ -559,7 +639,7 @@ class ReviewLifecycleTests(unittest.TestCase):
         for module, case in [('m', 'a'), ('n', 'b')]:
             row = {'suite': 'root', 'unit': module, 'seconds': 1., 'names': [module+'.'+case], 'returncode': 0, 'outcomes': {'root:'+module+'.'+case: 'passed'}}
             records.append(fw.measurements([row], layers, stages, jobs=1, elapsed=1., selection=['root:'+module], catalogue=catalogue, invocation_id='one'))
-        self.assertEqual({'TF-5':'passed'}, fw.combine_run_records(records)['requirements'])
+        self.assertEqual({'TF-5':'demonstrated'}, fw.combine_run_records(records)['requirements'])
         for key, value in [('layers', {'root:m':'soak','root:n':'scenario'}), ('stages', {}), ('budget_debt', {'modules':{'root:m':1000}})]:
             changed = copy.deepcopy(records)
             changed[1]['plan'][key] = value

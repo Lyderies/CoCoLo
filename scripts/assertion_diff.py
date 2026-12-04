@@ -9,8 +9,12 @@ import argparse
 import ast
 from difflib import SequenceMatcher
 import json
+import io
 from pathlib import Path
 import subprocess
+import sys
+import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -71,6 +75,45 @@ def git(*args, root=ROOT):
     return subprocess.check_output(['git', *args], cwd=root)
 
 
+def collect_tests(root):
+    """Collect in fresh interpreters, honoring inheritance and load_tests without running tests."""
+    found = set()
+    for suite, relative in (('root', '.'), ('codex', 'packages/codex-agents'), ('claude', 'packages/claude-agents')):
+        folder = root / relative
+        if not (folder / 'tests').is_dir():
+            continue
+        program = (
+            'import sys, json, unittest\n'
+            f'sys.path.insert(0, {str(root / "scripts")!r})\n'
+            f'sys.path.insert(0, {str(folder / "src")!r})\n'
+            "sys.path.insert(0, '.')\n"
+            "sys.path.insert(0, 'tests')\n"
+            'def walk(suite):\n'
+            ' for test in suite:\n'
+            '  if isinstance(test, unittest.TestSuite): yield from walk(test)\n'
+            '  elif type(test).__name__ == "_FailedTest": raise RuntimeError(str(test._exception))\n'
+            '  else: yield test.id()\n'
+            f'print(json.dumps(sorted(walk(unittest.defaultTestLoader.discover("tests", top_level_dir={"." if (folder / "tests/__init__.py").exists() else "tests"!r})))))\n'
+        )
+        completed = subprocess.run([sys.executable, '-B', '-c', program], cwd=folder,
+                                   capture_output=True, text=True, timeout=90)
+        if completed.returncode:
+            raise ValueError(f'{suite}: collection failed: {completed.stderr[-1500:]}')
+        names = json.loads(completed.stdout)
+        if len(names) != len(set(names)):
+            raise ValueError(f'{suite}: duplicate collected test identities')
+        found.update(suite + ':' + name for name in names)
+    return found
+
+
+def collect_revision(revision, *, root=ROOT):
+    with tempfile.TemporaryDirectory(prefix='assertion-collection-') as folder:
+        snapshot = Path(folder)
+        with tarfile.open(fileobj=io.BytesIO(git('archive', revision, root=root))) as archive:
+            archive.extractall(snapshot, filter='data')
+        return collect_tests(snapshot)
+
+
 def commit_report(base, head, *, root=ROOT):
     # Resolve options and symbolic refs once, then use only full commit hashes in git commands.
     base = git('rev-parse', '--verify', '--end-of-options', base + '^{commit}', root=root).decode().strip()
@@ -89,7 +132,13 @@ def commit_report(base, head, *, root=ROOT):
             report = {'path': path, 'parse_error': str(error)}
         if any(value for key, value in report.items() if key != 'path'):
             reports.append(report)
-    return {'base': base, 'head': head, 'files': reports}
+    try:
+        before, after = collect_revision(base, root=root), collect_revision(head, root=root)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        return {'base': base, 'head': head, 'files': reports, 'collection_error': str(error)}
+    return {'base': base, 'head': head, 'files': reports,
+            'removed_collected_tests': sorted(before - after),
+            'added_collected_tests': sorted(after - before)}
 
 
 def main(argv=None):
@@ -97,8 +146,9 @@ def main(argv=None):
     parser.add_argument('base')
     parser.add_argument('head')
     args = parser.parse_args(argv)
-    print(json.dumps(commit_report(args.base, args.head), indent=2))
-    return 0
+    report = commit_report(args.base, args.head)
+    print(json.dumps(report, indent=2))
+    return int('collection_error' in report)
 
 
 if __name__ == '__main__':

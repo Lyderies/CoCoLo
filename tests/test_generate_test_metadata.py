@@ -32,6 +32,15 @@ class GeneratorTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temp.cleanup()
 
+    @requirements('GEN-3')
+    def test_owner_977_unsupported_speed_claims_are_not_evidence(self):
+        catalogue = json.loads(self.first)
+        for name in ('S13C-1', 'S13C-3', 'TESTSPEED2-1', 'TESTSPEED2-3', *(f'TESTSPEED-{n}' for n in range(1, 7))):
+            self.assertEqual([], catalogue[name]['checks'], name)
+        self.assertTrue(catalogue['L2.2']['lifecycle_checks'])
+        for name, state in (('TF-20', 'planned'), ('TF-23', 'retired'), ('S37-W13', 'superseded'), ('O0C-U4-3', 'deferred')):
+            self.assertEqual(state, catalogue[name]['status'])
+
     @requirements('S36B-LOW5')
     def test_record_proofs_do_not_pass_requirements_with_pending_engine_tests(self):
         catalogue = json.loads(self.first)

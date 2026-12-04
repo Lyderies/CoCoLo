@@ -28,6 +28,18 @@ class CiStageTests(unittest.TestCase):
     def test_nightly_run_is_scheduled(self):
         self.assertRegex(self.text, r"\n  schedule:\n    - cron: ")
 
+    def test_owner_977_performance_is_on_demand_and_nightly(self):
+        workflow = WORKFLOW.with_name('performance.yml').read_text()
+        self.assertIn('workflow_dispatch:', workflow)
+        self.assertIn('schedule:', workflow)
+        job = jobs(workflow)['performance']
+        self.assertIn("github.event_name == 'schedule'", job)
+        self.assertIn("github.event_name == 'workflow_dispatch'", job)
+        self.assertIn('--stage performance', job)
+        self.assertIn('--jobs 1', job)
+        for name in ('unit', 'integration', 'full', 'pr-e2e'):
+            self.assertNotIn('--stage performance', self.jobs[name])
+
     def test_pull_requests_run_unit_on_both_systems_and_integration_on_ubuntu(self):
         unit = self.jobs["unit"]
         self.assertIn("--stage unit", unit)

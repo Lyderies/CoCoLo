@@ -29,6 +29,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 from .owned_execution import ExecutionCustodyError, ExecutionTicket
+from .strict_schema import accepts_strict_schema
 
 from .catalog import CatalogError as CatalogError, parse_claude_agent as parse_claude_agent
 from .claude_activity import ClaudeActivity as ClaudeActivity, ClaudeActivityError as ClaudeActivityError
@@ -1117,6 +1118,8 @@ def strict_output_schema(schema: dict[str, Any]) -> dict[str, Any]:
     strict = convert(schema)
     strict.pop("$schema", None)
     strict.pop("$id", None)
+    if not accepts_strict_schema(strict):
+        raise ValueError('unsupported Codex strict output schema')
     return strict
 
 
