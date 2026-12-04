@@ -19,3 +19,14 @@ Not changed, follow-ups for the primary:
 - Labels only (no git object needed): scripts/e2e_checks_update_safety.py PREDECESSOR_REVISION (pinned by test_e2e_update_safety),
   measure_* script defaults, docstrings citing old commits.
 - The public v0.3.4 tag still points at the old commit d3c46e84 (that is why `v0.3.4` archives work in CI).
+
+## Clone proof (CI-like objects: rewritten history only)
+`git clone --no-local --single-branch --branch fix/ci0886 --no-tags` plus the public v0.3.4 tag (old commit d3c46e84, as on
+GitHub); afb6f610/782a7eed/95ebe3a5 absent, their twins present. Modules run one at a time through tools/run-tests.sh.
+- base 0f80f0d8 (red, same as CI): s37_r8b errors=1, rsf_s6 errors=1 (0 ran), rsf_s2 errors=2, health_hygiene errors=1,
+  health_holds errors=1, candidate_evidence_lookup failures=1, b4t_takeover_store errors=6, b4t_takeover_owner errors=1,
+  b4t_takeover errors=1, project_start_ledger OK skipped=2, upgrade_handover OK skipped=2.
+- fix 6b4b1b84 (green): 111, 11, 12, 18, 36, 8, 52, 66, 35, 8, 12 tests OK, no skips (~72 s in all).
+Also run in the worktree: test_s53g_enforce_install 10 OK (38 s), test_s53g_enforce_r2.R2InterpreterTests 3 OK, claude
+test_previous_release / _catalogue / _recorded OK, root test_generate_test_metadata 8 OK (catalogue regenerated twice,
+byte-identical), test_app_cli_client_boundary 3/3 OK (+3 at background priority); ruff clean.
