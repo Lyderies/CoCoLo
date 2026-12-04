@@ -2299,6 +2299,14 @@ class StoredContextRestartTests(DriverHarness):
             self.assertEqual(0, self.recorder_rows())
             self.stop_host()
         self.start_project_host(self.project, self._host_stop)
+        # A4D-5 (review F3): the restarted service records the committed result by itself, before any explicit
+        # record request could, within a bounded time; the recorder is the service, never the primary.
+        host, deadline = self.primary + '-host-v1', time.monotonic() + 30
+        while ((self.stored_context(run_handle), self.recorder_rows()) != (('recorded', host), 1)
+               and time.monotonic() < deadline):
+            time.sleep(0.1)
+        self.assertEqual((('recorded', host), 1), (self.stored_context(run_handle), self.recorder_rows()))
+        self.assertEqual(['service'], self.recorded_by())
         observation = self.write('observation.json', {'run_handle': run_handle, 'result_attempts': [
             {'status': 'accepted', 'reason_code': None, 'receipt_id': None}]})
         recorded = self.cli('learning-record-host-result', *context, '--route', route_path,
@@ -2311,7 +2319,22 @@ class StoredContextRestartTests(DriverHarness):
                          '--result', self.write('result.json', dispatched['result']), '--observation', observation)
         self.assertEqual(recorded['host_outcome_digest'], again['host_outcome_digest'])
         self.assertEqual(1, len(self.executions()))
-        self.assertEqual(1, self.recorder_rows())  # exactly one recovered outcome, by whichever recorder came first
+        self.assertEqual(1, self.recorder_rows())  # exactly one recovered outcome
+        self.assertEqual(['service'], self.recorded_by())  # still the restarted service's own recording
+
+    def recorded_by(self):
+        """Who recorded each outcome the project store holds (read without the service)."""
+        found = []
+        for path in self.state.root.rglob('history.sqlite3'):
+            connection = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=5)
+            try:
+                found += [row[0] for row in connection.execute(
+                    'SELECT recorded_by FROM project_result_recorders ORDER BY record_id')]
+            except sqlite3.Error:
+                pass
+            finally:
+                connection.close()
+        return found
 
     def recorder_rows(self):
         """How many outcomes the project store holds a recorder for (read without the service)."""

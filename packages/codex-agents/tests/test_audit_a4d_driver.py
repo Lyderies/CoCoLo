@@ -271,6 +271,51 @@ class CutoffRetirementGateTests(unittest.TestCase):
         driver._step_usage()
         driver._usage_executor.submit.assert_not_called()
 
+    def resent_run_cut_off(self, driver, clock):
+        """A first request's resend opens run A, which is refused before launch and whose preparation is retired; the
+        rerouted run B is then cut off, leaving this host's runs with its own cleanup unknown (never retired)."""
+        recovery = project_driver.UsageRecovery(HANDLE, {'id': 't'}, owner='owner-1')
+        recovery.refused(reset_at_ms=clock[0])
+        self.assertTrue(recovery.begin_resend(now_ms=clock[0], actor='cocolo'))
+        first, second = (OTHER, 1), ('hrn_' + 'c' * 48, 1)
+        entry = driver._usage[HANDLE] = {'recovery': recovery, 'originals': {}, 'reset_source': 'account',
+                                         'active': first, 'future': None}
+        driver._note_retired(first)  # A's preparation is confirmed retired while A is the active run
+        entry['active'] = second  # the rerouted open (the helper thread sets the new active run)
+        done = Future()
+        done.set_result({'ready': True, 'open': {'terminal_state': 'usage_exhausted'}, 'route': {'provider': 'p'}})
+        entry['future'] = done
+        driver._step_usage()  # collects B's cutoff: B is no longer in this host's runs
+        self.assertEqual('usage_exhausted', recovery.state)
+        return entry, second
+
+    @requirements('A4D-2', why_not_scenario=WHY)
+    def test_a_resent_run_cut_off_again_gates_on_its_own_retirement_never_an_earlier_runs(self):
+        clock = [10_000_000]
+        driver = _usage_driver(self, clock, _Preparation('unknown'))
+        entry, second = self.resent_run_cut_off(driver, clock)
+        # B's own preparation was never confirmed retired: A's confirmation does not carry over to B.
+        self.assertEqual((second, False), (entry['cut'], entry['cut_retired']))
+        stored = json.loads(driver._usage_path.read_text())['requests'][HANDLE]
+        self.assertEqual(list(second), stored['cut'])
+        self.assertNotIn('cut_retired', stored)
+        _due(driver, clock)
+        for _ in range(3):
+            clock[0] += project_driver.USAGE_RETRY_MIN_MS
+            driver._step_usage()
+        driver._usage_executor.submit.assert_not_called()
+        # After a restart the stored gate holds too: it stops plainly, never resent.
+        again = self.restarted(driver, clock)
+        self.assertEqual('failed', again._usage[HANDLE]['recovery'].state)
+        for _ in range(3):
+            clock[0] += project_driver.USAGE_RETRY_MIN_MS
+            again._step_usage()
+        again._usage_executor.submit.assert_not_called()
+        # Control: B's own preparation confirmed retired opens the gate.
+        driver._note_retired(second)
+        driver._step_usage()
+        driver._usage_executor.submit.assert_called_once()
+
 
 class UsageCancelTests(unittest.TestCase):
     """A4D-3 (MED): a usage cancel with no recovery is refused, never taken as a recorded hint."""
@@ -332,6 +377,39 @@ class UsageStepContainmentTests(unittest.TestCase):
         self.assertEqual('resending', due['recovery'].state)
         stored = json.loads(driver._usage_path.read_text())['requests'][HANDLE]['recovery']
         self.assertEqual(('resending', 1), (stored['state'], stored['resets']))
+
+    @requirements('A4D-4', why_not_scenario=WHY)
+    def test_a_send_that_cannot_be_submitted_is_never_left_resending(self):
+        clock = [10_000_000]
+        driver = self.driver(clock)
+        driver._usage[HANDLE] = due = self.waiting(HANDLE, clock[0], reset_source='account')
+        driver._usage[OTHER] = self.waiting(OTHER, None)  # needs a reset read
+        executor = driver._usage_executor
+
+        def submit(enrolled, function, entry):
+            if function == driver._send_usage:
+                raise RuntimeError('cannot schedule new futures after shutdown')
+            return Future()  # a reset read still under way
+        executor.submit.side_effect = submit
+        driver.step()  # never raises
+        for name in ('_sweep_lost', '_settle_own_ended', '_fence_earlier', '_withdraw_opens'):
+            getattr(driver, name).assert_called_once()
+        # Nothing was sent (the send never started): one of its two chances is used and it waits again for a
+        # measured reset; it is not left resending with no send in flight, in memory or on disk.
+        recovery = due['recovery']
+        self.assertEqual(('waiting_for_usage', 1, None, None), (recovery.state, recovery.resets,
+                                                                 recovery.reset_at_ms, due['future']))
+        stored = json.loads(driver._usage_path.read_text())['requests'][HANDLE]['recovery']
+        self.assertEqual(('waiting_for_usage', 1), (stored['state'], stored['resets']))
+        # The other entry still advanced: its reset read was submitted.
+        self.assertIn(OTHER, [call.args[2]['recovery'].request_id for call in executor.submit.call_args_list])
+        # A second send that cannot start ends the recovery plainly: it never stays busy.
+        recovery.reset_at_ms, due['reset_source'] = clock[0], 'account'
+        clock[0] += project_driver.USAGE_RETRY_MIN_MS
+        driver.step()
+        self.assertEqual(('failed', 2, None), (recovery.state, recovery.resets, due['future']))
+        stored = json.loads(driver._usage_path.read_text())['requests'][HANDLE]['recovery']
+        self.assertEqual('failed', stored['state'])
 
 
 class ReviewRecordAfterFinishTests(unittest.TestCase):
