@@ -10,6 +10,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -19,6 +20,7 @@ from unittest import mock
 import test_install as ti
 import test_s53g_enforce as base
 from test_framework import requirements
+from setup_wizard import steps
 
 installer = ti.installer
 enforce = installer.enforce
@@ -61,7 +63,9 @@ class InstalledGuardTests(base._InstalledBase):
         for text in (json.dumps(claude), json.dumps(codex)):
             self.assertNotIn(str(self.target), text)  # nothing names the project: trust-independent
         verified = installer.operate('verify', self.target)
-        self.assertTrue(verified['ready'], verified)
+        # CI0886-2: ready on macOS; on Linux only the macOS-only operational-check sandbox may fail (setup's linux-limited).
+        self.assertEqual('ready' if sys.platform == 'darwin' else 'linux-limited', steps.verify_class(verified), verified)
+        self.assertIs(True, verified['enforcement']['ready'], verified)
         self.assertEqual('project', verified['enforcement']['hosts']['claude']['level'])
         codex_status = verified['enforcement']['hosts']['codex']
         self.assertEqual('not_enforced', codex_status['level'])

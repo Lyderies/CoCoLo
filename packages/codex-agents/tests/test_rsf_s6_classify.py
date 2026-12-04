@@ -38,18 +38,18 @@ class ClassificationTests(unittest.TestCase):
         cls.root = Path(cls.temporary.name).resolve()
         archive = cls.root / 'old'
         archive.mkdir()
-        packed = subprocess.run(['git', '-C', str(TOP), 'archive', 'f4e8cea896c09a3113354f23f746513733e7a8da',
+        packed = subprocess.run(['git', '-C', str(TOP), 'archive', '947d739c8725a150966078368f50f559d2e975d9',
             'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(archive)], input=packed.stdout, check=True)
         cls.archive = archive
         cls.schema21_archive = cls.root / 'schema21-runtime'
         cls.schema21_archive.mkdir()
-        packed21 = subprocess.run(['git', '-C', str(TOP), 'archive', 'e933d3a6',
+        packed21 = subprocess.run(['git', '-C', str(TOP), 'archive', 'dad544c2',
             'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.schema21_archive)], input=packed21.stdout, check=True)
         cls.pre_b1_archive = cls.root / 'pre-b1-runtime'
         cls.pre_b1_archive.mkdir()
-        packed_b1 = subprocess.run(['git', '-C', str(TOP), 'archive', 'dd7e5074',
+        packed_b1 = subprocess.run(['git', '-C', str(TOP), 'archive', '074b6a72',
             'packages/codex-agents', 'scripts'], capture_output=True, check=True)
         subprocess.run(['tar', '-x', '-C', str(cls.pre_b1_archive)], input=packed_b1.stdout, check=True)
         cls.source = cls.root / 'source'

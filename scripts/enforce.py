@@ -145,7 +145,8 @@ def _read(path: Path, limit: int) -> bytes | None:
 def stable_interpreter(executable: str) -> str:
     """The interpreter path the hooks name: never a versioned Homebrew Cellar path, which a `brew upgrade` removes
     (every guarded call would then refuse). A Cellar path becomes its `opt` alias when that alias resolves to the same
-    file; without one, the guard cannot be installed safely."""
+    file; without one, the guard cannot be installed safely. A minor-version file such as Linux's /usr/bin/python3.14,
+    which a distribution upgrade removes, becomes the `python3` beside it when that resolves to the same file (CI0886-1)."""
     real = os.path.realpath(executable)
     manager = VERSIONED_INTERPRETERS.search(real)
     if manager is not None:
@@ -155,6 +156,10 @@ def stable_interpreter(executable: str) -> str:
                            'upgrades (Homebrew or python.org)')
     match = re.match(r'^(?P<prefix>.*)/Cellar/(?P<formula>[^/]+)/(?P<version>[^/]+)/(?P<rest>.+)$', real)
     if match is None:
+        sibling = os.path.join(os.path.dirname(real), 'python3')
+        if (re.fullmatch(r'python3\.\d+', os.path.basename(real)) and os.path.isfile(sibling)
+                and os.path.realpath(sibling) == real):
+            return sibling
         return real
     alias = f"{match['prefix']}/opt/{match['formula']}/{match['rest']}"
     if os.path.isfile(alias) and os.path.realpath(alias) == real:

@@ -250,7 +250,7 @@ class HoldsTests(unittest.TestCase):
         import subprocess
         repository = Path(__file__).resolve().parents[3]
         path = Path(__file__).with_name('lifetime_caps.json')
-        original = json.loads(subprocess.check_output(['git', 'show', '95ebe3a5:' + str(path.relative_to(repository))], cwd=repository))
+        original = json.loads(subprocess.check_output(['git', 'show', 'c29c2473:' + str(path.relative_to(repository))], cwd=repository))
         current = json.loads(path.read_text(encoding='utf-8'))
         # Decision 383's individually reviewed changes are explicit old -> new
         # fixtures, independent of the live registry. Every other value stays pinned.

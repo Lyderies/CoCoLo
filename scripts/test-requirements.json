@@ -1700,6 +1700,7 @@
    "root:test_s53g_enforce_r2.R2InstalledTests.test_managed_rendering_merges_an_existing_managed_file",
    "root:test_s53g_enforce_r2.R2InstalledTests.test_owner_recovery_with_the_guard_missing_and_a_managed_policy_present",
    "root:test_s53g_enforce_r2.R2InstalledTests.test_verify_reads_the_codex_project_level_from_the_project_hooks",
+   "root:test_s53g_enforce_r2.R2InterpreterTests.test_a_linux_distribution_minor_version_file_is_named_by_its_python3_alias",
    "root:test_s53g_enforce_r2.R2InterpreterTests.test_unreadable_parent_processes_refuse_with_the_way_out",
    "root:test_s53g_enforce_r2.R2InterpreterTests.test_versioned_interpreters_of_version_managers_are_refused"
   ],

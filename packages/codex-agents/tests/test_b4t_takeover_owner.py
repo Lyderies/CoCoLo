@@ -626,7 +626,7 @@ class NativeExecA1Tests(unittest.TestCase):
         # signature_process is imported by the service but its main is a new
         # process entry, launched by signature_execution's bootstrap.
         top=Path(__file__).parents[3]
-        for revision in ('afb6f610','v0.3.4'):
+        for revision in ('07ed7d14','v0.3.4'):
             with self.subTest(revision=revision),tempfile.TemporaryDirectory(dir='/tmp') as folder:
                 root=Path(folder)
                 archive=subprocess.run(['git','-C',str(top),'archive',revision,
@@ -660,7 +660,7 @@ class NativeExecA1Tests(unittest.TestCase):
                 execution=(runtime/'codex_agents/signature_execution.py').read_text()
                 self.assertIn('from codex_agents.signature_process import main',execution)
                 self.assertIn('_BOOTSTRAP',execution)
-                self.assertIn('create_child(' if revision=='afb6f610' else 'subprocess.Popen(',execution)
+                self.assertIn('create_child(' if revision=='07ed7d14' else 'subprocess.Popen(',execution)
 
 
 class AccountTakeoverReadTests(unittest.TestCase):
@@ -1196,7 +1196,7 @@ class AmendmentA1Tests(unittest.TestCase):
             old.mkdir()
             project=root/'project'
             project.mkdir()
-            packed=subprocess.run(['git','-C',str(Path(__file__).parents[3]),'archive','227b0c5e',
+            packed=subprocess.run(['git','-C',str(Path(__file__).parents[3]),'archive','4e18a350',
                                    'packages/codex-agents/native-package'],capture_output=True)
             if packed.returncode:
                 self.skipTest('Released 0.8.59 object unavailable for this offline fixture; primary must run E2a_1 with its released artifact')

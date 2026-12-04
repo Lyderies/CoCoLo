@@ -452,6 +452,21 @@ class R2InterpreterTests(unittest.TestCase):
                     enforce.stable_interpreter(str(path))
                 self.assertIn('upgrade', str(caught.exception))
 
+    def test_a_linux_distribution_minor_version_file_is_named_by_its_python3_alias(self):
+        # CI0886-1: on Linux /usr/bin/python3 links to python3.N in the same folder; a distribution upgrade removes
+        # python3.N and keeps python3, so the hooks name python3 whether setup was given the link or its real file.
+        root = scratch(self, 's53gl')
+        folder = root / 'usr' / 'bin'
+        folder.mkdir(parents=True)
+        (folder / 'python3.14').write_text('')
+        (folder / 'python3').symlink_to('python3.14')
+        for given in (folder / 'python3', folder / 'python3.14'):
+            with self.subTest(given=given.name):
+                self.assertEqual(str(folder / 'python3'), enforce.stable_interpreter(str(given)))
+        (folder / 'python3').unlink()
+        (folder / 'python3').symlink_to(root / 'elsewhere')  # an alias to another file is never used
+        self.assertEqual(str(folder / 'python3.14'), enforce.stable_interpreter(str(folder / 'python3.14')))
+
     def test_unreadable_parent_processes_refuse_with_the_way_out(self):
         clean = {key: value for key, value in os.environ.items() if key not in enforce.AGENT_ENVIRONMENT}
         with mock.patch.dict(os.environ, clean, clear=True), mock.patch.object(enforce.os, 'isatty', return_value=True), \
