@@ -49,6 +49,17 @@
   "source": "tests/requirements/audit-a2.json#A2-P3",
   "statement": "Runtime copy verification and bytecode launch recording errors carry fixed, path-free reasons, never exception text."
  },
+ "A2M1-1": {
+  "checks": [
+   "codex:tests.test_container_launch_journal.RegistryContainerTests.test_A2M1_1_the_local_attach_process_gets_no_cocolo_credential",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_negative_control_a_reintroduced_variable_is_caught",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_no_profile_passes_a_cocolo_credential_or_endpoint",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_production_builders_bind_no_cocolo_credential",
+   "codex:tests.test_s1_child_launch.CredentialEnvironmentTests.test_A2M1_1_the_marker_list_names_the_process_custody_markers"
+  ],
+  "source": "tests/requirements/a2m1.json#A2M1-1",
+  "statement": "No child launched by CoCoLo, on any provider, purpose or path, receives a COCOLO_* variable (any case) other than the process-custody markers COCOLO_RUN_TAG, COCOLO_TEST_CUSTODY and COCOLO_TEST_UNIT_TOKEN: child_launch removes them once, right after copying the environment, so every return path gets it, without changing the caller's mapping; the container client that streams a bridge child's output starts without them too."
+ },
  "A3-LITERAL-CAP": {
   "checks": [
    "codex:tests.test_audit_a3_records.LiteralCapTests.test_an_oversized_declared_literal_is_refused_before_decompression"

@@ -259,7 +259,9 @@ These are accepted limits of this release. A report that shows one is worse than
   confirm a `control.stop` on its own (the confirm step is not a second factor). This is the owner's known
   boundary for 0.4.0 and is not changed in this release; keeping agents out of the records folder (their
   sandbox) is what separates them. Audit A2 (AUDIT-0.4.0-since-1124.md, finding A1) recorded it; an approval
-  path outside your user account is future work.
+  path outside your user account is future work. A child never inherits CoCoLo's own variables: an exported
+  `COCOLO_TOKEN`, `COCOLO_CORE_SOCKET` or any other `COCOLO_*` name is removed from every child's environment,
+  and only the process-custody markers pass (A2M1-1).
 - **Prompt content and a modified package.** Repository text, and your own `AGENTS.md` and Codex skills,
   reach a child's prompt as instructions (never as authority). The protected copy is checked against
   this package, not against a signature: an owner who installs a modified package gets that package
