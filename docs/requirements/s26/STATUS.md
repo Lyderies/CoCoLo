@@ -417,3 +417,67 @@ learning_store.py:6843) the fence is refused with claim_denial_invalid; the driv
 (project_driver.py:1191), then gives its preparation back and the account's timed rule settles the lease — bounded, never stuck.
 LOW: the observation check now runs before the "already claimed" shortcut (learning_store.py:8292), so a run whose observation was
 replaced cannot get its claimed receipt back through a fence; fail-closed, accepted.
+
+## Raw evidence moved out of the repository (batch 0.8.87, PG-4)
+
+The 56 raw transcripts and records this line committed (logs, red/green runs, metadata JSON) are not public-branch
+material (scripts/publish-policy.json `forbidden_additions`). They were copied to
+`~/CoCoLo-backups/2026-12-05-s26-raw/` (same relative paths; MANIFEST.sha256, verified byte for byte with cmp and
+`shasum -c` before removal) and removed by name. Short summary of each (tests run, result):
+
+- c3-ContainerRecoveryHoldTests.log: 3 tests, 0.723 s, fail (failures=3)
+- c3-green.log: 4 tests, 1.712 s, pass
+- c3-metadata-red.json: metadata record (JSON)
+- c3-red.log: 4 tests, 1.833 s, fail (failures=2)
+- c3-ruff.log: ruff output: All checks passed!
+- c3-test_account_claim_storage.log: 12 tests, 45.773 s, fail (failures=4)
+- c3-test_claim_denial_recovery.log: 18 tests, 18.010 s, pass
+- c3-test_generate_test_metadata.log: 5 tests, 7.875 s, pass
+- c3-test_lifetime_cap_guard.log: 7 tests, 0.849 s, pass
+- c3-test_lost_run_settlement.log: 11 tests, 2.350 s, fail (failures=8)
+- c3-test_s14g_hold_queries.log: 11 tests, 1.326 s, pass
+- c3-test_s33d_terminal_release.log: 17 tests, 0.147 s, pass
+- c3-test_test_framework.log: 38 tests, 1.171 s, pass
+- green-before-factory.txt: 16 tests, 0.079 s, pass
+- r1-red-admission-boundary-lock.txt: 30 tests, 0.181 s, fail (errors=2)
+- r1-red-all.txt: 28 tests, 0.174 s, fail (failures=9, errors=5)
+- r1-red-core.txt: 25 tests, 0.142 s, fail (failures=7, errors=2)
+- r1-red-metadata-layer.txt: 31 tests, 0.187 s, fail (errors=1)
+- r1-red-open-reason.txt: 31 tests, 0.187 s, fail (failures=1)
+- r1-red-probe-cd.txt: 31 tests, 0.190 s, fail (failures=1)
+- r1-test_run_network.txt: 49 tests, 0.276 s, fail (errors=15, skipped=2)
+- r2-backup-cleanup-diagnostic.log: 2 tests, 0.404 s, fail (failures=1)
+- r2-c3-reproduction.log: diagnostic transcript, no unittest summary
+- r2-metadata-proof.log: diagnostic transcript, no unittest summary
+- r2-red-reasons.log: 33 tests, 0.197 s, fail (failures=6, errors=1)
+- r2-red-recovery.log: 31 tests, 0.466 s, fail (failures=1, skipped=4)
+- r2-test_account_observation_backup.log: 2 tests, 0.377 s, pass
+- r2-test_backup_installed_project.log: 2 tests, 0.418 s, fail (failures=1)
+- r2-test_backup_reply_private.log: 11 tests, 3.866 s, pass
+- r2-test_claim_denial_recovery.log: 18 tests, 15.314 s, pass
+- r2-test_container_recovery.log: 31 tests, 0.412 s, fail (failures=1, skipped=4)
+- r2-test_contracts.log: 51 tests, 3.268 s, pass
+- r2-test_generate_test_metadata.log: 5 tests, 6.859 s, pass
+- r2-test_history_api.log: 31 tests, 0.961 s, fail (failures=4)
+- r2-test_large_project_backups.log: 8 tests, 21.101 s, pass
+- r2-test_learning_migration.log: 17 tests, 21.323 s, fail (failures=2, errors=2)
+- r2-test_learning_source_image.log: 33 tests, 2.461 s, pass
+- r2-test_learning_source_image_legacy.log: 7 tests, 1.945 s, pass
+- r2-test_learning_source_transfer.log: 13 tests, 4.194 s, pass
+- r2-test_lifetime_cap_guard.log: 7 tests, 0.783 s, pass
+- r2-test_owner_backup_streamed.log: 20 tests, 20.036 s, pass
+- r2-test_owner_backup_streamed_b.log: 20 tests, 19.876 s, pass
+- r2-test_refusal_steps.log: 15 tests, 0.344 s, pass
+- r2-test_reply_shape_compatibility.log: 3 tests, 0.004 s, pass
+- r2-test_result_read_api.log: 31 tests, 0.799 s, fail (failures=1)
+- r2-test_s14g_hold_queries.log: 11 tests, 1.173 s, pass
+- r2-test_s20_logins.log: 8 tests, 0.115 s, pass
+- r2-test_s26_container_dispatch.log: 33 tests, 0.195 s, pass
+- r2-test_s33d_terminal_release.log: 17 tests, 0.121 s, pass
+- r2-test_test_framework.log: 38 tests, 0.936 s, pass
+- red-network-health.txt: 11 tests, 0.052 s, fail (errors=2)
+- red-plain-reason.txt: 16 tests, 0.079 s, fail (failures=1)
+- red-stdin-bound.txt: 13 tests, 0.066 s, fail (failures=1)
+- red-uncertain-create.txt: 15 tests, 0.070 s, fail (failures=1, errors=1)
+- red.txt: 9 tests, 0.008 s, fail (errors=8)
+- test_run_network.txt: 49 tests, 0.482 s, fail (errors=15, skipped=2)
