@@ -1,5 +1,5 @@
 {
- "authority": "Owner decision 1017 items 4 and 5; AUDIT A1; security review 040-0885fast (H1, H2, H3, M1)",
+ "authority": "Owner decision 1017 items 4 and 5; AUDIT A1; security review 040-0885fast (H1, H2, H3, M1); owner decision 1034 (design A) after CoCoLo re-review 040-pubgate-r2 (S1, S2, C1-C4, P1)",
  "requirements": [
   {
    "id": "PG-1",
@@ -45,6 +45,41 @@
    "id": "PG-9",
    "statement": "In files already matching a raw-evidence path (the legacy files), added lines matching the policy's `forbidden_added_lines` (absolute home or machine temp paths, including placeholder accounts, and test-run transcript lines) are refused as `raw-evidence`; deletions and such lines in ordinary summaries are not.",
    "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-9"
+  },
+  {
+   "id": "PG-10",
+   "statement": "CI holds no secret (decision 1034, S1): no workflow references `secrets.` or AO_IDENTIFIER_DENYLIST; `publish-hygiene` scans every commit in the range plus messages, identities, tags and ref names with the general patterns only (`--general-only`), runs the trusted base scanner and policy over candidate objects as data, and its output states that the owner's private terms are checked locally.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-10"
+  },
+  {
+   "id": "PG-11",
+   "statement": "Push events select trusted code (S2): `publish-hygiene` checks out `github.event.before` only for a push to the default branch (its protected previous tip); a tag push, an updated tag or any other ref checks out the default branch; the pushed candidate is never checked out.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-11"
+  },
+  {
+   "id": "PG-12",
+   "statement": "All message text and header values are scanned (C1): commit and tag messages line by line with no signature-shaped exemption (BEGIN/END markers, Version:/Comment: lines, base64-looking words), `gpgsig` continuation lines, `encoding` and any unknown header; only tree/parent/object headers holding a valid object ID and `type` headers holding an object type are not text.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-12"
+  },
+  {
+   "id": "PG-13",
+   "statement": "General-only CI does not authorize publication (C2): the job output and CONTRIBUTING say general patterns only and that the check does not authorize publication; the owner scans any pull request (forks included) with the protected copy and private terms via `publish-gate/hooks/scan-range` before merging.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-13"
+  },
+  {
+   "id": "PG-14",
+   "statement": "A modified legacy raw-evidence file may only lose lines (C3): any added line in an M/T change to a file matching `forbidden_additions` is refused as raw-evidence (verbose test lines, timing JSON, prose); deletion-only clean-up passes.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-14"
+  },
+  {
+   "id": "PG-15",
+   "statement": "Raw-evidence paths match regardless of case (C4): paths and patterns are casefolded before matching (RED.txt, RUN.TXT, DOCS/...); tracked files matched only because of case are inventoried in `known_case_variant_exceptions`.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-15"
+  },
+  {
+   "id": "PG-16",
+   "statement": "The pre-push gate runs only a protected copy (P1): `scripts/install-publish-hook.py` copies the reviewed scanner, policy and runner to an owner-only folder outside the repository named by their manifest digest and installs owner-only hooks (`--set-hooks-path` sets core.hooksPath to them); every run verifies the digest and ownership, runs only that copy with `--require-denylist` and stdin closed; a working-tree scanner or policy is never executed or read; a missing or mismatched copy, or a missing or empty term list, refuses (exit 2); the tracked `.githooks/pre-push` only forwards and refuses when the gate is not installed.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-16"
   }
  ]
 }

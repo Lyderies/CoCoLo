@@ -26,6 +26,7 @@ Turn on the repository's hooks once, then run the checks before every pull reque
 
 ```sh
 git config core.hooksPath .githooks          # enables pre-commit and pre-push in this checkout
+python3 -I scripts/install-publish-hook.py --set-hooks-path   # owner, once: the protected pre-push gate
 python3 scripts/check_identifiers.py         # scan tracked files
 ruff check .
 python3 scripts/parallel_tests.py            # all three suites, in parallel
@@ -79,27 +80,55 @@ to you can go in a private denylist outside the repository, one per line:
 `~/.config/codex-claude-agent-orchestration/identifier-denylist.txt`, or the file `$AO_IDENTIFIER_DENYLIST`
 names.
 
-The `pre-commit` hook checks staged content and the configured commit identity. The executable
-`pre-push` hook runs `python3 scripts/check_identifiers.py --range BASE..HEAD` for each updated ref,
-using the remote's old object ID and the pushed new object ID. It scans every commit's added lines,
-so a later scrub or deletion cannot hide a leak. New refs scan all reachable history; deleted refs
-have no new commits. Missing history or an unreadable policy refuses the push. Findings report the
-commit, safe file path, line and category, never a matched value. The private denylist above applies.
-The range scan also checks every commit message, author and committer name and email, an annotated
-tag's message and tagger, and the pushed ref name (`--ref`). In a file that already matches a raw-evidence
-path (a legacy file), an added line that looks like raw evidence (a home or machine temp path, even a
-placeholder one, or a test-run transcript line) is refused too (`forbidden_added_lines` in the policy).
+The `pre-commit` hook checks staged content and the configured commit identity. The `pre-push` hook is the
+pre-publication gate: it runs `check_identifiers.py --range BASE..HEAD --require-denylist` for each updated ref,
+using the remote's old object ID and the pushed new object ID, before anything leaves your machine. It scans
+every commit's added lines, so a later scrub or deletion cannot hide a leak. New refs scan all reachable
+history; deleted refs have no new commits. Missing history or an unreadable policy refuses the push. Findings
+report the commit, safe file path, line and category, never a matched value. The range scan also checks all
+commit and tag message text (signature blocks included: they are not verified, so they are scanned like any
+text), every header value except valid object IDs and object types, author, committer and tagger names and
+emails, an annotated tag at the head, and the pushed ref name (`--ref`). Raw-evidence paths match regardless
+of case. A legacy file that already matches a raw-evidence path may only lose lines: any added line is refused.
 
-The `pre-push` hook is the pre-publication gate: it runs before anything leaves your machine. A CI scan
-runs after the push, so it cannot undo disclosure of what was pushed; it is the backstop for merges.
-CI's `publish-hygiene` job uses the full PR base/head or push before/after range with complete history.
-It never runs candidate code with the private term list: the scanner and policy come from a trusted
-checkout of the default branch (or main before a push), and the candidate's commits are fetched as
-data. In this repository a missing or empty `AO_IDENTIFIER_DENYLIST` secret fails the job; fork pull
-requests receive no secrets and are checked with the general patterns only, and the job says so.
-OWNER step: make `publish-hygiene` required in the branch ruleset after review; the ruleset that
-requires it blocks merges to main while it fails. This change does not alter rulesets. Install both
-hooks in every publishing checkout and worktree before publication.
+### The owner's protected publish gate (install once)
+
+The pre-push gate never runs the scanner or policy of the checked-out branch: a branch could replace them. The
+owner installs a reviewed copy once, from a checkout they have reviewed:
+
+```sh
+python3 -I scripts/install-publish-hook.py --set-hooks-path
+```
+
+This copies `scripts/check_identifiers.py`, `scripts/publish-policy.json` and `scripts/publish_gate_hook.py`
+into `~/.config/codex-claude-agent-orchestration/publish-gate/<digest>/` (owner-only, read-only, named by the
+SHA-256 of their manifest) and writes owner-only hooks in `~/.config/codex-claude-agent-orchestration/publish-gate/hooks/`.
+`--set-hooks-path` points this repository's `core.hooksPath` there, so no branch can replace the pre-push hook;
+its `pre-commit` runs the repository's `.githooks/pre-commit`. On every push the gate checks the copy against
+its digest and refuses if it is missing or changed, and it always requires your private term list
+(`~/.config/codex-claude-agent-orchestration/identifier-denylist.txt` or `$AO_IDENTIFIER_DENYLIST`): no list, or
+an empty one, refuses the push. Without `--set-hooks-path`, `git config core.hooksPath .githooks` uses the tracked
+`.githooks/pre-push`, a thin forwarder that refuses when the protected gate is not installed. Re-run the install
+after a reviewed change to the scanner or policy.
+
+Before merging any pull request on GitHub (fork pull requests included), scan it with your private terms:
+
+```sh
+git fetch origin pull/N/head:refs/publish-gate/pr-N
+~/.config/codex-claude-agent-orchestration/publish-gate/hooks/scan-range origin/main..refs/publish-gate/pr-N
+```
+
+### What CI checks, and what it does not
+
+CI holds no secret. Its `publish-hygiene` job scans the full PR base/head or push before/after range with
+complete history, with the general patterns only (home and temp paths, hostnames, non-noreply emails, raw
+evidence); the job output says so. The owner's private terms are checked only by the protected local gate
+above. The job never runs candidate code: the scanner and policy come from the default branch (for a push to
+the default branch, its previous tip; for a tag, the default branch), and candidate commits are fetched as git
+objects only. A pull request's workflow file comes from the candidate itself, so this check is a backstop that
+does not authorize publication. A CI scan runs after the push, so it cannot undo disclosure of what was pushed.
+OWNER step: make `publish-hygiene` required in the branch ruleset after review; the ruleset that requires it
+blocks merges to main while it fails. This change does not alter rulesets.
 
 Keep raw evidence outside the repo (`~/.local/state/cocolo-evidence` locally, `$RUNNER_TEMP` in CI).
 Commit only short scrubbed summaries. `scripts/publish-policy.json` blocks new raw docs timings,

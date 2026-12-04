@@ -3721,6 +3721,56 @@
   "source": "tests/requirements/publish-gate.json#PG-1",
   "statement": "`check_identifiers.py --range BASE..HEAD` scans added lines in every commit, including intermediate commits later cleaned and merge resolutions; reuses scan_text, allowlists and private terms. Findings name commit, safe file and category without values; findings exit 1, unlistable or incomplete ranges exit 2."
  },
+ "PG-10": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg10_no_workflow_references_a_secret_and_ci_says_private_terms_are_local"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-10",
+  "statement": "CI holds no secret (decision 1034, S1): no workflow references `secrets.` or AO_IDENTIFIER_DENYLIST; `publish-hygiene` scans every commit in the range plus messages, identities, tags and ref names with the general patterns only (`--general-only`), runs the trusted base scanner and policy over candidate objects as data, and its output states that the owner's private terms are checked locally."
+ },
+ "PG-11": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg11_push_events_check_out_only_trusted_default_branch_code"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-11",
+  "statement": "Push events select trusted code (S2): `publish-hygiene` checks out `github.event.before` only for a push to the default branch (its protected previous tip); a tag push, an updated tag or any other ref checks out the default branch; the pushed candidate is never checked out."
+ },
+ "PG-12": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg12_all_message_text_and_header_values_are_scanned"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-12",
+  "statement": "All message text and header values are scanned (C1): commit and tag messages line by line with no signature-shaped exemption (BEGIN/END markers, Version:/Comment: lines, base64-looking words), `gpgsig` continuation lines, `encoding` and any unknown header; only tree/parent/object headers holding a valid object ID and `type` headers holding an object type are not text."
+ },
+ "PG-13": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg13_general_only_ci_is_not_authorizing_and_owner_scans_pull_requests_locally"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-13",
+  "statement": "General-only CI does not authorize publication (C2): the job output and CONTRIBUTING say general patterns only and that the check does not authorize publication; the owner scans any pull request (forks included) with the protected copy and private terms via `publish-gate/hooks/scan-range` before merging."
+ },
+ "PG-14": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg14_any_added_content_in_a_legacy_raw_file_is_refused"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-14",
+  "statement": "A modified legacy raw-evidence file may only lose lines (C3): any added line in an M/T change to a file matching `forbidden_additions` is refused as raw-evidence (verbose test lines, timing JSON, prose); deletion-only clean-up passes."
+ },
+ "PG-15": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg15_raw_evidence_paths_match_regardless_of_case"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-15",
+  "statement": "Raw-evidence paths match regardless of case (C4): paths and patterns are casefolded before matching (RED.txt, RUN.TXT, DOCS/...); tracked files matched only because of case are inventoried in `known_case_variant_exceptions`."
+ },
+ "PG-16": {
+  "checks": [
+   "root:test_publish_gate.PublishGateDesignATests.test_pg16_missing_or_mismatched_protected_copy_and_missing_terms_refuse",
+   "root:test_publish_gate.PublishGateDesignATests.test_pg16_pre_push_runs_only_the_protected_copy_never_the_working_tree"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-16",
+  "statement": "The pre-push gate runs only a protected copy (P1): `scripts/install-publish-hook.py` copies the reviewed scanner, policy and runner to an owner-only folder outside the repository named by their manifest digest and installs owner-only hooks (`--set-hooks-path` sets core.hooksPath to them); every run verifies the digest and ownership, runs only that copy with `--require-denylist` and stdin closed; a working-tree scanner or policy is never executed or read; a missing or mismatched copy, or a missing or empty term list, refuses (exit 2); the tracked `.githooks/pre-push` only forwards and refuses when the gate is not installed."
+ },
  "PG-2": {
   "checks": [
    "root:test_ci_stages.CiStageTests.test_pg2_publish_hygiene_scans_full_event_range"

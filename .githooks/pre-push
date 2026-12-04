@@ -1,15 +1,12 @@
 #!/bin/sh
-# The pre-publication gate: check every updated ref before any objects leave the local repository.
-# Scans added lines, commit messages, identities, an annotated tag at the tip, and the pushed ref name.
-# All-zero remote IDs (new refs) scan all reachable history; deletions add nothing.
+# Thin forwarder to the pre-publication gate (owner decision 1034). This tracked file never scans: it runs the
+# owner's protected, digest-checked copy installed outside the repository by scripts/install-publish-hook.py,
+# which always requires the private term list. Missing protected copy: the push is refused.
+# (A checked-out branch can edit this file; `install-publish-hook.py --set-hooks-path` takes it out of the path.)
 set -eu
-while read -r local_ref local_oid remote_ref remote_oid extra || [ -n "$local_ref$local_oid$remote_ref$remote_oid$extra" ]; do
-    if [ -z "$local_ref" ] || [ -z "$local_oid" ] || [ -z "$remote_ref" ] || [ -z "$remote_oid" ] || [ -n "$extra" ]; then
-        echo 'REFUSED: malformed pre-push ref record.' >&2
-        exit 2
-    fi
-    case "$local_oid" in
-        0000000000000000000000000000000000000000|0000000000000000000000000000000000000000000000000000000000000000) continue ;;
-    esac
-    python3 scripts/check_identifiers.py --range "$remote_oid..$local_oid" --ref "$remote_ref" || exit "$?"
-done
+hook="${HOME:?}/.config/codex-claude-agent-orchestration/publish-gate/hooks/pre-push"
+if [ ! -x "$hook" ]; then
+    echo "REFUSED: the protected publish gate is not installed. From a reviewed checkout run once: python3 -I scripts/install-publish-hook.py --set-hooks-path" >&2
+    exit 2
+fi
+exec "$hook" "$@"

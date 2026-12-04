@@ -61,3 +61,38 @@ the PR that introduces it (main's scanner lacks `--range`); admin bypass needed 
 `pull_request` run uses the candidate's workflow file; only collaborators with write access can do that,
 and fork PRs get no secrets. `pull_request_target` was not used (it is the riskier pattern).
 (3) The owner must add the `AO_IDENTIFIER_DENYLIST` secret before the job can pass in this repository.
+
+## Owner decision 1034 (design A): CoCoLo re-review 040-pubgate-r2 fixes (S1, S2, C1, C2, C3, C4, P1)
+
+Last allowed fix round. Red first: `PublishGateDesignATests` (8 tests) plus the PG-3/PG-8 hook tests now routed
+through the protected gate: 29 tests, 9.0 s, 25 failing assertions/subtests. Green: `test_publish_gate` +
+`test_ci_stages` 42 tests 13.2 s; with `test_check_identifiers`, `test_identifiers_parity`,
+`test_generate_test_metadata`, `test_test_framework`, `test_s33d_terminal_release`: 164 tests 25.2 s, 1 existing
+skip; codex `test_s14g_hold_queries`, `test_lifetime_cap_guard`, `test_qa_security_diagnostics`: 34 tests 3.7 s.
+`parallel_tests.py --module root:test_publish_gate --module root:test_ci_stages`: no metadata errors.
+Catalogue twice byte-identical; ruff and `sh -n` clean.
+
+- PG-10 (S1): no secret anywhere in workflows; `publish-hygiene` runs `--general-only` and prints that the
+  owner's private terms are checked locally and that the check does not authorize publication.
+- PG-11 (S2): checkout uses `event.before` only for a push to the default branch; tags and other refs use the
+  default branch.
+- PG-12 (C1): every message line and header value is scanned; no signature or encoding exemption.
+- PG-13 (C2): general-only CI is stated as non-authorizing; the owner scans PRs (forks too) with
+  `publish-gate/hooks/scan-range` before merging.
+- PG-14 (C3): any added line in a modified legacy raw-evidence file is refused; deletion-only passes.
+- PG-15 (C4): case-insensitive path matching; `known_case_variant_exceptions` (empty on this tree).
+- PG-16 (P1): `scripts/install-publish-hook.py` installs an owner-only, digest-named copy of scanner, policy and
+  `scripts/publish_gate_hook.py` under `~/.config/codex-claude-agent-orchestration/publish-gate/` and owner-only
+  hooks; every push verifies the digest and runs only that copy with `--require-denylist` and stdin closed. The
+  tracked `.githooks/pre-push` only forwards and refuses when the gate is missing. A real `git push` with
+  `--set-hooks-path` is refused before transfer in the test.
+
+Owner step (once, from a reviewed checkout of the publishing repository):
+`python3 -I scripts/install-publish-hook.py --set-hooks-path`.
+
+Still open (not in this round's findings; for the primary/owner): new refs scan all reachable history, so
+legacy raw-evidence additions refuse any new branch or tag until the history is cleaned; GitHub-created
+commits (merge dialog messages, web edits, UI tags) never pass the local gate; raw-evidence path policy covers
+`docs/` only; actions are pinned to tags, not SHAs (LOW); the tracked forwarder is editable by a checked-out
+branch unless `--set-hooks-path` is used; a pull_request run uses the candidate's workflow file, so
+`publish-hygiene` is a backstop, not an authority.

@@ -24,7 +24,10 @@ Usage:
                                          and identities, and an annotated tag at B (an all-zero A means all
                                          history reachable from B for a new ref)
         [--ref NAME ...]                 also scan the ref names being published
+        [--policy PATH]                  the publish policy (default scripts/publish-policy.json in the
+                                         current directory; the protected pre-push gate passes its own copy)
         [--require-denylist]             refuse unless $AO_IDENTIFIER_DENYLIST names a file with private terms
+        [--general-only]                 read no private term list (CI, which holds no secret)
 """
 
 from __future__ import annotations
@@ -531,15 +534,24 @@ class PublishPolicy:
     forbidden_additions: tuple[str, ...]
     forbidden_added_lines: tuple[re.Pattern[str], ...]
 
+    def matches(self, raw_path: bytes) -> bool:
+        """Raw-evidence paths match regardless of case (RED.txt, RUN.TXT; decision 1034 C4)."""
+        path = os.fsdecode(raw_path).casefold()
+        return any(fnmatchcase(path, pattern.casefold()) for pattern in self.forbidden_additions)
 
-def load_publish_policy() -> PublishPolicy:
+
+DEFAULT_POLICY = Path('scripts/publish-policy.json')
+
+
+def load_publish_policy(path: Path = DEFAULT_POLICY) -> PublishPolicy:
     """Exceptions inventory legacy files; they never exempt re-additions.
 
-    The policy is read from the working tree the scanner runs in. CI runs the scanner in a trusted
-    default-branch checkout, so a candidate's own edits to this file cannot narrow its scan.
+    By default the policy is read from the working tree the scanner runs in: CI runs the scanner in a
+    trusted default-branch checkout. The owner's protected pre-push gate passes ``--policy`` with its own
+    digest-checked copy, so a checked-out candidate's edits to this file cannot narrow either scan.
     """
     try:
-        with Path('scripts/publish-policy.json').open('rb') as handle:
+        with Path(path).open('rb') as handle:
             data = handle.read(MAX_MANIFEST_BYTES + 1)
         if len(data) > MAX_MANIFEST_BYTES:
             raise ValueError
@@ -548,7 +560,9 @@ def load_publish_policy() -> PublishPolicy:
         if (policy['version'] != 1 or not isinstance(patterns, list) or not patterns
                 or any(not isinstance(p, str) or not p.startswith('docs/') for p in patterns)
                 or not isinstance(policy['known_exceptions'], list)
-                or any(not isinstance(p, str) for p in policy['known_exceptions'])):
+                or any(not isinstance(p, str) for p in policy['known_exceptions'])
+                or not isinstance(policy.get('known_case_variant_exceptions', []), list)
+                or any(not isinstance(p, str) for p in policy.get('known_case_variant_exceptions', []))):
             raise ValueError
         lines = policy['forbidden_added_lines']
         if not isinstance(lines, list) or not lines or any(not isinstance(p, str) or not p for p in lines):
@@ -559,12 +573,13 @@ def load_publish_policy() -> PublishPolicy:
 
 
 def _added_lines(patch: bytes, location: str, denylist: tuple[str, ...],
-                 raw_lines: tuple[re.Pattern[str], ...] = ()) -> list[Finding]:
+                 raw_lines: tuple[re.Pattern[str], ...] = (), refuse_all: bool = False) -> list[Finding]:
     """Read zero-context hunks; filenames and diff headers are never content.
 
     ``raw_lines`` applies to files already matching a raw-evidence path (legacy files): an added line
     that looks like raw evidence (a home path, a run transcript) is refused there even when the
-    general patterns allow it.
+    general patterns allow it. ``refuse_all`` (a modified legacy raw-evidence file) refuses every added
+    line, so only deletion-only clean-up passes (decision 1034 C3).
     """
     findings: list[Finding] = []
     number: int | None = None
@@ -581,7 +596,7 @@ def _added_lines(patch: bytes, location: str, denylist: tuple[str, ...],
                 text = line[1:].decode('utf-8', 'replace')
                 findings.extend(Finding(f.category, f'{location}:{number}')
                                 for f in scan_text(text, location, denylist))
-                if any(pattern.search(text) for pattern in raw_lines):
+                if refuse_all or any(pattern.search(text) for pattern in raw_lines):
                     findings.append(Finding('raw-evidence', f'{location}:{number}'))
                 number += 1
             elif line.startswith(b' '):
@@ -589,45 +604,31 @@ def _added_lines(patch: bytes, location: str, denylist: tuple[str, ...],
     return findings
 
 
-SIGNATURE_LINE = re.compile(r'[A-Za-z0-9+/=]*')
 PERSON_LINE = re.compile(r'(author|committer|tagger) (.*) <([^<>]*)> -?[0-9]+ [+-][0-9]{4}')
-OBJECT_ID_HEADERS = ('tree ', 'parent ', 'object ', 'type ', 'encoding ')
+OBJECT_ID_HEADER = re.compile(r'(?:tree|parent|object) (?:[0-9a-f]{40}|[0-9a-f]{64})|type (?:commit|tree|blob|tag)')
 
 
 def _scan_object(raw: bytes, where: str, denylist: tuple[str, ...]) -> list[Finding]:
-    """Scan a commit or tag object's identities, other headers and message, never echoing values.
+    """Scan a commit or tag object's identities, every other header value and all message text.
 
-    Object ids are skipped; only the base64 body of an exact signature block is skipped (signatures
-    are random text that would match short private terms by chance).
+    Nothing is skipped as "signature-shaped" (decision 1034 C1): signatures are not verified here, so a
+    signature block, its Version:/Comment: lines, an encoding header and any unknown header are scanned
+    like any other text. Only structural headers whose whole value is a valid object ID or object type
+    are not text.
     """
     text = raw.decode('utf-8', 'replace')
     header, _, message = text.partition('\n\n')
     findings: list[Finding] = []
-
-    def lines(block: str, part: str):
-        in_signature = False
-        for number, line in enumerate(block.split('\n'), start=1):
-            body = line[1:] if line.startswith(' ') else line
-            marker = body.split(' ', 1)[1] if part == 'header' and body.startswith('gpgsig') else body
-            if re.fullmatch(r'-----BEGIN [A-Z ]*SIGNATURE-----', marker.strip()):
-                in_signature = True
-                continue
-            if in_signature:
-                if re.fullmatch(r'-----END [A-Z ]*SIGNATURE-----', body.strip()):
-                    in_signature = False
-                    continue
-                if SIGNATURE_LINE.fullmatch(body.strip()) or re.fullmatch(r'(Version|Comment): .*', body):
-                    continue
-            yield number, line, body
-
-    for number, line, body in lines(header, 'header'):
-        person = PERSON_LINE.fullmatch(body)
+    for number, line in enumerate(header.split('\n'), start=1):
+        continued = line.startswith(' ')
+        body = line[1:] if continued else line
+        person = None if continued else PERSON_LINE.fullmatch(body)
         if person:
             findings.extend(check_person(person[2], person[3], f'{where} {person[1]}', denylist))
-        elif not (not line.startswith(' ') and line.startswith(OBJECT_ID_HEADERS)):
+        elif continued or not OBJECT_ID_HEADER.fullmatch(line):
             findings.extend(Finding(f.category, f'{where} header:{number}')
                             for f in scan_text(body, where, denylist))
-    for number, _, body in lines(message, 'message'):
+    for number, body in enumerate(message.split('\n'), start=1):
         findings.extend(Finding(f.category, f'{where} message:{number}')
                         for f in scan_text(body, where, denylist))
     return findings
@@ -644,7 +645,7 @@ def scan_refs(names: list[str], denylist: tuple[str, ...]) -> list[Finding]:
     return findings
 
 
-def scan_range(revision: str, denylist: tuple[str, ...]) -> list[Finding]:
+def scan_range(revision: str, denylist: tuple[str, ...], policy_path: Path = DEFAULT_POLICY) -> list[Finding]:
     """Scan each commit against EACH parent (root commits against the empty tree).
 
     Intermediate leaks remain findings after a scrub/delete. Rename detection is disabled so
@@ -660,8 +661,7 @@ def scan_range(revision: str, denylist: tuple[str, ...]) -> list[Finding]:
         raise ScanRefused('the publish scan must run at the repository root')
     if _range_git('rev-parse', '--is-shallow-repository').strip() != b'false':
         raise ScanRefused('the publish range needs complete history')
-    policy = load_publish_policy()
-    patterns = policy.forbidden_additions
+    policy = load_publish_policy(policy_path)
     end = _commit_oid(head)
     findings: list[Finding] = []
     # An annotated tag at the head is published with its own message and tagger (nested tags too).
@@ -701,14 +701,15 @@ def scan_range(revision: str, denylist: tuple[str, ...]) -> list[Finding]:
                 location = f'commit {commit} {_display_name(raw_path, denylist)}'
                 findings.extend(Finding(f.category, f'commit {commit} {f.location}')
                                 for f in _scan_named(raw_path, lambda: None, denylist))
-                raw_file = any(fnmatchcase(os.fsdecode(raw_path), p) for p in patterns)
+                raw_file = policy.matches(raw_path)
                 if fields[4] == b'A' and raw_file:
                     findings.append(Finding('raw-evidence', location + ':0'))
                 diff = _range_git('diff-tree', '--root', '--no-commit-id', '-r', '--no-renames',
                                   '--no-ext-diff', '--no-textconv', '--text', '--unified=0',
                                   '-p', *endpoints, '--', raw_path)
                 findings.extend(_added_lines(diff, location, denylist,
-                                             policy.forbidden_added_lines if raw_file else ()))
+                                             policy.forbidden_added_lines if raw_file else (),
+                                             refuse_all=raw_file and fields[4] != b'A'))
     return findings
 
 
@@ -742,12 +743,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commits", metavar="REV", help="check commit identities reachable from REV")
     parser.add_argument("--range", metavar="BASE..HEAD", help="scan every commit added to a pushed range")
     parser.add_argument("--ref", action="append", default=[], metavar="NAME", help="a ref name being published")
+    parser.add_argument("--policy", metavar="PATH", help="the publish policy for --range (default scripts/publish-policy.json)")
+    parser.add_argument("--general-only", action="store_true",
+                        help="general patterns only: read no private term list (CI; decision 1034)")
     parser.add_argument("--require-denylist", action="store_true",
                         help="refuse unless $AO_IDENTIFIER_DENYLIST names a file with private terms")
     args = parser.parse_args(argv)
 
     try:
-        if args.require_denylist:
+        if args.general_only and args.require_denylist:
+            raise ScanRefused('--general-only and --require-denylist cannot be combined')
+        if args.general_only:
+            denylist: tuple[str, ...] = ()
+        elif args.require_denylist:
             denylist = load_required_denylist()
             if not denylist:
                 raise ScanRefused('the private denylist named by AO_IDENTIFIER_DENYLIST holds no terms')
@@ -755,9 +763,11 @@ def main(argv: list[str] | None = None) -> int:
             denylist = load_denylist()
         if args.range is not None and (args.staged or args.identity or args.commits):
             raise ScanRefused('the publish range cannot be combined with other scan modes')
-        if args.ref and args.range is None:
-            raise ScanRefused('ref names are scanned only with a publish range')
-        findings = scan_range(args.range, denylist) if args.range is not None else scan_paths(args.staged, denylist)
+        if (args.ref or args.policy) and args.range is None:
+            raise ScanRefused('ref names and a policy are used only with a publish range')
+        policy = Path(args.policy) if args.policy else DEFAULT_POLICY
+        findings = (scan_range(args.range, denylist, policy) if args.range is not None
+                    else scan_paths(args.staged, denylist))
         findings += scan_refs(args.ref, denylist)
         if args.identity:
             findings += check_identity(denylist)

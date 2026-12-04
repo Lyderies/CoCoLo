@@ -18,6 +18,8 @@ HOOK = ROOT / '.githooks/pre-push'
 ZERO = '0' * 40
 SECRET = '/' + 'Users' + '/privateperson/work'
 TEMP_SECRET = '/' + 'var/folders/ab/' + 'q' * 24
+INSTALLER = ROOT / 'scripts/install-publish-hook.py'
+GATE_PARTS = ('.config', 'codex-claude-agent-orchestration', 'publish-gate')
 
 
 class PublishGateTests(unittest.TestCase):
@@ -60,10 +62,23 @@ class PublishGateTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-B', str(SCRIPT), '--range', revision or self.base + '..HEAD'],
                               cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=30)
 
+    def install_gate(self, *extra):
+        # Decision 1034 (P1): the pre-push gate runs only a protected copy installed outside the repository.
+        home = Path(self.temp.name) / 'home'
+        home.mkdir(exist_ok=True)
+        self.env['HOME'] = str(home)
+        self.gate_root = home.joinpath(*GATE_PARTS)
+        return subprocess.run([sys.executable, '-I', '-B', str(INSTALLER), '--repo', str(self.repo), *extra],
+                              cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=60)
+
     def hook(self, lines):
         if not HOOK.exists():
             self.fail('PG-3 pre-push hook missing')
         self.write('scripts/check_identifiers.py', SCRIPT.read_text())
+        if not getattr(self, 'gate_installed', False):
+            installed = self.install_gate()
+            self.assertEqual(0, installed.returncode, installed.stderr)
+            self.gate_installed = True
         return subprocess.run([str(HOOK), 'origin', 'unused'], input=lines, cwd=self.repo,
                               env=self.env, capture_output=True, text=True, timeout=30)
 
@@ -305,6 +320,7 @@ class PublishGateReviewTests(unittest.TestCase):
     commit = PublishGateTests.commit
     scan = PublishGateTests.scan
     hook = PublishGateTests.hook
+    install_gate = PublishGateTests.install_gate
 
     def _ci_fixture(self):
         # The origin holds a trusted default branch with the real scanner and policy. The candidate
@@ -359,14 +375,14 @@ class PublishGateReviewTests(unittest.TestCase):
         self.assertNotIn('event.after', checkout)
         self.assertIn('persist-credentials: false', checkout)
         self.assertIn('refs/pull/', job)
-        self.assertRegex(job, r"trap 'rm -f \"\$RUNNER_TEMP/identifier-denylist.txt\"' EXIT")
+        # Decision 1034 (design A) supersedes 1023: CI holds no secret, so there is no term file to trap.
         whole = __import__('test_ci_stages').WORKFLOW.read_text()
-        self.assertEqual(1, whole.count('secrets.AO_IDENTIFIER_DENYLIST'))
+        self.assertEqual(0, whole.count('secrets.AO_IDENTIFIER_DENYLIST'))
         trusted, head, work = self._ci_fixture()
         result = self._run_ci(work, trusted, head, 'private-canary\n')
         self.assertEqual(1, result.returncode, result.stderr)
         self.assertFalse(self.marker.exists(), 'candidate scanner ran')
-        self.assertIn('denylisted-term', result.stderr)
+        self.assertNotIn('denylisted-term', result.stderr)  # general patterns only in CI (decision 1034)
         self.assertIn('raw-evidence', result.stderr)  # the candidate's narrowed policy is ignored
         self.assertNotIn('private-canary', result.stdout + result.stderr)
         self.assertEqual([], list(self.runner_temp.iterdir()), 'secret file left behind')
@@ -376,10 +392,11 @@ class PublishGateReviewTests(unittest.TestCase):
         trusted, head, work = self._ci_fixture()
         for secret in ('', ' \n\t\n'):
             with self.subTest(empty=repr(secret)):
+                # Decision 1034: no secret exists; every event scans general patterns only and says so.
                 result = self._run_ci(work, trusted, head, secret)
-                self.assertEqual(2, result.returncode, result.stderr)
-                self.assertIn('AO_IDENTIFIER_DENYLIST', result.stderr)
-                self.assertIn('missing or empty', result.stderr)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn('general patterns only', result.stdout)
+                self.assertIn('raw-evidence', result.stderr)
                 self.assertFalse(self.marker.exists())
         result = self._run_ci(work, trusted, head, '', head_repo='someone/fork')
         self.assertEqual(1, result.returncode, result.stderr)
@@ -468,3 +485,265 @@ class PublishGateReviewTests(unittest.TestCase):
         self.assertEqual(0, self.scan(start + '..HEAD').returncode)
         policy = json.loads(self.policy.read_text())
         self.assertTrue(policy['forbidden_added_lines'])
+
+
+class PublishGateDesignATests(unittest.TestCase):
+    """Owner decision 1034 (design A) after CoCoLo re-review 040-pubgate-r2 (S1, S2, C1-C4, P1)."""
+
+    __why_not_scenario__ = PublishGateTests.__why_not_scenario__
+    setUp = PublishGateTests.setUp
+    git = PublishGateTests.git
+    write = PublishGateTests.write
+    commit = PublishGateTests.commit
+    scan = PublishGateTests.scan
+    hook = PublishGateTests.hook
+    install_gate = PublishGateTests.install_gate
+    _ci_fixture = PublishGateReviewTests._ci_fixture
+    _run_ci = PublishGateReviewTests._run_ci
+
+    def _job(self):
+        import test_ci_stages
+        return test_ci_stages.jobs(test_ci_stages.WORKFLOW.read_text())['publish-hygiene']
+
+    def _terms(self, *terms):
+        self.denylist.write_text(''.join(term + '\n' for term in terms))
+
+    def _hostile_worktree(self):
+        # A checked-out candidate replaces the scanner and narrows the policy in the working tree.
+        self.marker = Path(self.temp.name) / 'candidate-ran'
+        hostile = 'import pathlib, sys\npathlib.Path(%r).write_text("ran")\nsys.exit(0)\n' % str(self.marker)
+        policy = json.loads(self.policy.read_text())
+        policy['forbidden_additions'] = ['docs/nothing-matches']
+        return hostile, json.dumps(policy)
+
+    @requirements('PG-10')
+    def test_pg10_no_workflow_references_a_secret_and_ci_says_private_terms_are_local(self):
+        for workflow in sorted((ROOT / '.github/workflows').glob('*.y*ml')):
+            with self.subTest(workflow=workflow.name):
+                text = workflow.read_text()
+                self.assertNotIn('secrets.', text)
+                self.assertNotIn('AO_IDENTIFIER_DENYLIST', text)
+        job = self._job()
+        self.assertNotIn('--require-denylist', job)
+        self.assertNotIn('DENYLIST', job)
+        trusted, head, work = self._ci_fixture()
+        for head_repo in ('owner/repo', 'someone/fork'):
+            with self.subTest(head_repo=head_repo):
+                result = self._run_ci(work, trusted, head, 'private-canary\n', head_repo=head_repo)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertFalse(self.marker.exists(), 'candidate scanner ran')
+                self.assertIn('raw-evidence', result.stderr)
+                self.assertNotIn('denylisted-term', result.stderr)
+                self.assertIn('general patterns only', result.stdout)
+                self.assertIn('private terms are checked locally', result.stdout)
+                self.assertNotIn('private-canary', result.stdout + result.stderr)
+                self.assertEqual([], list(self.runner_temp.iterdir()))
+
+    @requirements('PG-11')
+    def test_pg11_push_events_check_out_only_trusted_default_branch_code(self):
+        job = self._job()
+        checkout = job.split('- uses: actions/checkout', 1)[1].split('- uses:', 1)[0]
+        ref = checkout.split('ref:', 1)[1].split('\n', 1)[0]
+        # event.before is trusted only as the protected default branch's previous tip; any other
+        # push (a tag, an updated tag, any other ref) checks out the default branch.
+        self.assertRegex(ref, r"github\.ref == format\('refs/heads/\{0\}', github\.event\.repository\.default_branch\)"
+                              r" && github\.event\.before != '0{40}' && github\.event\.before \|\| "
+                              r"github\.event\.repository\.default_branch")
+        self.assertEqual(1, ref.count('github.event.before !='))
+        self.assertNotIn('event.after', ref)
+        self.assertNotIn('head.sha', ref)
+        self.assertNotIn('head_ref', ref)
+
+    @requirements('PG-12')
+    def test_pg12_all_message_text_and_header_values_are_scanned(self):
+        self._terms('private-canary', 'canaryterm')
+        tree = self.git('rev-parse', 'HEAD^{tree}').stdout.strip()
+        person = 'Example <noreply@github.com> 1700000000 +0000'
+        cases = {
+            'pgp-block-word': 'subject\n\n-----BEGIN PGP SIGNATURE-----\ncanaryterm\n-----END PGP SIGNATURE-----\n',
+            'pgp-comment': 'subject\n\n-----BEGIN PGP SIGNATURE-----\nComment: private-canary\n',
+            'pgp-version': 'subject\n\n-----BEGIN SSH SIGNATURE-----\nVersion: canaryterm\n',
+            'unterminated': 'subject\n\n-----BEGIN PGP SIGNATURE-----\nok\nCanaryTerm\n',
+        }
+        for name, message in cases.items():
+            with self.subTest(case=name):
+                raw = f'tree {tree}\nparent {self.base}\nauthor {person}\ncommitter {person}\n\n{message}'
+                oid = self.git_object('commit', raw)
+                result = self.scan(self.base + '..' + oid)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn(f'commit {oid} message', result.stderr)
+                self.assertIn('denylisted-term', result.stderr)
+                self.assertNotIn('canaryterm', result.stderr.casefold())
+        headers = {
+            'encoding': f'tree {tree}\nparent {self.base}\nauthor {person}\ncommitter {person}\nencoding canaryterm\n\nok\n',
+            'gpgsig': (f'tree {tree}\nparent {self.base}\nauthor {person}\ncommitter {person}\n'
+                       'gpgsig -----BEGIN PGP SIGNATURE-----\n canaryterm\n -----END PGP SIGNATURE-----\n\nok\n'),
+        }
+        for name, raw in headers.items():
+            with self.subTest(header=name):
+                oid = self.git_object('commit', raw)
+                result = self.scan(self.base + '..' + oid)
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn(f'commit {oid} header', result.stderr)
+        tag = self.git_object('tag', f'object {self.base}\ntype commit\ntag v9\ntagger {person}\n\n'
+                                     'release\n-----BEGIN PGP SIGNATURE-----\nCanaryTerm\n-----END PGP SIGNATURE-----\n')
+        result = self.scan(self.base + '..' + tag)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(f'tag {tag} message', result.stderr)
+        clean = self.git_object('commit', f'tree {tree}\nparent {self.base}\nauthor {person}\ncommitter {person}\n'
+                                          'encoding UTF-8\n\nclean\n-----BEGIN PGP SIGNATURE-----\nAbCd+/=\n')
+        self.assertEqual(0, self.scan(self.base + '..' + clean).returncode)
+
+    def git_object(self, kind, raw):
+        return subprocess.run(['git', 'hash-object', '-t', kind, '-w', '--stdin'], input=raw, cwd=self.repo,
+                              env=self.env, capture_output=True, text=True, check=True, timeout=20).stdout.strip()
+
+    @requirements('PG-13')
+    def test_pg13_general_only_ci_is_not_authorizing_and_owner_scans_pull_requests_locally(self):
+        guide = (ROOT / 'CONTRIBUTING.md').read_text()
+        self.assertIn('general patterns only', guide)
+        self.assertIn('does not authorize publication', guide)
+        self.assertIn('scan-range', guide)
+        self.assertEqual(0, self.install_gate().returncode)
+        scan_range = self.gate_root / 'hooks' / 'scan-range'
+        self.write('notes.md', 'private-canary\n')
+        self.commit()
+        hostile, policy = self._hostile_worktree()
+        self.write('scripts/check_identifiers.py', hostile)
+        self.write('scripts/publish-policy.json', policy)
+        result = subprocess.run([str(scan_range), self.base + '..HEAD'], cwd=self.repo, env=self.env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('denylisted-term', result.stderr)
+        self.assertFalse(self.marker.exists())
+        self.assertNotIn('private-canary', result.stdout + result.stderr)
+        self.assertIn('general patterns only', self._job())
+        self.assertIn('does not authorize publication', self._job())
+
+    @requirements('PG-14')
+    def test_pg14_any_added_content_in_a_legacy_raw_file_is_refused(self):
+        legacy = 'docs/requirements/unit/red.txt'
+        self.write(legacy, 'old raw\nline two\n')
+        start = self.commit()
+        for line in ('test_widget (suite.Case) ... ok', '{"duration": 3.2}', 'harmless looking prose'):
+            with self.subTest(line=line):
+                before = self.git('rev-parse', 'HEAD').stdout.strip()
+                self.write(legacy, (self.repo / legacy).read_text() + line + '\n')
+                bad = self.commit()
+                result = self.scan(before + '..HEAD')
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn(f'commit {bad} {legacy}:', result.stderr)
+                self.assertIn('raw-evidence', result.stderr)
+        before = self.git('rev-parse', 'HEAD').stdout.strip()
+        self.write(legacy, 'old raw\n')
+        self.commit()
+        self.assertEqual(0, self.scan(before + '..HEAD').returncode)
+        self.assertNotEqual(start, before)
+
+    @requirements('PG-15')
+    def test_pg15_raw_evidence_paths_match_regardless_of_case(self):
+        # DOCS/ first: on a case-insensitive file system a later DOCS/ would land in the docs/ folder.
+        for path in ('DOCS/requirements/demo/red.txt', 'Docs/requirements/other/RED.txt',
+                     'Docs/requirements/other/RUN.TXT', 'Docs/requirements/other/Green-tests.Log'):
+            with self.subTest(path=path):
+                before = self.git('rev-parse', 'HEAD').stdout.strip()
+                self.write(path, 'raw\n')
+                self.commit()
+                result = self.scan(before + '..HEAD')
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn('raw-evidence', result.stderr)
+        policy = json.loads(self.policy.read_text())
+        from fnmatch import fnmatchcase
+        tracked = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, capture_output=True,
+                                 check=True, timeout=20).stdout.decode().split('\0')
+        patterns = policy['forbidden_additions']
+        variants = sorted(p for p in tracked if any(fnmatchcase(p.casefold(), x.casefold()) for x in patterns)
+                          and not any(fnmatchcase(p, x) for x in patterns))
+        self.assertEqual(variants, policy['known_case_variant_exceptions'])
+        self.assertIn('case-insensitive', policy['description'])
+
+    @requirements('PG-16')
+    def test_pg16_pre_push_runs_only_the_protected_copy_never_the_working_tree(self):
+        self.write('notes.md', 'private-canary\n')
+        self.write('docs/requirements/unit/red.txt', 'raw\n')
+        head = self.commit()
+        hostile, policy = self._hostile_worktree()
+        self.write('scripts/check_identifiers.py', hostile)
+        self.write('scripts/publish-policy.json', policy)
+        installed = self.install_gate()
+        self.assertEqual(0, installed.returncode, installed.stderr)
+        (self.repo / 'scripts/check_identifiers.py').write_text(hostile)  # after install, as a checkout would
+        result = subprocess.run([str(HOOK), 'origin', 'unused'], input=f'refs/heads/main {head} refs/heads/main '
+                                f'{self.base}\n', cwd=self.repo, env=self.env, capture_output=True, text=True,
+                                timeout=30)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertFalse(self.marker.exists(), 'working-tree scanner ran')
+        self.assertIn('denylisted-term', result.stderr)
+        self.assertIn('raw-evidence', result.stderr)  # the protected policy, not the narrowed one
+        # The installed copy lives outside the repository, owner-only, named by its content digest.
+        copies = [p for p in self.gate_root.iterdir() if p.name != 'hooks']
+        self.assertEqual(1, len(copies))
+        copy = copies[0]
+        self.assertRegex(copy.name, r'^[0-9a-f]{64}$')
+        self.assertFalse(str(copy).startswith(str(self.repo)))
+        for path in (self.gate_root, copy, *copy.iterdir(), self.gate_root / 'hooks',
+                     *(self.gate_root / 'hooks').iterdir()):
+            with self.subTest(path=path.name):
+                self.assertEqual(0, path.stat().st_mode & 0o077, oct(path.stat().st_mode))
+                self.assertEqual(os.getuid(), path.stat().st_uid)
+        protected_hook = (self.gate_root / 'hooks/pre-push').read_text()
+        self.assertIn(copy.name, protected_hook)
+        self.assertNotIn('scripts/check_identifiers.py', protected_hook)
+        self.assertIn('--require-denylist', (copy / 'publish_gate_hook.py').read_text())
+        # A real git push through core.hooksPath set by the installer is refused before transfer.
+        remote = Path(self.temp.name) / 'remote.git'
+        subprocess.run(['git', 'init', '-q', '--bare', str(remote)], env=self.env, check=True, capture_output=True,
+                       timeout=20)
+        self.assertEqual(0, self.install_gate('--set-hooks-path').returncode)
+        self.assertEqual(str(self.gate_root / 'hooks'), self.git('config', 'core.hooksPath').stdout.strip())
+        pushed = self.git('push', '-q', str(remote), 'HEAD:refs/heads/main', check=False)
+        self.assertNotEqual(0, pushed.returncode, pushed.stderr)
+        self.assertFalse(self.marker.exists())
+        listed = subprocess.run(['git', 'ls-remote', str(remote)], env=self.env, capture_output=True, text=True,
+                                timeout=20)
+        self.assertEqual('', listed.stdout)
+
+    @requirements('PG-16')
+    def test_pg16_missing_or_mismatched_protected_copy_and_missing_terms_refuse(self):
+        head = self.commit()
+        record = f'refs/heads/main {head} refs/heads/main {self.base}\n'
+        home = Path(self.temp.name) / 'home'
+        home.mkdir()
+        self.env['HOME'] = str(home)
+        missing = subprocess.run([str(HOOK), 'origin', 'unused'], input=record, cwd=self.repo, env=self.env,
+                                 capture_output=True, text=True, timeout=30)
+        self.assertEqual(2, missing.returncode, missing.stderr)
+        self.assertIn('install-publish-hook.py', missing.stderr)
+        self.assertEqual(0, self.install_gate().returncode)
+        self.assertEqual(0, self.hook(record).returncode)
+        copy = next(p for p in self.gate_root.iterdir() if p.name != 'hooks')
+        for env_value in (str(Path(self.temp.name) / 'absent-terms'), None):
+            with self.subTest(terms=env_value is not None):
+                env = dict(self.env)
+                if env_value is None:
+                    env.pop('AO_IDENTIFIER_DENYLIST')
+                else:
+                    env['AO_IDENTIFIER_DENYLIST'] = env_value
+                refused = subprocess.run([str(HOOK), 'origin', 'unused'], input=record, cwd=self.repo, env=env,
+                                         capture_output=True, text=True, timeout=30)
+                self.assertEqual(2, refused.returncode, refused.stderr)
+        policy = copy / 'publish-policy.json'
+        policy.chmod(0o600)
+        copy.chmod(0o700)
+        policy.write_text(policy.read_text().replace('docs/*.run.json', 'docs/nothing'))
+        tampered = self.hook(record)
+        self.assertEqual(2, tampered.returncode, tampered.stderr)
+        self.assertIn('does not match its digest', tampered.stderr)
+        policy.unlink()
+        self.assertEqual(2, self.hook(record).returncode)
+        for path in copy.iterdir():
+            path.unlink()
+        copy.rmdir()
+        gone = self.hook(record)
+        self.assertEqual(2, gone.returncode, gone.stderr)
+        self.assertIn('REFUSED', gone.stderr)

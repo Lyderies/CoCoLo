@@ -11,5 +11,7 @@ Replace the home path with `~`; omit machine temp paths, account details and pri
 Legacy raw files are inventoried in `scripts/publish-policy.json` under `known_exceptions`.
 They remain untouched in this unit. The owner must schedule their cleanup; re-adding one is blocked.
 Before acceptance the primary arranges independent other-provider and security reviews through CoCoLo.
-The owner makes `publish-hygiene` required, enables both hooks in each publishing checkout with
-`git config core.hooksPath .githooks`, and authorizes publication only from the cleaned history.
+The owner makes `publish-hygiene` required (general patterns only; CI holds no secret, decision 1034),
+installs the protected pre-push gate once from a reviewed checkout with
+`python3 -I scripts/install-publish-hook.py --set-hooks-path` (private terms are enforced only there),
+and authorizes publication only from the cleaned history.
