@@ -2826,6 +2826,18 @@ def build_parser() -> argparse.ArgumentParser:
     cleanup_parser.add_argument("--apply", action="store_true", help="not available in this version: refused with a plain message; the listing is still shown")
     cleanup_parser.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
 
+    # A3X4-2: owner command; the way out once the receipt store keeps as many unsound receipts as it may.
+    kept_receipts = subparsers.add_parser(
+        "kept-receipts",
+        help="owner: list the test receipts kept aside as tampered or unsafe, with why each was kept; with --move, "
+        "move them out of the receipt store after you confirm (nothing is deleted)",
+    )
+    kept_receipts.add_argument("--store", required=True, type=Path, help="the receipt folder")
+    kept_receipts.add_argument("--move", action="store_true", help="move the kept receipts out of the store after you confirm")
+    kept_receipts.add_argument("--to", type=Path, help="the folder to move them to (default: a dated folder under the CoCoLo state, kept-receipts/<date-time>)")
+    kept_receipts.add_argument("--yes", action="store_true", help="confirm the move without being asked")
+    kept_receipts.add_argument("--state-root", type=Path, help=argparse.SUPPRESS)
+
     for subparser in subparsers.choices.values():
         subparser.add_argument(
             "--host-client",
@@ -2878,6 +2890,13 @@ def main() -> int:
         if args.command == 'orch':
             from codex_agents.runner import main as runner_main
             return runner_main(args.runner_args)
+        if args.command == "kept-receipts":   # A3X4-2: plain text for the owner, asks before it moves anything
+            from codex_agents.test_receipt import kept_receipts_command
+            state_root = args.state_root
+            if args.move and args.to is None and state_root is None:
+                state_root = default_state_root()
+            return kept_receipts_command(args.store, move=args.move, to=args.to, yes=args.yes, ask=input,
+                                         state_root=state_root)
         if args.command == "check-client":
             from codex_agents.client_check import owner_check
             report = owner_check(args.records, deadline_ms=args.deadline_ms)

@@ -17,6 +17,11 @@
    "statement": "Malformed, invalid-field or duplicate launch rows and a corrupt runner state.json are refused (reported by the spiral health check) and never silently dropped or rewritten; recording_status counts an unreadable lease binding as binding_unreadable; a stored receipt that did not load soundly is kept aside (bounded) and reported by the fresh receipt, never overwritten."
   },
   {
+   "id": "A3X4-2",
+   "source": "tests/requirements/a2a3-followups.json#A3X4-2",
+   "statement": "The owner has a plain way out once MAX_UNSOUND_KEPT unsound receipts are kept: the CLI command kept-receipts lists the kept receipts with why each was kept (changing nothing) and, with --move, moves them (never deletes, never overwrites) into an owner-chosen folder or a dated folder under the owner state only after confirmation; the full-store refusal names that command; nothing is removed automatically."
+  },
+  {
    "id": "A3X5-1",
    "source": "tests/requirements/a2a3-followups.json#A3X5-1",
    "statement": "A runner refusal becomes test_run_refused with a fixed message naming only an allowlisted runner reason code (otherwise other); no runner-supplied text is copied."

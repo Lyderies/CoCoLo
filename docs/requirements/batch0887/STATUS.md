@@ -1,7 +1,8 @@
 # Batch 0.8.87 seams: status
 
-State: round 1 (seams S1-S3) and round 2 (brief-r2.md: 11 failed units of the affected run on 1263498a, then the
-0.8.87 bump) DONE, committed on batch/0887. Not pushed, not installed. Round 2 is at the end of this file.
+State: round 1 (seams S1-S3), round 2 (brief-r2.md: 11 failed units of the affected run on 1263498a, then the
+0.8.87 bump) and round 3 (brief-r3.md: A4T-5, A3X4-2) DONE, committed on batch/0887. Not pushed, not installed.
+Rounds 2 and 3 are at the end of this file.
 (runner_transport.py and a child_launch.py comment changed: the primary refreshes it at merge).
 
 ## Changes
@@ -73,7 +74,39 @@ byte-identical after the bump (sha256 1fff62e4...f299). ruff clean. No affected 
 test_project_driver (project_driver.py changed; ~664 s) was not run.
 
 ## For the primary / owner
-- A3X4-1 `_set_aside_locked`: past MAX_UNSOUND_KEPT (8) kept unsound receipts a further tampered receipt refuses that save
-  until the owner removes the kept files (no automatic end, by the requirement). Registered; flagged.
-- A4-T `runner_proc.snapshot()` keeps at most CUSTODY_GROUPS_MAX (256) groups by slicing: a 257th owned group would not be
-  recorded in custody.json. Not changed here (outside the failing units); worth a look.
+- A3X4-1 `_set_aside_locked` and A4-T `snapshot()` slicing: both resolved in round 3 (A3X4-2, A4T-5) below.
+
+# Round 3 (brief-r3.md, decision 1055): A4T-5 and A3X4-2
+
+## A4T-5 (runner_proc.py)
+- `snapshot()` past CUSTODY_GROUPS_MAX writes `truncated: {limit, groups}`; `outstanding()` then adds an unknown entry
+  (pid 0, plain reason "... records at most N ..."), so begin_session/_replacement_allowed block (cleanup_failed) until
+  the record is whole again. `restore()` turns a cut record into an unknown entry for good (first, written back as
+  `unverified`, survives the next restart); `release_check()` refuses a cut record ("... was cut at N process groups ...").
+- Tests (tests/test_a4t_custody.py TruncatedCustody, limit patched to 2, real groups ended by the test):
+  `test_a_snapshot_past_the_group_limit_says_so_and_custody_is_unknown` and
+  `test_a_restored_cut_record_blocks_every_session_and_release_custody_refuses`: both red on 11392eda (no `truncated`;
+  release-custody released a cut record) -> green.
+- Not covered: descendants per group stay capped at CUSTODY_DESCENDANTS_MAX (1024) without a marker (a4t-custody/REQUIREMENTS.md).
+
+## A3X4-2 (test_receipt.py, cli.py)
+- `cli.py kept-receipts --store <folder>` lists each kept `.unsound-*` file with why (unsafe / tampered, rechecked
+  without following links) and changes nothing; `--move [--to FOLDER] [--yes]` moves them (rename; never deletes, never
+  overwrites, refuses a folder inside the store) into FOLDER or `<owner state>/kept-receipts/<YYYY-MM-DD-HHMMSS>` after
+  the owner types yes. Full-store refusal keeps `receipt_not_stored` and now names the command (no path in the message).
+- Tests (tests/test_a2a3_followups.py KeptReceiptsCommandTests, 4): red on 11392eda (unknown subcommand; generic
+  refusal) -> green.
+
+## Registrations
+- Requirement IDs A4T-5 (tests/requirements/a4t-custody.json) and A3X4-2 (a2a3-followups.json); catalogue regenerated
+  twice byte-identical (sha256 8a5ca565...a594). lifetime_caps.json: snapshot, _why_kept, _set_aside_locked end (A15).
+  test_host_commands OWNER_COMMANDS + kept-receipts (A14). 0.8.87 runtime digest refreshed in place to
+  `65dade3306f46ddbf037e6a9e33ee86fc066b975356ef0575df966d24b285527` (0.8.86 entry unchanged from 1263498a).
+
+## Module runs (scripts/parallel_tests.py --module, one at a time, COCOLO_SKIP_REAL_PODMAN=1; all rc 0, metadata_errors [])
+test_a4t_custody 21 s, test_a2a3_followups 16, test_test_receipt 24, test_audit_a3_records 15, test_lifetime_cap_guard 15,
+test_runtime_release 14, test_verified_bytecode 23, test_host_commands 27, _cli 23, _cli_2 34, _own_root_a 33,
+_own_root_b 37, test_hg_cleanup 14, test_rsf_s6_classify 22, test_s32_runner 15, _git 16, _lifetime 19, _records 14,
+_socket 15, _usage 14, test_s14g_hold_queries 16, test_s17c_installed_catalogue 14, root:test_generate_test_metadata 21,
+root:test_test_framework 15, root:test_s33d_terminal_release 13. ruff clean. cli.py, runner_proc.py and
+test_receipt.py are runtime files: the primary's `--affected 11392eda` run is still needed.

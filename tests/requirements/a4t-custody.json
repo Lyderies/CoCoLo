@@ -15,6 +15,11 @@
    "id": "A4T-4",
    "source": "tests/requirements/a4t-custody.json#A4T-4",
    "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
+  },
+  {
+   "id": "A4T-5",
+   "source": "tests/requirements/a4t-custody.json#A4T-5",
+   "statement": "A truncated custody record never drops custody silently: when the runner owns more process groups than custody.json keeps (CUSTODY_GROUPS_MAX), the record says so (truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-3), a restarted runner restoring a cut record stays blocked, and release-custody refuses while the record is cut."
   }
  ]
 }

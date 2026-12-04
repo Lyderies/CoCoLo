@@ -963,6 +963,14 @@ def _tampered():
     return _refused('receipt_tampered', 'The stored receipt is not the one that was sealed.')
 
 
+class KeptReceiptsFull(ValueError):
+    """A3X4-1/A3X4-2: the store already keeps MAX_UNSOUND_KEPT unsound receipts, so a further one is not set aside."""
+
+
+# A3X4-2: the owner's command that lists the kept receipts and moves them out of the store (cli.py).
+KEPT_RECEIPTS_COMMAND = 'kept-receipts'
+
+
 class ReceiptStore:
     """Sealed receipts in an owner-only folder (0700, owned, no symlinks) beside the HMAC key that seals them.
 
@@ -1161,8 +1169,78 @@ class ReceiptStore:
         with os.scandir(self.root) as entries:
             kept = sum(1 for entry in entries if _UNSOUND.fullmatch(entry.name))
         if kept >= MAX_UNSOUND_KEPT:
-            raise ValueError('the receipt store already keeps as many unsound receipts as it may')
+            raise KeptReceiptsFull('the receipt store already keeps as many unsound receipts as it may')
         os.rename(self.root / name, self.root / (name[:-len('.json')] + '.unsound-' + secrets.token_hex(8)))
+
+    def _kept_names(self):
+        with os.scandir(self.root) as entries:
+            return sorted(entry.name for entry in entries if _UNSOUND.fullmatch(entry.name))
+
+    def _why_kept(self, name):
+        """A3X4-2: (kind, plain reason) a kept receipt did not load soundly, checked again now without following
+        links: 'unsafe' (a link, or not a private regular file), 'tampered' (not what was sealed here)."""
+        path = self.root / name
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            return 'gone', 'it is no longer in the store'
+        if stat.S_ISLNK(info.st_mode):
+            return 'unsafe', 'it is a link, which a stored receipt may never be'
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > MAX_RECEIPT_BYTES):
+            return 'unsafe', 'it is not a private regular file of this user (mode 0600, at most 64 KiB)'
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            return 'unsafe', 'it cannot be opened safely'
+        with os.fdopen(descriptor, 'rb') as stream:
+            raw = stream.read(MAX_RECEIPT_BYTES + 1)
+        found = self.parse(raw)
+        if not found.ok:
+            return 'tampered', 'its contents are not the receipt that was sealed here'
+        if found.body.get('key') != name[:64]:
+            return 'tampered', 'it is a sealed receipt stored under another receipt\'s name'
+        return 'sound now', 'it checks as sound now, but it did not load soundly when it was set aside'
+
+    def kept_aside(self):
+        """A3X4-2: [(file name, kind, plain reason)] of every receipt kept aside as unsound (A3X4-1), by name. Reads
+        only; nothing is changed."""
+        if not self._directory(False):
+            return []
+        return [(name, *self._why_kept(name)) for name in self._kept_names()]
+
+    def move_kept_aside(self, destination):
+        """A3X4-2: move every kept unsound receipt into `destination` (an absolute folder outside the store, created
+        0700 when missing). Nothing is deleted and nothing is overwritten: a name the destination already has stays
+        in the store. Returns (moved names, names left in the store)."""
+        destination = Path(destination)
+        if not destination.is_absolute():
+            raise ValueError('the folder to move them to must be an absolute path')
+        if not self._directory(False):
+            return [], []
+        inside = os.path.realpath(destination)
+        store = os.path.realpath(self.root)
+        if os.path.commonpath([store, inside]) == store:
+            raise ValueError('the folder to move them to must be outside the receipt store')
+        os.makedirs(destination, mode=0o700, exist_ok=True)
+        if not destination.is_dir() or os.path.realpath(destination) != inside:
+            raise ValueError('the folder to move them to is not a plain folder')
+        moved, left = [], []
+        with self._locked():
+            for name in self._kept_names():
+                target = Path(inside) / name
+                if os.path.lexists(target):
+                    left.append(name)
+                    continue
+                os.rename(self.root / name, target)
+                moved.append(name)
+            for folder in (inside, self.root):
+                descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+        return moved, left
 
     def _save_locked(self, name, raw):
         self._sweep_leftovers()
@@ -1382,6 +1460,64 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
     try:
         receipt = store.sign(body)
         store.save(receipt, set_aside=unsound is not None)
+    except KeptReceiptsFull:
+        return _refused('receipt_not_stored', (
+            f'The receipt store already keeps {MAX_UNSOUND_KEPT} receipts set aside as tampered or unsafe, so this '
+            f'receipt was not stored and nothing was overwritten. To see them, with why each was kept, run '
+            f'`cli.py {KEPT_RECEIPTS_COMMAND} --store <the receipt folder>`; add --move to move them out of the '
+            f'store after you confirm (nothing is deleted).'))
     except (ValueError, OSError):
         return _refused('receipt_not_stored', 'The receipt could not be stored safely, so none was issued.')
     return receipt if unsound is None else dataclasses.replace(receipt, replaced_unsound=unsound)
+
+
+def kept_receipts_command(store_root, *, move=False, to=None, state_root=None, yes=False, ask=None, out=print,
+                          now=time.time):
+    """A3X4-2: the owner's `cli.py kept-receipts`. Lists the receipts kept aside as unsound with why each was kept;
+    with `move`, moves them (never deletes) into `to` or a dated folder `<state_root>/kept-receipts/<date-time>`
+    after the owner confirms (typing yes, or `yes=True`). Nothing is removed automatically. Returns the exit code."""
+    store = ReceiptStore(Path(os.path.abspath(store_root)))
+    try:
+        kept = store.kept_aside()
+    except (ValueError, OSError) as error:
+        out(f'The receipt folder {store.root} cannot be read safely ({error}), so nothing was listed or moved.')
+        return 1
+    if not kept:
+        out(f'The receipt store {store.root} keeps no receipts set aside. Nothing to do.')
+        return 0
+    out(f'The receipt store {store.root} keeps {len(kept)} receipt(s) set aside (at most {MAX_UNSOUND_KEPT}); each '
+        f'did not load soundly, so it was kept as evidence instead of being overwritten:')
+    for name, kind, why in kept:
+        out(f'  - {name}: {kind}: {why}')
+    if not move:
+        out(f'Nothing was changed. While {MAX_UNSOUND_KEPT} are kept, a further tampered or unsafe receipt is not '
+            f'stored. To move them out of the store (nothing is deleted), run this command again with --move '
+            f'(optionally --to FOLDER; the default is a dated folder under the CoCoLo state).')
+        return 0
+    if to is not None:
+        destination = Path(os.path.abspath(to))
+    elif state_root is not None:
+        destination = Path(state_root) / 'kept-receipts' / time.strftime('%Y-%m-%d-%H%M%S', time.localtime(now()))
+    else:
+        out('No folder to move them to was given (--to FOLDER), so nothing was moved.')
+        return 1
+    out(f'They will be moved to {destination} (nothing is deleted).')
+    if not yes:
+        try:
+            answer = (ask or input)('Move them now? Type yes to move: ')
+        except EOFError:
+            answer = ''
+        if answer.strip().lower() not in ('y', 'yes'):
+            out('Nothing was moved (not confirmed).')
+            return 1
+    try:
+        moved, left = store.move_kept_aside(destination)
+    except (ValueError, OSError) as error:
+        out(f'Stopped: {error}. Nothing was deleted or overwritten; anything already moved is in {destination}.')
+        return 1
+    out(f'Moved {len(moved)} file(s) to {destination}.')
+    if left:
+        out(f'{len(left)} file(s) stayed in the store because {destination} already has a file with that name '
+            f'(nothing was overwritten): ' + ', '.join(left))
+        return 1
+    return 0

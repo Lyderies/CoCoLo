@@ -526,5 +526,86 @@ class OwnerRelease(Base):
         self.assertFalse(hits.exists(), 'release-custody or the runner signalled an unrelated process')
 
 
+# A group that waits for a line on stdin (it ends when the test closes its stdin or ends its group).
+WAITING_FIXTURE = "import sys\nsys.stdin.readline()\n"
+
+
+class TruncatedCustody(Base):
+    """A4T-5: a custody record cut at CUSTODY_GROUPS_MAX never drops custody silently. The record says it was cut,
+    custody counts as unknown (no new session starts) and release-custody refuses while the record is cut. The limit
+    is patched small; the groups are real processes the test ends (each leader is this process's own child)."""
+
+    def journal(self):
+        snaps = []
+        writer = snaps.append
+        self.rp.set_journal(writer)
+        self.addCleanup(self.rp.clear_journal, writer)
+        return snaps
+
+    @requirements('A4T-5')
+    def test_a_snapshot_past_the_group_limit_says_so_and_custody_is_unknown(self):
+        snaps = self.journal()
+        with mock.patch.object(self.rp, 'CUSTODY_GROUPS_MAX', 2):
+            groups = [self.group(WAITING_FIXTURE) for _ in range(3)]
+            self.assertEqual(2, len(snaps[-1]['groups']))
+            self.assertEqual({'limit': 2, 'groups': 3}, snaps[-1].get('truncated'), 'the cut record does not say so')
+            left = self.rp.outstanding()
+            self.assertEqual([self.rp.UNKNOWN], [c.state for _, c in left], left)
+            self.assertIn('records at most 2', left[0][1].reason)
+            # A session cannot start while custody is unknown, and the reason is shown in plain words.
+            log = self.project / 'fake.jsonl'
+            r = self.fake_runner()
+            r.core.dir.mkdir(parents=True, exist_ok=True)
+            with mock.patch.dict(os.environ, FAKE_LOG=str(log)), mock.patch.object(self.rp, 'KILL_BOUND_S', 0.3):
+                self.assertFalse(r.begin_session('claude', 'claude-sonnet-5-5', 'medium', 'Start'))
+            self.assertEqual([], self.starts(log), 'a session started while the custody record was cut')
+            self.assertEqual('cleanup_failed', r._stop)
+            self.assertIn('records at most 2', r.display.out.getvalue())
+            # Back within the limit the record is whole again and nothing is unknown.
+            groups[-1].close_stdin()
+            self.assertTrue(groups[-1].end(((None, 5),)))
+            self.assertNotIn('truncated', snaps[-1])
+            self.assertEqual(sorted(g.pid for g in groups[:2]), sorted(e['pgid'] for e in snaps[-1]['groups']))
+            self.assertEqual([], self.rp.outstanding())
+
+    @requirements('A4T-5', 'A4T-2', 'A4T-4')
+    def test_a_restored_cut_record_blocks_every_session_and_release_custody_refuses(self):
+        self.keep_signals()
+        state = self.project / '.orch'
+        state.mkdir(mode=0o700)
+        boot = self.rp.boot_id()
+        gone = OwnerRelease.exited_identity(self)       # proven gone: on its own it would not block
+        whole = {'version': 1, 'boot': boot, 'groups': [
+            {'leader': gone, 'pgid': gone['pid'], 'sid': gone['pid'], 'descendants': [], 'boot': boot}]}
+        path = state / 'custody.json'
+        path.write_text(json.dumps(dict(whole, truncated={'limit': 256, 'groups': 300})))
+        before = path.read_bytes()
+        rc, out = OwnerRelease.release_cmd(self)
+        self.assertNotEqual(0, rc, out)
+        self.assertIn('cut at 256', out)
+        self.assertEqual(before, path.read_bytes(), 'a refused release changed the record')
+        self.assertEqual([], OwnerRelease.released_events(self))
+        log = self.project / 'fake.jsonl'
+        blocked = []
+        r = self.fake_runner()
+        with mock.patch.dict(os.environ, FAKE_LOG=str(log)), self.guarded(r, blocked):
+            self.assertNotEqual(0, r.run(first_message='x'))
+        self.assertEqual([], blocked, 'a session started from a cut custody record')
+        self.assertIn('cut at 256', r.display.out.getvalue())
+        # The restarted runner's own record keeps saying so, and release-custody still refuses it.
+        kept = json.loads(path.read_text())
+        self.assertTrue(any('cut at 256' in str(g.get('unverified')) for g in kept['groups']), kept)
+        rc, out = OwnerRelease.release_cmd(self)
+        self.assertNotEqual(0, rc, out)
+        self.assertIn('cut at 256', out)
+        # Control: the same record without the cut marker does not block.
+        path.write_text(json.dumps(whole))
+        seen = []
+        r2 = self.fake_runner()
+        with mock.patch.dict(os.environ, FAKE_LOG=str(log)), self.guarded(r2, seen):
+            r2.run(first_message='x')
+        self.assertEqual(1, len(seen), 'the whole record still blocked')
+
+
 if __name__ == '__main__':
     unittest.main()

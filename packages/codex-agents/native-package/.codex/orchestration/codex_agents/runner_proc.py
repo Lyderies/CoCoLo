@@ -75,7 +75,8 @@ def unfinished():
 
 def outstanding():
     """A4T-2/A4T-3: (pid, Custody) of every unfinished group, restored earlier-runner groups included, whose custody
-    is not proven empty. Nothing may replace a session while this is not empty."""
+    is not proven empty. Nothing may replace a session while this is not empty. A4T-5: while more groups are owned
+    than the custody record keeps, custody is unknown too (pid 0: no one group is at fault)."""
     with _unfinished_lock:
         groups = list(_unfinished.values())
     out = []
@@ -83,6 +84,11 @@ def outstanding():
         c = g.custody()
         if c.state != EMPTY:
             out.append((g.pid, c))
+    cut = snapshot().get("truncated")
+    if cut is not None:
+        out.append((0, Custody(UNKNOWN, "more process groups are owned (%d) than the custody record (custody.json) "
+                               "records at most %d, so the ones it leaves out could not be checked after a crash"
+                               % (cut["groups"], cut["limit"]))))
     return out
 
 
@@ -150,11 +156,24 @@ def clear_journal(writer):
 
 
 def snapshot():
-    """The custody record of every owned group not yet proven empty (what set_journal's writer receives)."""
+    """The custody record of every owned group not yet proven empty (what set_journal's writer receives). A4T-5: it
+    keeps at most CUSTODY_GROUPS_MAX groups; past that it says so (`truncated`: the limit and how many groups are
+    owned), outstanding() counts custody as unknown, and restore() and release_check() never trust such a record."""
     with _unfinished_lock:
         groups = list(_owned.values())
-    return {"version": CUSTODY_VERSION, "boot": boot_id(),
-            "groups": [r for r in (g.record() for g in groups) if r is not None][:CUSTODY_GROUPS_MAX]}
+    records = [r for r in (g.record() for g in groups) if r is not None]
+    data = {"version": CUSTODY_VERSION, "boot": boot_id(), "groups": records[:CUSTODY_GROUPS_MAX]}
+    if len(records) > CUSTODY_GROUPS_MAX:
+        data["truncated"] = {"limit": CUSTODY_GROUPS_MAX, "groups": len(records)}
+    return data
+
+
+def _cut_reason(data):
+    """A4T-5: the plain reason a recorded custody.json that says it was cut can never be trusted."""
+    cut = data.get("truncated")
+    limit = cut.get("limit") if isinstance(cut, dict) and type(cut.get("limit")) is int else CUSTODY_GROUPS_MAX
+    return ("the record of earlier sessions' processes (custody.json) was cut at %d process groups, so processes it "
+            "leaves out may still be running and cannot be checked" % limit)
 
 
 def _publish(strict=False):
@@ -887,6 +906,8 @@ def restore(data, legacy_pids=()):
             groups.append(RecordedGroup({"pid": 0}, why="the record of earlier sessions' processes (custody.json) "
                                         "could not be read"))
         else:
+            if "truncated" in data:     # A4T-5: a cut record is unknown for good (kept first, so a re-cut keeps it)
+                groups.append(RecordedGroup({"pid": 0}, why=_cut_reason(data)))
             boot = data.get("boot") if isinstance(data.get("boot"), str) else None
             for entry in data["groups"]:
                 if isinstance(entry, dict) and isinstance(entry.get("unverified"), str):
@@ -982,6 +1003,9 @@ def release_check(data, legacy_pids=()):
                 or not isinstance(data.get("groups"), list) or len(data["groups"]) > CUSTODY_GROUPS_MAX):
             blockers.append((0, "the record of earlier sessions' processes (custody.json) could not be read, so "
                              "nothing in it can be checked"))
+            return released, blockers
+        if "truncated" in data:         # A4T-5: what a cut record leaves out can never be proven gone
+            blockers.append((0, _cut_reason(data)))
             return released, blockers
         now = boot_id()
         top = data.get("boot") if isinstance(data.get("boot"), str) else None

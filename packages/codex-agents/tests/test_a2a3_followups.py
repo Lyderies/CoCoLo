@@ -345,6 +345,123 @@ class TamperedReceiptTests(Candidate):
         self.assertEqual(test_receipt.MAX_UNSOUND_KEPT, len(list(self.store_root.glob('*.unsound-*'))))
 
 
+class KeptReceiptsCommandTests(Candidate):
+    """A3X4-2: the owner's way out of a full set of kept receipts: `cli.py kept-receipts` lists them with why each was
+    kept and moves them (never deletes) after confirmation; the refusal names it; nothing is removed automatically."""
+
+    def kept_store(self):
+        """A store with one really tampered receipt (set aside by ensure_receipt), one unsafe one (a 0644 copy) and
+        fillers up to MAX_UNSOUND_KEPT; returns (envelope, the tampered receipt's path, its tampered bytes)."""
+        from codex_agents import test_receipt
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        key = self.good(self.ensure(envelope)).body['key']
+        path = self.store_root / (key + '.json')
+        raw = json.loads(path.read_bytes())
+        raw['exit_code'] = 7
+        tampered = json.dumps(raw, sort_keys=True, separators=(',', ':')).encode()
+        path.write_bytes(tampered)
+        self.assertEqual('receipt_tampered', self.good(self.ensure(envelope)).replaced_unsound)
+        os.chmod(path, 0o644)
+        self.assertEqual('receipt_unsafe', self.good(self.ensure(envelope)).replaced_unsound)
+        for number in range(test_receipt.MAX_UNSOUND_KEPT - 2):
+            filler = self.store_root / ('%s.unsound-%016x' % ('c' * 64, number))
+            filler.write_bytes(b'{}')
+            os.chmod(filler, 0o600)
+        path.write_bytes(tampered)
+        return envelope, path, tampered
+
+    def kept(self):
+        return {p.name: p.read_bytes() for p in self.store_root.glob('*.unsound-*')}
+
+    def cli(self, *arguments, answer=None):
+        import contextlib
+        import io
+        import sys
+        import cli
+        out, asked = io.StringIO(), []
+
+        def ask(prompt=''):
+            asked.append(prompt)
+            if answer is None:
+                raise EOFError
+            return answer
+        with mock.patch.object(sys, 'argv', ['cli.py', 'kept-receipts', '--store', str(self.store_root),
+                                             '--state-root', str(self.state), *arguments]), \
+                mock.patch('builtins.input', ask), contextlib.redirect_stdout(out):
+            code = cli.main()
+        return code, out.getvalue(), asked
+
+    @requirements('A3X4-2', why_not_scenario=WHY)
+    def test_the_full_store_refusal_names_the_owner_command(self):
+        envelope, path, tampered = self.kept_store()
+        refused = self.refused(self.ensure(envelope), 'receipt_not_stored')
+        self.assertIn('kept-receipts', refused.message)
+        self.assertIn('nothing is deleted', refused.message)
+        self.assertNotIn(os.path.expanduser('~'), refused.message)
+        self.assertEqual(tampered, path.read_bytes(), 'nothing is overwritten')
+
+    @requirements('A3X4-2', why_not_scenario=WHY)
+    def test_the_owner_command_lists_each_kept_receipt_with_why_and_changes_nothing(self):
+        self.kept_store()
+        before = self.kept()
+        code, out, asked = self.cli()
+        self.assertEqual(0, code, out)
+        self.assertEqual([], asked, 'listing asked for a confirmation')
+        self.assertEqual(before, self.kept(), 'listing changed the kept receipts')
+        lines = {name: line for name in before for line in out.splitlines() if name in line}
+        self.assertEqual(set(before), set(lines), out)
+        reasons = sorted(line.split(name, 1)[1] for name, line in lines.items())
+        self.assertEqual(1, sum('unsafe' in r and 'not a private regular file' in r for r in reasons), out)
+        self.assertEqual(len(before) - 1, sum('tampered' in r for r in reasons), out)
+        self.assertIn('--move', out)
+
+    @requirements('A3X4-2', why_not_scenario=WHY)
+    def test_the_owner_command_moves_them_only_after_confirmation_and_never_deletes(self):
+        envelope, path, tampered = self.kept_store()
+        before = self.kept()
+        receipts = sorted(p.name for p in self.store_root.iterdir() if not p.name.count('.unsound-'))
+        for answer in (None, 'no', ''):
+            with self.subTest(answer=answer):
+                code, out, asked = self.cli('--move', answer=answer)
+                self.assertNotEqual(0, code, out)
+                self.assertEqual(1, len(asked))
+                self.assertIn('Nothing was moved', out)
+                self.assertEqual(before, self.kept())
+        code, out, asked = self.cli('--move', answer='yes')
+        self.assertEqual(0, code, out)
+        self.assertEqual({}, self.kept(), 'kept receipts were left in the store')
+        (dated,) = (self.state / 'kept-receipts').iterdir()          # a dated folder under the owner state
+        self.assertRegex(dated.name, r'^\d{4}-\d{2}-\d{2}-\d{6}$')
+        self.assertEqual(before, {p.name: p.read_bytes() for p in dated.iterdir()}, 'a moved file changed')
+        self.assertIn(str(dated), out)
+        self.assertEqual(receipts, sorted(p.name for p in self.store_root.iterdir()), 'other store files changed')
+        # The way out works: the next tampered receipt is kept aside and a fresh receipt is issued.
+        self.assertEqual('receipt_tampered', self.good(self.ensure(envelope)).replaced_unsound)
+
+    @requirements('A3X4-2', why_not_scenario=WHY)
+    def test_an_owner_chosen_folder_is_used_and_nothing_there_is_overwritten(self):
+        self.kept_store()
+        before = self.kept()
+        chosen = self.root / 'owner-chosen'
+        chosen.mkdir()
+        clash = sorted(before)[0]
+        (chosen / clash).write_bytes(b'owner file')
+        code, out, asked = self.cli('--move', '--to', str(chosen), '--yes')
+        self.assertEqual([], asked, '--yes is the confirmation')
+        self.assertNotEqual(0, code, out)                        # one file could not be moved
+        self.assertEqual(b'owner file', (chosen / clash).read_bytes(), 'an owner file was overwritten')
+        self.assertEqual({clash: before[clash]}, self.kept(), 'the clashing receipt must stay in the store')
+        self.assertIn(clash, out)
+        self.assertEqual({n: b for n, b in before.items() if n != clash},
+                         {p.name: p.read_bytes() for p in chosen.iterdir() if p.name != clash})
+        self.assertFalse((self.state / 'kept-receipts').exists())
+        code, out, asked = self.cli('--move', '--to', str(self.store_root / 'inside'), '--yes')
+        self.assertNotEqual(0, code, out)
+        self.assertFalse((self.store_root / 'inside').exists())
+        self.assertEqual({clash: before[clash]}, self.kept())
+
+
 # A3X5-1 -------------------------------------------------------------------------------------------------------------
 
 class RefusingRunner:

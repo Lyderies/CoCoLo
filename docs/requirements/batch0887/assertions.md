@@ -110,3 +110,23 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
   FloorTests: `[(1, '0.8.86')]` -> `[(1, '0.8.87')]`, the refused older versions gain '0.8.86', test renamed
   `..._0884_and_0885` -> `..._0884_0885_and_0886`. Why: IP-G (decision 370): the floor this build writes is its own
   PACKAGE_VERSION.
+
+# Round 3 (brief-r3.md: A4T-5, A3X4-2)
+
+## A14 (A3X4-2): tests/test_host_commands.py `OWNER_COMMANDS` gains `kept-receipts` (additive)
+- old: the owner-only command set ended with `cleanup-leftover-folders`.
+- new: the same plus `kept-receipts`. Both assertions on the set (it is a subset of the real subcommands and disjoint
+  from PRIMARY_HOST_COMMANDS; the rule text never names an owner command) now also cover the new command. Stronger,
+  nothing removed.
+
+## A15 (A3X4-2, A4T-5): tests/lifetime_caps.json registry (data the guard checks; no assertion changed)
+- new sites: `runner_proc.py::snapshot` (count, A4T-5, test `test_a_snapshot_past_the_group_limit_says_so_and_custody_is_unknown`)
+  and `test_receipt.py::_why_kept` (validation: the size check before reading a kept receipt).
+- `test_receipt.py::_set_aside_locked` `ends`: "it ends only when the owner removes the kept `.unsound-*` files" ->
+  "it ends when the owner moves it out with `cli.py kept-receipts --store <folder> --move` ... which the refusal names"
+  (A3X4-2 is that end; kind, checks and test unchanged).
+
+## Unchanged by round 3
+- The full-store refusal keeps its reason code `receipt_not_stored` (tests/test_a2a3_followups.py
+  `test_a_tampered_stored_receipt_is_kept_aside_and_reported` and tests/test_audit_a3_records.py pin it); only its
+  message changed, from the generic "could not be stored safely" to one naming `kept-receipts` (no path in it).

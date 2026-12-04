@@ -4186,8 +4186,19 @@
   "test_receipt.py::_set_aside_locked": {
    "checks": 1,
    "kind": "count",
-   "ends": "A3X4-1: at most MAX_UNSOUND_KEPT unsound (tampered or unsafe) stored receipts are kept aside as evidence; past it that save is refused (receipt_not_stored) and nothing is overwritten. By the requirement the evidence is never removed automatically: it ends only when the owner removes the kept `.unsound-*` files. Sound receipts are unaffected.",
+   "ends": "A3X4-1: at most MAX_UNSOUND_KEPT unsound (tampered or unsafe) stored receipts are kept aside as evidence; past it that save is refused (receipt_not_stored) and nothing is overwritten. By the requirement the evidence is never removed automatically: it ends when the owner moves it out with `cli.py kept-receipts --store <folder> --move` (A3X4-2: lists each with why it was kept, moves after confirmation, never deletes), which the refusal names. Sound receipts are unaffected.",
    "test": "test_a_tampered_stored_receipt_is_kept_aside_and_reported"
+  },
+  "runner_proc.py::snapshot": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A4T-5: the custody record keeps at most CUSTODY_GROUPS_MAX groups; past it the record says so (`truncated`), outstanding() counts custody as unknown (no new session starts) and restore() and release_check() never trust the cut record (release-custody refuses, a restarted runner blocks). Nothing is dropped silently; the groups themselves end as before (ended, or proven gone and released by the owner).",
+   "test": "test_a_snapshot_past_the_group_limit_says_so_and_custody_is_unknown"
+  },
+  "test_receipt.py::_why_kept": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A3X4-2: a kept receipt larger than MAX_RECEIPT_BYTES is reported as unsafe without being read (the same check as load); nothing is counted or kept."
   }
  }
 }

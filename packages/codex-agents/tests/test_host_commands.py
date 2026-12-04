@@ -83,6 +83,7 @@ OWNER_COMMANDS = {
     "remove-codex-rule",
     "codex-session-scan",
     "cleanup-leftover-folders",  # HG-3: removes folders, so only the owner runs it
+    "kept-receipts",  # A3X4-2: moves kept receipts out of the store, so only the owner runs it
 }
 PYTHON = "/opt/example/bin/python3"
 # The interpreter the rule names when tests run: the base one, never a venv's,

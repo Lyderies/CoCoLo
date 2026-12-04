@@ -25,6 +25,13 @@ NOT in this unit: A4T-1 (authoritative records out of the child's reach); it wai
   record that cannot be read or checked, a group or session member left) it refuses with a plain reason per pid and
   changes nothing. It never signals anything, refuses while a runner holds the project, and records what it released
   (events.jsonl `custody_released`).
+- A4T-5 (batch 0.8.87 round 3, decision 1055). A truncated custody record never drops custody silently. `snapshot()` keeps at most
+  CUSTODY_GROUPS_MAX groups; past it the record says so (`truncated`: {limit, groups}) and `outstanding()` adds an unknown entry
+  with a plain reason, so every new session is blocked as in A4T-3 until the record is whole again. `restore()` turns a
+  cut record into an unknown entry for good (kept first, written back as an `unverified` entry, so it survives the next
+  restart) and `release_check()` refuses a cut record with a plain reason (release-custody changes nothing). Tests:
+  tests/test_a4t_custody.py TruncatedCustody (limit patched to 2, real groups). Descendants per group stay capped at
+  CUSTODY_DESCENDANTS_MAX without such a marker (not in this requirement; a setsid descendant past it is the residual below).
 
 ## What this cannot catch (residual for the S26 boundary)
 - Tracking is by polling (every TRACK_INTERVAL_S and at every check). A descendant that double-forks and whose
