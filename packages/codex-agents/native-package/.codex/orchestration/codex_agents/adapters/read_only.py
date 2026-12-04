@@ -5,6 +5,7 @@ prove process death and release capacity; a request is never a terminal receipt.
 """
 from ..child_launch import child_launch
 from copy import deepcopy
+import json
 from pathlib import Path
 import time
 import tempfile
@@ -13,6 +14,39 @@ from ..provider_registry import ConfigurationError
 
 
 class ReadOnlyAdapter:
+    def prepare_container_bridge(self, execution, arguments, stdin_data, workspace):
+        """Bind the adapter's bridge plan only when this owned run uses containers."""
+        from ..owned_execution import ExecutionTicket
+        if type(execution) is not ExecutionTicket or not execution.container_enabled():
+            return False
+        execution.prepare_container(self, {'bridge_argv': tuple(arguments), 'bridge_stdin': stdin_data,
+                                          'workspace': str(workspace)}, workspace)
+        return True
+
+    def container_bridge_command(self, request, executable):
+        root = request['workspace']
+        def mapped(value):
+            if value == root + '/control/last-message.json':
+                return '/tmp/cocolo-last-message.json'
+            return '/workspace' + value[len(root):] if value.startswith(root + '/') else value
+        arguments = (executable, *(mapped(value) for value in request['bridge_argv'][1:]))
+        return ('/bin/sh', '-c', 'cd /workspace/export && exec "$@"', 'cocolo-reader', *arguments)
+
+    def container_bridge_stdin(self, request):
+        from ..bridge import MAX_STDIN_BYTES
+        raw = request['bridge_stdin']
+        if type(raw) is not bytes or len(raw) > MAX_STDIN_BYTES:
+            raise ValueError('invalid contained bridge stdin')
+        root = request['workspace'] + '/'
+        # Claude's stream JSON (and context JSON embedded in prompts) escapes quotes,
+        # backslashes and non-ASCII characters. Replace encoded spellings before raw text.
+        mapped = raw
+        for encoded in (json.dumps(root)[1:-1].encode(), json.dumps(root, ensure_ascii=False)[1:-1].encode(), root.encode()):
+            mapped = mapped.replace(encoded, b'/workspace/')
+        if len(mapped) > MAX_STDIN_BYTES:
+            raise ValueError('mapped contained bridge stdin is too large')
+        return mapped
+
     def check_client(self, *, deadline_ms):
         from ..client_check import adapter_check
         return adapter_check(self, deadline_ms=deadline_ms)

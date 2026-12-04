@@ -1,0 +1,27 @@
+[
+  {
+    "module": "codex:tests.test_s14g_hold_queries",
+    "exit_code": 0,
+    "wall_seconds": 1.66
+  },
+  {
+    "module": "codex:tests.test_lifetime_cap_guard",
+    "exit_code": 0,
+    "wall_seconds": 0.832
+  },
+  {
+    "module": "root:test_test_framework",
+    "exit_code": 0,
+    "wall_seconds": 1.004
+  },
+  {
+    "module": "root:test_s33d_terminal_release",
+    "exit_code": 0,
+    "wall_seconds": 0.183
+  },
+  {
+    "module": "root:test_generate_test_metadata",
+    "exit_code": 0,
+    "wall_seconds": 6.908
+  }
+]

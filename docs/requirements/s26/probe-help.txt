@@ -1,0 +1,21 @@
+usage: probe_s26_container.py [-h] [--machine MACHINE]
+                              --workspace-base WORKSPACE_BASE [--image IMAGE]
+
+Primary-only S26 engine probe: no sign-in, provider calls, owner project or
+persistent state. Run with real podman after building/reviewing child-image-
+recipe.json: python3 -B scripts/probe_s26_container.py --machine cocolo
+--workspace-base /shared/scratch Use an existing VM-shared scratch directory,
+never the owner's project. On Linux omit --machine. The shipped SETTINGS stays
+None. A fake executable in each container's /tmp receives the installed
+adapter's actual command options and stdin. This proves container
+custody/transport, not provider auth.
+
+options:
+  -h, --help            show this help message and exit
+  --machine MACHINE     Existing CoCoLo machine (required on macOS; never
+                        default)
+  --workspace-base WORKSPACE_BASE
+                        Existing scratch directory shared into that VM,
+                        outside owner projects
+  --image IMAGE         Exact digest from the reviewed recipe (never pulls or
+                        builds)

@@ -4292,5 +4292,6 @@
  "root:test_s53g_enforce": 6.0,
  "root:test_s53g_enforce_install": 40.0,
  "root:test_s53g_enforce_lifecycle": 36.0,
- "codex:tests.test_s53g_health_enforce": 0.05
+ "codex:tests.test_s53g_health_enforce": 0.05,
+ "codex:tests.test_s26_container_dispatch": 1.0
 }

@@ -248,6 +248,11 @@ class LoginLease:
         with self._guard:
             if not self.active or self._container is not None:
                 raise ValueError("the login lease is inactive or already assigned to a container")
+            # Durable ownership lets a restarted runtime clear ONLY this container's marker.
+            # Write before create; an intent with no engine effect is recoverable by the same stop.
+            os.ftruncate(self._fd, 0)
+            os.pwrite(self._fd, ("container:" + identity + "\n").encode(), 0)
+            os.fsync(self._fd)
             self._container = identity
 
     def finish(self, *, gone):
@@ -276,8 +281,13 @@ class LoginStore:
         _private_directory(base / name, create=True)
         return validate_login(Login(self.root, self.owner_home, provider, name, base / name))
 
-    def start(self, adapter: ContainerProviderAdapter, name, *, login=False, request=None, run):
-        selected = self.login(adapter.provider_id, name)
+    def reserve(self, provider, name):
+        """Nonblocking writer reservation BEFORE admission takes a slot.
+
+        An empty, OS-locked marker is intentional: death before dispatch has no child to recover.
+        `start`/`claim` durably mark actual use before any container effect.
+        """
+        selected = self.login(provider, name)
         # Both providers refresh credentials during execution; serialize all mutable login users.
         lock_root = self.root / "login-locks"
         _private_directory(lock_root)
@@ -301,10 +311,20 @@ class LoginStore:
                 raise LoginBusy("this CoCoLo login already has a writer") from error
             if os.pread(fd, 16, 0):
                 raise LoginBusy("the login has an unsettled writer; prove its container gone before recovery")
-            os.pwrite(fd, b"active\n", 0)
-            os.fsync(fd)
-            lease = LoginLease(fd, None)
-            selected = replace(selected, writer=lease)
+        except BaseException:
+            os.close(fd)
+            raise
+        return replace(selected, writer=LoginLease(fd, None))
+
+    def start(self, adapter: ContainerProviderAdapter, name, *, login=False, request=None, run, reserved=None):
+        selected = self.reserve(adapter.provider_id, name) if reserved is None else validate_login(reserved, require_writer=True)
+        lease = selected.writer
+        try:
+            if selected.state_root != self.root or (selected.provider, selected.name) != (adapter.provider_id, name):
+                raise ValueError('the reserved login does not match this dispatch')
+            if reserved is None:
+                os.pwrite(lease._fd, b"active\n", 0)
+                os.fsync(lease._fd)
             command = adapter.container_login_command() if login else adapter.container_command(request)
             stdin_data = None if login else adapter.container_stdin(request)
             launch = child_launch(selected.provider, command, child_environment(selected.provider),
@@ -315,15 +335,39 @@ class LoginStore:
             refusal = getattr(error, "refusal", None)
             cleanup = getattr(refusal, "cleanup", None)
             if (
-                "lease" in locals()
-                and lease._container is not None
+                lease._container is not None
                 and not (cleanup is not None and cleanup.gone)
             ):
                 error.login_lease = lease  # caller retains custody and retries stop; never unlock on unknown
-            elif "lease" in locals():
-                lease.finish(gone=True)  # transport contract: exception means no create/effect
             else:
-                os.close(fd)
+                lease.finish(gone=True)  # transport contract: exception means no create/effect
             raise
         lease.handle = handle
         return lease
+
+    def recover_container(self, name):
+        """Caller has OS proof of death. Clear only its exact durable marker, never a live fd holder.
+
+        Legacy `active` markers have no binding and remain refused for owner reconciliation.
+        """
+        lock_root = self.root / 'login-locks'
+        _private_directory(lock_root)
+        expected = ('container:' + name + '\n').encode()
+        for path in lock_root.iterdir():
+            if not re.fullmatch(r'(claude|codex)-[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\.lock', path.name):
+                continue
+            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                        or info.st_nlink != 1 or info.st_mode & 0o077):
+                    raise ValueError('unsafe CoCoLo login writer lock')
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                if os.pread(fd, len(expected) + 1, 0) == expected:
+                    os.ftruncate(fd, 0)
+                    os.fsync(fd)
+            finally:
+                os.close(fd)

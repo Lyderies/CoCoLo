@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "python": "3.14.7",
+  "platform": "Darwin",
+  "jobs": 1,
+  "elapsed_seconds": 0.9816672918386757,
+  "job_seconds": 0.9739920410793275,
+  "metadata_errors": [],
+  "budget_failures": [],
+  "modules": {
+    "codex:tests.test_s26_container_dispatch": 0.9739920410793275
+  },
+  "workers": [
+    {
+      "unit": "tests.test_s26_container_dispatch",
+      "returncode": 0,
+      "tests": 31,
+      "seconds": 0.9739920410793275,
+      "timed_out": false,
+      "violations": [],
+      "outcomes": {
+        "codex:tests.test_s26_container_dispatch.DefaultTests.test_default_stays_off_even_with_child_environment_switches": "passed",
+        "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access": "passed",
+        "codex:tests.test_s26_container_dispatch.DefaultTests.test_read_only_configuration_refuses_writable_workspace": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_actual_bridge_adapters_bind_plans_and_codex_reads_stdout_result": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_adapter_maps_bridge_control_files_and_stdin_to_read_only_mount": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_both_providers_use_labelled_read_only_containers_and_distinct_networks": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_bridge_stdin_cap_rejects_oversize_before_and_after_path_mapping": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_failed_launch_releases_network_after_cleanup_proves_gone": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_health_repairs_proxy_and_sweeps_network_without_a_container": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_hm1_removes_engine_orphan_and_leaves_live_container": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_low1_probe_attempts_all_cleanup_steps_even_when_each_raises": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_low2_no_effect_custody_transition_holds_registry_lock": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_low3_health_and_launch_share_network_policy_lock": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_low3_network_policy_lock_excludes_other_process_descriptors": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_low4_refusal_summary_does_not_publish_podman_host_paths": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_low4_stdin_maps_json_escaped_unicode_paths": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_busy_registration_takes_no_host_slot_and_client_accepts_plain_reason": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_concurrent_same_login_refused_before_registration_or_any_slot": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_open_refuses_plainly_when_container_registration_is_busy": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_precreate_errors_release_owned_custody_without_host_spawn": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_med2_restart_active_login_unlocks_only_after_recorded_container_gone": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_med3_probe_binds_real_bridge_plan_through_owned_dispatch": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_missing_podman_refuses_plainly_without_process_fallback": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_network_sweep_reads_live_intents_after_listing": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_networked_dispatch_cancel_and_deadline_keep_login_and_network_until_os_gone": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_bridge_missing_podman_returns_reason_and_never_spawns_host_client": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_spawn_uses_adapter_command_instead_of_host_command": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_plain_refusal_survives_fixed_worker_result_fencing": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_populated_os_cgroup_keeps_custody_and_network_until_proven_gone": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_primary_probe_cleans_effects_when_start_reply_is_lost": "passed",
+        "codex:tests.test_s26_container_dispatch.DispatchTests.test_timeout_after_engine_create_retains_network_and_login_until_stop_proof": "passed"
+      }
+    }
+  ]
+}

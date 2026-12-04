@@ -816,6 +816,8 @@ def run_child(
             cancelled = isinstance(error, ExecutionCustodyError) and error.reason_code == "execution_cancel_requested"
             outcome["abort"] = (requested_abort() if cancelled else None) or (
                 "timed_out" if expired else "cancelled" if cancelled else "launch_failed")
+            if hasattr(error, "container_refusal"):
+                outcome["launch_refusal"] = error.container_refusal
             return outcome
         tree = ProcessTree(process.pid, run_tag) if _execution is None else _execution.tree(process)
         _ACTIVE_CHILDREN[process.pid] = (process, tree, _execution)
@@ -1806,6 +1808,12 @@ def prepare_dispatch_result(assignment, result, report):
                  "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
+        if report['outcome'] == 'launch_failed' and isinstance(report.get('launch_refusal'), str):
+            # The fixed worker deliberately strips arbitrary report fields; retain the host's plain
+            # container refusal in its existing result summary, without adding a stored reason code.
+            reason = ''.join(char if char.isprintable() else ' ' for char in report['launch_refusal'][:300])
+            reason = re.sub(r'(?<![A-Za-z0-9])/(?:[^\s;,)]+)', '[host path]', reason)
+            result['summary'] = 'Container dispatch was refused: ' + reason
     fenced = report["outcome"] != "result"
     terminal_state = result["execution_state"] if fenced else None
     return result, report, fenced, reviewed, terminal_state, result_validation_reason_code

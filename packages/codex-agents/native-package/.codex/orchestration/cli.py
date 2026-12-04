@@ -4994,7 +4994,7 @@ def main() -> int:
                 **({'settings_warning': exc.settings_warning} if exc.settings_warning else {})})
         return 2
     except RuntimeOpenError as exc:
-        _print({'ready': False, 'error': 'host open unavailable', 'reason_code': exc.reason_code})
+        _print({'ready': False, 'error': exc.message or 'host open unavailable', 'reason_code': exc.reason_code})
         return 2
     except RuntimeOrchestrationError as exc:
         _print({'ready': False, 'error': 'orchestration operation unavailable', 'reason_code': exc.reason_code,

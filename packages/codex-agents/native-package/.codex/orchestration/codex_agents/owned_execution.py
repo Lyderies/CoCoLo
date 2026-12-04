@@ -87,6 +87,12 @@ class ExecutionTicket:
     def spawn(self, arguments, **options):
         return self._registry.spawn(self, arguments, **options)
 
+    def container_enabled(self):
+        return self._registry.container_launch is not None
+
+    def prepare_container(self, adapter, request, workspace):
+        self._registry.prepare_container(self, adapter, request, workspace)
+
     def deadline_ns(self):
         return self._registry.deadline_ns(self)
 
@@ -216,6 +222,7 @@ class _Owned:
     worker_returned: bool = False
     # C2: the run's started container (`container_launch.StartedContainer`), and whether its stop
     # found it gone (None: not stopped yet).
+    provider_container: object = None  # adapter, request and private read-only workspace
     container: object = None
     container_gone: bool | None = None
     # C3: a stop of the container was asked for on the launcher's helper thread; and whether the
@@ -684,6 +691,16 @@ class OwnedExecutionRegistry:
         except Exception:
             raise ExecutionCustodyError() from None
 
+    def prepare_container(self, ticket, adapter, request, workspace):
+        """Only the original worker can bind one adapter plan before any spawn."""
+        from copy import deepcopy
+        with self._lock:
+            entry = self._entry(ticket)
+            if (entry.state != 'issued' or entry.child_possible
+                    or entry.provider_container is not None or self.container_launch is None):
+                raise ExecutionCustodyError()
+            entry.provider_container = (adapter, deepcopy(request), workspace)
+
     def spawn(self, ticket, arguments, **options):
         # The fixed runner supplies arguments/options. A caller cannot substitute
         # a Popen-like object or nominate an unrelated already-owned process.
@@ -705,10 +722,25 @@ class OwnedExecutionRegistry:
                 if type(run_tag) is not str or RUN_TAG.fullmatch(run_tag) is None:
                     raise ExecutionCustodyError()
                 try:
-                    started = launcher.start(entry.key.bridge_run_id, arguments, workspace=options.get("cwd"),
-                                             run_tag=run_tag, deadline_ns=entry.deadline_ns,
-                                             **({} if stdin_data is None else {'stdin_data': stdin_data}))
-                except Exception:
+                    if entry.provider_container is None:
+                        started = launcher.start(entry.key.bridge_run_id, arguments, workspace=options.get("cwd"),
+                            run_tag=run_tag, deadline_ns=entry.deadline_ns,
+                            **({} if stdin_data is None else {'stdin_data': stdin_data}))
+                    else:
+                        adapter, request, workspace = entry.provider_container
+                        started = launcher.start_dispatch(entry.key.bridge_run_id, adapter, request,
+                            workspace=workspace, run_tag=run_tag, deadline_ns=entry.deadline_ns)
+                except Exception as error:
+                    from .container_launch import ContainerLaunchRefused
+                    if isinstance(error, ContainerLaunchRefused):
+                        # Refusals before create, or after OS-proven cleanup, leave no possible child.
+                        if entry.provider_container is not None and not error.may_exist:
+                            with self._lock:
+                                entry.child_possible = False
+                        failure = ExecutionCustodyError()
+                        if entry.provider_container is not None:
+                            failure.container_refusal = str(error)
+                        raise failure from None
                     raise ExecutionCustodyError() from None
                 with self._lock:
                     entry.container = started
