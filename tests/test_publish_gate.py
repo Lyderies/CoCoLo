@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -300,6 +301,55 @@ class PublishGateTests(unittest.TestCase):
                                  text=True, timeout=30)
         self.assertEqual(2, refused.returncode, refused.stderr)
         self.assertIn('install-publish-hook.py', refused.stderr)
+
+    @requirements('B0886R1-HOOK-UPGRADE')
+    def test_an_older_installed_forwarding_hook_never_loops_with_the_new_tracked_hook(self):
+        # The design-A installed pre-commit (scripts/install-publish-hook.py at cc964238) ran the checkout's tracked hook,
+        # which now runs the installed hook: without a check, a commit after updating the checkout exec-loops for ever.
+        home = Path(self.temp.name) / 'home'
+        hooks = home.joinpath(*GATE_PARTS) / 'hooks'
+        hooks.mkdir(parents=True)
+        legacy = hooks / 'pre-commit'
+        legacy.write_text('#!/bin/sh\n# Installed by scripts/install-publish-hook.py (owner decision 1034). Do not edit.\n'
+                          "# Staged content and identity: the repository's own pre-commit hook.\n"
+                          '[ -x .githooks/pre-commit ] || { echo "REFUSED: .githooks/pre-commit is missing." >&2; exit 2; }\n'
+                          'exec .githooks/pre-commit "$@"\n')
+        legacy.chmod(0o500)
+        tracked = self.repo / '.githooks' / 'pre-commit'
+        tracked.parent.mkdir()
+        tracked.write_bytes((ROOT / '.githooks/pre-commit').read_bytes())
+        tracked.chmod(0o755)
+        self.env['HOME'] = str(home)
+        self.write('change.md', 'x\n')
+        self.git('add', '.')
+        reinstall = 'python3 -I scripts/install-publish-hook.py --set-hooks-path'
+        for hooks_path in (str(hooks), '.githooks'):  # the installed hooks folder, or the tracked forwarder folder
+            with self.subTest(hooks_path=hooks_path):
+                self.git('config', 'core.hooksPath', hooks_path)
+                started = time.monotonic()
+                # its own session, so a looping hook is stopped with the whole group (never left running)
+                process = subprocess.Popen(['git', 'commit', '-qm', 'after checkout update'], cwd=self.repo, env=self.env,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                           start_new_session=True)
+                try:
+                    _out, err = process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, 9)
+                    process.communicate()
+                    self.fail('the commit hung: the installed and tracked hooks run each other')
+                self.assertLess(time.monotonic() - started, 10)
+                self.assertNotEqual(0, process.returncode)
+                lines = [line for line in err.splitlines() if line.strip()]
+                self.assertEqual(1, len(lines), err)
+                self.assertIn(reinstall, lines[0])
+                self.assertTrue(lines[0].startswith('REFUSED:'), lines[0])
+        self.assertEqual(self.base, self.git('rev-parse', 'HEAD').stdout.strip())  # nothing was committed
+        # re-entry itself (any older forwarding format) is refused before the installed hook runs again
+        again = subprocess.run([str(tracked)], cwd=self.repo, capture_output=True, text=True, timeout=10,
+                               env=dict(self.env, HOME=str(Path(self.temp.name) / 'no-home'),
+                                        COCOLO_PUBLISH_GATE_FORWARDED='1'))
+        self.assertEqual(2, again.returncode)
+        self.assertIn(reinstall, again.stderr)
 
     @requirements('PG-19')
     def test_pg19_raw_evidence_policy_applies_to_every_path_with_an_allowlist(self):

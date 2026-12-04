@@ -1,0 +1,29 @@
+# b0886r1 status (resume from here)
+
+Worktree ~/Code/temp/cocolo-b0886r1, branch fix/b0886-r1, base batch/0886 1263498a. Brief:
+reviews/040-batch0886-fix-r1/brief.md in the control project; verifier additions V1-V4 from vresult.json (primary message).
+
+| Item | State | Evidence |
+|---|---|---|
+| R1 B0886R1-GATE | DROPPED (moved to the S53g round-2 builder) | probe findings in REQUIREMENTS.md |
+| R2 B0886R1-HOOK-UPGRADE | done | root:test_publish_gate `test_an_older_installed_forwarding_hook_never_loops_with_the_new_tracked_hook` red (both subtests hung, killed by group at 10 s) -> green |
+| R3 B0886R1-SEAL | todo | |
+| R4 B0886R1-GROUP | todo | |
+| R5 B0886R1-HOME | todo | |
+| R6 B0886R1-UPGRADE | todo | |
+| V1 CHANGELOG | todo | |
+| V2 skipped legacy receipts | todo | |
+| V3 reviews.jsonl lockout | todo | |
+| V4 seal root | todo | |
+
+## R2: the owner's current installed copy (0c867d7b), read only
+~/.config/codex-claude-agent-orchestration/publish-gate/hooks/pre-commit (installed 0c867d7b) runs the protected copy
+`publish_gate_hook.py 0c867d7b... pre-commit` directly and never names `.githooks/pre-commit`. With this checkout: when
+core.hooksPath is the installed folder, git runs it and the tracked hook is never involved; when core.hooksPath is
+`.githooks`, the tracked hook forwards once (it sets COCOLO_PUBLISH_GATE_FORWARDED) to the installed hook, which runs the
+protected scanner and does not come back. No loop, no refusal. Only the design-A format (cc964238 installer; the brief's
+"0.8.85 format": 0.8.85 itself, 7ef0adf5, had no installer and its tracked hook ran the scanner directly) is refused.
+
+## Not defects (no code)
+- Runtime digest: see the end of this file (checked after the last change).
+- Full run on 1263498a passed 812/0 (primary).
