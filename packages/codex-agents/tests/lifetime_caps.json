@@ -4037,6 +4037,12 @@
    "kind": "bytes",
    "ends": "Owner 927: at most 1 MiB of task stdin per call. Oversized input refuses before spawning; temporary bytes/files end on delivery, refusal or cleanup. The next call has its own independent budget.",
    "test": "test_guarded_podman_input_uses_an_inherited_file_and_closes_it"
+  },
+  "adapters/read_only.py::container_bridge_stdin": {
+   "checks": 2,
+   "kind": "bytes",
+   "ends": "S26: one bounded bridge stdin buffer and its path-mapped copy live only for this launch; neither is persisted or counted across runs. Both use the existing owner-927 MAX_STDIN_BYTES bound.",
+   "test": "test_bridge_stdin_cap_rejects_oversize_before_and_after_path_mapping"
   }
  }
 }

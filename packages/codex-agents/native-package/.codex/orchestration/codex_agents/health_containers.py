@@ -189,7 +189,7 @@ class ContainerCheck(Check):
             if not due:
                 continue
             runtime = ContainerRuntime(project_id, name_prefix=prefix, runner=runner, host_files=self._host_files,
-                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine)
+                                       monotonic=self._monotonic, sleep=self._sleep, machine=machine, state_root=self.projects.parent)
             report = runtime.stop_orphans(due, live, grace_seconds=grace)
             findings.extend(self._finding(project_id, entry) for entry in report.entries)
         if waiting:
@@ -200,8 +200,37 @@ class ContainerCheck(Check):
             findings.append(Finding(CHECK_NAME, 'machine', 'foreign', 'reported', 'foreign_containers',
                                     f'{foreign} COCOLO run container(s) belong to no project of this COCOLO; they '
                                     'were left alone.'))
+        if settings is not None:
+            findings.extend(self._network_maintenance(settings, runner, machine))
         order = {'orphan_stop_failed': 0, 'orphan_stop_refused': 0, 'live_set_unreadable': 1, 'orphan_removed': 2}
         return sorted(findings, key=lambda item: order.get(item.reason_code, 3))
+
+    def _network_maintenance(self, settings, runner, machine):
+        """CN-1/5: recover network leftovers even after the last container disappeared; repair live proxies."""
+        findings = []
+        try:
+            projects = sorted(self.projects.iterdir())
+        except FileNotFoundError:
+            return findings
+        for path in projects:
+            project = path.name
+            if (PROJECT_ID.fullmatch(project) is None or not self._known(project)
+                    or not (path / 'egress').is_dir()):
+                continue
+            runtime = ContainerRuntime(project, runner=runner, machine=machine, state_root=self.projects.parent)
+            manager = container_launch.networks_for_runtime(runtime, settings)
+            report = manager.sweep_networks(lambda: container_tokens(path / 'launches'))
+            refusal = report.refusal
+            if refusal is None and report.kept:
+                ready = manager.ensure_proxy()
+                refusal = ready if isinstance(ready, Refusal) else None
+            failed = any(entry.outcome not in ('removed', 'absent') for entry in report.entries)
+            if refusal is not None or failed:
+                findings.append(Finding(CHECK_NAME, 'project', 'networks', 'reported', 'container_check_failed',
+                    _sentence('The container network check could not finish: ' +
+                              (refusal.message if refusal is not None else 'a run network is still in use.')),
+                    project))
+        return findings
 
     @staticmethod
     def _finding(project_id, entry):

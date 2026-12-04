@@ -35,10 +35,10 @@ that dies with its caller, and the run's own deadline is also podman's `--timeou
 
 THE SWITCH: `SETTINGS` below. While it is None (as shipped) nothing here is used and every child is
 launched as a process, exactly as before. It is flipped by setting it to a `ContainerLaunchConfig`
-(the image and the seccomp profile file) once the remaining container slices exist: the COCOLO
-machine (C-VM) and the owner's sign-in test, the image with the clients, COCOLO's own credentials
-and the per-run network. Until then the command a child is given is the host's, which a container
-cannot run. An earlier instance's container entry is never settled by the process rule: C4's
+(the reviewed image, seccomp profile, login selections and optional workspace base) only after IP-C:
+S29a, the COCOLO machine, reviewed image and owner's sign-in tests. S26 now routes read-only bridge
+commands through the installed adapters and per-run proxy networks; it never enables contained writes.
+An earlier instance's container entry is never settled by the process rule: C4's
 recovery (`container_recovery`) finds its container by name and label, stops it through the same
 stop action (reason `service_lost`) and settles the run (a live service settles its own, see
 `project_driver`).
@@ -48,7 +48,7 @@ Standard library only.
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import math
 import os
@@ -60,7 +60,7 @@ import time
 from . import user_settings
 from .container_runtime import (BUNDLED_SECCOMP_SHA256, DEFAULT_GRACE_SECONDS, DEFAULT_NAME_PREFIX, MAX_TIMEOUT_SECONDS, PODMAN_ENVIRONMENT,
                                 PROJECT_LABEL, RUN_LABEL, ContainerLimits, ContainerRuntime, ContainerSpec, MachineSpec,
-                                Refusal, SubprocessPodman, bind_to_machine, machine_disk_usage)
+                                Refusal, StopResult, SubprocessPodman, bind_to_machine, machine_disk_usage)
 from .launch_journal import CONTAINER_STOP_REASONS, JournalError, new_token
 from .process_tree import RUN_TAG_VARIABLE
 
@@ -74,6 +74,16 @@ class ContainerLaunchConfig:
     grace_seconds: int = DEFAULT_GRACE_SECONDS
     name_prefix: str = DEFAULT_NAME_PREFIX
     seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
+    # Reviewed provider -> CoCoLo login selections, never a child environment setting.
+    login_names: tuple[tuple[str, str], ...] = ()
+    workspace_base: str | None = None
+
+
+def read_only_config(config):
+    """S26 never enables the separate contained-write path."""
+    if config.workspace_writable:
+        raise ValueError('S26 container dispatch requires a read-only workspace')
+    return config
 
 
 # C3: a stop whose answer was not "gone" is tried again after this long, doubling up to the cap.
@@ -136,6 +146,17 @@ def runtime_for(project_id, machine, **options):
     return ContainerRuntime(project_id, **options)
 
 
+def networks_for_runtime(runtime, config):
+    """One project's network manager, on exactly the runtime's bound runner and state root."""
+    from .run_network import RunNetworks
+    root = Path(runtime.state_root) / 'projects' / runtime.project_id / 'egress'
+    if os.path.realpath(root) != str(root):
+        raise ValueError('the egress records path must not contain symlinks')
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return RunNetworks(runtime.project_id, str(root), config.image,
+        name_prefix=config.name_prefix, runner=runtime.runner, state_root=str(runtime.state_root))
+
+
 def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_options=None):
     """The project service's launcher, or None while the switch is off. S19b-2a/2c: every new launch goes to the
     machine the journal's state folder has set AT THAT LAUNCH (`machine_for`, resolved again each time), never to
@@ -152,8 +173,13 @@ def launcher_for(project_id, journal, settings=None, *, machine=None, runtime_op
     else:
         def resolve():
             return machine
+    read_only_config(config)
+    from .host_paths import host_scratch_base
+    workspace_base = config.workspace_base or host_scratch_base()
     options = {'name_prefix': config.name_prefix, 'state_root': journal_state_root(journal),
                **(runtime_options or {})}
+    if workspace_base is not None:
+        options.setdefault('workspace_base', workspace_base)
     return ContainerLauncher(runtime_for(project_id, resolve(), **options), journal, config, resolve=resolve,
                              runtime_options=options)
 
@@ -177,11 +203,12 @@ def vm_disk(state_root, *, switch=None, runner=None):
 
 
 class ContainerLaunchRefused(RuntimeError):
-    """The container was not started; `reason` is the primitive's refusal reason (or the journal's)."""
+    """Launch refused; `may_exist` means cleanup still lacks OS death proof."""
 
-    def __init__(self, reason, message, refusal=None):
+    def __init__(self, reason, message, refusal=None, *, may_exist=False):
         super().__init__(message)
         self.reason, self.refusal = reason, refusal
+        self.may_exist = may_exist
 
 
 @dataclass(frozen=True)
@@ -227,6 +254,9 @@ class ContainerLauncher:
         self._clock = clock
         self._stops, self._stops_lock = {}, threading.Lock()  # token -> _Stop
         self._executor, self._closed = None, False
+        self._network_lock = threading.RLock()
+        self._networks = {}  # machine -> network manager; shared proxy policy changes are serialized
+        self._network_runs = {}  # active/uncertain provider runs; HM-1 owns any failed release after OS death
 
     # -- S19b-2c: which runtime (and so which machine) each run uses
     def current_runtime(self):
@@ -274,19 +304,40 @@ class ContainerLauncher:
                             workspace=workspace, **bound)
         return token
 
-    def start_provider(self, bridge_run_id, adapter, login_store, login_name, *, request=None,
-                       login=False, workspace, run_tag, deadline_ns):
-        """S20: adapter-owned in-image command and CoCoLo login, on S19b's resolved machine.
+    def networks_for(self, runtime):
+        """Use the container's exact runner/machine and state root, never podman's default machine."""
+        with self._network_lock:
+            manager = self._networks.get(runtime.machine)
+            if manager is None:
+                manager = networks_for_runtime(runtime, self.config)
+                self._networks[runtime.machine] = manager
+            return manager
 
-        S26 supplies the admitted provider request and per-run network when enabling SETTINGS.
-        The returned writer lease remains held until this launcher's stop proves gone.
-        """
+    def start_dispatch(self, bridge_run_id, adapter, request, *, workspace, run_tag, deadline_ns):
+        """PP-2: the installed adapter owns command/stdin; only CoCoLo's selected login is mounted."""
+        from .login_store import LoginStore
+        read_only_config(self.config)
+        name = dict(self.config.login_names).get(adapter.provider_id)
+        if name is None:
+            raise ContainerLaunchRefused('invalid_spec', 'No CoCoLo login is selected for this provider in the '
+                                         'reviewed container configuration; no child was started.')
+        store = LoginStore(self.current_runtime().state_root)
+        return self.start_provider(bridge_run_id, adapter, store, name, request=request,
+            workspace=workspace, run_tag=run_tag, deadline_ns=deadline_ns, networked=True).handle
+
+    def start_provider(self, bridge_run_id, adapter, login_store, login_name, *, request=None,
+                       login=False, workspace, run_tag, deadline_ns, networked=False):
+        """S26: adapter-owned in-image command, CoCoLo login and fail-closed per-run network."""
+        if networked:
+            read_only_config(self.config)
         def run(plan):
             return self.start(bridge_run_id, plan.command, workspace=workspace, run_tag=run_tag,
-                              deadline_ns=deadline_ns, login=plan.login, stdin_data=plan.stdin_data)
+                deadline_ns=deadline_ns, login=plan.login, stdin_data=plan.stdin_data,
+                provider=adapter.provider_id if networked else None)
         return login_store.start(adapter, login_name, request=request, login=login, run=run)
 
-    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None):
+    def start(self, bridge_run_id, arguments, *, workspace, run_tag, deadline_ns, login=None, stdin_data=None,
+              provider=None):
         """Launch the admitted run's container; `started` is on disk when this returns.
 
         The child's command runs inside, in the workspace (mounted at /workspace), with only the run's
@@ -314,16 +365,54 @@ class ContainerLauncher:
                              environment={RUN_TAG_VARIABLE: run_tag}, limits=self.config.limits,
                              timeout_seconds=min(MAX_TIMEOUT_SECONDS, max(1, math.ceil(remaining))))
 
+        create_possible = False
         def record(identity):
+            nonlocal create_possible
             if identity.name != entry['container_name'] or identity.labels != entry['labels']:
                 raise JournalError('the container is not the one the intent names')
             self.journal.check_intent(token, identity.name)
+            create_possible = True
 
-        result = runtime.launch(spec, record)
+        if provider is not None:
+            if runtime.unavailable is not None:
+                refusal = runtime.unavailable
+                raise ContainerLaunchRefused(refusal.reason, refusal.message, refusal)
+            from .run_network import client_spec
+            with self._network_lock:
+                manager = self.networks_for(runtime)
+                network = manager.prepare_run(token, provider)
+                if isinstance(network, Refusal):
+                    raise ContainerLaunchRefused(network.reason, network.message, network)
+                self._network_runs[token] = manager
+                spec = client_spec(spec, network)
+        # Unknown launch effects keep their runtime/login lease for journal/recovery custody.
+        try:
+            result = runtime.launch(spec, record)
+        except BaseException:
+            if create_possible:
+                with self._stops_lock:
+                    self._runtimes[token] = runtime
+            else:
+                self._release_network(token)
+            raise
         if isinstance(result, Refusal):
+            if provider is not None and create_possible and result.cleanup is None:
+                # A transport refusal after record/create is not proof that no child exists.
+                # Use the same labelled stop action; a failed stop retains login/network custody.
+                try:
+                    cleanup = runtime.stop(entry['container_name'], grace_seconds=0, labels=entry['labels'])
+                except Exception:
+                    cleanup = StopResult('stop_failed', 'the launch effect is unknown; hold its slot')
+                result = replace(result, cleanup=cleanup)
+            may_exist = create_possible and (result.cleanup is None or not result.cleanup.gone)
+            if not may_exist:
+                self._release_network(token)
+            else:
+                with self._stops_lock:
+                    self._runtimes[token] = runtime
             if result.cleanup is not None:
                 self._record_stop(token, 'launch_refused', result.cleanup.gone, result.cleanup.detail)
-            raise ContainerLaunchRefused(result.reason, result.message, result)
+            raise ContainerLaunchRefused(result.reason, result.message, result, may_exist=may_exist)
         started = StartedContainer(token, result.identity.name, result.container_id, result.cgroup_path,
                                    dict(result.checks).get('timeout backstop', ''), runtime.machine)
         with self._stops_lock:
@@ -331,10 +420,22 @@ class ContainerLauncher:
         try:
             self.journal.started(token, result.container_id, result.cgroup_path)
         except JournalError as error:
-            self.stop(started, 'record_failed')
-            raise ContainerLaunchRefused('record_failed', 'the started container could not be recorded, so it was '
-                                         'stopped') from error
+            gone = self.stop(started, 'record_failed')
+            raise ContainerLaunchRefused('record_failed', 'the started container could not be recorded; a stop '
+                                         'was requested', may_exist=not gone) from error
         return started
+
+    def _release_network(self, token, runtime=None):
+        with self._network_lock:
+            manager = self._network_runs.pop(token, None)
+            try:
+                if manager is None and runtime is not None:
+                    records = Path(runtime.state_root) / 'projects' / runtime.project_id / 'egress'
+                    if records.is_dir():
+                        manager = self.networks_for(runtime)  # C4: reconstructed run, no in-memory map
+                return None if manager is None else manager.release_run(token)
+            except Exception:
+                return None  # HM-1 retries leftovers; network trouble cannot erase OS death proof.
 
     def attach_arguments(self, started):
         if self._attach is not None:
@@ -453,6 +554,7 @@ class ContainerLauncher:
         except JournalError:
             pass  # The OS's answer stands; the entry keeps its last recorded state.
         if gone:
+            self._release_network(token, self.runtime_of(record.started))
             record.gone, record.retry_at = True, None
             with self._stops_lock:
                 self._runtimes.pop(token, None)  # proven gone: its runtime is no longer needed

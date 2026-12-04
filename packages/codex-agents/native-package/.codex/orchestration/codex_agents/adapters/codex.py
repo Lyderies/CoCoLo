@@ -33,10 +33,15 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
 
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
+        if isinstance(request, dict) and 'bridge_argv' in request:
+            self.container_stdin(request)
+            return self.container_bridge_command(request, '/usr/local/bin/codex')
         self.container_stdin(request)
         return ('/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-')
 
     def container_stdin(self, request):
+        if isinstance(request, dict) and 'bridge_argv' in request:
+            return self.container_bridge_stdin(request)
         from ..bridge import prompt_stdin
         prompt = request.get('prompt') if isinstance(request, dict) else None
         if not isinstance(prompt, str) or not prompt or '\0' in prompt:
@@ -205,12 +210,13 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             role_prompt=role_prompt, export=export, control=control, schema=schema, executable=executable,
             worker_result_path=worker_result_path)
         last_message = control / "last-message.json"
+        contained = self.prepare_container_bridge(_execution, arguments, stdin_data, control.parent)
         # VF-INV-e: the host counts the child's model turns and commands, and stops it above the
         # nominal tool-call limit (the client has no limit of its own).
         command_limit = runtime._command_limit(route, assignment)
         state: dict[str, runtime.Any] = {
             "usage": None, "rerouted": False, "observed_model": None, "failed": False,
-            "turns": 0, "commands": 0, "peak_input": None, "command_ids": set(), "open_unnamed": 0,
+            "container_result": None, "turns": 0, "commands": 0, "peak_input": None, "command_ids": set(), "open_unnamed": 0,
         }
         activity = (runtime.CodexActivity() if type(_execution) is runtime.ExecutionTicket
                     and _execution.activity_enabled() else None)
@@ -228,6 +234,8 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
                 item_type = item.get("type") if isinstance(item, dict) else None
                 if not isinstance(item_type, str) or item_type not in CODEX_ALLOWED_ITEMS:
                     raise runtime._Abort(f"codex_tool_not_allowed:{runtime._event_label(item_type)}")
+                if contained and kind == 'item.completed' and item_type == 'agent_message':
+                    state['container_result'] = item.get('text')
                 if item_type == "command_execution" and kind != "item.updated":
                     runtime._count_command(state, kind, item.get("id"))
                     if command_limit is not None and state["commands"] > command_limit:
@@ -298,20 +306,27 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             "peak_turn_input_tokens": state["peak_input"],
             "command_limit": command_limit,
         }
+        if "launch_refusal" in outcome:
+            report["launch_refusal"] = outcome["launch_refusal"]
         if outcome["abort"] is not None:
             return None, {**report, "outcome": outcome["abort"]}
         if outcome["returncode"] != 0 or state["failed"]:
             return None, {**report, "outcome": "child_reported_error"}
-        try:
-            descriptor = runtime.os.open(last_message, runtime.os.O_RDONLY | runtime.os.O_NOFOLLOW)
-        except OSError:
-            return None, {**report, "outcome": "missing_result"}
-        with runtime.os.fdopen(descriptor, "rb") as handle:
-            if not runtime.stat.S_ISREG(runtime.os.fstat(handle.fileno()).st_mode):
+        if contained:
+            text = state['container_result']
+            if not isinstance(text, str):
                 return None, {**report, "outcome": "missing_result"}
-            # A little past the cap: the kept answer is scrubbed before it is cut, and a secret that
-            # straddles the cap must be seen whole.
-            raw = handle.read(MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
+            raw = text.encode('utf-8')
+        else:
+            try:
+                descriptor = runtime.os.open(last_message, runtime.os.O_RDONLY | runtime.os.O_NOFOLLOW)
+            except OSError:
+                return None, {**report, "outcome": "missing_result"}
+            with runtime.os.fdopen(descriptor, "rb") as handle:
+                if not runtime.stat.S_ISREG(runtime.os.fstat(handle.fileno()).st_mode):
+                    return None, {**report, "outcome": "missing_result"}
+                # Preserve the scrub margin across the result cap.
+                raw = handle.read(MAX_RESULT_BYTES + 1 + _SCRUB_MARGIN_BYTES)
         if raw_answer is not None:
             runtime._offer_raw_answer(raw_answer, raw)
         if len(raw) > MAX_RESULT_BYTES:

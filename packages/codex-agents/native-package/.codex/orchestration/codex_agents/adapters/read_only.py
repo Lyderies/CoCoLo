@@ -12,6 +12,34 @@ from ..provider_registry import ConfigurationError
 
 
 class ReadOnlyAdapter:
+    def prepare_container_bridge(self, execution, arguments, stdin_data, workspace):
+        """Bind the adapter's bridge plan only when this owned run uses containers."""
+        from ..owned_execution import ExecutionTicket
+        if type(execution) is not ExecutionTicket or not execution.container_enabled():
+            return False
+        execution.prepare_container(self, {'bridge_argv': tuple(arguments), 'bridge_stdin': stdin_data,
+                                          'workspace': str(workspace)}, workspace)
+        return True
+
+    def container_bridge_command(self, request, executable):
+        root = request['workspace']
+        def mapped(value):
+            if value == root + '/control/last-message.json':
+                return '/tmp/cocolo-last-message.json'
+            return '/workspace' + value[len(root):] if value.startswith(root + '/') else value
+        arguments = (executable, *(mapped(value) for value in request['bridge_argv'][1:]))
+        return ('/bin/sh', '-c', 'cd /workspace/export && exec "$@"', 'cocolo-reader', *arguments)
+
+    def container_bridge_stdin(self, request):
+        from ..bridge import MAX_STDIN_BYTES
+        raw = request['bridge_stdin']
+        if type(raw) is not bytes or len(raw) > MAX_STDIN_BYTES:
+            raise ValueError('invalid contained bridge stdin')
+        mapped = raw.replace(request['workspace'].encode() + b'/', b'/workspace/')
+        if len(mapped) > MAX_STDIN_BYTES:
+            raise ValueError('mapped contained bridge stdin is too large')
+        return mapped
+
     def check_client(self, *, deadline_ms):
         from ..client_check import adapter_check
         return adapter_check(self, deadline_ms=deadline_ms)

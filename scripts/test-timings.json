@@ -4275,5 +4275,6 @@
  "root:test_test_framework_r3": 10.04,
  "root:test_test_framework_review": 0.23,
  "root:test_test_stages": 8.12,
- "root:test_wizard_clock": 0.64
+ "root:test_wizard_clock": 0.64,
+ "codex:tests.test_s26_container_dispatch": 0.4
 }

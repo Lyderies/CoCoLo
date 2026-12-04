@@ -640,5 +640,6 @@
  "codex:tests.test_state_hosts_cleanup": "integration",
  "root:test_e2e_version_jump": "integration",
  "root:test_cancel_effects": "integration",
- "codex:tests.test_stale_pending_binding": "integration"
+ "codex:tests.test_stale_pending_binding": "integration",
+ "codex:tests.test_s26_container_dispatch": "unit"
 }

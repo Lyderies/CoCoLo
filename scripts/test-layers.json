@@ -640,5 +640,6 @@
  "codex:tests.test_state_hosts_cleanup": "scenario",
  "root:test_e2e_version_jump": "scenario",
  "root:test_cancel_effects": "scenario",
- "codex:tests.test_stale_pending_binding": "scenario"
+ "codex:tests.test_stale_pending_binding": "scenario",
+ "codex:tests.test_s26_container_dispatch": "unit"
 }

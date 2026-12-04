@@ -7872,6 +7872,53 @@
   "source": "tests/requirements/s25.json#S25-R2-4",
   "statement": "Bind reviews to run and attempt and reverify stored patch, envelope, sealed receipt and test-result digests on read."
  },
+ "S26-DISPATCH": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_actual_bridge_adapters_bind_plans_and_codex_reads_stdout_result",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_adapter_maps_bridge_control_files_and_stdin_to_read_only_mount",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_both_providers_use_labelled_read_only_containers_and_distinct_networks",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_bridge_stdin_cap_rejects_oversize_before_and_after_path_mapping",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_health_repairs_proxy_and_sweeps_network_without_a_container",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_network_sweep_reads_live_intents_after_listing",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_spawn_uses_adapter_command_instead_of_host_command"
+  ],
+  "source": "tests/requirements/s26.json#S26-DISPATCH",
+  "statement": "With reviewed container configuration enabled, both read-only provider dispatches use installed adapter-owned in-image commands, stdin task delivery, labelled read-only containers, and distinct fail-closed per-run proxy networks; bridge results remain recordable."
+ },
+ "S26-GONE": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_populated_os_cgroup_keeps_custody_and_network_until_proven_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_timeout_after_engine_create_retains_network_and_login_until_stop_proof"
+  ],
+  "source": "tests/requirements/s26.json#S26-GONE",
+  "statement": "Container custody and its run network are released only after podman and the host cgroup prove gone; a populated cgroup keeps custody through stop retries."
+ },
+ "S26-OFF": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_default_stays_off_even_with_child_environment_switches"
+  ],
+  "source": "tests/requirements/s26.json#S26-OFF",
+  "statement": "The shipped reviewed source switch remains SETTINGS = None, independent of child environment, preserving process mode until IP-C."
+ },
+ "S26-ORPHAN": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_hm1_removes_engine_orphan_and_leaves_live_container",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_primary_probe_cleans_effects_when_start_reply_is_lost"
+  ],
+  "source": "tests/requirements/s26.json#S26-ORPHAN",
+  "statement": "HM-1 removes an engine container with no live launch intent, respects the canonical project/label/name boundary, and leaves live containers alone."
+ },
+ "S26-REFUSAL": {
+  "checks": [
+   "codex:tests.test_s26_container_dispatch.DefaultTests.test_read_only_configuration_refuses_writable_workspace",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_failed_launch_releases_network_after_cleanup_proves_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_missing_podman_refuses_plainly_without_process_fallback",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_owned_bridge_missing_podman_returns_reason_and_never_spawns_host_client",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_plain_refusal_survives_fixed_worker_result_fencing"
+  ],
+  "source": "tests/requirements/s26.json#S26-REFUSAL",
+  "statement": "Missing podman refuses with a plain reason and no host-process fallback; read-only dispatch cannot enable writable workspaces and failed launches release networks only after known cleanup."
+ },
  "S29a-1": {
   "checks": [
    "root:test_linux_limits_check.CapInterpretationTests.test_S29a_1_memory_cap_reported_but_not_enforced_is_unenforced",
