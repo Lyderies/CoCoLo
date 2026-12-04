@@ -146,6 +146,14 @@ test_receipt.py are runtime files: the primary's `--affected 11392eda` run is st
   exist; the old makedirs created it): the command now creates a missing owner state 0700 as before -> green.
 - Module runs (parallel_tests.py --module, one at a time, COCOLO_SKIP_REAL_PODMAN=1, rc 0, metadata_errors []):
   test_audit_a3_records 19 s, test_a2a3_followups 17, root:test_s53g_enforce 21, _install 35, _lifecycle 34.
-  HELD by the primary (0.8.86 full run, then its confirm review): still to run, one at a time: root:test_s53g_enforce_r2,
-  root:test_publish_gate, codex:tests.test_runtime_release, codex:tests.test_verified_bytecode,
-  codex:tests.test_lifetime_cap_guard, root:test_generate_test_metadata.
+  After the primary's release: root:test_s53g_enforce_r2 35 s, root:test_publish_gate 34, codex:tests.test_runtime_release 14
+  (rerun 14 after the last digest refresh), codex:tests.test_verified_bytecode 25, root:test_generate_test_metadata 22:
+  rc 0, metadata_errors [].
+- codex:tests.test_lifetime_cap_guard FAILS (16 s), 9 registry problems, none from this reconcile:
+  - spiral_records.py `_retained`, `_usage_record`, `_verified_generation`, `_check_seal`, `_checked_providers`,
+    `_publish_usage`: batch/0886's own seam commit 2bb817c0 registers them; it comes in with the primary's next merge.
+  - runner_proc.py `record` (2 checks, 1 listed), `release_check` (2, 1 listed) and a new `__init__` site (2): already on
+    the pre-merge head 83be330f (A4-T custody fix round 1, 547a9b6f, lines 895/906/1287 and 185/1160): the A4-T owner or
+    the primary registers them (ends + past-limit tests).
+  - test_receipt.py `_kept_folder`: its docstring's `<YYYYMMDD>` matched the guard's pattern; fixed here with the exact
+    text of 2bb817c0 (so that merge is clean). 0.8.87 digest refreshed in place again.
