@@ -4,6 +4,17 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.86:
+  - Publish gate, design A (decisions 1017/1034/1036; PG-1..PG-17): every commit, message, identity, tag and pushed ref name in a push range is scanned; CI holds no secret and scans general patterns only, using the trusted default-branch scanner; the private term list is enforced by a protected local pre-push gate installed by the owner (digest-checked copy, fail closed); a new branch or tag scans only commits the remote lacks. The raw-evidence policy refuses new evidence and timing logs on public product branches.
+  - S-1 (decision 1020): one child launch profile (`child_launch.py`) for every Codex and Claude child, including the runner and in-image container commands; Codex exec children get `--ignore-user-config` and `--ignore-rules`; structural tests over every launch builder refuse any bypass.
+  - P-1 (R0886-P1-HOST/RUNNER): the home folder is shown as `~` in dispatched results, reports and review work files, redacted once before any digest.
+  - S-2 (R0886-S2): the identifier scanner no longer takes a diff marker before a decorator as an email address.
+  - Audit A1 (project-writing safety): user staging ignore rules are kept; project and reservation are pinned by identity; write markers bind to the wrapper, container and child; removal is re-checked at use; no chmod after the budget is spent.
+  - Audit A2: restart recovery signals only a proven child (pid and kernel birth recorded with the claim) and never a reused pid; the wire refuses NaN/Infinity, bounds parameter trees and refuses unknown fields on state-changing methods; activity and message text is redacted.
+  - Audit A3: receipts keep only redacted summary lines and commands (older receipts are rewritten); launch usage records are sealed outside the project and fail closed; over-size literals are refused before decompression; corrupt review history is refused; receipt crash leftovers are bounded.
+  - D-UPD-1 (decision 1026): services start only from the protected or installed copy; an idle service started from a source clone is handed over through its own endpoint, a busy one stays strictly refused.
+  - S53g ENFORCE (decision 1019): setup installs a blocking orchestration guard for Claude and Codex (fail closed) with owner-only exceptions (digest-stored, expiring, single-use) and a health check that alarms on a bypass.
+
 - Package 0.8.85:
   - CoCoLo review results require an explicit, non-null verdict in the schema sent to Codex and Claude (decisions 1017/1021). A live Codex probe accepted the schema and returned a verdict; result validation remains unchanged.
 
