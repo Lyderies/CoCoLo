@@ -114,6 +114,10 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   - history_service.py / history_api.py / cli.py / project_capacity_report.py: last_dispatch_failure gains `detail`
     and reason `dispatch_unavailable`; DCAP1-10 `run_slots.result_holders` {live, committed_unclosed, retiring} ->
     learning-status `project_service.result_holders`.
-- Not done (scope): a lane whose writer faulted (`run_unavailable`) still waits for the next service (no store closure
-  can be written without its writer); `worker_failed`'s deeper exception category; tools/cocolo-review.sh close after
-  verify/finish-stage refusals (tool fix, outside this worktree).
+- Named follow-ups (not done in this unit):
+  - FOLLOW-UP DCAP1-F1: run_unavailable (store writer crashed) held until the next service. A lane whose writer
+    faulted fails its run `run_unavailable` and keeps every reservation; no store closure can be written without its
+    writer, so only the next service's lost-run sweep settles it.
+  - `worker_failed`'s deeper exception category (still not recorded; no exception text by design).
+- Done elsewhere: tools/cocolo-review.sh now closes or collects after a refusal at any stage (primary, control repo).
+- Regression modules still to run are held until the primary says load is off (0.8.86 confirm review running).
