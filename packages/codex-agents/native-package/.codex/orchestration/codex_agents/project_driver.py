@@ -904,7 +904,9 @@ class RunDriver:
         try:
             self._containers.admit_dispatch(handle, provider)
         except container_launch.ContainerLaunchRefused as error:
-            failure = HistoryError('history_service_unavailable', message=str(error))
+            reason = (error.reason if error.reason in {'cocolo_login_unavailable', 'cocolo_login_busy'}
+                      else 'history_service_unavailable')
+            failure = HistoryError(reason, message=str(error))
             failure.container_refusal = True
             raise failure from None
 

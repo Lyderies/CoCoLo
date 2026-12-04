@@ -7922,6 +7922,8 @@
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_each_open_ipc_blocker_refuses_activation_before_state_or_engine_access",
    "codex:tests.test_s26_container_dispatch.DefaultTests.test_read_only_configuration_refuses_writable_workspace",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_failed_launch_releases_network_after_cleanup_proves_gone",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_login_reasons_survive_stored_result_read_validation",
+   "codex:tests.test_s26_container_dispatch.DispatchTests.test_login_unavailable_refuses_registration_before_any_slot",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_low4_refusal_summary_does_not_publish_podman_host_paths",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_busy_registration_takes_no_host_slot_and_client_accepts_plain_reason",
    "codex:tests.test_s26_container_dispatch.DispatchTests.test_med1_concurrent_same_login_refused_before_registration_or_any_slot",

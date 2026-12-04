@@ -1,4 +1,15 @@
-# Existing assertions changed in fix round 1
+# Fix round 2: no existing assertion changed or removed
+
+- `test_container_recovery.py:674`: fixture-only `login_names=(('codex', 'reader'),)` supplies the selected
+  CoCoLo login required for the initial new run, before the recovery scenario starts.
+- Existing S26 MED-1 concurrency/registration/open fixtures now inject `cocolo_login_busy` in place of
+  `invalid_spec` or `history_service_unavailable`; the asserted message and all original no-slot/no-child checks
+  are unchanged. New assertions check the correct reason, real concurrent reservation reason and stored-read
+  compatibility. The inherited C3 assertion is unchanged, with its pre-existing product defect reported in STATUS.
+- AST comparison against `7a68c185` (`r2-assertion-audit.json`): all 142 recovery and all 132 existing S26
+  assertion calls remain unchanged; S26 adds 17 assertion calls.
+
+# Existing assertions changed in fix round 1 (historical)
 
 `DispatchTests.test_primary_probe_cleans_effects_when_start_reply_is_lost`:
 

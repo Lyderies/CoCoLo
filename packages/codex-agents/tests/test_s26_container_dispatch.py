@@ -82,6 +82,54 @@ class DispatchTests(unittest.TestCase):
         return registry, ticket
 
     @requirements('S26-REFUSAL')
+    def test_login_unavailable_refuses_registration_before_any_slot(self):
+        from codex_agents import client_runtime, project_driver, refusal_steps
+        from codex_agents.history_contracts import HistoryError
+        driver = project_driver.RunDriver.__new__(project_driver.RunDriver)
+        driver._containers, driver._runs = self.launcher, {}
+        driver._dispatch = SimpleNamespace(_jobs={})
+        driver._scope = object()
+        prospective = SimpleNamespace(route={'provider': 'codex'}, snapshot=lambda: None)
+        values = dict.fromkeys(project_driver._REGISTER_FIELDS)
+        values.update(purpose='register', host_client='codex-host-v1', assignment={'attempt': 1}, run_id='run-1')
+        with mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'), \
+                mock.patch.object(project_driver, 'OpenScopeContext', return_value=prospective), \
+                mock.patch.object(self.launcher, 'config', replace(self.launcher.config, login_names=())), \
+                mock.patch.object(driver, '_submit_registration') as submit:
+            with self.assertRaises(HistoryError) as caught:
+                driver._register(('hrn_' + '1' * 48, 1), 'digest', values, 'codex-host-v1')
+        self.assertEqual('cocolo_login_unavailable', caught.exception.reason_code)
+        self.assertIn('selected CoCoLo login is unavailable', str(caught.exception))
+        self.assertIn('selected CoCoLo login', refusal_steps.next_step(caught.exception.reason_code))
+        self.assertEqual({}, driver._runs)
+        self.assertEqual({}, driver._dispatch._jobs)
+        self.assertEqual({}, self.launcher._admissions)
+        submit.assert_not_called()
+        self.assertEqual([], self.podman.commands('create'))
+        reply = {'protocol': 1, 'state': 'refused', 'reason_code': caught.exception.reason_code,
+                 'message': str(caught.exception)}
+        with mock.patch.object(client_runtime, 'exchange_frame', return_value=json.dumps(reply).encode()):
+            self.assertEqual(reply, client_runtime._run_driver({}, '/tmp/control.sock', 'run.register',
+                'hrn_' + '1' * 48, 1, 'digest', {}, timeout=1))
+
+    @requirements('S26-REFUSAL')
+    def test_login_reasons_survive_stored_result_read_validation(self):
+        from tests.test_project_history import binding
+        from codex_agents import refusal_steps, result_read_api
+        from codex_agents.history_contracts import HistoryError
+        request = result_read_api.result_read_request(binding(), 'a' * 64)
+        for code in ('cocolo_login_unavailable', 'cocolo_login_busy'):
+            with self.subTest(code=code):
+                reply = {'protocol_version': 1, 'request_id': request.request_id,
+                         'request_digest': result_read_api.result_read_request_digest(request),
+                         'binding': request.binding.as_data(), 'ready': False, 'result': None, 'reason_code': code}
+                with self.assertRaises(HistoryError) as caught:
+                    result_read_api.decode_result_read_response(json.dumps(reply).encode(), request)
+                self.assertEqual(code, caught.exception.reason_code)
+                self.assertNotEqual(refusal_steps.DEFAULT, refusal_steps.next_step(code))
+        self.assertIn('writer', refusal_steps.next_step('cocolo_login_busy'))
+
+    @requirements('S26-REFUSAL')
     def test_med1_precreate_errors_release_owned_custody_without_host_spawn(self):
         for stage in ('lookup', 'lock', 'stdin'):
             with self.subTest(stage=stage):
@@ -115,6 +163,7 @@ class DispatchTests(unittest.TestCase):
         # Two independent launchers share the OS writer lock, as two projects/services do.
         other = container_launch.ContainerLauncher(self.launcher.runtime, self.journal, self.launcher.config)
         outcomes = []
+        reasons = []
         barrier = threading.Barrier(2)
         release = threading.Event()
 
@@ -126,6 +175,7 @@ class DispatchTests(unittest.TestCase):
                 release.wait(timeout=2)
             except container_launch.ContainerLaunchRefused as error:
                 outcomes.append(str(error))
+                reasons.append(error.reason)
                 release.set()
 
         threads = [threading.Thread(target=admit, args=(launcher, 'hrn_' + digit * 48))
@@ -138,14 +188,16 @@ class DispatchTests(unittest.TestCase):
         self.addCleanup(other.close)
         self.assertEqual(1, outcomes.count('admitted'))
         self.assertTrue(any('login already has a writer' in value for value in outcomes))
+        self.assertEqual(['cocolo_login_busy'], reasons)
         # The driver checks admission before it inserts a run or submits any preparation.
         driver = RunDriver.__new__(RunDriver)
         driver._containers = self.launcher
         with mock.patch.object(self.launcher, 'admit_dispatch', side_effect=container_launch.ContainerLaunchRefused(
-                'invalid_spec', 'CoCoLo login already has a writer; retry when it finishes.')):
+                'cocolo_login_busy', 'CoCoLo login already has a writer; retry when it finishes.')):
             with self.assertRaises(HistoryError) as caught:
                 driver._admit_container('hrn_' + '3' * 48, 'codex')
         self.assertIn('login already has a writer', str(caught.exception))
+        self.assertEqual('cocolo_login_busy', caught.exception.reason_code)
         self.assertEqual([], self.podman.commands('create'))
 
     @requirements('S26-REFUSAL')
@@ -163,13 +215,13 @@ class DispatchTests(unittest.TestCase):
         with mock.patch.object(project_driver, 'open_inputs_digest', return_value='digest'), \
                 mock.patch.object(project_driver, 'OpenScopeContext', return_value=prospective), \
                 mock.patch.object(self.launcher, 'admit_dispatch', side_effect=container_launch.ContainerLaunchRefused(
-                    'invalid_spec', reason)), mock.patch.object(driver, '_submit_registration') as submit:
+                    'cocolo_login_busy', reason)), mock.patch.object(driver, '_submit_registration') as submit:
             with self.assertRaises(HistoryError):
                 driver._register(('hrn_' + '1' * 48, 1), 'digest', values, 'codex-host-v1')
         self.assertEqual({}, driver._runs)
         self.assertEqual({}, driver._dispatch._jobs)
         submit.assert_not_called()
-        reply = {'protocol': 1, 'state': 'refused', 'reason_code': 'history_service_unavailable', 'message': reason}
+        reply = {'protocol': 1, 'state': 'refused', 'reason_code': 'cocolo_login_busy', 'message': reason}
         with mock.patch.object(client_runtime, 'exchange_frame', return_value=json.dumps(reply).encode()):
             self.assertEqual(reply, client_runtime._run_driver({}, '/tmp/control.sock', 'run.register',
                 'hrn_' + '1' * 48, 1, 'digest', {}, timeout=1))
@@ -194,7 +246,7 @@ class DispatchTests(unittest.TestCase):
                 original_open_scope=lambda *args: {'facts': {'client_version': 'codex-host-v1'}})),
             'AccountClient': mock.Mock(return_value=SimpleNamespace(open_host_run=lambda *args, **kwargs: opened)),
             'AccountOpenInput': mock.Mock(return_value=SimpleNamespace(payload=lambda: {})),
-            '_run_driver': mock.Mock(return_value={'state': 'refused', 'reason_code': 'history_service_unavailable',
+            '_run_driver': mock.Mock(return_value={'state': 'refused', 'reason_code': 'cocolo_login_busy',
                                                   'message': reason}),
         }
         with mock.patch.multiple(client, **patches), \
@@ -203,6 +255,7 @@ class DispatchTests(unittest.TestCase):
                 client.open_codex_client('/tmp/state', '/tmp/project', 'orchestration', {}, route, assigned, {},
                                          host_client='codex-host-v1')
         self.assertEqual(reason, caught.exception.message)
+        self.assertEqual('cocolo_login_busy', caught.exception.reason_code)
 
     @requirements('S26-GONE')
     def test_med2_restart_active_login_unlocks_only_after_recorded_container_gone(self):

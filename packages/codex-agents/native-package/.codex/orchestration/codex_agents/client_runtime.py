@@ -1731,7 +1731,8 @@ def _run_driver(contexts, control, operation, run_handle, attempt, inputs_digest
     value = parse_bounded_json(raw, max_bytes=4_096)
     # S10 / S26: low disk and container admission refusals carry one bounded printable reason.
     plain = (value.keys() == {'protocol', 'state', 'reason_code', 'message'}
-             and value['reason_code'] in {'resource_low', 'history_service_unavailable'}
+             and value['reason_code'] in {'resource_low', 'history_service_unavailable',
+                                          'cocolo_login_unavailable', 'cocolo_login_busy'}
              and type(value['message']) is str and 1 <= len(value['message']) <= 1_000 and value['message'].isprintable())
     usage = (value.keys() == {'protocol', 'state', 'reason_code', 'run_handle', 'reset_at_ms', 'message', 'resets',
                              'orchestration_handle', 'replacement_run_handle'}
@@ -2136,7 +2137,8 @@ def open_codex_client(state_root, project_root, orchestration_handle, task, rout
             # account run, never registered here, is refused at dispatch and expires like any unregistered open.
             raise RuntimeResourceRefusal(answer['message'], warning)
         if (answer is not None and answer['state'] == 'refused'
-                and answer['reason_code'] == 'history_service_unavailable' and answer.get('message')):
+                and answer['reason_code'] in {'history_service_unavailable', 'cocolo_login_unavailable',
+                                               'cocolo_login_busy'} and answer.get('message')):
             raise RuntimeOpenError(answer['reason_code'], message=answer['message'])
     # The legacy open report's fields, projected from the account receipt.
     return {'ready': opened, **reply, **({'settings_warning': warning} if warning else {}),

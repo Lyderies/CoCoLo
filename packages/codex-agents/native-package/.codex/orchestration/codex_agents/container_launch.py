@@ -309,9 +309,10 @@ class ContainerLauncher:
                 store = LoginStore(self.current_runtime().state_root)
                 selected = store.reserve(provider, name)
             except (LoginBusy, ValueError, OSError) as error:
-                reason = ('CoCoLo login already has a writer; retry when it finishes; no child was started.' if isinstance(error, LoginBusy)
+                busy = isinstance(error, LoginBusy)
+                reason = ('CoCoLo login already has a writer; retry when it finishes; no child was started.' if busy
                           else 'The selected CoCoLo login is unavailable; no dispatch slot was taken; no child was started.')
-                raise ContainerLaunchRefused('invalid_spec', reason) from None
+                raise ContainerLaunchRefused('cocolo_login_busy' if busy else 'cocolo_login_unavailable', reason) from None
             self._admissions[run_handle] = (store, selected)
 
     def release_admission(self, run_handle):

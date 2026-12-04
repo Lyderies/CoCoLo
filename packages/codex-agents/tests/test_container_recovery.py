@@ -671,7 +671,7 @@ class ContainerRecoveryHoldTests(LostRunAfterStopTests):
                                           workspace_base=self.project.parent,
                                           state_root=container_launch.journal_state_root(journal))
             config = container_launch.ContainerLaunchConfig(image='python@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seccomp_profile=self.seccomp,
-                                                            grace_seconds=1)
+                                                            grace_seconds=1, login_names=(('codex', 'reader'),))
             return container_launch.ContainerLauncher(runtime, journal, config, attach=self.attached)
 
         patcher = mock.patch.object(container_launch, 'launcher_for', launcher_for)

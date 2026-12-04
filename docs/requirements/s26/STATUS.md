@@ -1,4 +1,137 @@
-# S26 fix round 1 — uncommitted, switch OFF
+# S26 fix round 2 (last) — uncommitted, switch OFF
+
+Branch `feat/s26`, HEAD `7a68c185`. No commit, install, real podman, sign-in, provider call, full run or affected run.
+Only this worktree was written. `container_launch.py:106` still has `SETTINGS = None`; activation blockers are unchanged.
+This section supersedes the historical round-1 status below.
+
+## 1. Keep admission; supply the production login selection in the C4 fixture
+
+S20-6 ([requirement](../s20.md)) requires a nonblocking writer lease before a child uses the selected login,
+held through proven container death. Round 1 deliberately moved that reservation before registration and dispatch
+slots. S26 uses the selected CoCoLo login for contained dispatch; removing admission's selection check would
+reintroduce the MED-1 late refusal. RS-C C4 stops already-recorded containers and settles their original claims;
+its recovery path does not reserve a new login or register a new run.
+
+The native failure happened while **opening the initial run**, before there was any lost container to recover
+(`reviews/040-s26-build/native-r1.log:503-519`, control worktree; 501 tests / 263.739 s / one failure).
+The injected `ContainerRecoveryHoldTests` launcher configured no `login_names`, unlike a production S26 launcher.
+Its fixture now explicitly selects `(('codex', 'reader'),)` at `test_container_recovery.py:674`.
+`LoginStore.reserve` supplies the disposable private login layout; no credential or sign-in is needed by the fake
+client. No C4 assertion changed. Existing socket-free C4 tests also demonstrate recovery without any new admission.
+
+## 2. Login-specific reasons, retained through clients and stored reads
+
+`ContainerLauncher.admit_dispatch` now distinguishes `cocolo_login_unavailable` (invalid, absent or unreadable
+selection/layout) and `cocolo_login_busy` (a current/unsettled writer). `RunDriver._admit_container` preserves those
+codes instead of replacing both with `history_service_unavailable`. Both are in `HISTORY_REASON_CODES`, the common
+validated vocabulary used by history/orchestration/stored-result readers. `refusal_steps.EXACT` tells the user to
+check the selected login/private files, or wait for its writer/recovery respectively. The run client accepts their
+bounded plain messages, and open refuses with that reason rather than reporting a successful registration.
+
+Red: `r2-red-reasons.log` (33 tests, 0.197 s; six failures and one error, including unavailable code laundering,
+stored-read rejection, busy-code laundering, driver-message rejection and open's false success).
+Green: `r2-test_s26_container_dispatch.log` (33 tests, 0.195 s).
+New checks prove missing selection takes no registration/preparation/dispatch slot or child; a real concurrent
+reservation reports the busy code; both codes survive stored-result response validation with specific next steps.
+Fixture changes in the three existing MED-1 tests replace `invalid_spec` / `history_service_unavailable` with
+`cocolo_login_busy` in mocked refusals. All existing assertions are retained verbatim; see [assertions.md](assertions.md).
+
+No record/table/column or stored-record reason field changed: these refusals precede registration and produce no
+new run record. Reason-enumeration, contracts, reply-shape, history/result readers and existing record-copy,
+backup, restore, legacy-source and migration modules are included in the serial verification log.
+
+## 3. Base 0.8.83 C3 failure: pre-existing product validation gap, not order/isolation
+
+`test_container_recovery.load_tests` (`:911`) intentionally includes only methods defined on each listed class.
+Its normal module run therefore selects only the C4 method from `ContainerRecoveryHoldTests`. Naming that class
+directly also selects the two inherited C3 methods from `LostRunAfterStopTests`; this is why the extra failure is
+absent from the 501-test module run. Neither inherited test nor the loader was changed or suppressed.
+
+The failing inherited C3 test (`test_lost_run_settlement.py:425`) corrupts `launch_observations.identity_digest`.
+Process recovery calls `RunDriver._fence_earlier_call` (`project_driver.py:2672`) with identity **None**, so the
+account reads that marker, detects its mismatch with the original signed claim request and refuses.
+Container recovery instead calls `_fence_entry` (`:3260`) with the journal's explicit original identity.
+`LearningLedger._settle_unlaunched` only reads the observation when identity is None (`learning_store.py:8264`),
+so the container route bypasses the same mismatch check and writes a denial settlement. `git show 601207c0`
+confirms both decisions already existed in 0.8.83 (`_fence_entry:3242`, `_settle_unlaunched:8264`).
+
+Independent socket-free reproducer [r2_c3_reproduction.py](r2_c3_reproduction.py) uses two fresh real account and
+project stores, the same corrupted marker, armed signed storage and no service/child. `r2-c3-reproduction.log`:
+
+| Route | Reply | Run binding | Denial settlements |
+| --- | --- | --- | --- |
+| Process, identity None | `claim_denial_invalid` | pending | 0 |
+| Container, original journal identity | `claim_not_open` | abandoned | 1 |
+
+Run it from `packages/codex-agents` with the requested env plus `PYTHONPATH=../../scripts:tests:.`:
+`$PY -B ../../docs/requirements/s26/r2_c3_reproduction.py`.
+This deterministically reproduces the invariant difference in isolation; no order/global-state explanation is
+needed. Reported as the pre-existing container-path C3 observation-validation defect requested by item 3;
+no speculative account/ledger semantics change is included in this final S26 fix round. The C3 assertion remains.
+
+## Verification and native handoff
+
+`r2-verification.json` records each named module, exit and elapsed wall seconds; every module ran in its own
+process, serially, with `COCOLO_SKIP_REAL_PODMAN=1`, `PYTHONPATH=../../scripts:tests`, and
+`TMPDIR=<scratch> Sandbox recovery stops at collector endpoint creation, before the C4 body, so its
+native green result is still required. Full native module reruns must also include the class-only selection to
+retain visibility of the item-3 defect. No failing assertion was weakened for sandbox restrictions.
+
+Final named-module verification: **354 tests across 19 modules, 123.808 s wall**, serially; 14 modules pass.
+The remaining five modules are not claimed green: collector/socket startup fails in recovery, result-read and
+history API; the two migration CLI cases fail when services cannot start and their cleanup is denied `ps`;
+installed-backup's content assertions pass but nested fixture cleanup fails on the same denied `ps`.
+`r2-backup-cleanup-diagnostic.log` exposes that otherwise-hidden nested `PermissionError`; no test was altered
+to bypass process inspection. Native rerun list below preserves every failure for the primary.
+
+| Codex module (`tests.` prefix) | Tests | unittest seconds | Result |
+| --- | ---: | ---: | --- |
+| test_container_recovery | 31 | 0.412 | native required; 4 real-podman skips |
+| test_s26_container_dispatch | 33 | 0.195 | pass |
+| test_s20_logins | 8 | 0.115 | pass |
+| test_contracts | 51 | 3.268 | pass |
+| test_refusal_steps | 15 | 0.344 | pass |
+| test_reply_shape_compatibility | 3 | 0.004 | pass |
+| test_result_read_api | 31 | 0.799 | native required |
+| test_history_api | 31 | 0.961 | native required |
+| test_learning_migration | 17 | 21.323 | native required |
+| test_learning_source_image | 33 | 2.461 | pass |
+| test_learning_source_image_legacy | 7 | 1.945 | pass |
+| test_learning_source_transfer | 13 | 4.194 | pass |
+| test_account_observation_backup | 2 | 0.377 | pass |
+| test_backup_reply_private | 11 | 3.866 | pass |
+| test_backup_installed_project | 2 | 0.418 | native cleanup required |
+| test_owner_backup_streamed | 20 | 20.036 | pass |
+| test_owner_backup_streamed_b | 20 | 19.876 | pass |
+| test_large_project_backups | 8 | 21.101 | pass |
+| test_claim_denial_recovery | 18 | 15.314 | pass |
+
+Five audits also pass, **10.587 s wall** total (`r2-audits.json`): codex hold-query and lifetime-cap guards;
+root test-framework, terminal-release and metadata-generator checks. An initial audit wrapper used the wrong
+import path and selected no real tests; the recorded audit results are the serial reruns with each suite's path.
+Named metadata runner `--jobs 1 --module codex:tests.test_s26_container_dispatch` passes all 33, **0.9 s execution**,
+with `metadata_errors: []`, `failed_units: []`, `budget_failures: []` (`r2-metadata-proof.json`). No new module or
+requirement ID was added; the two new checks are registered under S26-REFUSAL.
+
+Two catalogue generations are byte-identical (**6.897 s** combined), SHA-256
+`9d6eb0171914d0acd362018fb80b1a477370bd740546004968d6627d73677268` (`r2-catalogue.json`).
+`ruff check .` and `git diff --check` pass. All started commands have ended; no test or other command is left
+in flight. Cleanup details are in `r2-cleanup.json`. Global `ps` inventory is sandbox-denied, so the primary must
+still audit native orphan processes by explicit PID; no complete process-table verification is claimed here.
+`r2-final-checks.json` records the unchanged HEAD and final catalogue hash. `r2-assertion-audit.json` compares
+assertion-call ASTs with HEAD: recovery retains all 142; S26 retains all 132 and adds 17; none changed or removed.
+
+Primary reruns, **one process at a time**, from `packages/codex-agents`, using the requested venv/env:
+
+- `tests.test_container_recovery` and `tests.test_s26_container_dispatch` (the requested acceptance pair).
+- `tests.test_result_read_api`, `tests.test_history_api`, `tests.test_learning_migration`,
+  `tests.test_backup_installed_project` (sandbox startup/cleanup failures above).
+- `tests.test_container_recovery.ContainerRecoveryHoldTests` separately: item 3's inherited C3 failure is
+  expected to remain until its pre-existing product observation-validation gap is resolved; no assertion waiver.
+
+---
+
+# S26 fix round 1 — uncommitted, switch OFF (historical)
 
 Branch `feat/s26`, unchanged HEAD `da3306456cb7f56a913ab6babbd9800b8a6071d5`. Work confined to this worktree.
 No commit, install, real podman, provider call, sign-in, full run or affected run. `SETTINGS = None` is unchanged.
