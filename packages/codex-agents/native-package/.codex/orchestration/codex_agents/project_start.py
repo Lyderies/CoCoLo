@@ -15,6 +15,7 @@ import functools
 import os
 from pathlib import Path
 import secrets
+import shlex
 import signal
 import sys
 import threading
@@ -23,7 +24,7 @@ import types
 
 from .collector_paths import CollectorPaths
 from .host_paths import PYTHON_ISOLATION_FLAGS
-from . import project_host_client
+from . import process_tree, project_host_client
 
 # E2c named constants (requirements.md). Due rows are looked for every STARTER_CHECK_SECONDS (well inside the
 # collector's 60 s sweep interval, E2c-1).
@@ -47,6 +48,9 @@ SETTLE_RETRY_SECONDS = 0.05
 # Review round 2 (decision 243, HIGH 2): a refused pid record is tried again this often for as long as its child
 # lives; the child never runs unowned (see `_spawn` and `_find_child`).
 RECORD_RETRY_SECONDS = 0.25
+# Audit A2-P1: a stranded child whose identity is proven gets SIGTERM to its own group first; SIGKILL follows only
+# this long after it, and only after its identity is proven again.
+STOP_GRACE_SECONDS = 5.0
 HOST_RELATIVE = Path('.codex') / 'orchestration' / project_host_client.HOST_ENTRY
 
 
@@ -74,7 +78,7 @@ def _utc(ms):
 def recovery_line(record, root, now_ms):
     """E2c-9: the status line for one project's start record (`LearningLedger.start_record`), or None. Plain text
     from fixed codes and times only: never hold or result content."""
-    command = f'run learning-start-project-service --project-root {root}'
+    command = f'run learning-start-project-service --project-root {shlex.quote(str(root))}'  # A2-P2: one word
     if record.get('parked_reason'):
         return (f"recovery failed: {record['parked_reason']}; stopped trying after an hour of failed starts: "
                 f"{command}")
@@ -288,7 +292,9 @@ class ProjectStarter:
 
     def _watch_reserved(self):
         """HIGH 3: a dead collector's surviving child holds its slot until it serves, ends or reaches twice the start
-        timeout; then its own process group gets SIGKILL and the slot is freed (failed) once that group is gone."""
+        timeout; then its own process group is stopped (audit A2-P1: only once its identity is proven, SIGTERM first
+        and SIGKILL after STOP_GRACE_SECONDS) and the slot is freed (failed) once that group is gone. A child whose
+        identity cannot be proven is left alone and its claim ends as `child_unverified`."""
         with self._condition:
             reserved = list(self._reserved.values())
         limit_ms = int(2 * start_timeout() * 1000)
@@ -302,15 +308,16 @@ class ProjectStarter:
                     'project_id': row['project_id'], 'probation_attempt': row['attempt'], 'probation_pid': pid,
                     'probation_until_ms': _now_ms() + int(START_PROBATION_SECONDS * 1000),
                     'canonical_root': row['canonical_root']})
-            elif not row.get('killing') and not _group_alive(pid):
+            elif not row.get('killing') and not _child_alive(row):
                 self._settle(claim, 'failed', 'service_ended', tries=1)
             elif row.get('killing') or _now_ms() - int(row['claimed_at_ms'] or 0) >= limit_ms:
-                # Review round 2 (decision 243, HIGH 3): its own process group is killed, and its slot is freed
+                # Review round 2 (decision 243, HIGH 3): its own process group is stopped, and its slot is freed
                 # only once that group is gone, so never more than START_SLOTS started children live.
                 row['killing'] = True
-                if not _kill_group(pid):
+                stopped = self._stop_child(row)
+                if stopped is None:
                     continue
-                self._settle(claim, 'failed', 'start_timeout', tries=1)
+                self._settle(claim, 'failed', stopped, tries=1)
             else:
                 continue
             with self._condition:
@@ -359,25 +366,78 @@ class ProjectStarter:
             if pid is None:
                 self.ledger.release_start(row['project_id'], row['attempt'], now_ms=_now_ms())
                 return
-            row = {**row, 'child_pid': pid}
+            # A2-P1: its identity (birth) is read now, when the process table names it this project's host, and
+            # kept with the pid; it is never signalled unless that identity still holds.
+            row = {**row, 'child_pid': pid, 'child_birth': _leader_birth(pid)}
             try:
-                self.ledger.set_start_child(row['project_id'], row['attempt'], pid)
+                self.ledger.set_start_child(row['project_id'], row['attempt'], pid, birth=row['child_birth'])
             except Exception as error:  # still kept and watched here; a later pass finds it again
                 self._error(error)
+        row = {**row, 'child_birth': row.get('child_birth')}
+        stopped = None
+        timed_out = _now_ms() - int(row['claimed_at_ms'] or 0) >= limit_ms
         if project_host_client.project_host_serving(self.state_root, row['canonical_root']):
             self.ledger.finish_start(row['project_id'], row['attempt'], outcome='started', reason=None,
                                      now_ms=_now_ms(), child_pid=pid, **start_policy())  # its probation is kept
-        elif not _group_alive(pid):
+        elif not _child_alive(row):
             self.ledger.finish_start(row['project_id'], row['attempt'], outcome='failed', reason='service_ended',
                                      now_ms=_now_ms(), **start_policy())
-        elif _now_ms() - int(row['claimed_at_ms'] or 0) >= limit_ms and _kill_group(pid):
-            self.ledger.finish_start(row['project_id'], row['attempt'], outcome='failed', reason='start_timeout',
+        elif timed_out and (stopped := self._stop_child(row)) is not None:
+            self.ledger.finish_start(row['project_id'], row['attempt'], outcome='failed', reason=stopped,
                                      now_ms=_now_ms(), **start_policy())
-        else:  # alive, or killed and not yet gone (then `_watch_reserved` frees it once it is)
-            row = {**row, 'killing': _now_ms() - int(row['claimed_at_ms'] or 0) >= limit_ms}
+        else:  # alive, or being stopped and not yet gone (then `_watch_reserved` frees it once it is)
+            row['killing'] = timed_out  # the same dict: a stop begun above keeps its state
             with self._condition:  # its slot is held from now on, watched every tick (_watch_reserved)
                 self._reserved[row['attempt']] = row
                 self._own.add(row['attempt'])
+
+    def _stop_child(self, row):
+        """A2-P1: one step of stopping a stranded child that reached twice the start timeout (`row` keeps the
+        step's state between ticks). Returns the claim's failure reason once it is over, or None while its group is
+        still being stopped. Every signal is preceded by a fresh proof of identity: the ledger still holds this
+        project's claim with this pid and birth, and the kernel record of that pid still has this birth, is alive
+        and leads its own group. A pid now held by another process means the child is gone; an identity that cannot
+        be proven leaves the process alone ('child_unverified')."""
+        proof = self._proven(row)
+        if proof == 'gone':
+            return 'start_timeout'
+        if proof == 'unproven':
+            return 'child_unverified'
+        if row.get('term_at_ms') is None:
+            if _signal_group(row['child_pid'], signal.SIGTERM):
+                return 'start_timeout'
+            row['term_at_ms'] = _now_ms()
+            return None
+        if _now_ms() - int(row['term_at_ms']) < int(STOP_GRACE_SECONDS * 1000):
+            return None
+        if row.get('killed_at_ms') is None:
+            row['killed_at_ms'] = _now_ms()
+            if _signal_group(row['child_pid'], signal.SIGKILL):
+                return 'start_timeout'
+        return None
+
+    def _proven(self, row):
+        """'proven', 'gone' or 'unproven' for a stranded claim's child (A2-P1), re-read immediately before a
+        signal."""
+        pid, birth = row.get('child_pid'), row.get('child_birth')
+        if type(pid) is not int or pid <= 1 or not isinstance(birth, str) or not birth:
+            return 'unproven' if pid is not None and _group_alive(pid) else 'gone'
+        record = process_tree.process_record(pid)
+        if record is None:
+            return 'unproven' if _group_alive(pid) else 'gone'
+        if record[2] != birth or record[3]:
+            return 'gone'  # the pid is now another process's (or the child exited): the child is gone
+        if record[1] != pid:
+            return 'unproven'  # no longer the leader of its own group: the group is not proven its own
+        try:
+            current = self.ledger.start_record(row['project_id'])
+        except Exception as error:
+            self._error(error)
+            return 'unproven'
+        if (current.get('attempt') != row['attempt'] or current.get('child_pid') != pid
+                or current.get('child_birth') != birth):
+            return 'unproven'  # the ledger no longer binds this process to this project's claim
+        return 'proven'
 
     def _reconcile_probations(self):
         """HIGH 4: every kept probation this starter does not watch itself (a previous collector's) is watched."""
@@ -536,10 +596,12 @@ class ProjectStarter:
                 pass
 
     def _record_child(self, claim, pid, *, tries=SETTLE_TRIES):
-        """E2c-10: the child's pid on its claim, for a later collector; whether the ledger kept it (HIGH 2)."""
+        """E2c-10: the child's pid on its claim, for a later collector; whether the ledger kept it (HIGH 2). A2-P1:
+        with its birth, read while it is this worker's own unreaped child (so the pid cannot have been reused)."""
+        birth = _leader_birth(pid)
         for attempt in range(tries):
             try:
-                self.ledger.set_start_child(claim.project_id, claim.attempt, pid)
+                self.ledger.set_start_child(claim.project_id, claim.attempt, pid, birth=birth)
                 return True
             except Exception as error:
                 self._error(error)
@@ -559,14 +621,41 @@ def _kill_and_reap(pid):
         pass
 
 
-def _kill_group(pid):
-    """Decision 243 (HIGH 3): SIGKILL to the child's own process group (setsid made it its leader); whether that
-    group is gone (or is not this user's, so the child is gone and its pid reused). False: signalled, not yet gone."""
+def _signal_group(pid, sig):
+    """Decision 243 (HIGH 3): `sig` to the child's own process group (setsid made it its leader), called only once
+    its identity is proven (A2-P1); whether that group is gone (or is not this user's, so the child is gone and its
+    pid reused). False: signalled, not yet gone."""
     try:
-        os.killpg(int(pid), signal.SIGKILL)
+        os.killpg(int(pid), sig)
     except (ProcessLookupError, PermissionError):
         return True
     return not _group_alive(pid)
+
+
+def _leader_birth(pid):
+    """A2-P1: the kernel birth time of `pid` while it is alive and leads its own process group, else None."""
+    record = process_tree.process_record(int(pid))
+    if record is None or record[3] or record[1] != int(pid):
+        return None
+    return record[2]
+
+
+def _child_alive(row):
+    """Whether a stranded claim's child may still run: with a recorded birth, only while that very process lives
+    (a reused pid is another process: the child is gone); without one (a claim recorded before A2-P1), while its
+    process group answers."""
+    pid, birth = row.get('child_pid'), row.get('child_birth')
+    if not isinstance(birth, str) or not birth:
+        return _group_alive(pid)
+    record = process_tree.process_record(int(pid))
+    if record is None:  # gone, unless this platform's records cannot be read at all
+        return not _record_readable() and _group_alive(pid)
+    return record[2] == birth and not record[3]
+
+
+def _record_readable():
+    """Whether this platform's kernel records can be read at all (this process's own)."""
+    return process_tree.process_record(os.getpid()) is not None
 
 
 def _find_child(state_root, canonical_root):

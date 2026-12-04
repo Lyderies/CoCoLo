@@ -1,0 +1,30 @@
+{
+ "authority": "docs/requirements/audit-a2/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A2-P1",
+   "source": "tests/requirements/audit-a2.json#A2-P1",
+   "statement": "Restart recovery never signals a process group by a persisted pid alone: the starter records its child's pid and kernel birth time with the claim; before any signal it re-proves project ownership in the ledger and the child's identity in the kernel record; a reused pid is never signalled (the child is gone); an unprovable identity is left alone and reported as child_unverified; a proven group gets SIGTERM and SIGKILL only after a grace and a fresh identity check."
+  },
+  {
+   "id": "A2-I1",
+   "source": "tests/requirements/audit-a2.json#A2-I1",
+   "statement": "The local API wire decoder refuses NaN and Infinity as parse_error; every method's parameters pass a bounded tree check (depth, node count, string keys, JSON values, finite numbers) before any effect; every state-changing method except context.push refuses fields it does not take, before confirmation, intent row and effect."
+  },
+  {
+   "id": "A2-A2",
+   "source": "tests/requirements/audit-a2.json#A2-A2",
+   "statement": "Free text served to read clients by units.activity (text, name) and messages.list (text) has secret-shaped runs replaced by [removed] with the existing SECRET_VALUE pattern; ids and other fields are unchanged."
+  },
+  {
+   "id": "A2-P2",
+   "source": "tests/requirements/audit-a2.json#A2-P2",
+   "statement": "The project start recovery hint quotes the project root as one shell word."
+  },
+  {
+   "id": "A2-P3",
+   "source": "tests/requirements/audit-a2.json#A2-P3",
+   "statement": "Runtime copy verification and bytecode launch recording errors carry fixed, path-free reasons, never exception text."
+  }
+ ]
+}

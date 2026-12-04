@@ -645,5 +645,6 @@
  "codex:tests.test_dupd1_service_launch": "component",
  "codex:tests.test_dupd1_idle_handover": "component",
  "root:test_e2e_dupd1_upgrade_journey": "scenario",
- "root:test_e2e_dupd1_upgrade_journey_busy": "scenario"
+ "root:test_e2e_dupd1_upgrade_journey_busy": "scenario",
+ "codex:tests.test_audit_a2": "scenario"
 }

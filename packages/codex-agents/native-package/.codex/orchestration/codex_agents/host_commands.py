@@ -724,8 +724,10 @@ def runtime_copy_problem(
             return "the runtime copy differs from the project's installed files"
     except RecursionError:  # S9-HM4-4: a deeply nested manifest is a plain refusal, never a crash
         return "the runtime copy's manifest is invalid"
-    except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
-        return "bytecode verification failed: " + str(exc)
+    except OSError:  # A2-P3: fixed reasons; an OSError's text names files
+        return "bytecode verification failed: the runtime copy could not be read"
+    except (ValueError, KeyError, TypeError, EOFError):
+        return "bytecode verification failed: the runtime copy's contents are invalid"
     except HostCommandError as exc:
         return str(exc)
     return None
@@ -1086,8 +1088,8 @@ def install_runtime_copy(
         container = open_private_directories(
             home, (RUNTIME_CONTAINER, copy.parent.name), create=True
         )
-    except (OSError, HostPathError) as exc:
-        raise HostCommandError(f"the runtime copy directory is unavailable: {exc}") from exc
+    except (OSError, HostPathError) as exc:  # A2-P3: no exception text (it can name the folder)
+        raise HostCommandError("the runtime copy directory is unavailable") from exc
     if container is None:  # pragma: no cover - create=True always opens or raises.
         raise HostCommandError("the runtime copy directory is unavailable")
     outcome = "created"
@@ -1511,8 +1513,10 @@ def verified_launch_bytecode_digest(copy: Path) -> str | None:
         bound = hashlib.sha256(bytecode_runtime._read(manifest)).hexdigest()
         bytecode_runtime.copy_inventory(runtime, recompile=True, bytecode_digest=bound)
         return bound
-    except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
-        raise HostCommandError('bytecode launch recording failed: ' + str(error)) from None
+    except OSError:  # A2-P3: fixed reasons, no paths
+        raise HostCommandError('bytecode launch recording failed: the runtime copy could not be read') from None
+    except (ValueError, KeyError, TypeError, EOFError):
+        raise HostCommandError("bytecode launch recording failed: the runtime copy's contents are invalid") from None
 
 
 def launch_target_problem(

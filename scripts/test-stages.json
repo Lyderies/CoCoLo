@@ -645,5 +645,6 @@
  "codex:tests.test_dupd1_service_launch": "integration",
  "codex:tests.test_dupd1_idle_handover": "integration",
  "root:test_e2e_dupd1_upgrade_journey": "e2e",
- "root:test_e2e_dupd1_upgrade_journey_busy": "e2e"
+ "root:test_e2e_dupd1_upgrade_journey_busy": "e2e",
+ "codex:tests.test_audit_a2": "integration"
 }

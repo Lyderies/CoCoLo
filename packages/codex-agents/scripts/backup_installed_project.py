@@ -201,7 +201,13 @@ LOCAL_TABLE_COLUMNS = {
     "project_wake_instances": ("project_id", "instance", "epoch"),
     "project_starts": ("project_id", "attempt", "claimed_at_ms", "child_pid", "failures", "streak_first_ms",
                        "next_start_at_ms", "parked_reason", "parked_digest", "outcome", "reason", "outcome_at_ms",
-                       "started_at_ms", "probation_attempt", "probation_pid", "probation_until_ms", "updated_at_ms"),
+                       "started_at_ms", "probation_attempt", "probation_pid", "probation_until_ms", "updated_at_ms",
+                       "child_birth"),
+}
+# Audit A2-P1: a ledger written before the additive child_birth column (every installed 0.8.85 and older) holds this
+# shape; the product's learning_store.LEGACY_LOCAL_TABLE_COLUMNS (a test pins this copy equal to it).
+LEGACY_LOCAL_TABLE_COLUMNS = {
+    "project_starts": LOCAL_TABLE_COLUMNS["project_starts"][:-1],
 }
 # Decision 249: those other tables by exact columns too (the runtime derives them from its own CREATE statements as
 # learning_store.OTHER_TABLE_COLUMNS; a test pins this copy equal to it).
@@ -445,7 +451,8 @@ def check_inventory(connection, schema_version: int, *, exact_columns: bool = Tr
     exact = {**LOCAL_TABLE_COLUMNS, **_other_table_columns(ledger_version)}
     for table in sorted(found & set(exact)):
         columns = named(table)
-        if tuple(name for name, _ in columns) != exact[table] or any(hidden for _, hidden in columns):
+        if (tuple(name for name, _ in columns) not in (exact[table], LEGACY_LOCAL_TABLE_COLUMNS.get(table))
+                or any(hidden for _, hidden in columns)):
             raise RuntimeError(f"project backup cannot represent {table} exactly")
     projects = named("projects")
     names = {name for name, _ in projects}
