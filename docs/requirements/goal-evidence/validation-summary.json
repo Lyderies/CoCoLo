@@ -1,0 +1,136 @@
+{
+  "modules": 21,
+  "tests": 474,
+  "final_module_seconds": 71.115,
+  "all_invocations_seconds": 74.116,
+  "counts": {
+    "codex:tests.test_s36d_goal_engine": 42,
+    "codex:tests.test_orch_16_goal": 42,
+    "codex:tests.test_orch_16_goal_caps": 4,
+    "codex:tests.test_orch_16_goal_outbox": 2,
+    "codex:tests.test_s36b_goal_records": 26,
+    "codex:tests.test_s36b_goal_log_bounds": 1,
+    "codex:tests.test_s36e_goal_runner": 50,
+    "codex:tests.test_s36f_goal_ledger": 32,
+    "codex:tests.test_goal_ledger": 6,
+    "codex:tests.test_core_api_goal": 46,
+    "codex:tests.test_s33h_settings": 8,
+    "codex:tests.test_lifetime_cap_guard": 7,
+    "codex:tests.test_health_holds": 36,
+    "codex:tests.test_s14g_hold_queries": 11,
+    "codex:tests.test_s35_health_spiral": 51,
+    "codex:tests.test_s32_runner_records": 8,
+    "codex:tests.test_s32_runner": 13,
+    "codex:tests.test_s33g_check_client": 29,
+    "root:test_test_framework": 38,
+    "root:test_s33d_terminal_release": 17,
+    "root:test_generate_test_metadata": 5
+  },
+  "latest": {
+    "codex:tests.test_s36d_goal_engine": {
+      "module": "codex:tests.test_s36d_goal_engine",
+      "exit": 0,
+      "seconds": 1.976
+    },
+    "codex:tests.test_orch_16_goal": {
+      "module": "codex:tests.test_orch_16_goal",
+      "exit": 0,
+      "seconds": 1.925
+    },
+    "codex:tests.test_orch_16_goal_caps": {
+      "module": "codex:tests.test_orch_16_goal_caps",
+      "exit": 0,
+      "seconds": 18.148
+    },
+    "codex:tests.test_orch_16_goal_outbox": {
+      "module": "codex:tests.test_orch_16_goal_outbox",
+      "exit": 0,
+      "seconds": 9.122
+    },
+    "codex:tests.test_s36b_goal_records": {
+      "module": "codex:tests.test_s36b_goal_records",
+      "exit": 0,
+      "seconds": 2.205
+    },
+    "codex:tests.test_s36b_goal_log_bounds": {
+      "module": "codex:tests.test_s36b_goal_log_bounds",
+      "exit": 0,
+      "seconds": 14.46
+    },
+    "codex:tests.test_s36e_goal_runner": {
+      "module": "codex:tests.test_s36e_goal_runner",
+      "exit": 0,
+      "seconds": 0.863
+    },
+    "codex:tests.test_s36f_goal_ledger": {
+      "module": "codex:tests.test_s36f_goal_ledger",
+      "exit": 0,
+      "seconds": 1.918
+    },
+    "codex:tests.test_goal_ledger": {
+      "module": "codex:tests.test_goal_ledger",
+      "exit": 0,
+      "seconds": 0.656
+    },
+    "codex:tests.test_core_api_goal": {
+      "module": "codex:tests.test_core_api_goal",
+      "exit": 0,
+      "seconds": 0.875
+    },
+    "codex:tests.test_s33h_settings": {
+      "module": "codex:tests.test_s33h_settings",
+      "exit": 0,
+      "seconds": 0.177
+    },
+    "codex:tests.test_lifetime_cap_guard": {
+      "module": "codex:tests.test_lifetime_cap_guard",
+      "exit": 0,
+      "seconds": 0.918
+    },
+    "codex:tests.test_health_holds": {
+      "module": "codex:tests.test_health_holds",
+      "exit": 0,
+      "seconds": 2.474
+    },
+    "codex:tests.test_s14g_hold_queries": {
+      "module": "codex:tests.test_s14g_hold_queries",
+      "exit": 0,
+      "seconds": 1.938
+    },
+    "codex:tests.test_s35_health_spiral": {
+      "module": "codex:tests.test_s35_health_spiral",
+      "exit": 0,
+      "seconds": 1.357
+    },
+    "codex:tests.test_s32_runner_records": {
+      "module": "codex:tests.test_s32_runner_records",
+      "exit": 0,
+      "seconds": 0.925
+    },
+    "codex:tests.test_s32_runner": {
+      "module": "codex:tests.test_s32_runner",
+      "exit": 0,
+      "seconds": 1.612
+    },
+    "codex:tests.test_s33g_check_client": {
+      "module": "codex:tests.test_s33g_check_client",
+      "exit": 0,
+      "seconds": 0.544
+    },
+    "root:test_test_framework": {
+      "module": "root:test_test_framework",
+      "exit": 0,
+      "seconds": 1.141
+    },
+    "root:test_s33d_terminal_release": {
+      "module": "root:test_s33d_terminal_release",
+      "exit": 0,
+      "seconds": 0.23
+    },
+    "root:test_generate_test_metadata": {
+      "module": "root:test_generate_test_metadata",
+      "exit": 0,
+      "seconds": 7.651
+    }
+  }
+}

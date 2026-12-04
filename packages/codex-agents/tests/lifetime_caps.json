@@ -3778,6 +3778,18 @@
    "ends": "Only failures with at least two occurrences in live 14-day bins can insert an open recurring step; at most one per failure class.",
    "test": "test_GL6_outside_14_days_or_with_a_recurring_step_open_inserts_nothing"
   },
+  "orch_goal_engine.py::_review_fix": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "Owner 993: each goal step has at most two automatic review fixes. A third findings record blocks only that step for an owner decision; the count ends with the step/goal and never limits a new goal. Counter and handled-evidence links survive unit compaction and restart.",
+   "test": "test_fix_cap_survives_compaction_backup_restore_and_new_goal"
+  },
+  "orch_goal_engine.py::_fix_owner": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "At most five blocks per step and ten open owner questions. The review-fix owner block remains with a plain reason while the ask-list or question cap prevents asking; once a question closes there is room to ask, and answering the fix decision clears its block without creating a third automatic fix.",
+   "test": "test_cap_waits_for_allowed_question_and_question_room_without_silent_drop"
+  },
   "orch_goal_engine.py::_launch": {
    "checks": 2,
    "kind": "count",

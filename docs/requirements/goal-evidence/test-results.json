@@ -1,0 +1,117 @@
+[
+  {
+    "module": "codex:tests.test_s36d_goal_engine",
+    "exit": 0,
+    "seconds": 2.08
+  },
+  {
+    "module": "codex:tests.test_orch_16_goal",
+    "exit": 0,
+    "seconds": 1.925
+  },
+  {
+    "module": "codex:tests.test_orch_16_goal_caps",
+    "exit": 0,
+    "seconds": 18.148
+  },
+  {
+    "module": "codex:tests.test_orch_16_goal_outbox",
+    "exit": 0,
+    "seconds": 9.122
+  },
+  {
+    "module": "codex:tests.test_s36b_goal_records",
+    "exit": 0,
+    "seconds": 2.205
+  },
+  {
+    "module": "codex:tests.test_s36b_goal_log_bounds",
+    "exit": 0,
+    "seconds": 14.46
+  },
+  {
+    "module": "codex:tests.test_s36e_goal_runner",
+    "exit": 0,
+    "seconds": 0.863
+  },
+  {
+    "module": "codex:tests.test_s36f_goal_ledger",
+    "exit": 0,
+    "seconds": 1.918
+  },
+  {
+    "module": "codex:tests.test_goal_ledger",
+    "exit": 0,
+    "seconds": 0.656
+  },
+  {
+    "module": "codex:tests.test_core_api_goal",
+    "exit": 0,
+    "seconds": 0.875
+  },
+  {
+    "module": "codex:tests.test_s33h_settings",
+    "exit": 0,
+    "seconds": 0.177
+  },
+  {
+    "module": "codex:tests.test_lifetime_cap_guard",
+    "exit": 1,
+    "seconds": 0.921
+  },
+  {
+    "module": "codex:tests.test_health_holds",
+    "exit": 0,
+    "seconds": 2.474
+  },
+  {
+    "module": "codex:tests.test_s14g_hold_queries",
+    "exit": 0,
+    "seconds": 1.938
+  },
+  {
+    "module": "codex:tests.test_s35_health_spiral",
+    "exit": 0,
+    "seconds": 1.357
+  },
+  {
+    "module": "codex:tests.test_s32_runner_records",
+    "exit": 0,
+    "seconds": 0.925
+  },
+  {
+    "module": "codex:tests.test_s32_runner",
+    "exit": 0,
+    "seconds": 1.612
+  },
+  {
+    "module": "codex:tests.test_s33g_check_client",
+    "exit": 0,
+    "seconds": 0.544
+  },
+  {
+    "module": "codex:tests.test_s36d_goal_engine",
+    "exit": 0,
+    "seconds": 1.976
+  },
+  {
+    "module": "codex:tests.test_lifetime_cap_guard",
+    "exit": 0,
+    "seconds": 0.918
+  },
+  {
+    "module": "root:test_test_framework",
+    "exit": 0,
+    "seconds": 1.141
+  },
+  {
+    "module": "root:test_s33d_terminal_release",
+    "exit": 0,
+    "seconds": 0.23
+  },
+  {
+    "module": "root:test_generate_test_metadata",
+    "exit": 0,
+    "seconds": 7.651
+  }
+]

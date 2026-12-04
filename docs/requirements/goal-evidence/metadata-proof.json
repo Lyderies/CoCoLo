@@ -1,0 +1,70 @@
+{
+  "elapsed_seconds": 2.284142541931942,
+  "jobs": 1,
+  "metadata_errors": [],
+  "workers": [
+    {
+      "log": "/private/tmp/ptmfllu476/1.log",
+      "log_tail": "..........................................\n----------------------------------------------------------------------\nRan 42 tests in 1.849s\n\nOK",
+      "names": [
+        "tests.test_s36d_goal_engine"
+      ],
+      "outcomes": {
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_completed_recurring_analysis_does_not_repeat_without_a_new_failure": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_executable_check_escalates_only_once_across_restart": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_review_cannot_authorize_a_merge": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failure_bin_expires_from_its_latest_event": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_import_has_no_io": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_long_question_is_still_asked_once": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_nested_route_override_refused_and_input_detached": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_other_running_children_count_against_the_ceiling": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_paused_result_records_failure_without_launch_or_message": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_queued_review_blocks_heavy_check_before_it_launches": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_ready_review_queues_one_merge": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_stop_drain_cannot_be_resumed_into_new_launches": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_evidence_kind_cannot_finish_a_step": "passed",
+        "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_goal_ids_never_mutate": "passed",
+        "codex:tests.test_s36d_goal_engine.GoalEvidence.test_cap_waits_for_allowed_question_and_question_room_without_silent_drop": "passed",
+        "codex:tests.test_s36d_goal_engine.GoalEvidence.test_fix_cap_survives_compaction_backup_restore_and_new_goal": "passed",
+        "codex:tests.test_s36d_goal_engine.GoalEvidence.test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings": "passed",
+        "codex:tests.test_s36d_goal_engine.GoalEvidence.test_live_requires_live_record_and_stale_collector_still_blocks": "passed",
+        "codex:tests.test_s36d_goal_engine.GoalEvidence.test_two_review_fixes_then_owner_decision_across_restart": "passed",
+        "codex:tests.test_s36d_goal_engine.GoalIdBoundaries.test_control_commands_require_the_current_goal_id": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundFour.test_historical_serial_provider_has_no_limit_when_catalogue_omits_it": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundFour.test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_can_request_the_serial_policy": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_policy_limits_children_and_releases_slots_on_completion": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundFour.test_third_provider_without_policy_limit_can_fill_all_slots": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundThree.test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundThree.test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundThree.test_unknown_or_missing_provider_usage_does_not_end_a_wait": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundThree.test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_check_runs_once_per_evidence_even_across_restart_and_fix": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_failure_report_is_in_result_commit_even_if_postcommit_crashes": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_heavy_proposal_waits_until_review_finishes": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_outbox_past_500_summarises_then_drains_without_evidence_growth": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_pending_outbox_survives_backup_restore_upgrade": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_reserve_alert_resets_after_window_recovery_without_a_launch": "passed",
+        "codex:tests.test_s36d_goal_engine.RoundTwo.test_silent_review_dead_ends_alert_once_and_request_judgement": "passed"
+      },
+      "returncode": 0,
+      "seconds": 2.2760040829889476,
+      "suite": "codex",
+      "summary": "",
+      "tests": 42,
+      "timed_out": false,
+      "unit": "tests.test_s36d_goal_engine",
+      "violations": []
+    }
+  ],
+  "requirements": {
+    "GOAL-EVIDENCE-CAP": "passed",
+    "GOAL-EVIDENCE-LIVE": "passed"
+  }
+}

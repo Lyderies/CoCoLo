@@ -1,0 +1,80 @@
+.FFFF.FF..F.
+======================================================================
+FAIL: test_compaction_preserves_review_and_failed_check_fix_identity (tests.test_s36d_goal_engine.GoalEvidence.test_compaction_preserves_review_and_failed_check_fix_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 100, in test_compaction_preserves_review_and_failed_check_fix_identity
+    self.assertEqual('C-1', self.unit(escalation).get('escalated_check'))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'C-1' != None
+
+======================================================================
+FAIL: test_done_step_ready_review_still_queues_merge_but_findings_do_not_queue_fix (tests.test_s36d_goal_engine.GoalEvidence.test_done_step_ready_review_still_queues_merge_but_findings_do_not_queue_fix)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 121, in test_done_step_ready_review_still_queues_merge_but_findings_do_not_queue_fix
+    self.assertEqual(1, len(merges))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_existing_owner_block_recovers_missing_durable_reason (tests.test_s36d_goal_engine.GoalEvidence.test_existing_owner_block_recovers_missing_durable_reason)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 168, in test_existing_owner_block_recovers_missing_durable_reason
+    self.assertIn('owner', self.data()['steps'][0].get('review_fix_reason', ''))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'owner' not found in ''
+
+======================================================================
+FAIL: test_failed_check_fix_does_not_consume_review_round (tests.test_s36d_goal_engine.GoalEvidence.test_failed_check_fix_does_not_consume_review_round)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 65, in test_failed_check_fix_does_not_consume_review_round
+    self.assert_two_review_rounds_available()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 43, in assert_two_review_rounds_available
+    self.assertEqual(number, self.data()['steps'][0]['review_fix_rounds'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_full_block_cap_retains_reason_and_blocked_state_until_owner_answer (tests.test_s36d_goal_engine.GoalEvidence.test_full_block_cap_retains_reason_and_blocked_state_until_owner_answer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 147, in test_full_block_cap_retains_reason_and_blocked_state_until_owner_answer
+    self.assertEqual('BLOCKED', data['steps'][0]['state'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'BLOCKED' != 'TODO'
+- BLOCKED
++ TODO
+
+
+======================================================================
+FAIL: test_legacy_escalated_summary_does_not_consume_review_round (tests.test_s36d_goal_engine.GoalEvidence.test_legacy_escalated_summary_does_not_consume_review_round)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 85, in test_legacy_escalated_summary_does_not_consume_review_round
+    self.assert_two_review_rounds_available()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 42, in assert_two_review_rounds_available
+    self.assertEqual(number, len(fixes))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_proposed_fix_does_not_consume_review_round (tests.test_s36d_goal_engine.GoalEvidence.test_proposed_fix_does_not_consume_review_round)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 76, in test_proposed_fix_does_not_consume_review_round
+    self.assert_two_review_rounds_available()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-goalfix/packages/codex-agents/tests/test_s36d_goal_engine.py", line 43, in assert_two_review_rounds_available
+    self.assertEqual(number, self.data()['steps'][0]['review_fix_rounds'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.278s
+
+FAILED (failures=7)
