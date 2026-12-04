@@ -104,12 +104,22 @@ class Corrections(unittest.TestCase):
         from codex_agents import runner_intake
         r, core = self.core()
         path = core.records / 'commands.jsonl'
-        path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n')
+        path.write_text('{"type":"audit","outcome":"intent","command_id":"C-77"}\n'
+                        '{"type":"command","state":"requested","command_id":"C-78"}\n'
+                        '{"type":"command","state":"requested","command_id":"C-79"}\n')
         before, inode = path.read_bytes(), path.stat().st_ino
         ledger = r.ledger
-        ledger.read(lambda line: None)
-        with mock.patch.object(runner_intake, 'READ_MAX', 1):
-            ledger.compact()
+        # A4R-9 (E1): reach the real full condition through intake (IDS_MAX performed ids, acknowledgements
+        # published), then compaction must actually run.
+        with mock.patch.object(runner_intake, 'IDS_MAX', 2):
+            ledger.read(lambda line: (lambda c: c.get('state') == 'requested' and ledger.performed(
+                c['command_id'], {'command_id': c['command_id']}))(json.loads(line)))
+            self.assertTrue(ledger.full)
+            ledger.pending = []
+            generation = ledger.generation
+            self.assertTrue(ledger.compact())
+        self.assertEqual(generation + 1, ledger.generation)
+        self.assertTrue(ledger.seen('C-78') and ledger.seen('C-79'), 'replay history survives compaction')
         self.assertEqual(before, path.read_bytes())
         self.assertEqual(inode, path.stat().st_ino)
         self.assertEqual(77, core._scan_max_id('C'))

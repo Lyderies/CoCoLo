@@ -652,5 +652,6 @@
  "codex:tests.test_s1_child_launch": "unit",
  "root:test_s1_launch_metadata": "scenario",
  "root:test_s53g_enforce": "scenario",
- "codex:tests.test_s53g_health_enforce": "scenario"
+ "codex:tests.test_s53g_health_enforce": "scenario",
+ "codex:tests.test_audit_a4r_runner": "scenario"
 }
