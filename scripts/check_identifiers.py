@@ -533,6 +533,15 @@ def _commit_oid(revision: str) -> str:
 class PublishPolicy:
     forbidden_additions: tuple[str, ...]
     forbidden_added_lines: tuple[re.Pattern[str], ...]
+    transcript_added_lines: tuple[re.Pattern[str], ...] = ()
+    transcript_allowlist: tuple[str, ...] = ()
+
+    def transcript_lines_for(self, raw_path: bytes) -> tuple[re.Pattern[str], ...]:
+        """Test-run transcript lines are refused in every file except the explicit allowlist (PG-19)."""
+        path = os.fsdecode(raw_path).casefold()
+        if any(fnmatchcase(path, pattern.casefold()) for pattern in self.transcript_allowlist):
+            return ()
+        return self.transcript_added_lines
 
     def matches(self, raw_path: bytes) -> bool:
         """Raw-evidence paths match regardless of case (RED.txt, RUN.TXT; decision 1034 C4)."""
@@ -558,7 +567,7 @@ def load_publish_policy(path: Path = DEFAULT_POLICY) -> PublishPolicy:
         policy = json.loads(data)
         patterns = policy['forbidden_additions']
         if (policy['version'] != 1 or not isinstance(patterns, list) or not patterns
-                or any(not isinstance(p, str) or not p.startswith('docs/') for p in patterns)
+                or any(not isinstance(p, str) or not p for p in patterns)
                 or not isinstance(policy['known_exceptions'], list)
                 or any(not isinstance(p, str) for p in policy['known_exceptions'])
                 or not isinstance(policy.get('known_case_variant_exceptions', []), list)
@@ -567,7 +576,13 @@ def load_publish_policy(path: Path = DEFAULT_POLICY) -> PublishPolicy:
         lines = policy['forbidden_added_lines']
         if not isinstance(lines, list) or not lines or any(not isinstance(p, str) or not p for p in lines):
             raise ValueError
-        return PublishPolicy(tuple(patterns), tuple(re.compile(p) for p in lines))
+        transcript = policy['transcript_added_lines']
+        allow = policy['transcript_allowlist']
+        if (not isinstance(transcript, list) or not transcript or any(not isinstance(p, str) or not p for p in transcript)
+                or not isinstance(allow, list) or any(not isinstance(p, str) or not p for p in allow)):
+            raise ValueError
+        return PublishPolicy(tuple(patterns), tuple(re.compile(p) for p in lines),
+                             tuple(re.compile(p) for p in transcript), tuple(allow))
     except (OSError, ValueError, KeyError, TypeError, re.error):
         raise ScanRefused('the publish policy is missing or invalid') from None
 
@@ -712,7 +727,8 @@ def scan_range(revision: str, denylist: tuple[str, ...], policy_path: Path = DEF
                                   '--no-ext-diff', '--no-textconv', '--text', '--unified=0',
                                   '-p', *endpoints, '--', raw_path)
                 findings.extend(_added_lines(diff, location, denylist,
-                                             policy.forbidden_added_lines if raw_file else (),
+                                             policy.forbidden_added_lines if raw_file
+                                             else policy.transcript_lines_for(raw_path),
                                              refuse_all=raw_file and fields[4] != b'A'))
     return findings
 

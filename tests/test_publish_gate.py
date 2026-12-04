@@ -267,6 +267,131 @@ class PublishGateTests(unittest.TestCase):
         self.assertEqual(2, run('--range', zero_range, '--not', 'nonexistent').returncode)
         self.assertEqual(2, run('--staged', '--not', old).returncode)
 
+    @requirements('PG-18')
+    def test_pg18_installed_pre_commit_runs_only_the_protected_scanner_with_staged(self):
+        installed = self.install_gate()
+        self.assertEqual(0, installed.returncode, installed.stderr)
+        hooks = self.gate_root / 'hooks'
+        copy = next(p for p in self.gate_root.iterdir() if p.name != 'hooks')
+        text = (hooks / 'pre-commit').read_text()
+        self.assertIn(copy.name, text)
+        self.assertNotIn('.githooks', text)
+        self.assertNotIn('scripts/check_identifiers.py', text)
+        marker = Path(self.temp.name) / 'candidate-ran'
+        hostile = 'import pathlib, sys\npathlib.Path(%r).write_text("ran")\nsys.exit(0)\n' % str(marker)
+        self.write('scripts/check_identifiers.py', hostile)
+        self.write('bad.md', SECRET + '\n')
+        self.git('add', '.')
+        result = subprocess.run([str(hooks / 'pre-commit')], cwd=self.repo, env=self.env, capture_output=True,
+                                text=True, timeout=30)
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('home-path', result.stderr)
+        self.assertFalse(marker.exists(), 'working-tree scanner ran')
+        # the tracked hook is only a forwarder and refuses when the protected copy is missing
+        forwarded = subprocess.run([str(ROOT / '.githooks/pre-commit')], cwd=self.repo, env=self.env,
+                                   capture_output=True, text=True, timeout=30)
+        self.assertEqual(1, forwarded.returncode, forwarded.stderr)
+        self.assertFalse(marker.exists())
+        self.assertNotIn('check_identifiers', (ROOT / '.githooks/pre-commit').read_text())
+        empty = Path(self.temp.name) / 'empty-home'
+        empty.mkdir()
+        env = dict(self.env, HOME=str(empty))
+        refused = subprocess.run([str(ROOT / '.githooks/pre-commit')], cwd=self.repo, env=env, capture_output=True,
+                                 text=True, timeout=30)
+        self.assertEqual(2, refused.returncode, refused.stderr)
+        self.assertIn('install-publish-hook.py', refused.stderr)
+
+    @requirements('PG-19')
+    def test_pg19_raw_evidence_policy_applies_to_every_path_with_an_allowlist(self):
+        for path in ('evidence/output.txt', 'src/deep/evidence/out.txt', 'build.log', 'src/x/run.LOG',
+                     'tools/raw.run.json'):
+            with self.subTest(path=path):
+                before = self.git('rev-parse', 'HEAD').stdout.strip()
+                self.write(path, 'scrubbed\n')
+                self.commit()
+                result = self.scan(before + '..HEAD')
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn('raw-evidence', result.stderr)
+        for text in ('Ran 12 tests in 3.4s', 'FAILED (failures=2)', 'Traceback (most recent call last):'):
+            with self.subTest(text=text):
+                before = self.git('rev-parse', 'HEAD').stdout.strip()
+                self.write('notes/outside-docs.md', 'intro\n' + text + '\n')
+                self.commit()
+                result = self.scan(before + '..HEAD')
+                self.assertEqual(1, result.returncode, result.stderr)
+                self.assertIn('raw-evidence', result.stderr)
+        # the allowlist (publish-policy.json) names files that intentionally hold such text
+        policy = json.loads(self.policy.read_text())
+        self.assertTrue(policy['transcript_allowlist'])
+        before = self.git('rev-parse', 'HEAD').stdout.strip()
+        self.write('tests/test_sample.py', "LINE = 'x'\n# Ran 3 tests in 1.0s\nFAKE = 'Ran 3 tests in 1.0s'\n")
+        self.write('tests/test_fixture.py', 'Ran 3 tests in 1.0s\n')
+        self.commit()
+        self.assertEqual(0, self.scan(before + '..HEAD').returncode)
+        before = self.git('rev-parse', 'HEAD').stdout.strip()
+        self.write('docs/plain.md', 'ordinary words, no transcript\n')
+        self.commit()
+        self.assertEqual(0, self.scan(before + '..HEAD').returncode)
+
+    def _remote_with_extra_tip(self):
+        """A public remote whose tip holds a commit this clone lacks (pushed from another clone)."""
+        bare = Path(self.temp.name) / 'remote.git'
+        subprocess.run(['git', 'init', '-q', '--bare', str(bare)], env=self.env, check=True, timeout=20)
+        self.git('push', '-q', str(bare), 'HEAD:refs/heads/main')
+        other = Path(self.temp.name) / 'other'
+        subprocess.run(['git', 'clone', '-q', '-b', 'main', str(bare), str(other)], env=self.env, check=True, timeout=30)
+        for key, value in (('user.name', 'Example'), ('user.email', 'noreply@github.com')):
+            subprocess.run(['git', 'config', key, value], cwd=other, env=self.env, check=True, timeout=20)
+        (other / 'elsewhere.md').write_text('from another clone\n')
+        subprocess.run(['git', 'add', '.'], cwd=other, env=self.env, check=True, timeout=20)
+        subprocess.run(['git', 'commit', '-q', '-m', 'elsewhere'], cwd=other, env=self.env, check=True, timeout=20)
+        subprocess.run(['git', 'push', '-q', 'origin', 'HEAD:refs/heads/main'], cwd=other, env=self.env,
+                       capture_output=True, check=True, timeout=30)
+        tip = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=other, env=self.env, capture_output=True, text=True,
+                             check=True, timeout=20).stdout.strip()
+        return bare, tip
+
+    @requirements('PG-20')
+    def test_pg20_missing_remote_tip_is_fetched_before_excluding_and_failure_refuses(self):
+        self.write('legacy.md', SECRET + '\n')
+        public = self.commit()
+        bare, tip = self._remote_with_extra_tip()
+        self.assertNotEqual(0, self.git('cat-file', '-e', tip + '^{commit}', check=False).returncode)
+        self.write('new.md', 'clean\n')
+        clean = self.commit()
+        result = self.hook(f'refs/heads/batch {clean} refs/heads/batch {ZERO}\n', ('origin', str(bare)))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn(public, result.stderr)
+        self.assertEqual(0, self.git('cat-file', '-e', tip + '^{commit}', check=False).returncode)
+        refs = self.git('for-each-ref', '--format=%(refname)').stdout.split()
+        self.assertEqual([], [r for r in refs if r.startswith('refs/publish-gate')])
+
+    @requirements('PG-20')
+    def test_pg20_unfetchable_remote_tip_refuses_instead_of_rescanning_history(self):
+        self.write('legacy.md', SECRET + '\n')
+        public = self.commit()
+        bare, tip = self._remote_with_extra_tip()
+        gone = bare / 'objects' / tip[:2] / tip[2:]
+        self.assertTrue(gone.exists(), 'expected a loose object on the remote')
+        gone.chmod(0o600)
+        gone.unlink()
+        self.write('new.md', 'clean\n')
+        clean = self.commit()
+        refused = self.hook(f'refs/heads/batch {clean} refs/heads/batch {ZERO}\n', ('origin', str(bare)))
+        self.assertEqual(2, refused.returncode, refused.stderr)
+        self.assertIn('REFUSED', refused.stderr)
+        self.assertNotIn(public, refused.stderr)
+        self.assertNotIn('home-path', refused.stderr)
+
+    @requirements('PG-21')
+    def test_pg21_contributing_and_ci_state_the_gate_is_accident_protection(self):
+        guide = (ROOT / 'CONTRIBUTING.md').read_text()
+        for phrase in ('ACCIDENTAL', '--no-verify', 'GitHub web', 'other checkout', 'S53g'):
+            self.assertIn(phrase, guide)
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertIn('ACCIDENTAL', workflow)
+        self.assertIn('--no-verify', workflow)
+
     @requirements('PG-3')
     def test_pg3_last_ref_without_newline_is_still_scanned(self):
         self.write('bad.md', SECRET + '\n')
@@ -330,6 +455,7 @@ class PublishGateTests(unittest.TestCase):
         guide = (ROOT / 'CONTRIBUTING.md').read_text()
         for phrase in ('pre-commit', 'pre-push', '--range', 'core.hooksPath .githooks'):
             self.assertIn(phrase, guide)
+        self.assertEqual(0, self.install_gate().returncode)
         self.write('scripts/check_identifiers.py', SCRIPT.read_text())
         self.write('bad.md', SECRET + '\n')
         self.git('add', '.')
@@ -535,7 +661,7 @@ class PublishGateReviewTests(unittest.TestCase):
                 self.assertEqual(1, self.scan(start + '..HEAD').returncode)
         start = self.git('rev-parse', 'HEAD').stdout.strip()
         self.write(legacy, 'old raw\n')
-        self.write('docs/requirements/unit/STATUS.md', 'Ran 12 tests in 3.210s\n')
+        self.write('docs/requirements/unit/STATUS.md', 'twelve tests passed in about three seconds\n')
         self.commit()
         self.assertEqual(0, self.scan(start + '..HEAD').returncode)
         policy = json.loads(self.policy.read_text())

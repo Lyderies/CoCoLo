@@ -13,6 +13,7 @@ Usage (from the installed hooks, at the top of the repository):
     publish_gate_hook.py DIGEST pre-push REMOTE URL     ref records on stdin, as git gives a pre-push hook
     publish_gate_hook.py DIGEST range BASE..HEAD [REF]  scan a range by hand (for example a pull request
                                                         before merging it)
+    publish_gate_hook.py DIGEST pre-commit              scan staged content and the commit identity
 """
 
 from __future__ import annotations
@@ -101,9 +102,33 @@ def scan(copy: Path, revision: str, ref: str | None, known: tuple[str, ...] = ()
     return subprocess.run(command, stdin=subprocess.DEVNULL, env=_environment(), check=False).returncode
 
 
+def scan_staged(copy: Path) -> int:
+    """Staged content and identity with ONLY the protected scanner and the owner's private terms (PG-18)."""
+    command = [sys.executable, "-I", "-B", "-S", str(copy / "check_identifiers.py"),
+               "--staged", "--identity", "--require-denylist"]
+    return subprocess.run(command, stdin=subprocess.DEVNULL, env=_environment(), check=False).returncode
+
+
+def _fetch_missing(remote: str, oid: str, serial: int) -> bool:
+    """Fetch an advertised tip this clone lacks into a temporary ref, then drop the ref (PG-20).
+    Returns whether it is a commit now; any fetch failure refuses (fail closed)."""
+    ref = f"refs/publish-gate/tmp-{os.getpid()}-{serial}"
+    try:
+        fetched = subprocess.run(["git", "fetch", "--no-tags", "--quiet", "--", remote, f"+{oid}:{ref}"],
+                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("an advertised remote tip cannot be fetched, so the new commits cannot be determined") from None
+    if fetched.returncode:
+        raise Refused("an advertised remote tip cannot be fetched, so the new commits cannot be determined")
+    subprocess.run(["git", "update-ref", "-d", ref], stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    return subprocess.run(["git", "cat-file", "-e", oid + "^{commit}"], stdin=subprocess.DEVNULL,
+                          capture_output=True, check=False).returncode == 0
+
+
 def remote_commits(remote: str) -> tuple[str, ...]:
-    """Commits the remote advertises that this repository also has (PG-17). Refuses if the remote's refs
-    cannot be read: a new ref is then never scanned against a guessed baseline."""
+    """Commits the remote advertises (PG-17). A tip this repository lacks is fetched first (PG-20) so what it
+    reaches is excluded exactly; if the remote's refs or a tip cannot be read the push is refused: a new ref
+    is never scanned against a guessed baseline."""
     try:
         listing = subprocess.run(["git", "ls-remote", "--refs", "--", remote], stdin=subprocess.DEVNULL,
                                  capture_output=True, timeout=120, check=False)
@@ -112,6 +137,7 @@ def remote_commits(remote: str) -> tuple[str, ...]:
     if listing.returncode:
         raise Refused("the remote's refs cannot be read, so the new commits cannot be determined")
     known: set[str] = set()
+    serial = 0
     for line in listing.stdout.decode("ascii", "replace").splitlines():
         oid = line.split("\t")[0]
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
@@ -119,7 +145,11 @@ def remote_commits(remote: str) -> tuple[str, ...]:
         have = subprocess.run(["git", "cat-file", "-e", oid + "^{commit}"], stdin=subprocess.DEVNULL,
                               capture_output=True, check=False)
         if have.returncode == 0:
-            known.add(oid)  # a commit the remote has but this clone lacks cannot be in the new history
+            known.add(oid)
+        else:
+            serial += 1
+            if _fetch_missing(remote, oid, serial):
+                known.add(oid)
     return tuple(sorted(known))
 
 
@@ -141,15 +171,17 @@ def pre_push(copy: Path, records: str, remote: str) -> int:
 def main(argv: list[str]) -> int:
     try:
         if len(argv) < 2:
-            raise Refused("usage: publish_gate_hook.py DIGEST pre-push|range ...")
+            raise Refused("usage: publish_gate_hook.py DIGEST pre-push|pre-commit|range ...")
         digest, mode, rest = argv[0], argv[1], argv[2:]
         copy = Path(os.path.realpath(os.path.dirname(os.path.abspath(__file__))))
         verify(copy, digest)
         if mode == "pre-push" and len(rest) <= 2:
             return pre_push(copy, sys.stdin.read(), rest[1] if len(rest) == 2 else rest[0] if rest else "")
+        if mode == "pre-commit" and not rest:
+            return scan_staged(copy)
         if mode == "range" and len(rest) in (1, 2):
             return scan(copy, rest[0], rest[1] if len(rest) == 2 else None)
-        raise Refused("usage: publish_gate_hook.py DIGEST pre-push|range ...")
+        raise Refused("usage: publish_gate_hook.py DIGEST pre-push|pre-commit|range ...")
     except Refused as reason:
         print(f"REFUSED: {reason}. Reinstall it from a reviewed checkout with "
               "'python3 -I scripts/install-publish-hook.py'. Nothing was scanned or pushed.", file=sys.stderr)

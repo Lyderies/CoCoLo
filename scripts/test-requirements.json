@@ -3780,12 +3780,41 @@
   "source": "tests/requirements/publish-gate.json#PG-17",
   "statement": "A new branch or tag scans exactly the commits the remote does not already have: pre-push lists the remote's advertised refs (`git ls-remote --refs`) and scans `new --not <those commits>` (`check_identifiers.py --not COMMIT`); unreadable remote refs refuse (exit 2, fail closed); CI on a new ref (all-zero base) excludes the trusted default-branch tip. Public commits are never rescanned, a new bad commit or raw-evidence file is still refused, a deletion scans nothing."
  },
+ "PG-18": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg18_installed_pre_commit_runs_only_the_protected_scanner_with_staged"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-18",
+  "statement": "The installed pre-commit hook runs only the protected, digest-verified scanner copy with `--staged --identity --require-denylist` (never the working-tree `scripts/check_identifiers.py`); the tracked `.githooks/pre-commit` only forwards to it and refuses (exit 2) when the protected copy is missing."
+ },
+ "PG-19": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg19_raw_evidence_policy_applies_to_every_path_with_an_allowlist"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-19",
+  "statement": "The raw-evidence policy applies to every path, not only docs/: `*.log`, `*.run.json`, `evidence/` folders anywhere are raw-evidence paths, and test-run transcript lines (`Ran N tests in`, `OK`/`FAILED`, `Traceback`) added anywhere are refused unless the file matches `transcript_allowlist` in `publish-policy.json` (tests that intentionally contain such text)."
+ },
  "PG-2": {
   "checks": [
    "root:test_ci_stages.CiStageTests.test_pg2_publish_hygiene_scans_full_event_range"
   ],
   "source": "tests/requirements/publish-gate.json#PG-2",
   "statement": "CI job `publish-hygiene` checks the PR base SHA through head SHA, or the pushed before/after range, with fetch-depth 0. It is a required-check candidate; only the owner changes rulesets."
+ },
+ "PG-20": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg20_missing_remote_tip_is_fetched_before_excluding_and_failure_refuses",
+   "root:test_publish_gate.PublishGateTests.test_pg20_unfetchable_remote_tip_refuses_instead_of_rescanning_history"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-20",
+  "statement": "PG-17 is exact: when an advertised remote tip is missing locally it is fetched (`git fetch --no-tags REMOTE SHA` into a temporary ref) before being excluded; if the fetch fails the push is refused (exit 2, fail closed) rather than rescanning public history."
+ },
+ "PG-21": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg21_contributing_and_ci_state_the_gate_is_accident_protection"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-21",
+  "statement": "Honest claims: CONTRIBUTING.md and the publish-hygiene CI message say plainly that the gate protects against ACCIDENTAL publication and can be skipped by a deliberate publisher (--no-verify, another checkout, GitHub web edits); agents are blocked from skipping it by CoCoLo's guard (S53g)."
  },
  "PG-3": {
   "checks": [
