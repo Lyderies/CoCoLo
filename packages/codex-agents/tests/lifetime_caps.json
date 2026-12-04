@@ -4069,16 +4069,6 @@
    "kind": "validation",
    "ends": "MAX_DEPTH bounds how deeply one hook call follows nested shell text (substitutions, sh -c, eval, scripts); deeper text is unreadable, which refuses the call when it names an agent (EN-2/EN-4). Per call; nothing is kept."
   },
-  "enforce_guard.py::script": {
-   "checks": 1,
-   "kind": "validation",
-   "ends": "MAX_SCRIPT_BYTES bounds the bytes one hook call reads of a script run by path; a larger or non-regular file is not read, so a launch inside it is not seen (like a script the guard cannot open; listed for the primary as a residual to confirm against EN-2). Per call; nothing is kept."
-  },
-  "enforce_guard.py::tool_launch": {
-   "checks": 1,
-   "kind": "validation",
-   "ends": "MAX_INPUT_BYTES bounds one command string; a longer one is refused (GuardError, exit 2: fail closed, EN-4). Per call; nothing is kept."
-  },
   "enforce_guard.py::main": {
    "checks": 2,
    "kind": "validation",
@@ -4089,6 +4079,36 @@
    "kind": "bytes",
    "ends": "The guard log is rotated past LOG_ROTATE_BYTES: the current log becomes log.1 (replacing the previous one) and recording continues in a fresh log, so at most two files of about 1 MiB each are kept and older records are dropped; the health check reads both.",
    "test": "test_the_guard_log_past_its_size_limit_rotates_and_keeps_recording"
+  },
+  "enforce_guard.py::_claude_settings": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A path shape test (at least two components) for .claude/settings*.json; nothing is counted or kept."
+  },
+  "enforce_guard.py::_config_hooks_paths": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A quoted-value shape test in one git configuration line, and includes followed at most two deep; nothing is counted or kept."
+  },
+  "enforce_guard.py::_git_component": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "A path shape test (.git/worktrees/<name>/... needs three components); nothing is counted or kept."
+  },
+  "enforce_guard.py::_shell_input": {
+   "checks": 2,
+   "kind": "validation",
+   "ends": "MAX_INPUT_BYTES bounds one command string or argv (moved here from tool_launch); a longer one is refused (GuardError, exit 2: fail closed, EN-4). A script read by path is bounded by MAX_SCRIPT_BYTES in _read_file: a larger one is refused when the call could launch (S53g round 1, no longer a silent pass). Per call; nothing is kept."
+  },
+  "enforce_guard.py::assign": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "MAX_CANDIDATES bounds the values one variable may hold across the call's assignments; more makes it unknown (refused where it matters). Per call; nothing is kept."
+  },
+  "enforce_guard.py::resolve": {
+   "checks": 1,
+   "kind": "validation",
+   "ends": "MAX_CANDIDATES bounds how many texts one shell word can resolve to (variables assigned in the same call); more is treated as unknown, which refuses the call where it matters (fail closed). Per call; nothing is kept."
   },
   "health_enforce.py::bypass_findings": {
    "checks": 2,
