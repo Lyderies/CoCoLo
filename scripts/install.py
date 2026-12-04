@@ -121,7 +121,9 @@ PROTECTED_EDITS = (
 )
 # Shell commands a Claude primary may never run: any that names the owner's records, or
 # replaces the owner key through the human step.
-PROTECTED_SHELL = ("*.local/state/codex-agents*", "*attest.py*--replace-owner-key*")
+PROTECTED_SHELL = ("*.local/state/codex-agents*", "*attest.py*--replace-owner-key*",
+                   # S53g EN-5: owner exceptions are made only by the owner (the guard refuses it too).
+                   "*enforce.py*exception-add*")
 CLI_PATTERN = "*.codex/orchestration/cli.py"
 MAX_SETTINGS_BYTES = 1024 * 1024
 # Every owner-only command an earlier release's installer denied (0.8.8 and 0.8.9). A recorded
@@ -146,6 +148,15 @@ _ATTEST_SPEC = importlib.util.spec_from_file_location("agent_orchestration_attes
                                                       ROOT / "scripts" / "attest.py")
 attest = importlib.util.module_from_spec(_ATTEST_SPEC)
 _ATTEST_SPEC.loader.exec_module(attest)
+# S53g ENFORCE: the orchestration guard's files and hooks (scripts/enforce.py).
+_ENFORCE_SPEC = importlib.util.spec_from_file_location("agent_orchestration_enforce", ROOT / "scripts" / "enforce.py")
+enforce = importlib.util.module_from_spec(_ENFORCE_SPEC)
+_ENFORCE_SPEC.loader.exec_module(enforce)
+enforce.attest = attest  # one owner-state rule for the installer and the guard's files
+ENFORCE_RECORD = "enforce-record"  # the plan's key for the guard-hooks ownership record in the owner's state
+# The guard hooks name this machine's interpreter and owner-state folder, so they go in the project's local Claude
+# settings (read by Claude Code with the project settings, edit-protected by PROTECTED_EDITS, never committed).
+CLAUDE_LOCAL_SETTINGS = ".claude/settings.local.json"
 # This repository's own runtime decides which git binary is real and trusted.
 sys.path.insert(0, str(ORCHESTRATION))
 from codex_agents.git_plumbing import git_executable, repository_layout_problem  # noqa: E402
@@ -287,7 +298,8 @@ def _head(target: Path) -> str | None:
 
 def _local_only(path: str) -> bool:
     cache = '.codex/orchestration/.cocolo-bytecode'
-    return path in LOCAL_ONLY or path == cache or path.startswith(cache + '/')
+    # S53g: the local Claude settings carry the guard hooks, which name this machine's paths: never committed either.
+    return path in LOCAL_ONLY or path == CLAUDE_LOCAL_SETTINGS or path == cache or path.startswith(cache + '/')
 
 
 def project_changes(target: Path, paths: list[str] | tuple[str, ...]) -> list[str]:
@@ -872,6 +884,12 @@ class OwnerState:
             os.rmdir(self._staging, dir_fd=self.fd)
 
 
+class EnforceState(OwnerState):
+    """S53g: the guard's owner-only folder (beside the installer's), holding each project's guard-hooks record."""
+
+    FOLDER = "enforce"
+
+
 def _dump(value: dict) -> bytes:
     return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
@@ -1065,8 +1083,8 @@ def verify_settings(target: Path, *, orchestration: Path = ORCHESTRATION) -> dic
     missing = [rule for rule in deny_rules(orchestration) if rule not in deny]
     report = {"ready": data is not None and not missing, "settings": CLAUDE_SETTINGS, "missing": missing}
     if isinstance(data, dict) and "hooks" in data:
-        # The installer never writes hooks; Claude Code runs them on the host. A Codex session
-        # that can write the project could have added them, so the owner is told to look.
+        # The installer never writes hooks here (its guard hooks go in the local settings, S53g); Claude Code runs
+        # them on the host. A Codex session that can write the project could have added them, so the owner is told.
         report["warnings"] = [
             ".claude/settings.json defines hooks, which the installer did not write and Claude "
             "Code runs outside any sandbox; check that you added them yourself"
@@ -1081,6 +1099,247 @@ def verify_settings(target: Path, *, orchestration: Path = ORCHESTRATION) -> dic
 
 def _settings_report(plan: dict) -> dict:
     return {key: value for key, value in plan.items() if key not in ("writes", "original", "order")}
+
+
+# --- S53g ENFORCE: the orchestration guard in the Claude settings ------------------------------------------------
+
+GUARD_COMMAND = re.compile(r"/enforce/guard-[0-9a-f]{16}\.py' --host claude --event (pre-tool-use|subagent-start|"
+                           r"session-start) --state '")
+
+
+def _handlers(hooks) -> list:
+    """Every handler command in a settings hooks value, or [] for a shape that is not hooks."""
+    commands: list = []
+    if not isinstance(hooks, dict):
+        return commands
+    for groups in hooks.values():
+        for group in groups if isinstance(groups, list) else []:
+            for handler in (group.get("hooks") if isinstance(group, dict) else None) or []:
+                commands.append(handler.get("command") if isinstance(handler, dict) else None)
+    return commands
+
+
+def _load_local_settings(project: _Project) -> tuple[dict | None, bytes | None]:
+    raw = project.read(CLAUDE_LOCAL_SETTINGS)
+    if raw is None:
+        return None, None
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise InstallRefused(f"{CLAUDE_LOCAL_SETTINGS} is not valid JSON, so it cannot be merged safely") from None
+    if not isinstance(data, dict):
+        raise InstallRefused(f"{CLAUDE_LOCAL_SETTINGS} is not a JSON object, so it cannot be merged safely")
+    return data, raw
+
+
+def _enforce_record_name(target: Path) -> str:
+    digest = hashlib.sha256(os.path.realpath(target).encode("utf-8", "surrogateescape")).hexdigest()
+    return f"hooks-{digest[:32]}.json"
+
+
+def _load_enforce_record(raw: bytes | None) -> dict | None:
+    if raw is None:
+        return None
+    try:
+        record = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        record = None
+    if (not isinstance(record, dict) or set(record) != {"format", "project", "created_file", "created_hooks", "commands"}
+            or record["format"] != 1 or not isinstance(record["created_hooks"], bool)
+            or not isinstance(record["created_file"], bool)
+            or not isinstance(record["commands"], list)
+            or not all(isinstance(item, str) and GUARD_COMMAND.search(item) for item in record["commands"])):
+        raise InstallRefused("the installer's guard-hooks record is unreadable; restore or delete it before continuing")
+    return record
+
+
+def plan_enforcement(target: Path, operation: str) -> dict:
+    """What install or remove does to the guard hooks in .claude/settings.local.json (S53g EN-3, EN-6).
+
+    Install adds CoCoLo's guard (PreToolUse, every tool) and its records (SubagentStart, SessionStart) as groups of
+    their own, and replaces the ones an earlier install added (recorded in the owner's state, never in the project).
+    User hooks and other settings are never changed. Remove takes out only recorded handlers, and the hooks key when
+    install created it and it is now empty, and the file when install created it and it is now empty. Returns {"action", "changed_paths", "writes", "original", "order", ...}.
+    """
+    project = _Project(target)
+    try:
+        data, raw = _load_local_settings(project)
+    finally:
+        project.close()
+    owner = EnforceState(create=False)
+    try:
+        owner_raw = owner.read(_enforce_record_name(target))
+    finally:
+        owner.close()
+    record = _load_enforce_record(owner_raw)
+    previous = set(record["commands"]) if record else set()
+    hooks_value = (data or {}).get("hooks")
+    if hooks_value is not None and (not isinstance(hooks_value, dict) or not all(
+            isinstance(groups, list) for groups in hooks_value.values())):
+        raise InstallRefused(f"{CLAUDE_LOCAL_SETTINGS} has a hooks value that is not an object of lists")
+    original = {CLAUDE_LOCAL_SETTINGS: raw, ENFORCE_RECORD: owner_raw}
+    desired: dict = {}
+    interpreter = None
+    if operation != "remove":
+        interpreter = _python()
+        try:
+            desired = enforce.claude_hooks(interpreter, enforce.state_path())
+        except (enforce.EnforceError, ValueError) as exc:
+            raise InstallRefused(f"the orchestration guard cannot be set up: {exc}") from None
+    wanted = {handler["command"] for groups in desired.values() for group in groups for handler in group["hooks"]}
+    updated = json.loads(json.dumps(data)) if data is not None else {}
+    hooks = updated.get("hooks")
+    removed: list[str] = []
+    if hooks is not None:
+        for event in list(hooks):
+            groups = []
+            for group in hooks[event]:
+                if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                    kept = [handler for handler in group["hooks"]
+                            if not (isinstance(handler, dict) and handler.get("command") in previous
+                                    and handler.get("command") not in wanted)]
+                    removed += [handler["command"] for handler in group["hooks"] if handler not in kept]
+                    if not kept and group["hooks"]:
+                        continue
+                    group = {**group, "hooks": kept}
+                groups.append(group)
+            if groups:
+                hooks[event] = groups
+            else:
+                del hooks[event]
+    added: list[str] = []
+    present = set(_handlers(hooks))
+    for event, groups in desired.items():
+        for group in groups:
+            if all(handler["command"] in present for handler in group["hooks"]):
+                continue
+            if hooks is None:
+                hooks = updated["hooks"] = {}
+            hooks.setdefault(event, []).append(json.loads(json.dumps(group)))
+            added += [handler["command"] for handler in group["hooks"]]
+    if operation == "remove" and record is not None and record["created_hooks"] and hooks == {}:
+        del updated["hooks"]
+    if operation == "remove" and record is not None and record["created_file"] and updated == {}:
+        updated = None
+    writes: dict[str, bytes | None] = {}
+    if operation == "remove":
+        if record is not None and data is not None and updated != data:
+            writes[CLAUDE_LOCAL_SETTINGS] = None if updated is None else _dump(updated)
+        if owner_raw is not None:
+            writes[ENFORCE_RECORD] = None
+        order = [key for key in (CLAUDE_LOCAL_SETTINGS, ENFORCE_RECORD) if key in writes]
+        action = "remove" if writes else "none"
+    else:
+        created_hooks = (record["created_hooks"] if record else False) or data is None or "hooks" not in data
+        # Commands an earlier install added stay owned while the settings still hold them: the record is written
+        # before the settings, and an interrupted update must leave the old guard removable by the next run.
+        still_there = previous & set(_handlers((data or {}).get("hooks")))
+        created_file = (record["created_file"] if record else False) or data is None
+        new_record = {"format": 1, "project": os.path.realpath(target), "created_file": created_file,
+                      "created_hooks": created_hooks,
+                      "commands": sorted(wanted | still_there)}
+        if data is None or updated != data:
+            writes[CLAUDE_LOCAL_SETTINGS] = _dump(updated)
+        if owner_raw is None or _record_bytes(new_record) != owner_raw:
+            writes[ENFORCE_RECORD] = _record_bytes(new_record)
+        # The record first: a failure before the settings leaves a record naming hooks not there yet (added next run).
+        order = [key for key in (ENFORCE_RECORD, CLAUDE_LOCAL_SETTINGS) if key in writes]
+        action = "merge" if CLAUDE_LOCAL_SETTINGS in writes else "unchanged"
+    return {"action": action, "changed_paths": [CLAUDE_LOCAL_SETTINGS] if CLAUDE_LOCAL_SETTINGS in writes else [],
+            "writes": writes, "original": original, "order": order, "added": added, "removed": removed,
+            "interpreter": interpreter, "operation": operation}
+
+
+def apply_enforcement(target: Path, plan: dict) -> dict:
+    """Install the guard files first (a new guard by digest; the old one stays), then the record and the settings,
+    refusing if anything the plan read has changed. Returns the guard's file report on install."""
+    report: dict = {}
+    if plan["operation"] != "remove":
+        try:
+            report = enforce.install_guard(plan["interpreter"])
+        except (enforce.EnforceError, OSError, ValueError) as exc:
+            raise InstallRefused(f"the orchestration guard could not be installed: {exc}") from None
+    name = _enforce_record_name(target)
+    project = _Project(target)
+    owner = EnforceState(create=True)
+    try:
+        if project.read(CLAUDE_LOCAL_SETTINGS) != plan["original"][CLAUDE_LOCAL_SETTINGS]:
+            raise InstallRefused(f"{CLAUDE_LOCAL_SETTINGS} changed while setup ran, so it was not overwritten; run setup again")
+        if owner.read(name) != plan["original"][ENFORCE_RECORD]:
+            raise InstallRefused("the installer's guard-hooks record changed while setup ran; run setup again")
+        for key in plan["order"]:
+            content = plan["writes"][key]
+            if key == ENFORCE_RECORD:
+                owner.remove(name) if content is None else owner.write(name, content)
+            elif content is None:
+                project.remove(key, plan["original"][key])
+            else:
+                staging = owner.staging()
+                try:
+                    project.publish(key, content, plan["original"][key], staging)
+                finally:
+                    owner.unstage(staging)
+    finally:
+        owner.close()
+        project.close()
+    return report
+
+
+def restore_enforcement(target: Path, plan: dict) -> None:
+    """Undo an applied plan exactly: the local settings and the record go back to the bytes the plan read (only if
+    they are still what it wrote). Guard files are never deleted, so restored hooks name files that exist."""
+    keys = (CLAUDE_LOCAL_SETTINGS, ENFORCE_RECORD)
+    written = {key: plan["writes"][key] if key in plan["writes"] else plan["original"][key] for key in keys}
+    reverse = {"operation": "remove", "writes": {key: plan["original"][key] for key in plan["order"]},
+               "original": written, "order": list(reversed(plan["order"]))}
+    apply_enforcement(target, reverse)
+
+
+def _project_disables_hooks(target: Path) -> str | None:
+    project = _Project(target)
+    try:
+        for name in (CLAUDE_SETTINGS, CLAUDE_LOCAL_SETTINGS):
+            try:
+                raw = project.read(name)
+                data = json.loads(raw.decode("utf-8")) if raw is not None else None
+            except (InstallRefused, UnicodeDecodeError, ValueError):
+                return f"{name} cannot be read"
+            if isinstance(data, dict) and data.get("disableAllHooks") is True:
+                return f"{name} turns all hooks off (disableAllHooks)"
+    finally:
+        project.close()
+    return None
+
+
+def verify_enforcement(target: Path) -> dict:
+    """Each host's enforcement level (S53g EN-3): managed, project or not_enforced, with the reason. Ready means the
+    Claude guard is on (project or managed); Codex needs the owner's managed requirement and is reported, not assumed."""
+    project_level, reason = None, None
+    try:
+        project = _Project(target)
+        try:
+            data, _ = _load_local_settings(project)
+        finally:
+            project.close()
+        folder = enforce.state_dir()
+        install = enforce.read_install(folder)
+        expected = (enforce.guard.hook_command(install["interpreter"], folder / install["guard"], folder, "claude",
+                                               "pre-tool-use") if install else None)
+        disabled = _project_disables_hooks(target)
+        if expected is None:
+            reason = "the guard is not installed"
+        elif expected not in _handlers((data or {}).get("hooks")):
+            reason = "the project's local Claude settings do not hold the guard hook; run setup (Update the install)"
+        elif disabled:
+            reason = disabled
+        else:
+            project_level = "project"
+    except (InstallRefused, enforce.EnforceError, OSError, ValueError) as exc:
+        reason = str(exc)
+    hosts = {"claude": enforce.host_status("claude", project_level=project_level, project_reason=reason),
+             "codex": enforce.host_status("codex", project_level=None,
+                                          project_reason="Codex has no project-level guard")}
+    return {"hosts": hosts, "ready": hosts["claude"]["level"] in ("project", "managed")}
 
 
 # --- the Codex commands rule -------------------------------------------------------------
@@ -1663,6 +1922,14 @@ def _roll_back(applied: list[tuple[str, object]], target: Path, records: dict | 
             results.append({"package": name, "action": None, "ok": False,
                             "note": "the Codex commands rule was removed; run ./setup.sh to allow it again"})
             continue
+        if name == "enforcement":
+            try:
+                restore_enforcement(target, step)
+                ok = True
+            except (InstallRefused, OSError):
+                ok = False
+            results.append({"package": name, "action": "restore", "ok": ok})
+            continue
         if name == "claude_settings":
             reverse = "install" if step == "remove" else "remove"
             try:
@@ -1737,9 +2004,10 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         codex = _run(CODEX_INSTALLER, "verify", target, False, [])
         claude = _run(CLAUDE_INSTALLER, "verify", target, False, [])
         settings = verify_settings(target)
-        summary.update(codex=codex, claude=claude, claude_settings=settings)
+        enforcement = verify_enforcement(target)
+        summary.update(codex=codex, claude=claude, claude_settings=settings, enforcement=enforcement)
         summary["ready"] = (codex.get("ready") is True and claude.get("result") == "verified"
-                            and settings["ready"])
+                            and settings["ready"] and enforcement["ready"])
         return summary
     # An existing Codex install is adopted through its own update path; unchanged bytes are a no-op.
     codex_operation = operation
@@ -1760,6 +2028,10 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         summary["claude_settings"] = _settings_report(plan_settings(target, operation))
     except (InstallRefused, OSError) as exc:
         summary["claude_settings"] = {"error": str(exc)}
+    try:
+        summary["enforcement"] = _settings_report(plan_enforcement(target, operation))
+    except (InstallRefused, OSError) as exc:
+        summary["enforcement"] = {"error": str(exc)}
     rule_plan = None
     if operation == "remove":
         try:
@@ -1767,7 +2039,7 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         except (InstallRefused, OSError) as exc:
             rule_plan = {"error": str(exc)}
         summary["codex_rule"] = rule_plan
-    failed = [report for report in (*previews.values(), summary["claude_settings"],
+    failed = [report for report in (*previews.values(), summary["claude_settings"], summary["enforcement"],
                                     *([rule_plan] if rule_plan is not None else [])) if _failed(report)]
     if failed or not apply:
         summary["ok"] = not failed
@@ -1784,6 +2056,17 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         applied.append(("claude_settings", operation))
         return True
 
+    def enforcement_step() -> bool:
+        try:
+            plan = plan_enforcement(target, operation)
+            files = apply_enforcement(target, plan)
+            summary["enforcement"] = {**_settings_report(plan), **({"files": files} if files else {})}
+        except (InstallRefused, OSError) as exc:
+            summary["enforcement"] = {**summary["enforcement"], "error": str(exc)}
+            return False
+        applied.append(("enforcement", plan))
+        return True
+
     if operation == "remove":
         summary["codex_rule"] = apply_codex_rule(target, rule_plan)
         if _failed(summary["codex_rule"]):
@@ -1791,7 +2074,7 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
             return summary
         if summary["codex_rule"].get("removed"):
             applied.append(("codex_rule", None))
-        if not settings_step():
+        if not enforcement_step() or not settings_step():
             summary["ok"] = False
             summary["rollback"] = _roll_back(applied, target)
             return summary
@@ -1851,7 +2134,9 @@ def operate(operation: str, target: Path, *, apply: bool = False, codex_options:
         summary["ok"] = False
         summary["rollback"] = _roll_back(applied, target, records)
         return summary
-    if operation == "install" and not settings_step():
+    # The guard first: a failure there undoes only the packages (as a failed settings step always did), and a failed
+    # settings step then puts the guard's earlier hooks back byte for byte, never a moment without them.
+    if operation == "install" and not (enforcement_step() and settings_step()):
         summary["ok"] = False
         summary["rollback"] = _roll_back(applied, target, records)
         return summary

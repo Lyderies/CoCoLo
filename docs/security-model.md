@@ -148,6 +148,37 @@ The wizard's first screen also scans Codex's session records from the last 14 da
 session that could write this repository, your records or your home folder, or that was opened on a
 folder containing a set-up project.
 
+## The orchestration guard
+
+Read-only agent work (review, research, design, planning, audit) runs only through CoCoLo (owner decision 1019).
+Setup installs a blocking guard that refuses every other way to start agent work from a primary session:
+
+- **What it refuses.** Claude's Agent and Task tools, Codex's `spawn_agent` and multi-agent tools, agent-launching
+  MCP tools, and `codex exec` / `claude -p` in any shell form (quoted, with options first, behind `env`, `nohup`,
+  `timeout`, `sudo`, `xargs`, `npx`, inside `sh -c`, `eval`, `$(...)`, heredocs, piped text or a script run by
+  path). Text that only mentions the commands (`grep`, `echo`, commit messages) is not refused. Each refusal says
+  why and names `learning-review` / dispatch.
+- **Where it lives.** The guard is a read-only copy in your records folder (`enforce/guard-<digest>.py`), outside
+  every project. Claude gets it as a PreToolUse hook in the project's `.claude/settings.local.json` (never committed:
+  it names this machine's paths). Setup also writes managed-policy files in `enforce/managed/` for you to install
+  with admin rights: Claude's managed settings and Codex's `requirements.toml`. Only those make the guard
+  independent of project settings and of Codex workspace trust; until then verify reports Claude as `project` and
+  Codex as `not_enforced`. Check the Codex requirement with a live probe before relying on it.
+- **Fail closed.** Bad input, an unreadable policy, any error, a signal or the guard's own 4 s deadline refuse the
+  call; the hook command ends in `|| exit 2`, so a missing interpreter or guard file refuses too (every guarded
+  call, until setup runs again). Codex runs a call if the host itself kills a hook at its timeout; the guard's
+  deadline is set well below it.
+- **Exceptions.** Only you make them, in your own terminal: `scripts/enforce.py exception-add --reason ...
+  --end-condition ...` prints a one-time grant for a named launch (for example a code-writing builder). It expires,
+  has a use limit and is recorded on use; `scripts/enforce.py status` lists them. A marker or a made-up grant is
+  refused, and the guard refuses an agent that tries to make an exception or edit the guard's files.
+- **The bypass alarm.** The guard records refusals, exception uses, sub-agent starts and sessions started inside
+  another agent session (codes and digests only). The collector's health check raises `bypass_subagent_start` /
+  `bypass_nested_session` for unexcused ones, counts refused attempts, and reports a missing guard, interpreter or
+  unreadable log as degraded.
+- **What it cannot see.** Effects inside a program it allowed (a script that starts a client after it was read),
+  work a primary does itself with no child, and a launch from outside any guarded session.
+
 ## Trusted installation folders
 
 The interpreter the rule names (and its standard library), every provider client and Git must resolve

@@ -1,0 +1,547 @@
+"""S53g ENFORCE (owner decision 1019): CoCoLo itself refuses agent work that bypasses it.
+
+Requirements: docs/requirements/s53g/REQUIREMENTS.md (EN-1..EN-8). The guard is run as the real hook command through
+/bin/sh wherever exit codes matter; installs run the real umbrella installer in an isolated home.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import test_install as ti
+from test_framework import requirements
+
+installer = ti.installer
+enforce = installer.enforce
+guard = enforce.guard
+ROOT = Path(__file__).resolve().parents[1]
+GUARD_SOURCE = enforce.GUARD_SOURCE
+PYTHON = os.path.realpath(sys.executable)
+
+LAUNCHES = [
+    'codex exec "review"', "'codex' exec x", '/opt/homebrew/bin/codex exec x', 'codex -m gpt exec x',
+    'codex --model=x e hi', 'codex -c a=b exec x', 'codex -p work exec x', 'claude -p hi', 'claude --print hi',
+    'claude --model opus -p hi', 'claude -dp hi', 'env FOO=1 codex exec x', 'FOO=1 claude -p x', 'nohup codex exec x &',
+    'timeout 30 claude -p x', 'sudo -u me codex exec x', 'echo x | xargs codex exec', 'bash -lc "codex exec x"',
+    "sh -c 'claude -p x'", 'zsh -c "cd /tmp; codex exec x"', 'eval "codex exec x"', 'echo $(codex exec x)',
+    'x=`claude -p y`', 'npx -y @openai/codex exec x', 'npx @anthropic-ai/claude-code -p x',
+    'node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p x',
+    'python3 -c "import subprocess; subprocess.run([\'codex\',\'exec\',\'x\'])"', 'echo "codex exec x" | bash',
+    'bash <<EOF\ncodex exec x\nEOF', 'cd /tmp && codex exec x', 'ls; claude -p x', 'ls\nclaude -p x', '(codex exec x)',
+    'codex "do a review"', 'codex', 'claude', 'claude "review this"', 'codex mcp-server', 'codex app-server',
+    'claude mcp serve', '$(which codex) exec x', 'command codex exec x', 'exec claude -p x', 'cat <(codex exec x)',
+    'C=codex; $C exec x', 'codex resume', 'nice -n 5 codex exec x', 'caffeinate -i claude -p x',
+    'stdbuf -oL codex exec x | tee log', 'env -S "codex exec x"', 'bash -c "bash -c \\"codex exec x\\""',
+    "x=$'codex exec y'; eval \"$x\"", 'codex\\\n exec x', 'cl""aude -p x', 'c\\odex exec x',
+]
+BENIGN = [
+    'grep "codex exec" file', 'grep -rn "claude -p" docs', 'echo codex exec', 'git commit -m "claude -p fix"',
+    'codex --version', 'claude --version', 'claude -v', 'codex login', 'claude mcp list', 'cat README.md', 'ls -la',
+    'python3 -I -B .codex/orchestration/cli.py learning-review --spec s.json',
+    'cat <<EOF > notes.md\ncodex exec x\nclaude -p y\nEOF', 'rg "codex\\s+exec"', "printf '%s' 'claude -p'", 'mkdir -p x',
+    'codex --help', 'claude config list', 'git log --grep="codex exec"', 'sed -n 1,5p claude.md',
+    'tools/run-tests.sh a b codex x', 'echo "$(date)"', 'node app.js -p 3000', '# codex exec x',
+    'python3 script.py --codex exec', 'echo "use codex exec through CoCoLo" > notes.txt',
+]
+
+
+def payload(tool_name, tool_input, **extra):
+    return {'session_id': 'sess-1', 'hook_event_name': 'PreToolUse', 'tool_name': tool_name,
+            'tool_input': tool_input, 'tool_use_id': 'toolu_1', 'cwd': extra.pop('cwd', '/tmp'), **extra}
+
+
+class StateFolder:
+    """An owner-private enforcement folder in a temporary home (never the real state)."""
+
+    def __init__(self, test):
+        self.base = Path(os.path.realpath(tempfile.mkdtemp(prefix='s53g')))
+        test.addCleanup(shutil.rmtree, self.base, ignore_errors=True)
+        self.dir = self.base / 'enforce'
+        self.dir.mkdir(mode=0o700)
+
+    def command(self, event='pre-tool-use', host='claude', interpreter=PYTHON, guard_file=GUARD_SOURCE):
+        return guard.hook_command(interpreter, guard_file, self.dir, host, event)
+
+    def run(self, data, *, event='pre-tool-use', host='claude', command=None, cwd=None, timeout=20):
+        raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+        return subprocess.run(['/bin/sh', '-c', command or self.command(event, host)], input=raw, capture_output=True,
+                              cwd=cwd or self.base, timeout=timeout, env={'PATH': '/usr/bin:/bin', 'HOME': str(self.base)})
+
+    def log(self):
+        path = self.dir / guard.LOG_NAME
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+@requirements('EN-1')
+class BlockingGuardTests(unittest.TestCase):
+    def test_launches_from_either_provider_are_refused_by_the_real_hook_process(self):
+        state = StateFolder(self)
+        refused = [
+            ('claude', payload('Agent', {'description': 'review', 'prompt': 'review the diff', 'subagent_type': 'x'})),
+            ('claude', payload('Task', {'prompt': 'research'})),
+            ('claude', payload('Bash', {'command': 'codex exec "review the diff"'})),
+            ('codex', payload('spawn_agent', {'message': 'review'})),
+            ('codex', payload('Bash', {'command': ['bash', '-lc', 'claude -p "review"']})),
+            ('codex', payload('Bash', {'command': 'codex -m gpt exec review'})),
+        ]
+        for host, data in refused:
+            with self.subTest(host=host, tool=data['tool_name']):
+                result = state.run(data, host=host)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertIn(b'learning-review', result.stderr)
+                self.assertEqual(b'', result.stdout)  # no allow/ask answer is ever printed
+        allowed = [
+            ('claude', payload('Read', {'file_path': '/tmp/x'})), ('claude', payload('Bash', {'command': 'ls -la'})),
+            ('claude', payload('Grep', {'pattern': 'codex exec'})),
+            ('codex', payload('apply_patch', {'command': '*** Begin Patch\n*** Add File: a.txt\n+x\n*** End Patch'})),
+            ('codex', payload('Bash', {'command': ['git', 'status']})),
+        ]
+        for host, data in allowed:
+            with self.subTest(host=host, tool=data['tool_name']):
+                result = state.run(data, host=host)
+                self.assertEqual((0, b'', b''), (result.returncode, result.stdout, result.stderr))
+        self.assertEqual({'launch_refused'}, {record['code'] for record in state.log()})
+        self.assertEqual(len(refused), len(state.log()))
+
+
+@requirements('EN-2')
+class LaunchDetectionTests(unittest.TestCase):
+    def test_every_launch_syntax_is_found(self):
+        for command in LAUNCHES:
+            with self.subTest(command=command):
+                self.assertIsNotNone(guard.tool_launch('Bash', {'command': command}, '/tmp'))
+
+    def test_text_that_only_mentions_the_commands_is_not_a_launch(self):
+        for command in BENIGN:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.tool_launch('Bash', {'command': command}, '/tmp'))
+
+    def test_native_spawn_tools_mcp_launchers_and_renamed_spawn_tools(self):
+        for name in ('Agent', 'Task', 'spawn_agent', 'resume_agent', 'send_input', 'SpawnSubagent', 'fork_agent',
+                     'collaboration.spawn_agent', 'multi_agent_run', 'mcp__codex__codex', 'mcp__codex__codex-reply',
+                     'mcp__tools__spawn_agent', 'mcp__claude-code__Task'):
+            with self.subTest(name=name):
+                self.assertIsNotNone(guard.tool_launch(name, {'prompt': 'x'}))
+        for name in ('Read', 'Grep', 'Glob', 'WebFetch', 'Write', 'apply_patch', 'mcp__github__get_issue', 'TodoWrite',
+                     'mcp__agentdocs__search', 'view_image'):
+            with self.subTest(name=name):
+                self.assertIsNone(guard.tool_launch(name, {'prompt': 'x', 'file_path': '/tmp/x'}))
+
+    def test_scripts_run_by_path_and_text_piped_into_a_shell_are_read(self):
+        folder = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        (folder / 'launch.sh').write_text('#!/bin/sh\nset -e\ncodex exec "review"\n')
+        (folder / 'safe.sh').write_text('#!/bin/sh\ngrep -n "codex exec" README.md\n')
+        for command in ('bash launch.sh', 'sh ./launch.sh', 'source launch.sh', '. ./launch.sh', 'cat launch.sh | sh',
+                        f'zsh {folder}/launch.sh'):
+            with self.subTest(command=command):
+                self.assertIsNotNone(guard.tool_launch('Bash', {'command': command}, str(folder)))
+        for command in ('bash safe.sh', 'cat launch.sh', 'shellcheck launch.sh'):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.tool_launch('Bash', {'command': command}, str(folder)))
+
+    def test_unreadable_shell_text_naming_an_agent_is_refused_and_other_text_passes(self):
+        with self.assertRaises(guard.Unparseable):
+            guard.tool_launch('Bash', {'command': 'codex exec "unterminated'})
+        self.assertIsNone(guard.tool_launch('Bash', {'command': 'echo "unterminated'}))
+        code, reason, _ = guard.decide(payload('Bash', {'command': "claude -p 'x"}), host='claude', state_dir='/nonexistent',
+                                       now_ms=1)
+        self.assertEqual(2, code)
+        self.assertIn('could not be read', reason)
+
+    def test_the_primary_policy_keeps_interpreters_and_shells_usable(self):
+        # (V) correction: the child-container command rules are not applied to a primary session.
+        for command in ('python3 build.py', 'bash', 'node server.js', 'python3 -c "print(1)"', 'sh -c "make test"',
+                        'zsh -lc "pytest -q"', 'eval "$(ssh-agent -s)"'):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.tool_launch('Bash', {'command': command}, '/tmp'))
+
+
+class _InstalledBase(ti.UmbrellaInstallTestsBase):
+    def installed(self):
+        summary = self.install(apply=True)
+        self.assertTrue(summary['ok'], summary)
+        ti.git(self.target, 'add', '.')
+        ti.git(self.target, 'commit', '-qm', 'install packages')
+        return summary
+
+    def local_settings(self):
+        return json.loads((self.target / '.claude' / 'settings.local.json').read_text())
+
+    def guard_commands(self):
+        hooks = self.local_settings()['hooks']
+        return {event: [handler['command'] for group in groups for handler in group['hooks']]
+                for event, groups in hooks.items()}
+
+
+@requirements('EN-3')
+class InstalledGuardTests(_InstalledBase):
+    def test_install_puts_the_guard_in_the_settings_and_managed_fragments_outside_the_project(self):
+        summary = self.installed()
+        state = enforce.state_dir()
+        self.assertFalse(str(state).startswith(str(self.target)))
+        self.assertNotIn('hooks', self.settings())  # the committed settings name no machine path
+        hooks = self.local_settings()['hooks']
+        self.assertEqual({'PreToolUse', 'SubagentStart', 'SessionStart'}, set(hooks))
+        self.assertEqual('*', hooks['PreToolUse'][0]['matcher'])
+        pre = hooks['PreToolUse'][0]['hooks'][0]
+        self.assertEqual(guard.HOOK_TIMEOUT_SECONDS, pre['timeout'])
+        self.assertTrue(pre['command'].endswith(' || exit 2'))
+        install = enforce.read_install(state)
+        guard_file = state / install['guard']
+        self.assertIn(f"'{guard_file}'", pre['command'])
+        self.assertEqual(guard_file.read_bytes(), GUARD_SOURCE.read_bytes())
+        self.assertEqual(0o400, stat.S_IMODE(guard_file.stat().st_mode))
+        self.assertEqual(0o700, stat.S_IMODE(state.stat().st_mode))
+        managed = summary['enforcement']['files']['managed']
+        claude = json.loads(Path(managed['claude-managed-settings.json']).read_text())
+        self.assertIs(True, claude['allowManagedHooksOnly'])
+        self.assertEqual(pre['command'], claude['hooks']['PreToolUse'][0]['hooks'][0]['command'])
+        codex = tomllib.loads(Path(managed['codex-requirements.toml']).read_text())
+        self.assertIs(True, codex['allow_managed_hooks_only'])
+        codex_pre = codex['hooks']['PreToolUse'][0]
+        self.assertEqual('*', codex_pre['matcher'])
+        self.assertIn('--host codex --event pre-tool-use', codex_pre['hooks'][0]['command'])
+        self.assertTrue(codex_pre['hooks'][0]['command'].endswith(' || exit 2'))
+        for text in (json.dumps(claude), json.dumps(codex)):
+            self.assertNotIn(str(self.target), text)  # nothing names the project: trust-independent
+        verified = installer.operate('verify', self.target)
+        self.assertTrue(verified['ready'], verified)
+        self.assertEqual('project', verified['enforcement']['hosts']['claude']['level'])
+        codex_status = verified['enforcement']['hosts']['codex']
+        self.assertEqual('not_enforced', codex_status['level'])
+        self.assertIn('admin rights', codex_status['reason'])
+
+    def test_a_managed_policy_holding_the_guard_is_reported_managed(self):
+        summary = self.installed()
+        managed = summary['enforcement']['files']['managed']
+        folder = self.base / 'system'
+        folder.mkdir()
+        claude, codex = folder / 'managed-settings.json', folder / 'requirements.toml'
+        shutil.copy(managed['claude-managed-settings.json'], claude)
+        shutil.copy(managed['codex-requirements.toml'], codex)
+        with mock.patch.object(enforce, 'CLAUDE_MANAGED', claude), mock.patch.object(enforce, 'CODEX_MANAGED', codex):
+            hosts = installer.verify_enforcement(self.target)['hosts']
+            self.assertEqual(('managed', 'managed'), (hosts['claude']['level'], hosts['codex']['level']))
+            codex.write_text(codex.read_text().replace('allow_managed_hooks_only = true', ''))
+            self.assertEqual('not_enforced', installer.verify_enforcement(self.target)['hosts']['codex']['level'])
+
+    def test_project_settings_that_turn_hooks_off_are_reported_not_enforced(self):
+        self.installed()
+        (self.target / '.claude' / 'settings.json').write_text(json.dumps({**self.settings(), 'disableAllHooks': True}))
+        report = installer.verify_enforcement(self.target)
+        self.assertFalse(report['ready'])
+        self.assertIn('disableAllHooks', report['hosts']['claude']['reason'])
+
+    def test_untrusted_nested_and_linked_worktree_folders_decide_the_same(self):
+        self.installed()
+        pre = self.guard_commands()['PreToolUse'][0]
+        untrusted = Path(os.path.realpath(tempfile.mkdtemp(prefix='untrusted')))
+        self.addCleanup(shutil.rmtree, untrusted, ignore_errors=True)
+        nested = self.target / 'a' / 'b'
+        nested.mkdir(parents=True)
+        worktree = self.base / 'linked'
+        ti.git(self.target, 'worktree', 'add', '-q', str(worktree))
+        environment = {'PATH': '/usr/bin:/bin', 'HOME': os.environ['HOME']}
+        for cwd in (untrusted, nested, worktree):
+            with self.subTest(cwd=cwd.name):
+                for data, expected in ((payload('Bash', {'command': 'codex exec x'}, cwd=str(cwd)), 2),
+                                       (payload('Bash', {'command': 'ls'}, cwd=str(cwd)), 0)):
+                    result = subprocess.run(['/bin/sh', '-c', pre], input=json.dumps(data).encode(), cwd=cwd,
+                                            capture_output=True, timeout=20, env=environment)
+                    self.assertEqual(expected, result.returncode, result.stderr)
+
+
+@requirements('EN-4')
+class FailClosedTests(unittest.TestCase):
+    def setUp(self):
+        self.state = StateFolder(self)
+        self.launch = payload('Bash', {'command': 'codex exec x'})
+        self.read = payload('Read', {'file_path': '/tmp/x'})
+
+    def test_a_missing_interpreter_or_guard_file_or_a_broken_guard_refuses(self):
+        broken = self.state.base / 'broken.py'
+        broken.write_text('this is not python (\n')
+        cases = {
+            'interpreter missing': self.state.command(interpreter=self.state.base / 'gone' / 'python3'),
+            'guard file missing': self.state.command(guard_file=self.state.base / 'gone.py'),
+            'guard file broken': self.state.command(guard_file=broken),
+        }
+        for name, command in cases.items():
+            with self.subTest(case=name):
+                result = self.state.run(self.read, command=command)  # even a harmless call: fail closed
+                self.assertEqual(2, result.returncode, result.stderr)
+
+    def test_bad_input_refuses(self):
+        cases = {
+            'not json': b'{not json', 'empty': b'', 'list': b'[1, 2]',
+            'list tool input': json.dumps(payload('Agent', ['x'])).encode(),
+            'no tool name': json.dumps({'session_id': 's', 'tool_input': {}}).encode(),
+            'other event': json.dumps({**self.read, 'hook_event_name': 'PostToolUse'}).encode(),
+            'command not text': json.dumps(payload('Bash', {'command': {'x': 1}})).encode(),
+            'oversized': json.dumps(payload('Bash', {'command': 'ls ' + 'x' * (guard.MAX_INPUT_BYTES + 10)})).encode(),
+        }
+        for name, raw in cases.items():
+            with self.subTest(case=name):
+                result = self.state.run(raw)
+                self.assertEqual(2, result.returncode, result.stderr)
+                self.assertTrue(result.stderr.startswith(b'CoCoLo guard refused'), result.stderr)
+
+    def test_the_guard_deadline_and_signals_refuse_before_the_host_timeout(self):
+        command = self.state.command().replace(' || exit 2', " --deadline-ms 300 || exit 2")
+        started = time.monotonic()
+        process = subprocess.Popen(['/bin/sh', '-c', command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, cwd=self.state.base)
+        try:
+            _out, err = process.communicate(timeout=guard.HOOK_TIMEOUT_SECONDS)  # stdin is never closed: a hung hook
+        finally:
+            process.stdin.close()
+        self.assertEqual(2, process.returncode, err)
+        self.assertLess(time.monotonic() - started, guard.HOOK_TIMEOUT_SECONDS / 2)
+        self.assertLess(guard.DEADLINE_MS / 1000, guard.HOOK_TIMEOUT_SECONDS)
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=number):
+                process = subprocess.Popen([PYTHON, '-I', '-B', '-S', str(GUARD_SOURCE), '--host', 'codex', '--event',
+                                            'pre-tool-use', '--state', str(self.state.dir)], stdin=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, stdout=subprocess.PIPE)
+                time.sleep(0.4)
+                process.send_signal(number)
+                _out, err = process.communicate(timeout=10)
+                process.stdin.close()
+                self.assertEqual(2, process.returncode, err)
+
+    def test_an_unreadable_policy_refuses_a_granted_launch(self):
+        (self.state.dir / guard.POLICY_NAME).write_text('{"format": 1, "exceptions": "nope"}')
+        os.chmod(self.state.dir / guard.POLICY_NAME, 0o600)
+        data = payload('Bash', {'command': 'codex exec "COCOLO-GRANT:0123456789ab.' + '0' * 32 + '"'})
+        result = self.state.run(data)
+        self.assertEqual(2, result.returncode)
+
+    def test_record_hooks_never_block(self):
+        for raw in (b'{not json', json.dumps({'session_id': 's'}).encode()):
+            for event in ('subagent-start', 'session-start'):
+                with self.subTest(event=event, raw=raw[:8]):
+                    self.assertEqual(0, self.state.run(raw, event=event).returncode)
+
+    def test_an_in_process_failure_refuses_and_restores_signal_handlers(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(guard, 'decide', side_effect=RuntimeError('boom')):
+            code = guard.main(['--host', 'claude', '--event', 'pre-tool-use', '--state', str(self.state.dir)],
+                              stdin=__import__('io').BytesIO(json.dumps(self.read).encode()))
+        self.assertEqual(2, code)
+        self.assertIs(before, signal.getsignal(signal.SIGTERM))
+
+
+@requirements('EN-5')
+class OwnerExceptionTests(unittest.TestCase):
+    def setUp(self):
+        home = Path(os.path.realpath(tempfile.mkdtemp(prefix='s53gx')))
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        ti.isolate_home(self, home / 'home')
+        self.now = 1_800_000_000_000
+        self.exception = enforce.exception_add(reason='builder S53g writes code', end_condition='write path is live',
+                                               now_ms=self.now, require_terminal=False, hours=2, uses=1)
+        self.dir = enforce.state_dir()
+
+    def decide(self, command, *, now=None, cwd='/tmp', tool='Bash'):
+        data = payload(tool, {'command': command} if tool == 'Bash' else {'prompt': command}, cwd=cwd)
+        return guard.decide(data, host='claude', state_dir=str(self.dir), now_ms=now or self.now + 1000)
+
+    def test_a_valid_grant_allows_one_launch_and_is_recorded(self):
+        grant = self.exception['grant']
+        code, reason, record = self.decide(f'codex exec "build it. {grant}"')
+        self.assertEqual((0, None), (code, reason))
+        self.assertEqual(('exception_used', self.exception['id']), (record['code'], record['exception']))
+        replay = self.decide(f'codex exec "again {grant}"')
+        self.assertEqual(2, replay[0])  # used up: a replay is refused
+        self.assertIn('used up', replay[1])
+        report = enforce.status(now_ms=self.now + 2000)
+        listed = report['exceptions'][0]
+        self.assertEqual((1, 'used up', 'write path is live'), (listed['uses'], listed['state'], listed['end_condition']))
+        secret = grant.split('.', 1)[1]
+        for path in self.dir.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(secret, path.read_text(errors='replace'), path.name)
+        self.assertNotIn(secret, json.dumps(report))
+
+    def test_markers_made_up_expired_revoked_and_mismatched_grants_are_refused(self):
+        grant = self.exception['grant']
+        made_up = 'COCOLO-GRANT:' + self.exception['id'] + '.' + 'f' * 32
+        self.assertIn('marker is text', self.decide('codex exec "COCOLO-EXCEPTION: code-writing builder"')[1])
+        self.assertIn('marker is text', self.decide('COCOLO-EXCEPTION: code-writing builder', tool='Agent')[1])
+        self.assertEqual(2, self.decide(f'codex exec "{made_up}"')[0])
+        self.assertEqual(2, self.decide(f'codex exec "{grant}"', now=self.now + 3 * 3600 * 1000)[0])  # expired
+        narrow = enforce.exception_add(reason='r', end_condition='e', kinds=['agent-tool'], now_ms=self.now,
+                                       require_terminal=False)
+        self.assertEqual(2, self.decide(f'codex exec "{narrow["grant"]}"')[0])  # not for this kind
+        self.assertEqual(0, self.decide(narrow['grant'], tool='Agent')[0])
+        scoped = enforce.exception_add(reason='r', end_condition='e', folder_scope='/srv/builder', now_ms=self.now,
+                                       require_terminal=False)
+        self.assertEqual(2, self.decide(f'codex exec "{scoped["grant"]}"', cwd='/srv/other')[0])
+        enforce.exception_revoke(self.exception['id'], now_ms=self.now + 10)
+        self.assertEqual(2, self.decide(f'codex exec "{grant}"')[0])  # revoked before use
+
+    def test_an_agent_cannot_make_an_exception(self):
+        decided = guard.decide(payload('Bash', {'command': 'python3 scripts/enforce.py exception-add --reason x '
+                                                           '--end-condition y'}),
+                               host='claude', state_dir=str(self.dir), now_ms=self.now)
+        self.assertEqual((2, 'owner_tool'), (decided[0], decided[2]['code']))
+        for tool, tool_input in (('Write', {'file_path': str(self.dir / guard.POLICY_NAME), 'content': '{}'}),
+                                 ('Edit', {'file_path': str(self.dir / guard.POLICY_NAME), 'old_string': 'a',
+                                           'new_string': 'b'}),
+                                 ('Bash', {'command': f'echo x >> {self.dir}/uses.jsonl'}),
+                                 ('apply_patch', {'command': f'*** Begin Patch\n*** Update File: {self.dir}/policy.json'
+                                                             '\n*** End Patch'})):
+            with self.subTest(tool=tool):
+                decided = guard.decide(payload(tool, tool_input), host='codex', state_dir=str(self.dir),
+                                       now_ms=self.now)
+                self.assertEqual((2, 'protected_path'), (decided[0], decided[2]['code']))
+        result = subprocess.run([PYTHON, '-I', '-B', '-S', str(ROOT / 'scripts' / 'enforce.py'), 'exception-add',
+                                 '--reason', 'x', '--end-condition', 'y'], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=20, env=dict(os.environ))
+        self.assertEqual(2, result.returncode)
+        self.assertIn(b'own terminal', result.stdout)
+        self.assertIn('Bash(*enforce.py*exception-add*)', installer.deny_rules())
+
+
+@requirements('EN-6')
+class LifecycleTests(_InstalledBase):
+    def test_a_second_install_changes_nothing(self):
+        self.installed()
+        before = (self.target / '.claude' / 'settings.local.json').read_bytes()
+        again = installer.operate('install', self.target, apply=True)
+        self.assertTrue(again['ok'], again)
+        self.assertEqual('unchanged', again['enforcement']['action'])
+        self.assertEqual(before, (self.target / '.claude' / 'settings.local.json').read_bytes())
+        self.assertEqual([], installer.project_changes(self.target, list(installer.MANAGED_PATHS)))  # never committed
+
+    def test_an_update_from_0885_adds_the_guard_and_keeps_rules_user_hooks_and_exceptions(self):
+        self.installed()
+        # Back to what 0.8.85 left: deny rules and their record, no guard hooks and no guard record.
+        installer.apply_enforcement(self.target, installer.plan_enforcement(self.target, 'remove'))
+        self.assertFalse((self.target / '.claude' / 'settings.local.json').exists())
+        data = self.settings()
+        user_hook = {'matcher': 'Write', 'hooks': [{'type': 'command', 'command': '/usr/local/bin/my-lint'}]}
+        data['hooks'] = {'PreToolUse': [user_hook]}
+        (self.target / '.claude' / 'settings.json').write_text(json.dumps(data))
+        local_hook = {'hooks': [{'type': 'command', 'command': '/usr/local/bin/notify'}]}
+        (self.target / '.claude' / 'settings.local.json').write_text(json.dumps(
+            {'model': 'opus', 'hooks': {'Stop': [local_hook]}}))
+        ti.git(self.target, 'add', '.claude/settings.json')
+        ti.git(self.target, 'commit', '-qm', 'as 0.8.85 left it, plus the user hooks')
+        kept = enforce.exception_add(reason='r', end_condition='e', require_terminal=False)
+        before = (self.target / '.claude' / 'settings.json').read_bytes()
+        updated = installer.operate('install', self.target, apply=True)
+        self.assertTrue(updated['ok'], updated)
+        self.assertEqual(before, (self.target / '.claude' / 'settings.json').read_bytes())
+        self.assertEqual(installer.deny_rules(), self.settings()['permissions']['deny'])
+        local = self.local_settings()
+        self.assertEqual(('opus', [local_hook]), (local['model'], local['hooks']['Stop']))
+        self.assertEqual({'Stop', 'PreToolUse', 'SubagentStart', 'SessionStart'}, set(local['hooks']))
+        self.assertEqual([kept['id']], [item['id'] for item in enforce.status()['exceptions']])
+        self.assertTrue(installer.operate('verify', self.target)['enforcement']['ready'])
+        self.assertIn('defines hooks', installer.verify_settings(self.target)['warnings'][0])  # the user's hook
+
+    def test_an_interrupted_update_keeps_the_previous_guard_on(self):
+        self.installed()
+        old_command = self.guard_commands()['PreToolUse'][0]
+        old_file = enforce.state_dir() / enforce.read_install(enforce.state_dir())['guard']
+        newer = GUARD_SOURCE.read_bytes() + b'\n# a later release\n'
+        with mock.patch.object(enforce, 'guard_bytes', return_value=newer):
+            with mock.patch.object(installer._Project, 'publish', side_effect=OSError('simulated failure')):
+                failed = installer.operate('install', self.target, apply=True)
+            self.assertFalse(failed['ok'])
+            self.assertEqual(old_command, self.guard_commands()['PreToolUse'][0])
+            self.assertTrue(old_file.is_file())
+            self.assertEqual(2, subprocess.run(['/bin/sh', '-c', old_command], input=json.dumps(
+                payload('Agent', {'prompt': 'x'})).encode(), capture_output=True, timeout=20).returncode)
+            done = installer.operate('install', self.target, apply=True)
+            self.assertTrue(done['ok'], done)
+            new_command = self.guard_commands()['PreToolUse'][0]
+            self.assertNotEqual(old_command, new_command)
+            self.assertEqual(1, len(self.guard_commands()['PreToolUse']))
+            self.assertTrue(old_file.is_file())  # kept: a session started earlier may still name it
+
+    def test_remove_takes_out_only_its_hooks_and_keeps_the_policy_and_log(self):
+        self.installed()
+        data = self.local_settings()
+        user = {'hooks': [{'type': 'command', 'command': '/usr/local/bin/notify'}]}
+        data['hooks'].setdefault('Stop', []).append(user)
+        (self.target / '.claude' / 'settings.local.json').write_text(json.dumps(data))
+        guard.append_log(str(enforce.state_dir()), {'v': 1, 'at_ms': 1, 'host': 'claude', 'event': 'pre-tool-use',
+                                                    'code': 'launch_refused', 'session': 'x'})
+        removed = installer.operate('remove', self.target, apply=True)
+        self.assertTrue(removed['ok'], removed)
+        self.assertEqual({'hooks': {'Stop': [user]}}, self.local_settings())
+        self.assertTrue((enforce.state_dir() / guard.POLICY_NAME).is_file())
+        self.assertTrue((enforce.state_dir() / guard.LOG_NAME).is_file())
+
+    def test_remove_from_a_project_without_settings_leaves_none(self):
+        self.installed()
+        removed = installer.operate('remove', self.target, apply=True)
+        self.assertTrue(removed['ok'], removed)
+        self.assertFalse((self.target / '.claude' / 'settings.json').exists())
+        self.assertFalse((self.target / '.claude' / 'settings.local.json').exists())
+
+    def test_a_failed_guard_step_rolls_the_install_back(self):
+        with mock.patch.object(enforce, 'install_guard', side_effect=enforce.EnforceError('simulated')):
+            summary = self.install(apply=True)
+        self.assertFalse(summary['ok'])
+        self.assertIn('simulated', summary['enforcement']['error'])
+        self.assertFalse((self.target / '.claude' / 'settings.json').exists())
+        self.assertFalse((self.target / '.claude' / 'settings.local.json').exists())
+
+
+@requirements('EN-7', 'EN-8')
+class RecordTests(unittest.TestCase):
+    def test_records_hold_codes_and_digests_only(self):
+        state = StateFolder(self)
+        secret = 'PRIVATE-PROMPT-TEXT'
+        state.run(payload('Agent', {'prompt': secret}))
+        state.run(payload('Bash', {'command': f'codex exec "{secret}"'}, cwd='/srv/private-folder'))
+        state.run({'session_id': 'sess-2', 'agent_id': 'a1', 'hook_event_name': 'SubagentStart'},
+                  event='subagent-start')
+        text = (state.dir / guard.LOG_NAME).read_text()
+        self.assertNotIn(secret, text)
+        self.assertNotIn('private-folder', text)
+        self.assertNotIn('sess-', text)
+        records = [guard.parse_log_line(line) for line in text.splitlines()]
+        self.assertTrue(all(records))
+        self.assertEqual(['launch_refused', 'launch_refused', 'subagent_start'], [r['code'] for r in records])
+
+    def test_log_readers_accept_current_and_legacy_codes_only(self):
+        base = {'v': 1, 'at_ms': 1, 'host': 'codex', 'event': 'pre-tool-use', 'session': 'x'}
+        for code in guard.REASON_CODES | guard.LEGACY_REASON_CODES:
+            self.assertIsNotNone(guard.parse_log_line(json.dumps({**base, 'code': code})))
+        self.assertIsNone(guard.parse_log_line(json.dumps({**base, 'code': 'invented_code'})))
+        self.assertIsNone(guard.parse_log_line(json.dumps({**base, 'code': 'launch_refused', 'v': 2})))
+
+    def test_a_session_started_inside_another_agent_session_is_recorded_nested(self):
+        state = StateFolder(self)
+        chains = {
+            'nested_session': [(3, '/bin/sh -c guard'), (4, '/opt/bin/claude -p x'), (5, 'bash'), (6, 'claude')],
+            'session_start': [(3, '/bin/sh -c guard'), (4, '/Users/x/.local/bin/claude'), (5, '-zsh')],
+        }
+        for expected, chain in chains.items():
+            code = guard.main(['--host', 'claude', '--event', 'session-start', '--state', str(state.dir)],
+                              stdin=__import__('io').BytesIO(b'{"session_id": "s"}'), ancestry=lambda chain=chain: chain)
+            self.assertEqual(0, code)
+            self.assertEqual(expected, state.log()[-1]['code'])
+        cocolo = [(3, 'sh'), (4, 'codex exec --json'), (5, 'python3 -I .codex/orchestration/project_host.py'),
+                  (6, 'claude')]
+        self.assertEqual('session_start', guard.nested_session(cocolo))
+
+
+if __name__ == '__main__':
+    unittest.main()

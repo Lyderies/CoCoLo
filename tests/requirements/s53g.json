@@ -1,0 +1,51 @@
+{
+ "authority": "docs/requirements/s53g/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "EN-1",
+   "source": "tests/requirements/s53g.json#EN-1",
+   "statement": "Before a tool call that would start agent work runs in a primary Claude Code or Codex session, CoCoLo's installed guard decides: an unauthorised launch exits 2 with one plain reason naming learning-review/dispatch and nothing starts; every other call passes with no answer printed."
+  },
+  {
+   "id": "EN-2",
+   "source": "tests/requirements/s53g.json#EN-2",
+   "statement": "The guard finds launches structurally: Claude Agent/Task, Codex spawn_agent and multi-agent tools, renamed spawn tools and agent-launching MCP tools, and codex exec / claude -p in any shell syntax (quoted, global options first, wrappers, substitutions, sh -c, eval, heredocs and piped text, scripts run by path, npx/node, inline interpreter code); text that only mentions the commands is not blocked; unreadable shell text naming an agent is refused; interpreters stay usable in a primary (separate primary policy); CoCoLo's own children carry no spawn tools."
+  },
+  {
+   "id": "EN-3",
+   "source": "tests/requirements/s53g.json#EN-3",
+   "statement": "Setup installs the guard outside every project (owner state, read-only, by digest), puts the blocking PreToolUse guard and the SubagentStart/SessionStart records in the project's local Claude settings, and renders managed Claude settings and a managed Codex requirements file for the owner to install with admin rights; verify reports managed, project or not_enforced per host with the reason and never claims what it cannot see; the guard decides the same in untrusted, nested and linked-worktree folders."
+  },
+  {
+   "id": "EN-4",
+   "source": "tests/requirements/s53g.json#EN-4",
+   "statement": "The guard fails closed: bad, oversized or unknown input, an unreadable policy, any exception, a signal and its own deadline (below the hook timeout) refuse with exit 2; the hook command ends in || exit 2, so a missing interpreter or guard file refuses too; record hooks never block."
+  },
+  {
+   "id": "EN-5",
+   "source": "tests/requirements/s53g.json#EN-5",
+   "statement": "Exceptions are owner-made in the owner's own terminal (scripts/enforce.py exception-add), stored as digests in owner state with kinds, reason, owner, expiry, end condition, use limit and optional folder; a launch is allowed only with a matching unexpired, unrevoked grant with uses left, each use recorded first; markers, made-up, expired, revoked, used-up and mismatched grants are refused, and an agent cannot make an exception or edit the enforcement state."
+  },
+  {
+   "id": "EN-6",
+   "source": "tests/requirements/s53g.json#EN-6",
+   "statement": "Install, update and remove of the guard are part of setup: a re-run changes nothing; an update from 0.8.85 adds the guard and keeps deny rules, user hooks and settings and owner exceptions; an interrupted update keeps the previous guard referenced and present; remove takes out only recorded hooks and keeps the policy and audit log; a failed guard step rolls the install back."
+  },
+  {
+   "id": "EN-7",
+   "source": "tests/requirements/s53g.json#EN-7",
+   "statement": "The health monitor raises a bypass alarm from the guard's records (codes and digests only): an unexcused sub-agent start or nested agent session is an actual bypass (one per session), refused attempts are counted, and a missing install, missing interpreter or unreadable log is degraded, never clean; findings survive restarts."
+  },
+  {
+   "id": "EN-8",
+   "source": "tests/requirements/s53g.json#EN-8",
+   "statement": "The S53g test matrix covers both providers' payloads, untrusted/nested/worktree folders, hook crash, signal and deadline through the real hook command, upgrade from 0.8.85, forged, replayed, expired and alternate-syntax bypass attempts and false positives; stored log codes follow the shrinking-vocabulary rule (current and LEGACY_* readable, anything else counted unreadable)."
+  },
+  {
+   "id": "EN-9",
+   "source": "tests/requirements/s53g.json#EN-9",
+   "status": "planned",
+   "statement": "Planned, not built in S53g: read-only work a primary does inline with no child is flagged (review/QA/close records come only from a CoCoLo run; status flags review artifacts with no CoCoLo run behind them)."
+  }
+ ]
+}

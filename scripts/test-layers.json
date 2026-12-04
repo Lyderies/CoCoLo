@@ -641,5 +641,7 @@
  "root:test_e2e_version_jump": "scenario",
  "root:test_cancel_effects": "scenario",
  "codex:tests.test_stale_pending_binding": "scenario",
- "root:test_s50a_terminal_source": "scenario"
+ "root:test_s50a_terminal_source": "scenario",
+ "root:test_s53g_enforce": "scenario",
+ "codex:tests.test_s53g_health_enforce": "scenario"
 }
