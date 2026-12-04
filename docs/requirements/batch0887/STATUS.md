@@ -135,6 +135,9 @@ test_receipt.py are runtime files: the primary's `--affected 11392eda` run is st
   The dated folder NAMES still differ (b0886r1 `YYYYMMDD` beside the store; A3X4-2 `YYYY-MM-DD-HHMMSS` under the owner
   state): both are pinned by existing tests (test_audit_a3_records `^[0-9]{8}$`, test_a2a3_followups
   `^\d{4}-\d{2}-\d{2}-\d{6}$`), so unifying the name format would change an existing assertion: left for the primary.
+  DECIDED (primary): keep both formats, no assertion changed. They name different moves: the upgrade's automatic move
+  beside the store (`YYYYMMDD`) and the owner's manual `--move` under the owner state (`YYYY-MM-DD-HHMMSS`); the
+  command lists both.
 - New test (tests first, c45dfea0): test_audit_a3_records
   `test_the_owner_command_lists_a_receipt_the_upgrade_moved_aside`. No existing assertion changed or removed.
 - 0.8.87 runtime digest refreshed in place (0.8.86 unchanged).
@@ -143,6 +146,6 @@ test_receipt.py are runtime files: the primary's `--affected 11392eda` run is st
   exist; the old makedirs created it): the command now creates a missing owner state 0700 as before -> green.
 - Module runs (parallel_tests.py --module, one at a time, COCOLO_SKIP_REAL_PODMAN=1, rc 0, metadata_errors []):
   test_audit_a3_records 19 s, test_a2a3_followups 17, root:test_s53g_enforce 21, _install 35, _lifecycle 34.
-  STOPPED by the primary's test hold (0.8.86 full run): still to run, one at a time: root:test_s53g_enforce_r2,
+  HELD by the primary (0.8.86 full run, then its confirm review): still to run, one at a time: root:test_s53g_enforce_r2,
   root:test_publish_gate, codex:tests.test_runtime_release, codex:tests.test_verified_bytecode,
   codex:tests.test_lifetime_cap_guard, root:test_generate_test_metadata.
