@@ -380,7 +380,7 @@
  "codex:tests.test_watchdog_lifetime": "scenario",
  "codex:tests.test_write_merge": "scenario",
  "codex:tests.test_write_merge_sweeps": "scenario",
- "root:test_assertion_diff": "unit",
+ "root:test_assertion_diff": "scenario",
  "root:test_attest": "scenario",
  "root:test_check_identifiers": "unit",
  "root:test_ci_stages": "unit",

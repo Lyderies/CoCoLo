@@ -185,7 +185,6 @@ class LostRunAfterCrashTests(LostRunHarness):
         target = len(self.sweeps) + count
         self.wait_for(lambda: len(self.sweeps) >= target, seconds=60)
 
-    @__import__('test_framework').requirements('S13C-1', 'S13C-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds, interpreters or waits were changed; the requirement is how fast and how reliably they run, not a new outcome (S13C).')
     def test_a_crashed_hosts_finished_child_is_settled_by_the_next_host_within_seconds(self):
         orchestration, run_handle, child = self.crash_while_running(2)
         # The child writes into its dead host's pipe and ends; its watchdog follows.
@@ -203,7 +202,6 @@ class LostRunAfterCrashTests(LostRunHarness):
         self.assertEqual(2, len(self.launches()))
         self.assertEqual(child['pid'], self.launches()[0]['pid'])
 
-    @__import__('test_framework').requirements('S13C-1', 'S13C-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds, interpreters or waits were changed; the requirement is how fast and how reliably they run, not a new outcome (S13C).')
     def test_a_crashed_hosts_child_that_still_runs_keeps_its_capacity_until_it_ends(self):
         orchestration, run_handle, child = self.crash_while_running(60)
         # The child sleeps on in its own session; the new host must not settle it.
@@ -221,7 +219,6 @@ class LostRunAfterCrashTests(LostRunHarness):
         self.assertEqual([('abandoned', 'service_lost', 1)], self.claimed_bindings())
         self.assertEqual('result', self.next_run(orchestration, 'next2')['bridge_report']['outcome'])
 
-    @__import__('test_framework').requirements('S13C-1', 'S13C-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds, interpreters or waits were changed; the requirement is how fast and how reliably they run, not a new outcome (S13C).')
     def test_missing_or_unreadable_launch_evidence_falls_back_to_the_timed_rule(self):
         context, route_path, orchestration, run_handle = self.open_run()
         self.frames('codex', [{'type': 'thread.started', 'thread_id': 'orphan'}, {'sleep': 3},
@@ -266,7 +263,7 @@ class LedgerReadHelperTests(LostRunHarness):
     sees the half-written state (a run's binding already `abandoned/service_lost`, its slot not yet released),
     so under load a poll saw `counted() == 0` with the slot still unreleased. Reads wait for the write instead."""
 
-    @__import__('test_framework').requirements('TESTSPEED2-2', 'TESTSPEED2-3', why_not_scenario='Test-speed requirement: these are existing tests whose seconds and fixture setup were changed; the requirement is how fast and how cheaply they run, not a new outcome (TESTSPEED2).')
+    @__import__('test_framework').requirements('TESTSPEED2-2', why_not_scenario='Real concurrent reader threads must wait for an open ledger write before returning a complete snapshot.')
     def test_the_ledger_read_helpers_wait_for_a_write_the_collector_has_open(self):
         for name, read in (('counted', self.counted), ('claimed_bindings', self.claimed_bindings)):
             with self.subTest(name):

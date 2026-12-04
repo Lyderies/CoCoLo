@@ -256,7 +256,7 @@ def can_launch(module, running, jobs):
 
 
 def units(suite: str, timings: dict[str, float],
-          only: set[str] | None = None) -> list[tuple[float, str, list[str]]]:
+          only: set[str] | None = None, *, exact_names=()) -> list[tuple[float, str, list[str]]]:
     """(expected seconds, unit name, unittest names) for one suite; with `only`, just those modules."""
     planned = []
     for module, tests in sorted(discover(suite).items()):
@@ -287,13 +287,23 @@ def units(suite: str, timings: dict[str, float],
             for index, (size, names) in enumerate(capped):
                 planned.append((size, f"{module}#{index}", sorted(names)))
         else:
-            planned.append((expected if expected is not None else UNKNOWN_SECONDS, module, [module]))
+            planned.append((expected if expected is not None else UNKNOWN_SECONDS,
+                            module + '#selected' if suite + ':' + module in exact_names else module,
+                            tests if suite + ':' + module in exact_names else [module]))
     return planned
 
 
 TIMINGS = ROOT / "scripts" / "test-timings.json"
 STAGES = ROOT / "scripts" / "test-stages.json"
-STAGE_NAMES = ("unit", "integration", "e2e")
+STAGE_NAMES = ("unit", "integration", "e2e", "performance")
+ORDINARY_STAGES = set(STAGE_NAMES) - {'performance'}
+
+
+def select_test_stages(inventory, stages, wanted):
+    """Select marked timing checks individually, retaining all ordinary test identities."""
+    return {module: selected for module, cases in inventory.items()
+            if (selected := {name: record for name, record in cases.items()
+                             if record.get('stage', stages.get(module)) in wanted})}
 
 
 def inventory():
@@ -365,9 +375,8 @@ def metadata():
         discovered = inventory()
     finally:
         DISCOVERY_SECONDS = time.monotonic() - discovery_started
-    # Lifecycle checks are linked in tests/e2e/requirements.json, their own authority, and validated against it
-    # apart from the shared catalogue: the required jobs never run them (the lifecycle CI job is advisory), so
-    # their links must not decide the required jobs' metadata validation (T7 S0 review finding 1).
+    # Validate lifecycle declarations against their authority; only supplied execution outcomes
+    # can make lifecycle-only requirements demonstrated (owner 977).
     checked_inventory = dict(discovered)
     checked_stages, checked_layers = dict(stages), dict(layers)
     errors += lifecycle_link_errors()
@@ -506,8 +515,11 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     except (ValueError, OSError, KeyError, TypeError) as error:
         return preflight_failure(str(error), jobs, save, preflight_started)
     preflight_seconds = time.monotonic() - preflight_started - DISCOVERY_SECONDS
+    stage_inventory = select_test_stages(discovered, stages, wanted)
+    exact_names = {module for module, cases in discovered.items()
+                   if any(record.get('stage') == 'performance' for record in cases.values())}
     _CURRENT_DISCOVERY = {suite: {module.split(':', 1)[1]: [key.split(':', 1)[1] for key in cases]
-                                 for module, cases in discovered.items() if module.startswith(suite + ':')}
+                                 for module, cases in stage_inventory.items() if module.startswith(suite + ':')}
                           for suite in SUITES}
     eligible = framework.select_layers(layers, profile)
     metadata_errors = list(metadata_errors) + [f'test-ci-only.json: no such test module: {name}'
@@ -553,8 +565,8 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
             modules[suite].discard(module)
             print(f'CI-ONLY (not run locally; CI runs it, or name it with --module): {name}: {ci_only[name]}', flush=True)
     queue = sorted(((seconds, suite, name, names) for suite in suites
-                    for seconds, name, names in select(
-                        units(suite, timings, None if modules is None else modules[suite]), suite, wanted, stages)),
+                    for seconds, name, names in units(suite, timings, None if modules is None else modules[suite],
+                                                     exact_names=exact_names)),
                    reverse=True)
     expected_fragments = {}
     for _, suite, name, names in queue:
@@ -564,7 +576,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
     queue = campaigns_first(queue)
     selection = sorted(f'{suite}:{module}' for suite in suites for module in
                        (modules[suite] if modules is not None else discover(suite))
-                       if f'{suite}:{module}' in runnable and stages[f'{suite}:{module}'] in wanted)
+                       if f'{suite}:{module}' in runnable and f'{suite}:{module}' in stage_inventory)
     base = Path(tempfile.mkdtemp(prefix="pt", dir="/private/tmp" if sys.platform == "darwin" else None))
     recorder = None
     if record_coverage:
@@ -706,9 +718,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
         detail['recording_seconds'] = recording_seconds
     outcomes = {key: value for row in results for key, value in row['outcomes'].items()}
     detail['requirements'] = framework.coverage(catalogue, outcomes)
-    unchecked = sorted(key for key, row in catalogue.items() if not row['checks'])
-    detail['unchecked_requirement_ids'] = unchecked
-    detail['unchecked_requirement_count'] = len(unchecked)
+    detail.update(framework.evidence_summary(catalogue, detail['requirements']))
     requirement_failures = [key for key, value in detail['requirements'].items() if value == 'failed' and
                             any(name in outcomes for name in catalogue[key]['checks'])]
     for entry in detail['budget_warnings']:
@@ -753,6 +763,7 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                       "discovery_seconds": DISCOVERY_SECONDS, "preflight_seconds": preflight_seconds,
                       "metadata_errors": metadata_errors, "partial": detail['partial'], "profile": profile,
                       "requirement_failures": requirement_failures,
+                      **framework.evidence_summary(catalogue, detail['requirements']),
                       "units": len(results),
                       "tests": totals, "failed_units": [f"{r['suite']}:{r['unit']}" for r in failed],
                       "slowest_units": [(f"{r['suite']}:{r['unit']}", round(r["seconds"], 1))
@@ -760,10 +771,11 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                       "logs": str(base)}, indent=1))
     if not failed and not keep and not metadata_errors and not blocking_budgets and not requirement_failures:
         shutil.rmtree(base, ignore_errors=True)
-    print(f'Unchecked requirements ({len(unchecked)}): ' + ', '.join(unchecked), flush=True)
-    skipped = sorted(key for key, value in detail['requirements'].items() if value == 'skipped')
-    if skipped:
-        print(f'Requirements proved only by skipped checks here ({len(skipped)}): ' + ', '.join(skipped), flush=True)
+    for state in ('no_evidence', 'only_skipped', 'partly_skipped'):
+        ids = detail[state + '_requirement_ids']
+        if state == 'partly_skipped' and not ids:
+            continue
+        print(f'{state} requirements ({len(ids)}): ' + ', '.join(ids), flush=True)
     # A module now under its budget is a note to shrink the debt file, not a failed run (decision 126.3).
     return 1 if failed or metadata_errors or blocking_budgets or requirement_failures else 0
 
@@ -786,7 +798,9 @@ def main(argv: list[str] | None = None) -> int:
     dependency_mode.add_argument('--record-coverage', action='store_true', help='record executed-file dependencies in a full run')
     dependency_mode.add_argument('--affected', metavar='BASE', help='run tests affected by changes since BASE, or all when uncertain')
     parser.add_argument('--requirement-gate', nargs='+', type=Path, help='combine all stages and enforce every requirement')
-    parser.add_argument('--release', action='store_true', help='with --requirement-gate: fail on any planned requirement (release/tag gate)')
+    parser.add_argument('--lifecycle-evidence', nargs='+', type=Path,
+                        help='with --requirement-gate: lifecycle reports from the same COCOLO_TEST_RUN_ID')
+    parser.add_argument('--release', action='store_true', help='with --requirement-gate: require evidence for every active requirement; planned also blocks')
     parser.add_argument('--budget-history', type=Path, help='with --requirement-gate: the previous CI run\'s over-limit list '
                         '(scripts/budget_history.py; a missing file fails)')
     parser.add_argument('--budget-records', nargs='+', type=Path,
@@ -852,28 +866,34 @@ def main(argv: list[str] | None = None) -> int:
         print(f'SUITE JOB SECONDS: {total:.0f} (target {target:.0f}{", checked" if args.suite_target else ", reported"})', flush=True)
         suite_over = args.suite_target and total > target
         try:
-            report = framework.combine_run_records(records, release=args.release)
-        except ValueError as error:
+            options = {'lifecycle_reports': [framework.decode_json(path.read_text()) for path in args.lifecycle_evidence]} if args.lifecycle_evidence else {}
+            report = framework.combine_run_records(records, release=args.release, **options)
+        except (ValueError, OSError, KeyError, TypeError) as error:
             print(str(error), file=sys.stderr)
             return 1
         print(json.dumps(report, indent=1))
         if strikes or suite_over:
             return 1
-        # Awaiting-soak and planned requirements are listed, never counted as passes; --release already failed on planned.
-        skipped = sorted(key for key, value in report.get('requirements', {}).items() if value == 'skipped')
-        if skipped:  # Decision 126.2: a skip is environmental, reported and never a failure (same rule as the combiner).
-            print(f'Requirements proved only by skipped checks ({len(skipped)}): ' + ', '.join(skipped), flush=True)
+        # Owner 977: neither absent evidence nor a skip is described as proof.
+        for state in ('no_evidence', 'only_skipped', 'partly_skipped'):
+            ids = sorted(key for key, value in report.get('requirements', {}).items() if value == state)
+            if state == 'partly_skipped' and not ids:
+                continue
+            print(f'{state} requirements ({len(ids)}): ' + ', '.join(ids), flush=True)
         for key in ('awaiting_soak', 'planned'):
             if report.get(key):
                 print(f'Requirements {key.replace("_", " ")} ({len(report[key])}): ' + ', '.join(report[key]), flush=True)
-        return int(not report.get('requirements') or any(value not in ('passed', 'unchecked', 'skipped', 'awaiting_soak', 'planned') for value in report['requirements'].values()))
+        return int(not report.get('requirements') or any(
+            value not in ('demonstrated', 'no_evidence', 'only_skipped', 'partly_skipped', 'awaiting_soak', 'planned', 'retired', 'superseded', 'deferred')
+            or args.release and value in ('no_evidence', 'only_skipped', 'partly_skipped', 'planned')
+            for value in report['requirements'].values()))
     if args.combine_timings:
         report = framework.combine_measurements([framework.decode_json(path.read_text()) for path in args.combine_timings])
         print(json.dumps(report, indent=1))
         for entry in report['budget_failures']:
             print(f'{"OVER BUDGET" if enforce_budgets else "OVER BUDGET (report-only)"}: {entry["module"]} '
                   f'{entry["seconds"]:.3f}s > {entry["budget"]:.3f}s', flush=True)
-        return 1 if (enforce_budgets and report['budget_failures']) or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('passed', 'unchecked', 'skipped') for value in report['requirements'].values())) else 0
+        return 1 if (enforce_budgets and report['budget_failures']) or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('demonstrated', 'no_evidence', 'only_skipped', 'partly_skipped', 'planned', 'retired', 'superseded', 'deferred') for value in report['requirements'].values())) else 0
     if args.worker_rss_mib < 1:
         parser.error('--worker-rss-mib must be positive')
     if args.jobs is None:
@@ -909,7 +929,7 @@ def main(argv: list[str] | None = None) -> int:
         options['include_ci_only'] = True
     if args.affected is not None:
         options['affected_base'] = args.affected
-    return run(args.jobs, suites, args.save_timings, args.keep, set(args.stage or STAGE_NAMES), modules, args.shard, args.profile,
+    return run(args.jobs, suites, args.save_timings, args.keep, set(args.stage or ORDINARY_STAGES), modules, args.shard, args.profile,
                **options)
 
 

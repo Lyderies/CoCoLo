@@ -477,23 +477,13 @@ def provider_fixture(name: str) -> bytes:
 # Child mode replays frames from `<name>-frames.jsonl`: a {"sleep": s} line
 # pauses, a {"raw": text} line prints text as is, and every invocation (arguments, working directory, environment
 # names and the files it can see) is logged for the test to inspect.
-FAKE_CHILD = """\
+FAKE_CHILD = f"""\
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(Path(providers.__file__).parent.parent)!r})
+from codex_agents.strict_schema import accepts_strict_schema as strict
+""" + """\
 import json, os, signal, sys, time
-
-
-def strict(schema):
-    # The structured-output rule real codex exec enforces: every object lists
-    # all of its properties as required and allows nothing else.
-    if isinstance(schema, list):
-        return all(strict(item) for item in schema)
-    if not isinstance(schema, dict):
-        return True
-    if "properties" in schema and (
-        sorted(schema.get("required", [])) != sorted(schema["properties"])
-        or schema.get("additionalProperties") is not False
-    ):
-        return False
-    return "$schema" not in schema and all(strict(value) for value in schema.values())
 
 
 def child(directory, name):

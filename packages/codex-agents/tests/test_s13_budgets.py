@@ -20,7 +20,7 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
-from test_framework import requirements
+from test_framework import performance, requirements
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 WHY = 'Real project store and register operations on disposable stores; no service boundary is patched.'
@@ -68,10 +68,10 @@ def check_b1(test, value):
     test.assertTrue({'take_hold', 'arm_hold', 'release_hold', '_release_obligation'} <= set(value['register_calls']), value)
     test.assertEqual(value['runs'] + 1, value['reservations_released_completed'])  # one per run, warm-up included
     test.assertEqual(4, len(value['memory_transactions_samples_ms'][0]))
-    factor = ci_factor()  # old: 5 / limit_ms; new: x the CI factor on GitHub runners only
-    test.assertLess(value['register_ms'], 5 * factor)
-    test.assertLess(value['memory_writer_ms'], 5 * factor)
-    test.assertLess(value['total_ms'], value['limit_ms'] * factor, value)
+    # Owner 977: B1 runs in the performance lane with its actual requirement limit.
+    test.assertLess(value['register_ms'], 5)
+    test.assertLess(value['memory_writer_ms'], 5)
+    test.assertLess(value['total_ms'], value['limit_ms'], value)
 
 
 def check_b6_budget(test, module, row):
@@ -116,6 +116,7 @@ def production_violations(value):
 
 
 class S13Budgets(unittest.TestCase):
+    @performance
     @requirements('RS-B-9-B1', why_not_scenario=WHY)
     def test_b1_register_and_memory_writer_work_of_a_normal_run_is_under_5_ms(self):
         value = measurements().measure_b1()
@@ -164,6 +165,15 @@ class S13RegressionControls(unittest.TestCase):
     """Each control patches the product here only and must turn the matching check red."""
 
     @requirements('RS-S13-CONTROLS', why_not_scenario=WHY_CONTROL)
+    def test_owner_977_b1_keeps_its_5_ms_limit_even_with_a_ci_allowance(self):
+        value = {'warmup_runs': 1, 'runs': 1, 'register_samples_ms': [6],
+                 'register_calls': ['take_hold', 'arm_hold', 'release_hold', '_release_obligation'],
+                 'reservations_released_completed': 2, 'memory_transactions_samples_ms': [[0] * 4],
+                 'register_ms': 6, 'memory_writer_ms': 0, 'total_ms': 6, 'limit_ms': 10}
+        with mock.patch(__name__ + '.ci_factor', return_value=2), self.assertRaises(AssertionError):
+            check_b1(self, value)
+
+    @requirements('RS-S13-CONTROLS', why_not_scenario=WHY_CONTROL)
     def test_control_a_pass_that_releases_128_rows_per_call_fails_the_per_batch_limit(self):
         from codex_agents.project_history import ProjectHistory
         original = ProjectHistory.release_earlier_unarmed_leases
@@ -175,6 +185,7 @@ class S13RegressionControls(unittest.TestCase):
         with self.assertRaises(AssertionError):
             check_due(self, value)
 
+    @performance
     @requirements('RS-S13-CONTROLS', why_not_scenario=WHY_CONTROL)
     def test_control_a_slowed_reservation_hold_join_fails_b1(self):
         from codex_agents import project_release_ack

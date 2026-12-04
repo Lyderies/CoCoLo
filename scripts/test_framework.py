@@ -14,6 +14,19 @@ import uuid
 BUDGETS = {'unit': 5., 'component': 30., 'crash': 60., 'scenario': 60., 'soak': 900.}
 STAGES = {'unit': {'unit'}, 'component': {'integration'}, 'crash': {'integration'},
           'scenario': {'integration', 'e2e'}, 'soak': {'integration', 'e2e'}}
+REQUIREMENT_STATES = {'active', 'planned', 'retired', 'superseded', 'deferred'}
+META_PREFIXES = ('TF-', 'TESTSPEED', 'S13C-', 'E2EREAL-', 'GEN-', 'TFAST')
+
+
+def performance(function):
+    """Keep elapsed-time proof out of ordinary correctness runs (owner 977)."""
+    function.__test_stage__ = 'performance'
+    return function
+
+
+def source_status(statement):
+    match = re.search(r'<!-- requirement-status: ([a-z_]+) -->', statement)
+    return match[1] if match else 'active'
 
 
 def requirements(*ids, why_not_scenario=''):
@@ -41,7 +54,10 @@ def describe_test(test):
     method = getattr(type(test), test._testMethodName)
     ids = getattr(method, '__requirements__', getattr(type(test), '__requirements__', ()))
     rationale = getattr(method, '__why_not_scenario__', None) or getattr(type(test), '__why_not_scenario__', '') or ''
-    return {'requirements': list(ids), 'rationale': rationale}
+    record = {'requirements': list(ids), 'rationale': rationale}
+    if getattr(method, '__test_stage__', None):
+        record['stage'] = method.__test_stage__
+    return record
 
 
 def inventory_suite(suite, layers=None):
@@ -105,6 +121,8 @@ def validate_metadata(*, inventory, stages, layers, catalogue):
             if record.get('import_error'):
                 errors.append(f'{name}: test import failed')
                 continue
+            if record.get('stage') not in (None, 'performance'):
+                errors.append(f'{name}: unknown test stage {record["stage"]!r}')
             ids = record['requirements']
             for requirement in ids:
                 if not isinstance(requirement, str) or not re.fullmatch(r'[A-Z][A-Za-z0-9_.-]*', requirement) or requirement not in catalogue:
@@ -118,12 +136,15 @@ def validate_metadata(*, inventory, stages, layers, catalogue):
             errors.append(requirement + ': requirement cannot be marked inactive')
         if not row.get('statement', '').strip() or not row.get('source', '').strip():
             errors.append(f'{requirement}: requirement has no statement or source')
-        if row.get('status', 'planned') != 'planned':
+        if row.get('status', 'active') not in REQUIREMENT_STATES:
             errors.append(f'{requirement}: unknown requirement status {row["status"]!r}')
-        elif row.get('status') == 'planned' and row.get('checks'):
-            errors.append(f'{requirement}: planned requirement lists checks; remove the planned status once it has proof')
+        elif row.get('status') in ('planned', 'retired') and (row.get('checks') or row.get('lifecycle_checks')):
+            errors.append(f'{requirement}: {row["status"]} requirement lists checks; checks must belong to an active requirement')
         if len(row.get('checks', [])) != len(set(row.get('checks', []))):
             errors.append(f'{requirement}: duplicate check')
+        for name in row.get('performance_checks', []):
+            if name not in row['checks'] or tests.get(name, {}).get('stage') != 'performance':
+                errors.append(f'{requirement}: unmarked performance check {name}')
         for name in row.get('checks', []):
             if name not in tests or requirement not in tests[name].get('requirements', []):
                 errors.append(f'{requirement}: missing or unlinked check {name}')
@@ -133,13 +154,34 @@ def validate_metadata(*, inventory, stages, layers, catalogue):
 def coverage(catalogue, outcomes):
     result = {}
     for requirement, row in catalogue.items():
-        states = [outcomes.get(name, 'not_run') for name in row['checks']]
-        # A skip proves nothing here but is not a failure: it is reported as 'skipped' (test reset, decision 126), but a never-run check outranks a skip.
-        result[requirement] = ('unchecked' if not states else
+        if row.get('status', 'active') != 'active':
+            result[requirement] = row['status']
+            continue
+        # Lifecycle links are alternate proofs for requirements with no unittest proof.
+        # Merely declaring one is never execution evidence.
+        checks = (row['checks'] + [name for name in row.get('lifecycle_checks', []) if name in outcomes]
+                  if row['checks'] else row.get('lifecycle_checks', []))
+        states = [outcomes.get(name, 'not_run') for name in checks]
+        result[requirement] = ('no_evidence' if not states else
                                'failed' if any(s not in ('passed', 'not_run', 'skipped') for s in states) else
-                               'not_run' if 'not_run' in states else
-                               'skipped' if 'skipped' in states else 'passed')
+                               'no_evidence' if 'not_run' in states else
+                               ('partly_skipped' if 'passed' in states else 'only_skipped') if 'skipped' in states else 'demonstrated')
     return result
+
+
+def evidence_summary(catalogue, result):
+    summary = {}
+    for state in ('no_evidence', 'only_skipped', 'partly_skipped'):
+        ids = sorted(name for name, value in result.items() if value == state)
+        summary[state + '_requirement_ids'] = ids
+        summary[state + '_requirement_count'] = len(ids)
+    for group, meta in (('product', False), ('meta', True)):
+        values = {name: state for name, state in result.items()
+                  if name.startswith(META_PREFIXES) == meta}
+        summary[group + '_requirements'] = values
+        summary[group + '_requirement_counts'] = {state: sum(v == state for v in values.values())
+                                                  for state in sorted(set(values.values()))}
+    return summary
 
 
 def check_layer(name, layers):
@@ -156,8 +198,8 @@ def profile_coverage(catalogue, outcomes, layers, profile):
     requirements with no soak link are left out. A requirement marked planned is 'planned' in every profile."""
     result = {}
     for requirement, row in catalogue.items():
-        if row.get('status') == 'planned':
-            result[requirement] = 'planned'
+        if row.get('status', 'active') != 'active':
+            result[requirement] = row['status']
             continue
         soak = [n for n in row['checks'] if check_layer(n, layers) == 'soak']
         ordinary = [n for n in row['checks'] if n not in soak]
@@ -165,8 +207,8 @@ def profile_coverage(catalogue, outcomes, layers, profile):
             if soak:
                 result[requirement] = coverage({requirement: {'checks': soak}}, outcomes)[requirement]
             continue
-        status = coverage({requirement: {'checks': ordinary}}, outcomes)[requirement]
-        result[requirement] = 'awaiting_soak' if soak and status in ('passed', 'unchecked') else status
+        status = coverage({requirement: {**row, 'checks': ordinary}}, outcomes)[requirement]
+        result[requirement] = 'awaiting_soak' if soak and (status == 'demonstrated' or status == 'no_evidence' and not ordinary) else status
     return result
 
 
@@ -218,8 +260,8 @@ def measurements(rows, layers, stages, *, jobs, elapsed, selection, part=(1, 1),
         plan['budget_policy'] = budget_policy
     return {'schema': 1, 'run_id': uuid.uuid4().hex, 'invocation_id': invocation_id or __import__('os').environ.get('COCOLO_TEST_RUN_ID') or uuid.uuid4().hex, 'python': platform.python_version(),
             'platform': platform.system(), 'jobs': jobs, 'elapsed_seconds': elapsed,
-            'unchecked_requirement_ids': sorted(k for k, row in (catalogue or {}).items() if not row['checks']),
-            'unchecked_requirement_count': sum(not row['checks'] for row in (catalogue or {}).values()),
+            **evidence_summary(catalogue or {}, coverage(catalogue or {}, {
+                key: value for row in rows for key, value in row.get('outcomes', {}).items()})),
             'job_seconds': sum(row['seconds'] for row in rows), 'workers': rows, 'modules': modules,
             'budget_failures': failures, 'budget_warnings': warnings, 'debt_retirement_required': retirement,
             'budget_over_limit': over_limit,
@@ -262,6 +304,7 @@ def combine_measurements(reports):
     result['metadata_errors'] = sorted({error for report in reports for error in report.get('metadata_errors', [])})
     outcomes = {key: value for row in rows for key, value in row.get('outcomes', {}).items()}
     result['requirements'] = coverage(first['plan']['catalogue'], outcomes)
+    result.update(evidence_summary(first['plan']['catalogue'], result['requirements']))
     return result
 
 
@@ -283,7 +326,7 @@ def budget_strikes(reports, previous):
     return current, sorted(set(current) & set(previous))
 
 
-def combine_run_records(reports, release=False):
+def combine_run_records(reports, release=False, *, lifecycle_reports=()):
     """Complete stage evidence for one invocation; not_run is never green."""
     if not reports:
         raise ValueError('missing run records')
@@ -311,19 +354,40 @@ def combine_run_records(reports, release=False):
                 if name in outcomes:
                     raise ValueError('duplicate stage check: ' + name)
                 outcomes[name] = status
+    allowed_lifecycle = {name for row in first['plan']['catalogue'].values()
+                         for name in row.get('lifecycle_checks', [])}
+    for evidence in lifecycle_reports:
+        if evidence.get('invocation_id') != first.get('invocation_id'):
+            raise ValueError('mixed or missing lifecycle invocation identity')
+        for entry in evidence['checks']:
+            name = 'lifecycle:' + entry['check']
+            if name not in allowed_lifecycle or name in outcomes:
+                raise ValueError('unknown or duplicate lifecycle check: ' + name)
+            outcomes[name] = 'passed' if entry['passed'] is True and entry.get('failure') is None else 'failed'
     result = profile_coverage(first['plan']['catalogue'], outcomes, first['plan']['layers'], profile)
     # Same rule as a local run (decision 126.2): skipped-only requirements are reported, not failures.
     failures = {name: status for name, status in result.items()
-                if status not in ('passed', 'unchecked', 'skipped', 'awaiting_soak', 'planned')}
+                if status not in ('demonstrated', 'no_evidence', 'only_skipped', 'partly_skipped', 'awaiting_soak',
+                                  'planned', 'retired', 'superseded', 'deferred')}
+    # Missing ordinary outcomes in a complete stage record are structurally incomplete evidence.
+    # Keep that rejection independent of reporting a requirement honestly as no_evidence.
+    failures.update({requirement: result[requirement] for requirement, row in first['plan']['catalogue'].items()
+                     if row.get('status', 'active') == 'active' and any(
+                         outcomes.get(name, 'not_run') == 'not_run'
+                         for name in row['checks'] if name not in row.get('performance_checks', [])
+                         and (check_layer(name, first['plan']['layers']) == 'soak') == (profile == 'soak'))})
     if release:  # A planned requirement never ships: the release gate fails on it (decision 420).
-        failures.update({name: status for name, status in result.items() if status == 'planned'})
+        failures.update({name: status for name, status in result.items()
+                         if status == 'planned' or (first['plan']['catalogue'][name].get('status', 'active') == 'active'
+                                                   and status in ('no_evidence', 'only_skipped', 'partly_skipped'))})
     if failures:
-        raise ValueError('requirements failed/not_run: ' + repr(failures))
+        raise ValueError('requirements failed/not_run: ' + repr(failures) + '; ' + '; '.join(
+            f'{state} ({sum(v == state for v in result.values())}): ' + ', '.join(sorted(k for k, v in result.items() if v == state))
+            for state in ('no_evidence', 'only_skipped', 'partly_skipped')))
     return {'invocation_id': first['invocation_id'], 'requirements': result, 'profile': profile,
             'awaiting_soak': sorted(k for k, v in result.items() if v == 'awaiting_soak'),
             'planned': sorted(k for k, v in result.items() if v == 'planned'),
-            'unchecked_requirement_ids': sorted(k for k, v in result.items() if v == 'unchecked'),
-            'unchecked_requirement_count': sum(v == 'unchecked' for v in result.values()),
+            **evidence_summary(first['plan']['catalogue'], result),
             'job_seconds': sum(r['job_seconds'] for r in reports)}
 
 
@@ -483,6 +547,10 @@ def validate_sources(root, catalogue):
                 expected = lifecycle_rows[name]
                 if (record['statement'], record['source']) != (expected['statement'], expected['source']):
                     raise ValueError('lifecycle source mismatch')
+                if record.get('status', 'active') != expected.get('status', 'active'):
+                    raise ValueError('lifecycle status mismatch')
+                if record.get('lifecycle_checks', []) != ['lifecycle:' + check for check in expected['checks']]:
+                    raise ValueError('lifecycle check mismatch')
                 continue
             file, separator, anchor = record['source'].partition('#')
             path = root / file
@@ -490,11 +558,14 @@ def validate_sources(root, catalogue):
                 raise ValueError('source must identify a local requirement anchor')
             text = path.read_text()
             if path.suffix == '.json':
-                expected = next(r['statement'] for r in decode_json(text)['requirements'] if r['id'] == name)
+                source_row = next(r for r in decode_json(text)['requirements'] if r['id'] == name)
+                expected = source_row['statement']
+                status = source_row.get('status', 'active')
             else:
                 expected = requirement_statements(text).get(name)
-            if record['statement'] != expected:
-                raise ValueError('statement differs from cited source')
+                status = source_status(expected or '')
+            if record['statement'] != expected or record.get('status', 'active') != status:
+                raise ValueError('statement/status differs from cited source')
         except (OSError, ValueError, KeyError, StopIteration):
             errors.append(name + ': statement/source evidence mismatch')
     return errors

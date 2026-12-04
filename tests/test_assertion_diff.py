@@ -2,6 +2,7 @@
 import importlib
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -10,8 +11,30 @@ import assertion_diff as diff
 from test_framework import requirements
 
 
-@requirements('TF-7')
+@requirements('TF-3', why_not_scenario='Real collection in isolated interpreters proves inheritance and load_tests filtering; AST comparison alone cannot establish which tests execute.')
 class AssertionDiffTests(unittest.TestCase):
+    def test_owner_977_collection_detects_none_shadow_and_load_tests_filter(self):
+        source = ('import unittest\nclass Parent(unittest.TestCase):\n'
+                  ' def test_kept(self): self.assertTrue(True)\n'
+                  'class Child(Parent):\n pass\n')
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'tests').mkdir()
+            path = root / 'tests/test_case.py'
+            path.write_text(source)
+            before = diff.collect_tests(root)
+            identity = 'root:test_case.Child.test_kept'
+            self.assertIn(identity, before)
+            path.write_text(source.replace(' pass', ' test_kept = None'))
+            after = diff.collect_tests(root)
+            self.assertEqual([identity], sorted(before - after))
+            path.write_text(source + '\ndef load_tests(loader, tests, pattern):\n return loader.loadTestsFromTestCase(Parent)\n')
+            self.assertEqual([identity], sorted(before - diff.collect_tests(root)))
+            with mock.patch.object(diff, 'git', side_effect=[b'a' * 40, b'b' * 40, b'']), \
+                    mock.patch.object(diff, 'collect_revision', side_effect=[before, after]):
+                report = diff.commit_report('base', 'head', root=root)
+            self.assertEqual([identity], report['removed_collected_tests'])
+
     def test_added_removed_and_changed_assertions_have_locations(self):
         before = 'class Case:\n def test_value(self):\n  self.assertEqual(1, value)\n  assert ready\n def test_deleted(self):\n  self.assertTrue(ok)\n'
         after = 'class Case:\n def test_value(self):\n  self.assertEqual(2, value)\n  assert ready\n def test_added(self):\n  assert new\n'
@@ -70,7 +93,8 @@ class AssertionDiffTests(unittest.TestCase):
                 path = args[1].split(':', 1)[1]
                 return (before if path.endswith('deleted.py') else 'def broken(' if path.endswith('bad.py') else after).encode()
             return git(*args, **kwargs)
-        with mock.patch.object(diff, 'git', side_effect=fake_git):
+        with mock.patch.object(diff, 'git', side_effect=fake_git), \
+                mock.patch.object(diff, 'collect_revision', return_value=set()):
             report = diff.commit_report('base', 'head')
         self.assertEqual(3, len(report['files']))
         self.assertIn('parse_error', report['files'][0])
@@ -84,7 +108,7 @@ class AssertionDiffTests(unittest.TestCase):
         self.assertIn('continue-on-error: true', report)
         self.assertIn('scripts/assertion_diff.py', report)
         self.assertIn('|| true', report)
-        self.assertNotIn('pip install', report)
+        self.assertIn('python -m pip install --require-hashes -r requirements-test.txt', report)
         owners = (root / '.github/CODEOWNERS').read_text()
         for pattern in ('/tests/**', '/packages/*/tests/**', '/scripts/parallel_tests.py', '/scripts/test_framework.py', '/scripts/test_worker.py', '/.github/'):
             self.assertIn(pattern + ' ', owners)
