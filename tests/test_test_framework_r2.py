@@ -68,7 +68,7 @@ class RoundTwo(unittest.TestCase):
     @fw.requirements('TF-5', 'TF-9')
     def test_M4_real_gate_rejects_not_run_failed_and_incomplete_evidence(self):
         records=self.records()
-        self.assertEqual({'TF-5':'passed'}, fw.combine_run_records(records)['requirements'])
+        self.assertEqual({'TF-5':'demonstrated'}, fw.combine_run_records(records)['requirements'])
         for status in ('not_run','failed'):
             altered=copy.deepcopy(records)
             altered[0]['workers'][0]['outcomes']['root:u.a']=status
@@ -149,7 +149,7 @@ class RequirementGateProfiles(unittest.TestCase):
         report = fw.combine_run_records(self.ci())
         self.assertEqual(['R1', 'R3'], report['awaiting_soak'])
         self.assertEqual('awaiting_soak', report['requirements']['R1'])
-        self.assertEqual('passed', report['requirements']['R2'], 'a requirement with no soak link is unaffected')
+        self.assertEqual('demonstrated', report['requirements']['R2'], 'a requirement with no soak link is unaffected')
         self.assertEqual(['P1'], report['planned'])
 
     @fw.requirements('TF-5')
@@ -161,7 +161,7 @@ class RequirementGateProfiles(unittest.TestCase):
     @fw.requirements('TF-5')
     def test_soak_gate_fails_if_a_soak_check_is_not_run_and_ignores_ci_only_requirements(self):
         report = fw.combine_run_records(self.soak())
-        self.assertEqual({'R1': 'passed', 'R3': 'passed'}, {k: v for k, v in report['requirements'].items() if k != 'P1'})
+        self.assertEqual({'R1': 'demonstrated', 'R3': 'demonstrated'}, {k: v for k, v in report['requirements'].items() if k != 'P1'})
         with self.assertRaisesRegex(ValueError, 'missing/incomplete stage evidence'):
             fw.combine_run_records(self.soak(modules=('s',)))
         for status in ('not_run', 'failed'):
@@ -171,9 +171,9 @@ class RequirementGateProfiles(unittest.TestCase):
     @fw.requirements('TF-5')
     def test_skipped_does_not_hide_a_check_that_never_ran(self):
         self.CATALOGUE = {'M': {'checks': ['root:u.a', 'root:u.b']}, 'S': {'checks': ['root:s.a', 'root:s.b']}}
-        self.assertEqual('not_run', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped'})['M'])
+        self.assertEqual('no_evidence', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped'})['M'])
         self.assertEqual('failed', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'failed'})['M'])
-        self.assertEqual('skipped', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'passed'})['M'])
+        self.assertEqual('partly_skipped', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'passed'})['M'])
         with self.assertRaisesRegex(ValueError, 'requirements failed/not_run.*M'):
             fw.combine_run_records([self.record('ci', {'u': {'a': 'skipped'}}, None)])
         with self.assertRaisesRegex(ValueError, 'requirements failed/not_run.*S'):
@@ -181,7 +181,7 @@ class RequirementGateProfiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requirements failed/not_run.*M'):
             fw.combine_run_records([self.record('ci', {'u': {'a': 'failed', 'b': 'skipped'}}, None)])
         report = fw.combine_run_records([self.record('ci', {'u': {'a': 'skipped', 'b': 'passed'}}, None)])
-        self.assertEqual('skipped', report['requirements']['M'])
+        self.assertEqual('partly_skipped', report['requirements']['M'])
 
     @fw.requirements('TF-5')
     def test_gate_cli_reports_planned_and_release_mode_fails_on_them(self):
@@ -192,7 +192,7 @@ class RequirementGateProfiles(unittest.TestCase):
             paths.append(str(path))
         self.assertEqual(0, runner.main(['--requirement-gate', *paths]))
         self.assertEqual(1, runner.main(['--requirement-gate', *paths, '--release']), 'release gate passed a planned requirement')
-        for status in ('awaiting_soak', 'skipped'):  # skipped is reported, not a failure (decision 126.2), as in the combiner
+        for status in ('awaiting_soak', 'only_skipped'):  # skipped is reported, not a failure (decision 126.2), as in the combiner
             with self.subTest(status=status), mock.patch.object(fw, 'combine_run_records', return_value={'requirements': {'R': status}, 'planned': []}):
                 self.assertEqual(0, runner.main(['--requirement-gate', *paths]))
 

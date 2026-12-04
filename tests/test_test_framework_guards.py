@@ -558,7 +558,7 @@ class RunnerIntegrationTests(unittest.TestCase):
             def gate(*more):
                 return parallel_tests.main(['--requirement-gate', *records, '--budget-records', *records,
                                             '--budget-history', str(previous), '--budget-history-out', str(out), *more])
-            with mock.patch.object(parallel_tests.framework, 'combine_run_records', return_value={'requirements': {'TF-8': 'passed'}}), \
+            with mock.patch.object(parallel_tests.framework, 'combine_run_records', return_value={'requirements': {'TF-8': 'demonstrated'}}), \
                     mock.patch('builtins.print'):
                 self.assertEqual(1, gate())  # review r1 finding 1: no history file is a failure, never an empty history
                 previous.write_text(json.dumps({'over_limit': [], 'source': 'bootstrap: fixture'}))
@@ -605,7 +605,7 @@ class RunnerIntegrationTests(unittest.TestCase):
                 with self.subTest(failing=step), self.assertRaises(subprocess.CalledProcessError):
                     fetch(fake([8], {8}, fail=step))
 
-    @requirements('TF-24', 'TF-8', why_not_scenario='Verify exclusive campaigns are queued as one block, using isolated framework fixtures.')
+    @requirements('TF-8', why_not_scenario='Verify exclusive campaigns are queued as one block, using isolated framework fixtures.')
     def test_T_FAST_exclusive_campaigns_are_queued_as_one_leading_block(self):
         queue = [(90., 'root', 'test_long', []), (50., 'codex', 'tests.test_merge_library_kills', []),
                  (40., 'root', 'test_mid', []), (20., 'codex', 'tests.test_merge_library_contract', []),
@@ -620,9 +620,9 @@ class RunnerIntegrationTests(unittest.TestCase):
         code, output, report = self.run_fixture(tagged=False)
         self.assertEqual(0, code, output)
         self.assertEqual([], report['metadata_errors'])
-        self.assertEqual(['TF-1'], report['unchecked_requirement_ids'])
-        self.assertEqual(1, report['unchecked_requirement_count'])
-        self.assertEqual('Unchecked requirements (1): TF-1', output.splitlines()[-1])
+        self.assertEqual(['TF-1'], report['no_evidence_requirement_ids'])
+        self.assertEqual(1, report['no_evidence_requirement_count'])
+        self.assertEqual('no_evidence requirements (1): TF-1', output.splitlines()[-2])
 
     @requirements('TF-2', why_not_scenario='Verify missing layer in unselected module is not hidden by module filter using isolated framework fixtures.')
     def test_missing_layer_in_unselected_module_is_not_hidden_by_module_filter(self):
@@ -652,8 +652,8 @@ class RunnerIntegrationTests(unittest.TestCase):
     def test_skipped_only_requirement_is_not_a_passing_run(self):
         code, output, report = self.run_fixture('self.skipTest("fixture unavailable")')
         self.assertEqual(0, code, output)
-        self.assertEqual('skipped', report['requirements']['TF-1'])
-        self.assertIn('proved only by skipped checks here (1): TF-1', output)
+        self.assertEqual('only_skipped', report['requirements']['TF-1'])
+        self.assertIn('only_skipped requirements (1): TF-1', output)
 
     @requirements('TF-9', why_not_scenario='Verify preflight failure writes zero job seconds and discovery time using isolated framework fixtures.')
     def test_preflight_failure_writes_zero_job_seconds_and_discovery_time(self):
@@ -775,7 +775,7 @@ class RunnerIntegrationTests(unittest.TestCase):
             self.assertIn(name, statuses, 'M8 expected case absent from worker outcomes')
             expected = 'expected_failure' if assertion == 'self.assertEqual(1, 2)' else 'unexpected_success'
             self.assertEqual(expected, statuses[name], 'M8 wrong executed outcome')
-            self.assertNotEqual('passed', coverage({'TF-5': {'checks': [name]}}, statuses)['TF-5'])
+            self.assertNotEqual('demonstrated', coverage({'TF-5': {'checks': [name]}}, statuses)['TF-5'])
 
 
     @requirements('TF-1', why_not_scenario='Execute the actual CI base-selection shell against diverged local git history.')

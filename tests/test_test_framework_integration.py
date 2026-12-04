@@ -19,14 +19,14 @@ from test_framework import requirements  # noqa: E402
 class ReleaseIntegration(unittest.TestCase):
     __why_not_scenario__ = 'Runner integration uses disposable discovery packages and explicit policy controls.'
 
-    @requirements('TF-24', 'TF-1')
+    @requirements('TF-1')
     def test_discovery_imports_framework_and_preserves_package_names(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root/'tests').mkdir()
             (root/'tests/__init__.py').write_text('')
             (root/'tests/test_valid.py').write_text('import unittest\nclass Valid(unittest.TestCase):\n def test_ok(self): pass\n')
-            (root/'tests/test_framework_user.py').write_text('from test_framework import requirements\nimport unittest\nclass Valid(unittest.TestCase):\n @requirements("TF-24")\n def test_ok(self): pass\n')
+            (root/'tests/test_framework_user.py').write_text('from test_framework import requirements\nimport unittest\nclass Valid(unittest.TestCase):\n @requirements("TF-1")\n def test_ok(self): pass\n')
             (root/'tests/test_broken.py').write_text('raise ImportError("deliberate discovery control")')
             with mock.patch.dict(runner.SUITES, {'fixture':root}), mock.patch.object(runner, '_CURRENT_DISCOVERY', None):
                 found = runner.discover('fixture')
@@ -35,7 +35,7 @@ class ReleaseIntegration(unittest.TestCase):
             self.assertIn('tests.test_broken', found, 'failed import lost qualified module name')
             self.assertNotIn('test_broken', found)
 
-    @requirements('TF-24', 'TF-10', 'TF-12')
+    @requirements('TF-10', 'TF-12')
     def test_existing_resource_modules_have_correct_layers_and_reasons(self):
         layers=json.loads((ROOT/'scripts/test-layers.json').read_text())
         stages=json.loads((ROOT/'scripts/test-stages.json').read_text())
@@ -53,7 +53,7 @@ class ReleaseIntegration(unittest.TestCase):
         for name in expected:
             self.assertTrue(reasons[name]['why_not_scenario'].strip())
 
-    @requirements('TF-24','TF-8')
+    @requirements('TF-8')
     def test_exclusive_campaigns_wait_for_empty_pool_and_block_other_launches(self):
         can=getattr(runner,'can_launch',None)
         self.assertTrue(callable(can),'missing exclusive campaign scheduling')

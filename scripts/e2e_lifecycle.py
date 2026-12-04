@@ -347,6 +347,7 @@ def main(argv: list[str] | None = None) -> int:
     if not flows <= known:
         parser.error("unknown flow: " + ",".join(sorted(flows - known)))
     report = run_checks(flows, jobs=max(1, args.jobs), unbuilt_all=args.all, fault=args.fault)
+    report['invocation_id'] = os.environ.get('COCOLO_TEST_RUN_ID')
     if not args.all:
         unbuilt = [i["id"] for i in requirements()["requirements"] if i["flow"] == "all" and not i["checks"]]
         if unbuilt:

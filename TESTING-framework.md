@@ -109,14 +109,28 @@ checks then report as unselected, never as passing. They stay mandatory at the r
 run against the fake provider clients only). `codex:tests.test_merge_library_soak` is the local-routing
 fault-sweep campaign (TF-18) and is not part of CI.
 
-Requirements without a check have coverage state `unchecked`; run records contain
-`unchecked_requirement_count` and `unchecked_requirement_ids`, and the last output line
-lists both. They do not fail the run. Tagged tests still validate IDs, source statements
+Requirements without evidence have state `no_evidence`; skipped proofs have state `only_skipped`.
+Run records contain `<state>_requirement_count` and `<state>_requirement_ids`, and the summary
+lists both states. Normal runs report them; `--requirement-gate ... --release` fails on either
+state for any active requirement, and still rejects planned requirements (owner 977).
+Inactive states must be explicit in the requirement's source. Reports separate `product_requirements`
+from `meta_requirements`. Tagged tests still validate IDs, source statements
 and reciprocal links. Executed failed coverage and worker, metadata and budget failures
 remain failures. Coverage is a report of what ran; an unselected check is not passing.
 `test_e2e_requirements` validates the lifecycle catalogue schema and any declared links;
 an empty check list is allowed. Stage-combine validation still detects missing or
 incompatible execution records and linked checks that did not pass.
+
+Lifecycle-only proof requires an executed lifecycle report from the same `COCOLO_TEST_RUN_ID`.
+Pass it to the gate with `--lifecycle-evidence report.json`; declared links or a green requirement
+summary without executed check entries do not establish evidence. Any supplied failed lifecycle
+check also prevents its requirement from being demonstrated.
+
+S13 B1 and its measured slowdown control carry `@performance`. Ordinary runner invocations omit
+them; `python -B scripts/parallel_tests.py --stage performance --jobs 1` runs them on demand.
+`.github/workflows/performance.yml` runs that stage nightly and on manual dispatch, retaining its
+outcomes. The actual 5 ms bounds remain enforced without the ordinary CI timing multiplier.
+Direct `python -m unittest tests.test_s13_budgets` still executes every check in the module.
 
 `.github/CODEOWNERS` assigns owner review for root/package tests, runner/framework/worker
 sources, assertion-diff and `.github/`. The new `assertion-diff` CI job reports added,

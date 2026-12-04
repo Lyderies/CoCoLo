@@ -1,5 +1,6 @@
 """GEN-1..3: the requirement catalogue generator is a no-op on the committed tree."""
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,34 @@ class GeneratorTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.temp.cleanup()
+
+    @requirements('GEN-3')
+    def test_review_l1_retired_rows_have_no_checks_and_x2_is_active(self):
+        catalogue = json.loads(self.first)
+        for name, row in catalogue.items():
+            if row.get('status') == 'retired':
+                self.assertEqual([], row['checks'], name)
+        witness = 'root:test_assertion_diff.AssertionDiffTests.test_owner_977_collection_detects_none_shadow_and_load_tests_filter'
+        self.assertIn(witness, catalogue['TF-3']['checks'])
+
+    @requirements('GEN-3')
+    def test_review_l4_no_evidence_source_links_resolve(self):
+        document = ROOT / 'docs/requirements/phase-a/NO-EVIDENCE.md'
+        destinations = re.findall(r'\[[^\]]+\]\(([^)]+)\)', document.read_text())
+        self.assertTrue(destinations)
+        for destination in destinations:
+            with self.subTest(destination=destination):
+                self.assertNotRegex(destination, r'\s')
+                self.assertTrue((document.parent / destination.split('#', 1)[0]).is_file())
+
+    @requirements('GEN-3')
+    def test_owner_977_unsupported_speed_claims_are_not_evidence(self):
+        catalogue = json.loads(self.first)
+        for name in ('S13C-1', 'S13C-3', 'TESTSPEED2-1', 'TESTSPEED2-3', *(f'TESTSPEED-{n}' for n in range(1, 7))):
+            self.assertEqual([], catalogue[name]['checks'], name)
+        self.assertTrue(catalogue['L2.2']['lifecycle_checks'])
+        for name, state in (('TF-20', 'planned'), ('TF-23', 'retired'), ('S37-W13', 'superseded'), ('O0C-U4-3', 'deferred')):
+            self.assertEqual(state, catalogue[name]['status'])
 
     @requirements('S36B-LOW5')
     def test_record_proofs_do_not_pass_requirements_with_pending_engine_tests(self):
