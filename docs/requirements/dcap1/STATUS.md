@@ -57,5 +57,11 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   named in the reply (`cause: dispatch_stopped`, `detail: worker_failed|worker_input_invalid|...`), in run status and
   learning-status; `codex_worker._execute` still keeps no deeper reason (by design: no exception text).
 - tools/cocolo-review.sh's close-after-refusal now succeeds right after a `dispatch_stopped` refusal (the reply waits
-  for the settlement, at most 30 s); its next_step text for history_orchestration_pending still says "the next service
-  settles a lost one" (refusal_steps.py, unchanged: not an assertion this unit owns).
+  for the settlement, at most 30 s).
+- Follow-up (primary, done): history_orchestration_pending's next step now says the same service settles the run once
+  its launch journal proves no child is left, so retry the close shortly; an older service's run waits for its next
+  start. It does not say "restart": the existing L8.3 assertion (test_refusal_steps) forbids that word, and H1b-2
+  caps the step at 240 characters; both unchanged. Test first: PendingCloseStepTests red (48ddcff7) -> green.
+  Runs: test_refusal_steps + test_dcap1_dispatch + test_trial_run_driver_bugs + test_reply_shape_compatibility 47 OK
+  86 s; root test_e2e_recovery 39 OK. test_s37_r8b_close_after_update errored twice (R8b_10, ledger writer lock) only
+  when run in one process with other modules; alone 111 OK three times, with and without this change.
