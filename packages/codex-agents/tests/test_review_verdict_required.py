@@ -85,6 +85,7 @@ class ReviewVerdictRequiredTests(unittest.TestCase):
 
 class ReviewLaunchFieldsTests(unittest.TestCase):
     """R0885: actual fake-client output through the bridge parser and result fence."""
+    __why_not_scenario__ = 'Fake Codex and Claude clients with the real schema builder and validator prove the result contract; the live provider probe is recorded separately (LIVE-PROBE-review-verdict.md).'
 
     def assigned(self, role='codex_agents_security_reviewer'):
         return {**assignment(), 'role': role, 'model': 'gpt-6-astra'}
