@@ -1115,20 +1115,20 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(action=name):
                 self.assertRegex(ref, r"^[0-9a-f]{40}$")
                 self.assertEqual(pins[name], (ref, comment))
-        # The other jobs keep their version tags (required checks; the owner's choice).
+        # These existing required jobs keep their version tags (the owner's choice).
         self.assertIn("uses: actions/checkout@v7.0.1\n", self.jobs["unit"])
         self.assertIn("uses: actions/download-artifact@v7.0.0\n", self.jobs["requirements"])
 
     @requirements("S29a-8")
     def test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet(self):
         expected = {"checks", "unit", "integration", "full", "release-replay", "integration-budget", "pr-e2e",
-                    "lifecycle-e2e", "requirements", "assertion-diff"}
+                    "lifecycle-e2e", "requirements", "assertion-diff", "release-evidence", "terminal-build"}
         self.assertEqual(expected | {"linux-limits"}, set(self.jobs))
         for name in expected - {"requirements"}:
             self.assertNotIn("linux-limits", self.jobs[name], name)
         needs = re.search(r"(?m)^    needs: \[([^\]]*)\]", self.jobs["requirements"]).group(1)
         self.assertNotIn("linux-limits", needs)
-        self.assertEqual("[unit, integration, full, pr-e2e]", f"[{needs}]")
+        self.assertEqual("[unit, integration, full, pr-e2e, release-evidence]", f"[{needs}]")
         # The required checks (ruleset) are named by job, and the matrix names stay as they were.
         self.assertIn("os: [ubuntu-latest, macos-latest]", self.jobs["unit"])
         self.assertIn("shard: [1, 2, 3, 4, 5, 6]", self.jobs["integration"])

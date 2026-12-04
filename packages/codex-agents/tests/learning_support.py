@@ -477,12 +477,9 @@ def provider_fixture(name: str) -> bytes:
 # Child mode replays frames from `<name>-frames.jsonl`: a {"sleep": s} line
 # pauses, a {"raw": text} line prints text as is, and every invocation (arguments, working directory, environment
 # names and the files it can see) is logged for the test to inspect.
-FAKE_CHILD = f"""\
-import sys
-sys.dont_write_bytecode = True
-sys.path.insert(0, {str(Path(providers.__file__).parent.parent)!r})
-from codex_agents.strict_schema import accepts_strict_schema as strict
-""" + """\
+# Keep the body a plain literal: e2e_support reads it without importing this
+# module and supplies the orchestration path for its own repository copy.
+FAKE_CHILD_BODY = """\
 import json, os, signal, sys, time
 
 
@@ -580,6 +577,13 @@ else:
     sys.argv = [sys.argv[0], *sys.argv[2:]]
     child(directory, name)
 """
+
+FAKE_CHILD = f"""\
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(Path(providers.__file__).parent.parent)!r})
+from codex_agents.strict_schema import accepts_strict_schema as strict
+""" + FAKE_CHILD_BODY
 
 
 _LAUNCHER_FOLDER = None

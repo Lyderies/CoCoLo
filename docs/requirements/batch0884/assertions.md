@@ -14,4 +14,20 @@ The accepted version bump is 0.8.83 -> 0.8.84. The takeover floor follows PACKAG
 - After VERSION changed, before recording its computed digest: RuntimeReleaseTests, 3 tests, 0.010 s; one failure because 0.8.84 was absent from runtime-releases.json.
 - Two preliminary test invocations from the repository root failed module imports (0.000 s each); corrected by running from the requested package directory. These are command-location errors, not red requirement evidence.
 
-Final module results and any sandbox verification limits are recorded in STATUS.md. No other existing assertion was changed or removed.
+Final module results and any sandbox verification limits are recorded in STATUS.md. No other existing assertion was changed or removed for the version bump.
+
+## Integration fixes on 146464bd (owner decision 670)
+
+These reconcile already accepted merged units; they introduce no product behavior change. Two existing expectation values change in `tests/test_linux_limits_check.py`, `WorkflowTests.test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet`:
+
+- Expected job set `{checks, unit, integration, full, release-replay, integration-budget, pr-e2e, lifecycle-e2e, requirements, assertion-diff, linux-limits}` -> the same set plus `{release-evidence, terminal-build}`. Phase A2 M2 intentionally adds the tag-only release-evidence producer; S50a intentionally adds the optional terminal-build producer. All previous job names and the exact-set equality remain. The loop checking that other jobs do not depend on linux-limits now also checks both added jobs.
+- Expected requirements dependencies `[unit, integration, full, pr-e2e]` -> `[unit, integration, full, pr-e2e, release-evidence]`. Phase A2 M2 intentionally feeds performance and lifecycle evidence to the tag release gate; its own recorded assertion change and `test_ci_stages` already require this dependency. The separate assertion excluding linux-limits, matrix names, Linux job action SHA pins, and existing required-job version-tag assertions remain unchanged.
+
+Red: `test_linux_limits_check` ran 61 tests in 0.242 s, with the exact-set assertion failing on the two added jobs. Inspection also found the stale dependency expectation immediately below it. Green: 61 tests, 0.246 s; `test_ci_stages` 12 tests, 0.001 s; `test_s33d_terminal_release` 17 tests, 0.121 s.
+
+No existing assertion changed in the fake-client or identifier fixes:
+
+- `fake_child_source()` directly reproduced `ValueError` from literal-evaluating the f-string/concatenation. New `test_e2e_strictness.FakeChildSourceTests.test_the_shared_fake_imports_the_strict_rule_from_the_copy_under_test` reproduced that error before implementation (24-test module, 0.390 s), then passed after extracting the single plain-literal `FAKE_CHILD_BODY`. Both callers retain the shared strict-schema import and supply their own orchestration root. The regression runs the generated client with an isolated interpreter against a separate source copy and checks the imported rule's actual filename. Final module: 24 tests, 0.415 s; existing `tests.test_bridge.StrictSchemaTests`: 8 tests, 0.131 s.
+- `test_identifiers_parity` reproduced the empty-denylist failure (33 tests, 2.190 s). Running its actual template and reading stderr identified `qa-security:1: home-path` and `qa-security:4: home-path`. This test scans its own tiny committed fixture repository, not merged repository files: `fill_template()` had inserted the home-directory venv symlink path at both interpreter placeholders. Resolve that symlink to the installed interpreter before writing the fixture. The scanner and shipped template are untouched; no exclusion or allowlist is added. Green: 33 tests, 2.232 s, one existing platform skip.
+
+The requested native audits and structured-output module were rerun without skips or assertion edits. Their sandbox failures and exact native rerun instructions are recorded in STATUS.md; no native green is claimed.

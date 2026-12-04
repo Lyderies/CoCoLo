@@ -5,7 +5,10 @@ fails; a selected flow's requirement left undecided fails; and the report carrie
 """
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -64,6 +67,29 @@ class StrictnessTests(unittest.TestCase):
     def test_private_values_in_a_report_are_named_not_shown(self):
         found = e2e.private_values_in('{"x": "/srv/tmp/cocolo-e2e-1 SHA256:' + "A" * 43 + '"}', ["/srv/tmp"])
         self.assertEqual(["temporary_home_path", "key_or_fingerprint"], found)
+
+
+class FakeChildSourceTests(unittest.TestCase):
+    def test_the_shared_fake_imports_the_strict_rule_from_the_copy_under_test(self):
+        import e2e_support
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            package = Path("packages/codex-agents")
+            support = package / "tests/learning_support.py"
+            rule = package / "native-package/.codex/orchestration/codex_agents/strict_schema.py"
+            for relative in (support, rule):
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / relative, root / relative)
+            (root / rule.parent / "__init__.py").touch()
+            with mock.patch.object(e2e_support, "ROOT", root):
+                source = e2e_support.fake_child_source()
+            # Version mode needs no provider files and still imports the shared rule.
+            probe = ("import sys\nsys.argv = ['fake', '.', 'codex', '--version']\n" + source
+                     + "\nprint(strict.__code__.co_filename)\n")
+            done = subprocess.run([sys.executable, "-I", "-B", "-c", probe], cwd=root,
+                                  capture_output=True, text=True, check=False, timeout=5)
+            self.assertEqual(0, done.returncode, done.stderr)
+            self.assertEqual(["codex-cli 0.164.0", str(root / rule)], done.stdout.splitlines())
 
 
 SCRIPTS = ROOT / "scripts"
