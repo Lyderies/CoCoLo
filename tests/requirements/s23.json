@@ -1,0 +1,105 @@
+{
+ "authority": "docs/requirements/s23.md",
+ "requirements": [
+  {
+   "id": "S23-1",
+   "source": "tests/requirements/s23.json#S23-1",
+   "statement": "GA-6/13: hardened owner Git only; child metadata and inherited configuration never redirect host Git or write owner objects."
+  },
+  {
+   "id": "S23-2",
+   "source": "tests/requirements/s23.json#S23-2",
+   "statement": "GA-7: normalized .git variants, staging and trusted verifier input subtrees are excluded from base, candidate, manifest and patch."
+  },
+  {
+   "id": "S23-3",
+   "source": "tests/requirements/s23.json#S23-3",
+   "statement": "GA-7: refuse links, special files, mounts, unsafe paths, collisions and races with pinned no-follow descriptors and before/after stat comparisons."
+  },
+  {
+   "id": "S23-4",
+   "source": "tests/requirements/s23.json#S23-4",
+   "statement": "GA-8: file/count/total, traversal, deadline, listing, patch and envelope bounds accept exact edges, refuse excess and recover capacity on the next extraction."
+  },
+  {
+   "id": "S23-5",
+   "source": "tests/requirements/s23.json#S23-5",
+   "statement": "Reuse runtime credential patterns and host-value rules; only new match counts in changed bytes and new paths refuse without echo, with d463 literal-assignment filtering."
+  },
+  {
+   "id": "S23-6",
+   "source": "tests/requirements/s23.json#S23-6",
+   "statement": "Choice 13: protected client settings are always denied; .cocolo project settings remain separately editable."
+  },
+  {
+   "id": "S23-7",
+   "source": "tests/requirements/s23.json#S23-7",
+   "statement": "Choice 13/d456: runs-code-later files require the single initially empty owner executable allow-list; refusal names that list."
+  },
+  {
+   "id": "S23-8",
+   "source": "tests/requirements/s23.json#S23-8",
+   "statement": "GA-9 inputs: deterministic immutable envelope binds the pinned committed base, original and candidate manifests and exact binary patch; require original S21 workspace and stopped assertion."
+  },
+  {
+   "id": "S23-4a",
+   "source": "tests/requirements/s23.json#S23-4a",
+   "statement": "MED-1/d463: use hardened_git.MAX_PATCH_BYTES (4 MiB) for patch admission and derive the envelope ceiling from base64 plus bounded manifest/context; omit reverse literals unless exact undo needs them, bounded peak memory measured."
+  },
+  {
+   "id": "S23-4b",
+   "source": "tests/requirements/s23.json#S23-4b",
+   "statement": "LOW-2/d463: S21 and S23 share the same 4 MiB per-file ceiling and S21 refuses excess before reading/materializing blobs."
+  },
+  {
+   "id": "S23-7a",
+   "source": "tests/requirements/s23.json#S23-7a",
+   "statement": "MED-2/d463: one shared data table gates every code-running path listed in the security review, with owner review of residual non-shebang build references before S28 landing."
+  },
+  {
+   "id": "S23-6a",
+   "source": "tests/requirements/s23.json#S23-6a",
+   "statement": "MED-3/d463: .agents and other protected client settings are always denied even on the owner allow-list."
+  },
+  {
+   "id": "S23-5a",
+   "source": "tests/requirements/s23.json#S23-5a",
+   "statement": "MED-4/d463: refuse only newly introduced credential matches by multiset difference; existing matches may remain or be removed, duplicated matches refuse."
+  },
+  {
+   "id": "S23-5b",
+   "source": "tests/requirements/s23.json#S23-5b",
+   "statement": "MED-4/d463: ordinary calls, environment lookups and prose are not secret assignments; retain credential literal and runtime token/private-key/host-secret detection."
+  },
+  {
+   "id": "S23-5c",
+   "source": "tests/requirements/s23.json#S23-5c",
+   "statement": "MED-4/d463: cheaply decode long added base64/hex literals once and scan decoded bytes; document encoded and split secrets as residual tripwire gaps."
+  },
+  {
+   "id": "S23-8a",
+   "source": "tests/requirements/s23.json#S23-8a",
+   "statement": "LOW-1/d463: canonical envelope binds child id, workspace device/inode, normalized verifier-input set digest and owner executable allow-list digest."
+  },
+  {
+   "id": "S23-8b",
+   "source": "tests/requirements/s23.json#S23-8b",
+   "statement": "verifier inputs are hashed per path as component arrays; distinct paths never share a digest."
+  },
+  {
+   "id": "S23-3a",
+   "source": "tests/requirements/s23.json#S23-3a",
+   "statement": "LOW-3/d463: open files O_NONBLOCK|O_NOFOLLOW and fstat before reading; swapped FIFO refuses without reading or blocking."
+  },
+  {
+   "id": "S23-4c",
+   "source": "tests/requirements/s23.json#S23-4c",
+   "statement": "LOW-4/d463: excluded names count under a separate per-extraction MAX_ENTRIES cap, before any stat/open; included and excluded counts are each bounded."
+  },
+  {
+   "id": "S23-6b",
+   "source": "tests/requirements/s23.json#S23-6b",
+   "statement": "LOW-5/d463: specific value-free refusals identify .env* and .gitmodules; normalized .cocolo-merge-* names cannot be edited."
+  }
+ ]
+}

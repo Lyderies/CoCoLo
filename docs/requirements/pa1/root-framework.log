@@ -1,0 +1,7 @@
+......................................
+----------------------------------------------------------------------
+Ran 38 tests in 0.966s
+
+OK
+        1.02 real         0.97 user         0.04 sys
+time: sysctl kern.clockrate: Operation not permitted

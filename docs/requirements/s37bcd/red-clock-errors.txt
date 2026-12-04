@@ -1,0 +1,79 @@
+~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_support.py:618: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-hj7rwdv_/launcher' mode='r' encoding='UTF-8'>
+  _LAUNCHER_CONTENT = open(path).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-hj7rwdv_/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-hj7rwdv_/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-hj7rwdv_/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-hj7rwdv_/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+E...E
+======================================================================
+ERROR: test_unavailable_account_clock_refuses_drain (tests.test_s37bcd.DrainAdmissionTests.test_unavailable_account_clock_refuses_drain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_s37bcd.py", line 78, in test_unavailable_account_clock_refuses_drain
+    self.assertFalse(self.ledger.drained())
+                     ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 4883, in drained
+    _drained(self._connection, self._clock_ms(), self._capacity_clock_reference(),
+                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+codex_agents.account_claim_contracts.ClaimError: claim_unavailable
+
+======================================================================
+ERROR: test_unavailable_account_clock_refuses_capture (tests.test_s37bcd.SourceImageClockTests.test_unavailable_account_clock_refuses_capture)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_s37bcd.py", line 141, in test_unavailable_account_clock_refuses_capture
+    case.capture()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_learning_source_image.py", line 42, in capture
+    return image.capture_source_image(self.source, self.project, self.file_id,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        expected_domain_digest=self.domain, work_limits=kwargs.get('limits', self.limits))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_source_image.py", line 483, in capture_source_image
+    return _capture(ledger, project_id, file_id, expected_domain_digest, work_limits)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_source_image.py", line 393, in _capture
+    registration = connection.read_call(limits, registry)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 330, in read_call
+    return self._read_call(limits, operation, transaction=False)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 371, in _read_call
+    return self._scoped_read(limits, operation, transaction=mode)
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 450, in _scoped_read
+    raise failure.with_traceback(traceback)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 416, in _scoped_read
+    result = operation()
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_source_image.py", line 390, in registry
+    _drained(connection, started, ledger._capacity_clock_reference())
+                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+codex_agents.account_claim_contracts.ClaimError: claim_unavailable
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.786s
+
+FAILED (errors=2)

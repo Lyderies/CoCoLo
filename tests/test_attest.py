@@ -362,7 +362,10 @@ class AttestHarness(unittest.TestCase):
 
         def fake_input(prompt: str = "") -> str:
             prompts.append(prompt)
-            return answers.pop(0)
+            answer = answers.pop(0)
+            if answer is EOFError:  # Ctrl-D at this prompt
+                raise EOFError
+            return answer
 
         with mock.patch.object(attest, "_is_terminal", return_value=terminal), \
                 mock.patch.object(attest.subprocess, "run", self.world.run), \
@@ -657,6 +660,16 @@ class AttestTests(AttestHarness):
             with self.assertRaises(attest.AttestError) as stopped:
                 attest.run_cli(self.target, ["provider-observe"], None)
         self.assertNotIn("\x1b", str(stopped.exception))
+
+    def test_A1_end_of_input_at_a_prompt_stops_plainly(self) -> None:
+        (self.state / "owner-allowed-signers").write_text("codex-agents-owner ssh-ed25519 AAAAkey\n")
+        self.set_providers(codex=True)
+        for change in (False, True):
+            with self.subTest(change_passphrase=change):
+                self.assertEqual(self.run_main([EOFError], change=change), 1)
+                self.assertIn("Stopped: no answer was given (end of input).", self.output)
+                self.assertNotIn("Traceback", self.output)
+                self.assertFalse(any("-Y" in c for c in self.world.calls))
 
     def test_a_non_path_entry_is_refused_and_never_echoed(self) -> None:
         (self.state / "owner-allowed-signers").write_text("codex-agents-owner ssh-ed25519 AAAAkey\n")
@@ -1492,6 +1505,7 @@ class SignOnlyWhatWasApprovedTests(AttestHarness):
         self.assertEqual(self.world.cli_commands, [])
         self.assertFalse(any("ssh-keygen" in c[0] for c in self.world.calls))
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_this_repositorys_cli_runs_isolated_never_the_projects(self) -> None:
         self.configure_key()
         self.set_providers(codex=True)
@@ -1940,6 +1954,22 @@ class ProjectRuntimeTests(unittest.TestCase):
         (orchestration / ".DS_Store").write_bytes(b"finder")
         _REAL_RUNTIME_CHECK(self.project)
 
+    def test_attest_and_installer_agree_on_untracked_runtime_files_in_a_clone(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "-f", "bundle"], check=True)
+        private = self.bundle / ".codex/orchestration/private-notes.json"
+        private.write_text("{}\n")
+        installer_file = _SCRIPT.parents[1] / "packages/codex-agents/scripts/install.py"
+        spec = importlib.util.spec_from_file_location("attest_test_installer", installer_file)
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        with mock.patch.object(installer, "BUNDLE_ROOT", self.bundle):
+            installed = {name: path.read_bytes() for name, path in installer._bundle_files().items()
+                         if name.startswith(".codex/orchestration/")}
+        self.assertNotIn(private.relative_to(self.bundle).as_posix(), installed)
+        self.assertEqual(installed, attest._runtime_bundle())
+        _REAL_RUNTIME_CHECK(self.project)
+
     def test_the_project_file_list_matches_the_runtime(self) -> None:
         sys.path.insert(0, str(_ORCHESTRATION))
         try:
@@ -1972,6 +2002,32 @@ class ProjectRuntimeTests(unittest.TestCase):
         self.refused("version 1.2.22J is installed and this setup is version 1.2.3")
         (self.project / ".codex/orchestration/install-manifest.json").unlink()
         self.refused("install record is missing")
+
+    def test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it(self) -> None:
+        import socket as socket_module
+        orchestration = self.project / ".codex/orchestration"
+        path = orchestration / "core.sock"
+        server = socket_module.socket(socket_module.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        os.chmod(path, 0o600)
+        _REAL_RUNTIME_CHECK(self.project)  # exactly the expected socket: allowed
+        os.chmod(path, 0o666)
+        self.refused("holds a file, folder or link")  # open to other accounts
+        os.chmod(path, 0o600)
+        (orchestration / "other.sock").unlink(missing_ok=True)
+        extra = socket_module.socket(socket_module.AF_UNIX)
+        self.addCleanup(extra.close)
+        extra.bind(str(orchestration / "other.sock"))
+        self.refused("holds a file, folder or link")  # any other socket
+        (orchestration / "other.sock").unlink()
+        server.close()
+        path.unlink()
+        path.write_text("")
+        self.refused("holds a file, folder or link")  # a regular file of that name
+        path.unlink()
+        path.symlink_to(self.root)
+        self.refused("holds a file, folder or link")  # a link of that name
 
     def test_any_unexpected_entry_is_refused(self) -> None:
         package = self.root / "attacker-package"
@@ -2094,6 +2150,7 @@ class IsolationTests(unittest.TestCase):
         with self.assertRaisesRegex(attest.AttestError, "too large"):
             attest.copy_input(big, base / "from-big.json")
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_a_symlinked_interpreter_is_launched_as_its_real_file(self) -> None:
         trust_this_interpreter(self)
         outside = private_base(self)

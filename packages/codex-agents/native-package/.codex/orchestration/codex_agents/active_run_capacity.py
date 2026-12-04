@@ -12,7 +12,11 @@ detached watchdog has enforced that deadline). Its row stays unreleased either w
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ctypes
 import hashlib
+import re
+
+from .stored_providers import PROVIDER_SQL_CHECK
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,7 @@ CREATE TABLE IF NOT EXISTS active_run_capacity (
     run_id TEXT NOT NULL,
     bridge_run_id TEXT,
     kind TEXT NOT NULL CHECK(kind IN ('claimed','legacy_unknown')),
-    provider TEXT CHECK(provider IN ('codex','claude')),
+    provider TEXT CHECK(provider IS NULL OR (@PROVIDER_CHECK@)),
     account_fingerprint TEXT CHECK(account_fingerprint IS NULL OR
         (typeof(account_fingerprint)='text' AND length(account_fingerprint)=64
         AND account_fingerprint NOT GLOB '*[^0-9a-f]*')),
@@ -85,7 +89,7 @@ CREATE TABLE IF NOT EXISTS active_run_capacity (
     FOREIGN KEY(project_id,handle_digest,run_id,bridge_run_id)
         REFERENCES launch_claims(project_id,handle_digest,run_id,bridge_run_id)
 )
-"""
+""".replace("@PROVIDER_CHECK@", PROVIDER_SQL_CHECK)
 
 CAPACITY_MACHINE_SCHEMA = """
 CREATE INDEX IF NOT EXISTS active_capacity_machine
@@ -174,16 +178,48 @@ CAPACITY_OBJECTS = (
 # much sooner, once kernel evidence shows that nothing of it still runs
 # (`account_lost_run`), and from then on it does not count either.
 CRASHED_CLAIM_GRACE_MS = 3_600_000
-# A run an earlier version (0.2.x) left in the records counts until a day after it
-# was claimed. That is a cautious rule, not a proof: a native child (spawned by the
-# host's own agent tool) had no deadline anyone enforced, and a bridged child could
-# outlive a dispatch process that was killed outright.
+
+# CR-1: the identity of this boot of the machine, so a monotonic reading taken in one boot is never compared
+# with another boot's uptime. Linux names it in /proc; macOS in kern.bootsessionuuid. None when unreadable (the
+# caller then keeps the older inference: uptime below the reading means a reboot).
+BOOT_KEY_PREFIX = "capacity_claim_boot_v1:"
+BOOT_UNKNOWN = "unknown"  # a claim made while the boot was unreadable
+_BOOT_ID = re.compile(r"[0-9A-Za-z-]{8,64}")
+
+
+def boot_identity():
+    value = None
+    try:
+        with open("/proc/sys/kernel/random/boot_id", "r", encoding="ascii") as handle:
+            value = handle.read(128).strip()
+    except (OSError, ValueError):
+        try:
+            libc = ctypes.CDLL(None)
+            size = ctypes.c_size_t(64)
+            buffer = ctypes.create_string_buffer(64)
+            if libc.sysctlbyname(b"kern.bootsessionuuid", buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) == 0:
+                value = buffer.value.decode("ascii")
+        except (OSError, AttributeError, ValueError, UnicodeError):
+            value = None
+    return value if type(value) is str and _BOOT_ID.fullmatch(value) else None
+# Compatibility constant for unrelated conservative checks; never release authority.
 LEGACY_RUN_MAX_MS = 24 * 3_600_000
 # A run settled that way has this fixed abandonment reason on its host binding.
 LOST_RUN_REASON = 'service_lost'
 
 
-def crashed_claim(alias, now_ms, monotonic_ns):
+def boot_changed_sql(table, boot_parameter="?"):
+    """CR-1 (owner decision 670): SQL for "this claim was made in an earlier KNOWN boot than the current one", read
+    from its machine-local boot key (BOOT_KEY_PREFIX:project:handle:boot) by the key's primary-key range. A claim with
+    an unknown or absent boot is never changed by this rule. One `boot_parameter` (the current boot, which must not be
+    None) is used once; the key prefix is a constant and the ids are hex digests, so nothing is injected."""
+    head = f"'{BOOT_KEY_PREFIX}'||{table}.project_id||':'||{table}.handle_digest"
+    return (f"({table}.kind='claimed' AND EXISTS(SELECT 1 FROM additive_migrations boot_key "
+            f"WHERE boot_key.feature_key>={head}||':' AND boot_key.feature_key<{head}||';'"
+            f" AND boot_key.feature_key<>{head}||':{BOOT_UNKNOWN}' AND boot_key.feature_key<>{head}||':'||{boot_parameter}))")
+
+
+def crashed_claim(alias, now_ms, monotonic_ns, *, legacy_slots=True, boot=None):
     """SQL for "this unreleased claim's run cannot still be alive", with its parameters.
 
     True when the run's project service settled it as lost (its binding is
@@ -191,19 +227,35 @@ def crashed_claim(alias, now_ms, monotonic_ns):
     grace past the claim's deadline AND the monotonic clock is too (or has
     restarted below the claim's reference: the machine rebooted since, and no
     child survives that). A reservation an earlier version left (`legacy_unknown`,
-    with no deadline) qualifies once it was claimed more than LEGACY_RUN_MAX_MS
-    ago, by the wall clock: it has no monotonic reference.
+    with no deadline column) requires a retained validated dispatch deadline plus
+    grace here; process/no-spawn evidence is read only by the sweep and adoption (which write a durable
+    release), never by a count; claim age is never proof.
+
+    `legacy_slots=False` is only for a caller that has just seen, under the same
+    hold, that no unreleased `legacy_unknown` slot exists: the deadline branch can
+    then decide nothing, so it is left out and the SQL reads no `records` (the
+    migration drain check, whose rule is stated over the capacity and binding
+    tables alone).
+
+    `boot` (CR-1, owner decision 670) is the current boot identity of a reader that does not release: a claim whose
+    recorded known boot differs is also crashed, whatever the clocks say (uptime may have passed its old reading).
+    None (unreadable boot) keeps the clock inference only.
     """
+    from .legacy_slots import deadline_sql
+
     column = (alias + ".") if alias else ""
     table = alias or "active_run_capacity"
+    legacy = (f"OR ({column}kind='legacy_unknown' AND COALESCE({deadline_sql(table)}<?,0)) "
+              if legacy_slots else "")
     return (
         f"(({column}deadline_at_ms IS NOT NULL AND {column}deadline_at_ms<? "
         f"AND {column}execution_deadline_ns IS NOT NULL "
         f"AND ({column}execution_deadline_ns<=? OR {column}clock_reference_ns>?)) "
-        f"OR ({column}kind='legacy_unknown' AND {column}claimed_at_ms<?) "
+        f"{legacy}"
         f"OR EXISTS(SELECT 1 FROM host_run_bindings lost WHERE lost.project_id={table}.project_id "
         f"AND lost.handle_digest={table}.handle_digest AND lost.binding_state='abandoned' "
-        f"AND lost.abandoned_reason='{LOST_RUN_REASON}'))",
+        f"AND lost.abandoned_reason='{LOST_RUN_REASON}')"
+        f"{(' OR ' + boot_changed_sql(table)) if boot is not None else ''})",
         (now_ms - CRASHED_CLAIM_GRACE_MS, monotonic_ns - CRASHED_CLAIM_GRACE_MS * 1_000_000, monotonic_ns,
-         now_ms - LEGACY_RUN_MAX_MS),
+         *((now_ms - CRASHED_CLAIM_GRACE_MS,) if legacy_slots else ()), *((boot,) if boot is not None else ())),
     )

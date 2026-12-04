@@ -1,0 +1,165 @@
+[
+  {
+    "phase": "red",
+    "module": "tests.test_s36d_goal_engine.GoalEvidence",
+    "exit": 1,
+    "seconds": 0.351
+  },
+  {
+    "phase": "catalogue-1",
+    "exit": 0,
+    "seconds": 3.715
+  },
+  {
+    "phase": "catalogue-2",
+    "exit": 0,
+    "seconds": 3.539
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s36d_goal_engine",
+    "exit": 0,
+    "seconds": 1.926,
+    "tests": 49
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_orch_16_goal",
+    "exit": 0,
+    "seconds": 2.136,
+    "tests": 42
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_orch_16_goal_caps",
+    "exit": 0,
+    "seconds": 16.099,
+    "tests": 4
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_orch_16_goal_outbox",
+    "exit": 0,
+    "seconds": 8.853,
+    "tests": 2
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s36b_goal_records",
+    "exit": 0,
+    "seconds": 2.12,
+    "tests": 26
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s36b_goal_log_bounds",
+    "exit": 0,
+    "seconds": 12.93,
+    "tests": 1
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s36e_goal_runner",
+    "exit": 0,
+    "seconds": 0.769,
+    "tests": 50
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s36f_goal_ledger",
+    "exit": 0,
+    "seconds": 1.758,
+    "tests": 32
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_goal_ledger",
+    "exit": 0,
+    "seconds": 0.553,
+    "tests": 6
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_core_api_goal",
+    "exit": 0,
+    "seconds": 0.736,
+    "tests": 46
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s33h_settings",
+    "exit": 0,
+    "seconds": 0.119,
+    "tests": 8
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_lifetime_cap_guard",
+    "exit": 0,
+    "seconds": 0.838,
+    "tests": 7
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_health_holds",
+    "exit": 0,
+    "seconds": 2.198,
+    "tests": 36
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s14g_hold_queries",
+    "exit": 0,
+    "seconds": 1.75,
+    "tests": 11
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s35_health_spiral",
+    "exit": 0,
+    "seconds": 1.228,
+    "tests": 51
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s32_runner_records",
+    "exit": 0,
+    "seconds": 0.819,
+    "tests": 8
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s32_runner",
+    "exit": 0,
+    "seconds": 1.555,
+    "tests": 13
+  },
+  {
+    "phase": "green",
+    "module": "codex:tests.test_s33g_check_client",
+    "exit": 0,
+    "seconds": 0.484,
+    "tests": 29
+  },
+  {
+    "phase": "green",
+    "module": "root:test_test_framework",
+    "exit": 0,
+    "seconds": 1.037,
+    "tests": 38
+  },
+  {
+    "phase": "green",
+    "module": "root:test_s33d_terminal_release",
+    "exit": 0,
+    "seconds": 0.188,
+    "tests": 17
+  },
+  {
+    "phase": "green",
+    "module": "root:test_generate_test_metadata",
+    "exit": 0,
+    "seconds": 7.142,
+    "tests": 5
+  }
+]

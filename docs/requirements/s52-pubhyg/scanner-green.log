@@ -1,0 +1,14 @@
+.......s...........F............
+======================================================================
+FAIL: test_an_empty_provisioned_denylist_means_no_private_terms (tests.test_identifiers_parity.FailClosedScanTests.test_an_empty_provisioned_denylist_means_no_private_terms)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_identifiers_parity.py", line 341, in test_an_empty_provisioned_denylist_means_no_private_terms
+    self.assertEqual(0, run_template(self.root, self.env).returncode)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 32 tests in 2.973s
+
+FAILED (failures=1, skipped=1)

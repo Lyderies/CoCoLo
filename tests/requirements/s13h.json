@@ -1,0 +1,150 @@
+{
+ "authority": "docs/requirements/s13h.md",
+ "requirements": [
+  {
+   "id": "S13H-1",
+   "statement": "## S13H-1 \u2014 Install once and bind bytecode\n\nInstall/update compiles every shipped runtime Python source and the trusted interpreter standard library into .cocolo-bytecode inside the install. Directories are owner-owned 0700; files are owner-owned 0400 or 0444. A manifest records interpreter identity, source SHA-256 and bytecode SHA-256; the install manifest binds its digest. The release runtime digest covers the compiler/loader source and shipped source set. Protected copies compile after publication at their final path. Updates rebuild and removal deletes the folder. Compiled artifacts are local to the install and are never included in project commits, even when an ignore file is absent.",
+   "source": "tests/requirements/s13h.json#S13H-1"
+  },
+  {
+   "id": "S13H-2",
+   "statement": "## S13H-2 \u2014 Verified reads without writes\n\nAll product entry points, including CLI, project host, collector, hooks and helper children, bootstrap with -I -B -S -X pycache_prefix=/dev/null. These bootstrap flags remain deliberate: CPython cannot read a planted cache before verification, and -B prohibits runtime writes. A source-loaded verified loader then reads bytecode ONLY from the install-local folder; it consumes verified bytes directly, without enabling normal cache lookup or writing. Deferred imports receive the same validation. Trusted standard library modules imported after bootstrap also use this loader. No product interpreter writes caches, including when run without the wrapper flags.",
+   "source": "tests/requirements/s13h.json#S13H-2"
+  },
+  {
+   "id": "S13H-3",
+   "statement": "## S13H-3 \u2014 Fail closed to source\n\nChoice: any missing, stale, tampered, foreign, wrong-interpreter, wrong-owner, writable, symlinked or project-writable bytecode folder is ignored in its entirety and execution uses source with ordinary cache reads and writes disabled. Every cache/source digest and exact cache inventory is checked before activation. The loader keeps verified bytecode bytes in memory and rechecks source digests before deferred imports, so changes after validation cannot substitute executable bytes. Project/temporary paths are never trusted cache roots. Verify reports the plain bytecode problem. Source-only development and historical installs remain runnable.",
+   "source": "tests/requirements/s13h.json#S13H-3"
+  },
+  {
+   "id": "S13H-4",
+   "statement": "## S13H-4 \u2014 Lifecycle and evidence\n\nInstaller verify and protected-copy verification check the bound manifest, permissions, complete file inventory, interpreter and source/bytecode digests. Setup creates a cache for its trusted release and protected runtime copies. Update recompiles; uninstall removes the cache without following symlinks. Tests exercise executable planted matching-name pyc, tampering, stale source, missing/foreign files, owner/mode, directory/file symlinks, a project-writable root and deferred imports; real interpreters are limited to executable properties. Measure Mac host/collector/CLI startup imports before/after under scripts/run_measurement.py, report bootstrap compilation separately and prove no per-start runtime compilation or cache writes. Existing literal flag pins are reinterpreted as bootstrap safety assertions, documented individually; no assertion may be weakened to fit implementation.",
+   "source": "tests/requirements/s13h.json#S13H-4"
+  },
+  {
+   "id": "S13H-U1",
+   "statement": "## S13H-U1 \u2014 Immutable runtime identity\n\nBytecode lives in .cocolo-bytecode/<runtime-source-digest>/<interpreter-key>/ inside each install or protected launch copy. The source key is computed from that version\u2019s complete runtime source/data set; the interpreter key binds the canonical executable, complete version, magic and optimization. A Python upgrade automatically prepares a new immutable interpreter folder without removing or rewriting the prior folder. A published folder is never overwritten in place; a same-digest valid folder is reused and a damaged one refuses update plainly.",
+   "source": "tests/requirements/s13h.json#S13H-U1"
+  },
+  {
+   "id": "S13H-U2",
+   "statement": "## S13H-U2 \u2014 Prepare before switching\n\nUpdate compiles and independently verifies the complete new folder before changing installed source, manifest, authorization or stopping a predecessor. A compile or verification failure stops with a plain bytecode reason and leaves the prior install and service unchanged. Temporary or half-built folders are never activated; failed preparation removes its temporary output.",
+   "source": "tests/requirements/s13h.json#S13H-U2"
+  },
+  {
+   "id": "S13H-U3",
+   "statement": "## S13H-U3 \u2014 Predecessor lifetime and cleanup\n\nDuring B4t idle or active-child takeover the predecessor uses its own launch copy and its own digest folder until proven stopped. Lifetime pins and predecessor stop proof protect older copies, including archived releases without lifetime pins. Cleanup at update completion or a later health/setup pass removes only proven-unused old copies/folders; retained or unremovable leftovers are reported in plain language.",
+   "source": "tests/requirements/s13h.json#S13H-U3"
+  },
+  {
+   "id": "S13H-U4",
+   "statement": "## S13H-U4 \u2014 Version-local execution\n\nEvery interpreter derives its cache selection from its own source digest, never the newest installed folder. Rollback, refused newer stores, runtime-floor refusal and archived releases read only their own digest folder or source. A folder/source identity mismatch fails closed to source; old source-only releases remain supported.",
+   "source": "tests/requirements/s13h.json#S13H-U4"
+  },
+  {
+   "id": "S13H-U5",
+   "statement": "## S13H-U5 \u2014 Verify and uninstall\n\nVerify checks the installed source version\u2019s digest folder and reports its exact bytecode fault. Uninstall removes all install-local CoCoLo bytecode versions and temporary folders without following symlinks; protected copies still obey proven-stop cleanup.",
+   "source": "tests/requirements/s13h.json#S13H-U5"
+  },
+  {
+   "id": "S13H-U6",
+   "statement": "## S13H-U6 \u2014 Update evidence\n\nExecutable tests cover idle-predecessor update, active-child B4t-0 takeover, mid-update compilation failure, tampered new artifacts, immutable version folders, and removal only after stop. Native socket/sandbox tests remain executable and are listed for primary rerun when this builder cannot run them.",
+   "source": "tests/requirements/s13h.json#S13H-U6"
+  },
+  {
+   "id": "S13H-S1",
+   "statement": "## S13H-S1 \u2014 Executed bytes belong to the release (MED-1)\n\nInstaller verify and every setup/build reuse independently freshly compile each verified source with deterministic filenames, flags and marshal serialization and compare the complete pyc bytes. A matching header, source hash, manifest and in-copy bytecode_digest never suffice. The copy's name is the digest of every file it runs in S13H form: it binds every runtime source and the compiler/loader; every executed pyc is the deterministic compilation of that verified source. Protected-copy bytecode_digest is also recorded outside the launch copy, in a trusted install record carrying its existing project, source digest, version and clone binding. Launch checks that external binding and the exact manifest-enumerated inventory, including all files/directories under .cocolo-bytecode, refusing extra/unknown entries. Launch reads verified bytes without per-start compilation; tampering with pyc plus both in-copy manifests cannot authorize execution.",
+   "source": "tests/requirements/s13h.json#S13H-S1"
+  },
+  {
+   "id": "S13H-S2",
+   "statement": "## S13H-S2 \u2014 Descriptor-only verification (LOW-1)\n\nInstaller verification consumes bytes read into memory from pinned no-follow descriptors, checking owner, type and permissions on those same descriptors. No verification round trip copies executable bytes to system tmp or rereads them by path. Setup verifies staged bytes before publishing through the pinned parent.",
+   "source": "tests/requirements/s13h.json#S13H-S2"
+  },
+  {
+   "id": "S13H-S3",
+   "statement": "## S13H-S3 \u2014 Project exclusion (LOW-2)\n\nNo project path is trusted for bytecode, including .dotfiles or .config projects under hidden home folders and projects under otherwise trusted prefixes. Bootstrap rejects any runtime within a git worktree or a registered project; location decisions never execute project-supplied policy. Only protected launch containers and the trusted installing clone named by an external trusted install binding may activate installed caches, subject to project exclusion and safe ancestors; a lookalike clone path does not confer trust.",
+   "source": "tests/requirements/s13h.json#S13H-S3"
+  },
+  {
+   "id": "S13H-S4",
+   "statement": "## S13H-S4 \u2014 Interpreter-local immutable folders (LOW-3)\n\nAll compile, reuse, verify, activation, update and cleanup paths select .cocolo-bytecode/<source-digest>/<interpreter-key> consistently. Changing Python version, magic, executable or optimization creates and verifies a new folder automatically, including in an existing protected copy, preserving any running predecessor's folder. Same-interpreter damaged folders still refuse reuse; no manual deletion is required for a Python upgrade.",
+   "source": "tests/requirements/s13h.json#S13H-S4"
+  },
+  {
+   "id": "S13H-S5",
+   "statement": "## S13H-S5 \u2014 Probe-free starts (LOW-4)\n\nThe start path never calls tempfile.gettempdir or creates a temporary probe. Temporary-root rejection uses fixed /tmp and /var/tmp, the configured TMPDIR and Darwin's user-temp confstr where available, without writing a probe.",
+   "source": "tests/requirements/s13h.json#S13H-S5"
+  },
+  {
+   "id": "S13H-S6",
+   "statement": "## S13H-S6 \u2014 Collector-bound bytecode (LOW-R1)\n\nSetup records the verified current interpreter bytecode_digest in the collector launch record alongside the launch copy and source digest, including offline setup. Start claims carry that trusted digest and launch compares the selected bytecode manifest against it before spawning. Rewriting the pyc, bytecode manifest, in-copy install manifest and sibling .pins install record consistently cannot authorize swapped bytecode. Recording or refreshing this authority independently verifies fresh compilation; starts never recompile. Historical launch records without bytecode authority refuse cached launch until setup records it again.",
+   "source": "tests/requirements/s13h.json#S13H-S6"
+  },
+  {
+   "id": "S13H-S7",
+   "statement": "## S13H-S7 \u2014 Project-local start reads (LOW-N1)\n\nBootstrap reads only the running runtime's own project binding and interpreter pin, never enumerating other projects' bindings or pins. Malformed unrelated project records cannot disable this project's verified bytecode, and start metadata work is independent of project count. A clone may resolve its own project's pin from an explicit project argument; without its own trusted binding it runs source. Project and git-worktree exclusion remains enforced.",
+   "source": "tests/requirements/s13h.json#S13H-S7"
+  },
+  {
+   "id": "S13H-S8",
+   "statement": "## S13H-S8 \u2014 Real protected container (nit)\n\nA protected copy shape is trusted only beneath the account database's canonical ~/.codex/agent-orchestration root. A matching agent-orchestration/project-digest/runtime-digest suffix elsewhere under home or an install prefix never confers bytecode trust.",
+   "source": "tests/requirements/s13h.json#S13H-S8"
+  },
+  {
+   "id": "S13H-S9",
+   "statement": "## S13H-S9 \u2014 One compile per setup run (decision 442; requirement change for the security reviewer)\n\nMeasured at 0cfa25cd versus 142d1a76 on one real setup install plus one `--update`: ten separate Python processes (three install, one prepare-bytecode, three update, two verify, plus the test harness) each compiled all 220 runtime sources, so one setup run did about 2200 compiles instead of 220. Owner goal 414: compile once.\n\nSetup owns one private run folder (the wizard's existing host-private working folder, created by the owner tool, mode 0700, owned by the account, never under the project). It exports its path as COCOLO_SETUP_COMPILED to the processes it starts. `_compiled_bytes` keeps its per-process memo and adds a second level: the first process of the run that needs the deterministic compile of a source compiles it fresh and stores the pyc there (mode 0400, key = filename, source digest, interpreter, optimize flag); later processes of the same run read that stored fresh compile instead of compiling again. Every comparison S13H-S1 requires (installer verify, reuse of an EXISTING folder from an earlier run, protected-copy build) still compares the persisted pyc with a fresh compile: the fresh compile is just the run's single one. An existing folder from a previous run is therefore still recompiled once and compared (MED-1 holds); it is never accepted on its recorded digest alone.\n\nThe run folder is trusted only when it is a real directory (not a symlink), owned by the effective user, mode 0700; each stored entry must be a regular file, owned by the user, mode 0400, with a header that matches the magic number and the source hash of the verified source bytes. Anything else is ignored and recompiled; nothing a project or a Codex child can write is read, since the folder is outside the project and the path comes only from the wizard's environment. Without the variable (a direct installer run, launch, tests) behaviour is unchanged. Setup removes the folder when it ends. Launch never uses it and still never compiles. A tampered installed folder is still refused at launch and by the next setup run, which compares it with a fresh compile.\n\nEvidence: the compile count of one setup run is one pass over the sources (not one per process); a pyc planted in an installed folder is still refused; a planted, wrong-owner or wrong-mode run-folder entry is ignored.\n\nRound 6 corrections (security re-review MED-1, LOW-1, LOW-2). The run folder is a speed-up only and is never proof: a same-user process can plant a pyc with a correct 16-byte header and its own body before the first compile, and every earlier check compares that body with itself. Therefore the setup run ENDS with ONE final proof pass (installer verify-bytecode) in a process whose environment has no COCOLO_SETUP_COMPILED and whose memo is empty: it recompiles every module fresh and compares byte for byte with the installed folder AND the protected launch copy (and the release folder when one exists). Any mismatch fails setup plainly, and the folder that failed is removed, so no installed bytecode that was not proven is left to run (launch then uses source). The proof process runs from source and never loads cached bytes. The run folder is opened once with O_DIRECTORY|O_NOFOLLOW, reached component by component from attest.scratch_base() (a folder outside the wizard's private area, a symlink anywhere on the way, or a runtime without attest is refused) and read and written only through that descriptor. The memo and run-folder key binds the interpreter identity (real path, complete version, magic, optimization), not the magic number alone. Evidence: a body-only plant in the run folder is accepted inside the run and refused by the final pass; a symlink-swapped or out-of-base run folder is refused; two interpreter identities never share an entry.",
+   "source": "tests/requirements/s13h.json#S13H-S9"
+  },
+  {
+   "id": "S13H-S9a",
+   "statement": "## S13H-S9a \u2014 The proof runs on every setup exit (MED-1)\n\nFrom the FIRST command of a setup run that can write persisted bytecode (installer prepare-bytecode, installer install/update with --apply (which also prepares the release folder), any owner-CLI command of this clone (learning-register builds the protected launch copy, also after \"Skip the install\"), install-codex-rule), the wizard records the project as \"bytecode may have been persisted\". The record is never reset by reset_attempt or \"Back to the main menu\"; it is cleared for a project only by a PASSED proof of that project, and any later persisting command marks it again. While any project is recorded, the wizard runs the final fresh-compile proof (installer verify-bytecode, no run folder, empty memo) on EVERY exit before it removes the run folder: a clean finish (before the Done screen), Quit or Stop at any step, Ctrl-C or a signal (the proof then ignores further signals), \"Back to the main menu\" followed by any exit, a later failed step of an update, and a failed install or hand-over after prepare-bytecode or prepare_release. A failed proof turns the exit into a failure (exit status 1, plain words); the proof also runs when the install failed or never wrote the manifest (the release folder and any protected copy are still proven). Evidence: for each exit path a body-only pyc planted in the run folder, persisted by the installer, is refused and the folder removed by the proof of that exit; no recorded project means no proof process.\n\nAccepted residual (LOW-5, no small fix; narrowed in round 8 by S13H-S9e). Within one setup run, persisted bytecode that the run itself wrote from planted run-folder bodies could be loaded by the later processes of that same run before the final proof removes it. Two places were named: the release folder (prepare_release; loaded by the installer and this clone's CLI through activate()) and the installed folder, which the review says attest.py's owner-key and billing hand-offs (attest.py run_cli: learning-configure-owner-key, learning-replace-owner-key, learning-record-billing-attestation) load inside the process that handles the passphrase. Where each stands after round 8: those hand-offs run THIS CLONE's CLI (attest.cli_command -> clone_cli()), never the project's installed CLI, and an installed project's own folder is never activated by any entry (S13H-S3 location check), so the bytes they could load are the clone's release folder or, through the copy, the protected launch copy; a clone-layout release folder is activated only for an explicit --project-root with a trusted launch pin, and the installer itself runs from source in a clone (no --project-root). With S13H-S9e the project being set up carries its on-disk unproven record from before the first persisting command until a passed proof, and every activation for that project (this clone's CLI with its --project-root, including the three attest hand-offs; its protected launch copy, including the service an update starts) ignores persisted bytecode and runs from source while the record exists. That window is therefore CLOSED for the project being set up. What remains: (1) a setup process for that project that has no --project-root and no protected-copy root (the wizard itself, the installer) already runs from source, so nothing remains there; (2) a release folder shared by several projects (only in a release layout, never in a clone, where prepare_release refuses the location) that a killed run for project P planted, loaded later by a run for ANOTHER project Q that has a pin and no record of its own, until any setup run's proof of that release folder removes it. A same-user process that can already write the 0700 private folder runs as that user anyway; closing (2) would need a record per release folder, which no clone install has.",
+   "source": "tests/requirements/s13h.json#S13H-S9a"
+  },
+  {
+   "id": "S13H-S9b",
+   "statement": "## S13H-S9b \u2014 An unexpected error in the proof fails closed (LOW-4)\n\nIf anything other than a recognized mismatch goes wrong inside verify-bytecode, it removes what it could not prove (the installed folder, the release folder, the protected copy), says plainly that the check failed, and never claims that nothing unproven is left. A removal that itself fails is named in the message.",
+   "source": "tests/requirements/s13h.json#S13H-S9b"
+  },
+  {
+   "id": "S13H-S9c",
+   "statement": "## S13H-S9c \u2014 The attest helper is used from a clone only (LOW-3)\n\nThe run-folder code takes the private scratch base from scripts/attest.py only when the module lies in the clone layout (<clone>/packages/codex-agents/native-package/.codex/orchestration); in any other place (an installed runtime, a protected copy) it executes nothing and there is no run folder.",
+   "source": "tests/requirements/s13h.json#S13H-S9c"
+  },
+  {
+   "id": "S13H-S9d",
+   "statement": "## S13H-S9d \u2014 The run folder has exactly the setup layout (LOW-1 residual)\n\nThe run folder must be <scratch base>/agent-orchestration-owner/setup-<12 hex digits>/compiled and nothing else. Every component below the base must be a real directory (no symlink) owned by the effective user with mode 0700; any other shape is ignored.",
+   "source": "tests/requirements/s13h.json#S13H-S9d"
+  },
+  {
+   "id": "S13H-S9e",
+   "statement": "## S13H-S9e \u2014 An on-disk unproven record survives every exit (MED-2)\n\nBefore the first command of a setup run that can write persisted bytecode for a project (the S13H-S9a list), the wizard writes an on-disk record for that project: `<account home>/.codex/agent-orchestration/<project digest>/.pins/bytecode-unproven.json` (the account home from the system account database, the project digest as for its protected launch copy; created atomically through no-follow directory descriptors, the file mode 0600 and every folder this user's own with mode 0700; never in the setup run folder). It is deleted only after a PASSED fresh proof of that project. A failed proof, a proof that cannot run or times out, and every exit Python cannot catch (SIGKILL, a crash or power loss between a persisting command and the proof, a terminal closed during the proof) keep it. If the record cannot be written, the persisting command does not start and setup stops plainly. While the record exists: (a) every entry whose runtime belongs to that project ignores persisted bytecode and runs from source: its protected launch copy (the project's service started by launch, service start or project start, its hooks and helpers) and this clone's CLI run with `--project-root` for it; (b) `learning-status` for the project shows one plain line, \"Setup did not finish proving this project's installed bytecode, so CoCoLo runs it from source. Run ./setup.sh --update <project>.\" (field `bytecode`, also an account-health attention line); (c) the next setup run that picks the project proves it first, before any other step for that project; a failed start proof removes what it could not prove, keeps the record and the run goes on, so the install or update can rebuild what the run's exit proof then proves. A wizard whose HOME is not the account's home writes no record: such a run cannot create a protected launch copy or a launch pin (codex_home refuses), so no persisted bytecode it writes can be activated. Evidence: record present -> the activation of a protected copy and of the clone with that --project-root chooses source and loads no pyc (control without the record loads it); the record exists while the first persisting command runs; it is removed only after a passed proof; a failed proof and a proof that cannot run keep it; status shows the line; a record left by an earlier run is proven at the start of the next run.",
+   "source": "tests/requirements/s13h.json#S13H-S9e"
+  },
+  {
+   "id": "S13H-S9f",
+   "statement": "## S13H-S9f \u2014 Every failure of the proof fails closed (LOW-A)\n\n`verify-bytecode` runs every step that can fail (resolving the target root, loading the install manifest, the checks) inside its fail-closed block: any unexpected error removes the installed bytecode folder (without needing the manifest), the release folder and the protected copy's bytecode, names any removal that itself failed, and the wizard keeps the on-disk record (S13H-S9e). With no install manifest, an installed bytecode folder that exists is not left in place: no manifest binds it, so it is removed and the proof fails plainly.",
+   "source": "tests/requirements/s13h.json#S13H-S9f"
+  },
+  {
+   "id": "S13H-S9g",
+   "statement": "## S13H-S9g \u2014 No signal window before the exit proof (LOW-B)\n\nThe exit proof sets SIGINT, SIGTERM and SIGHUP to ignored BEFORE it stops the active command (no window between the two), and `Wizard.main` sets them to ignored as the first step of its exit handling, so a second signal that lands before the proof can neither skip the proof nor escape main without it.",
+   "source": "tests/requirements/s13h.json#S13H-S9g"
+  },
+  {
+   "id": "S13H-S9h",
+   "statement": "## S13H-S9h \u2014 The proof is bounded and can be stopped (LOW-C)\n\nThe proof process has a bounded wall-clock limit (300 seconds); when it is reached the wizard stops its process group (SIGTERM, then SIGKILL) and treats the proof as \"could not be checked\" (fail closed: the record stays, the exit fails plainly). The proof process starts with SIGINT, SIGTERM and SIGHUP at their default action, never inheriting the wizard's ignored signals, so `kill -TERM` ends it.",
+   "source": "tests/requirements/s13h.json#S13H-S9h"
+  },
+  {
+   "id": "S13H-S9i",
+   "statement": "## S13H-S9i \u2014 A missing bytecode folder means verified source-only operation, and setup repairs it (merge MED-1)\n\nA protected launch copy whose `.cocolo-bytecode` folder is absent altogether (a failed proof removed it, S13H-S9a/S9f, or it was never built) is a source-only copy, as S13H-3 and S13H-S9e promise: every other check still runs (location, binding, exact source bytes, manifest, no extra entries) and, when they pass, the protected CLI gate, launch-target verification (with or without a launch-record bytecode digest) and automatic service starts accept it, and `activate()` runs it from source. A folder that is present but damaged, partial, foreign, symlinked or for another source digest still refuses (S13H-S1, S13H-U1). Candidate preparation (`./setup.sh --update PROJECT`, installer prepare-bytecode) and the commands step rebuild the current interpreter's folder in that copy, freshly verify it and record its trusted install record, so the setup run's proof passes and clears the unproven record. Evidence: after a failed proof removed the copy's cache, a real protected command runs (no \"differs from its protected copy\" refusal) and the copy activates from source; prepare-bytecode for the same release succeeds and rebuilds the folder; the next proof passes and the record is cleared.",
+   "source": "tests/requirements/s13h.json#S13H-S9i"
+  },
+  {
+   "id": "S13H-S9j",
+   "statement": "## S13H-S9j \u2014 Protected commands verify persisted bytecode, never compile it (merge MED-2)\n\nThe protected CLI gate (every primary-host command run from the protected copy) checks the copy with hash checks only: source bytes, the external trusted install record, the exact cache inventory and each persisted pyc's digest against its manifest. It performs zero fresh compilations of runtime or standard-library sources. Fresh compilation stays in setup only (preparation, reuse of an existing folder, launch recording and the final proof, S13H-S1/S6/S9). Evidence: a real protected command compiles nothing (count of compile requests = 0, red before the fix); wall time of a real protected command before/after is recorded in docs/requirements/s13h/STATUS.md.",
+   "source": "tests/requirements/s13h.json#S13H-S9j"
+  }
+ ]
+}

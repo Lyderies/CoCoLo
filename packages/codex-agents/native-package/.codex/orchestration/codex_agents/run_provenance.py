@@ -5,6 +5,8 @@ claim, admission and start records. A MAC only binds bytes; native peer identity
 current permission and protected publication remain independent activation gates.
 No active flag, prompt, result body, cleanup assertion or new execution is carried.
 """
+
+from .installed_catalogue import CatalogueSet
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 import secrets
@@ -80,7 +82,7 @@ def checked_run_provenance(value, request, project_id, runtime_digest):
                 or any(not matches(facts[name], _DIGEST) for name in (*GRANT_DIGEST_FIELDS,
                                                                  'admission_content_digest', 'start_content_digest'))
                 or any(not matches(facts[name], _ID) for name in ('registered_assignment_id', 'admission_record_id', 'start_record_id'))
-                or type(facts['provider']) is not str or facts['provider'] not in {'codex', 'claude'}
+                or type(facts['provider']) is not str or facts['provider'] not in CatalogueSet('providers')
                 or type(facts['task_family']) is not str or facts['task_family'] not in TASK_FAMILIES
                 or facts['client_version'] != 'bridge-v1'
                 or not valid_integer(facts['admission_observed_at_ms']) or not valid_integer(facts['started_at_ms'])

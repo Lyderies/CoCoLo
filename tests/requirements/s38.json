@@ -1,0 +1,65 @@
+{
+ "authority": "docs/requirements/s38/requirements.md",
+ "requirements": [
+  {
+   "id": "S38-1",
+   "statement": "A usage refusal waits as waiting_for_usage, displays the measured reset, and is resent after that reset through fresh routing and authoritative admission.",
+   "source": "tests/requirements/s38.json#S38-1"
+  },
+  {
+   "id": "S38-2",
+   "statement": "A run cut off by usage ends usage_exhausted, discards partial work, and permits one fresh resend after confirmed cleanup.",
+   "source": "tests/requirements/s38.json#S38-2"
+  },
+  {
+   "id": "S38-3",
+   "statement": "A waiting request stops after two reset opportunities, with a plain line; repeated polls do not count as resets.",
+   "source": "tests/requirements/s38.json#S38-3"
+  },
+  {
+   "id": "S38-4",
+   "statement": "Only CoCoLo or the owner resumes; the owner can cancel, and cancelled work is never resent.",
+   "source": "tests/requirements/s38.json#S38-4"
+  },
+  {
+   "id": "S38-5",
+   "statement": "Usage is per provider. Fresh routing may switch providers only when the routing row permits; no provider names are embedded in recovery logic.",
+   "source": "tests/requirements/s38.json#S38-5"
+  },
+  {
+   "id": "S38-6",
+   "statement": "A resend that cannot be sent, or that a failure or a service restart cuts short, never stays resending: if nothing was sent it waits again within its two chances (or stops with a plain line); otherwise it stops with a plain line, asks its replacement run to stop, frees its recovery slot and is never sent twice.",
+   "source": "tests/requirements/s38.json#S38-6"
+  },
+  {
+   "id": "S38-7",
+   "statement": "Only a reset time from the account's own provider data starts a resend: a past, near or caller-given reset time cannot use up a chance, and two resends of one request are at least the minimum wait apart.",
+   "source": "tests/requirements/s38.json#S38-7"
+  },
+  {
+   "id": "S38-8",
+   "statement": "The wake-up routes again over every provider the routing row allows, each by its own current usage; after a cutoff the provider that ran out is not chosen again until its measured reset has passed, or the minimum wait when no reset is measured.",
+   "source": "tests/requirements/s38.json#S38-8"
+  },
+  {
+   "id": "S38-9",
+   "statement": "One long resent run does not hold up another request's resend or reset read.",
+   "source": "tests/requirements/s38.json#S38-9"
+  },
+  {
+   "id": "S38-10",
+   "statement": "Only a route the project host runs is handed to it to wait or resend; any other route keeps its refusal, and a resend whose fresh route the host cannot run stops with a plain line before any open.",
+   "source": "tests/requirements/s38.json#S38-10"
+  },
+  {
+   "id": "S38-11",
+   "statement": "Status and cancel of a cut-off run reach its usage recovery first, even while the control service still answers for the original run, so a cancel always wins over the pending resend.",
+   "source": "tests/requirements/s38.json#S38-11"
+  },
+  {
+   "id": "S38-12",
+   "statement": "A waiting request shows its reset time in local time with about how long remains, in one plain line.",
+   "source": "tests/requirements/s38.json#S38-12"
+  }
+ ]
+}

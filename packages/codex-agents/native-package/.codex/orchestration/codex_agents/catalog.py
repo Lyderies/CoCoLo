@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from pathlib import Path
 from typing import Any
 
-import tomllib
+from .installed_catalogue import installed_context
+
 
 LINK_RE = re.compile(r"(?<!!)\[[^\]]+\]\(([^)]+)\)")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
@@ -42,7 +42,7 @@ def _require_contained_file(path: Path, source_root: Path) -> None:
 def load_discovery_policy(path: Path) -> dict[str, Any]:
     try:
         policy = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, RecursionError) as exc:
         raise CatalogError(f"cannot load discovery policy {path}: {exc}") from exc
     if policy.get("duplicate_policy") != "error":
         raise CatalogError("duplicate_policy must be 'error'; use explicit resolutions")
@@ -142,116 +142,9 @@ def _local_link_issues(
     return sorted(set(missing)), sorted(set(escaped))
 
 
-def _agent_candidate(
-    path: Path,
-    source_id: str,
-    source_root: Path,
-) -> dict[str, Any]:
-    errors: list[str] = []
-    warnings: list[str] = []
-    try:
-        raw = path.read_bytes()
-        data = tomllib.loads(raw.decode("utf-8"))
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        return {
-            "source": source_id,
-            "kind": "agent",
-            "name": path.stem,
-            "format": "codex-toml",
-            "path": str(path.relative_to(source_root)),
-            "requested_tools": [],
-            "requested_mcps": [],
-            "requested_skills": [],
-            "content_sha256": None,
-            "errors": [f"invalid TOML: {exc}"],
-            "warnings": [],
-        }
-    required = {"name", "description", "developer_instructions"}
-    missing = sorted(required - data.keys())
-    if missing:
-        errors.append(f"missing required keys: {', '.join(missing)}")
-    name = data.get("name", path.stem)
-    if not isinstance(name, str) or not NAME_RE.match(name):
-        errors.append("name must use lowercase letters, numbers, underscore, or hyphen")
-        name = path.stem
-    if name != path.stem:
-        warnings.append("file stem differs from agent name")
-    unknown = sorted(data.keys() - AGENT_ALLOWED_KEYS)
-    if unknown:
-        warnings.append(f"unreviewed Codex config keys: {', '.join(unknown)}")
-    sandbox = data.get("sandbox_mode")
-    if sandbox is not None and sandbox not in {"read-only", "workspace-write"}:
-        errors.append(f"unsupported sandbox_mode: {sandbox}")
-    mcp_config = data.get("mcp_servers", [])
-    if isinstance(mcp_config, list) and all(isinstance(item, str) for item in mcp_config):
-        mcps = mcp_config
-    elif isinstance(mcp_config, dict):
-        errors.append("inline MCP definitions are rejected")
-        mcps = list(mcp_config) if all(isinstance(name, str) for name in mcp_config) else []
-    else:
-        errors.append("mcp_servers must be a string array")
-        mcps = []
-    if mcps:
-        errors.append(
-            "MCP requests are inert in version 1 until pinned identity enforcement exists: "
-            + ", ".join(sorted(set(mcps)))
-        )
-    skill_config = data.get("skills", [])
-    skills: list[str] = []
-    if isinstance(skill_config, list) and all(
-        isinstance(item, str) for item in skill_config
-    ):
-        skills = skill_config
-        missing_skills = sorted(
-            skill
-            for skill in skills
-            if not (source_root / ".agents" / "skills" / skill / "SKILL.md").is_file()
-        )
-        if missing_skills:
-            errors.append(f"referenced skills not found: {', '.join(missing_skills)}")
-    elif isinstance(skill_config, dict) and set(skill_config) == {"config"}:
-        entries = skill_config["config"]
-        if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
-            errors.append("skills.config must be an array of tables")
-        else:
-            for entry in entries:
-                skill_path = entry.get("path")
-                enabled = entry.get("enabled", True)
-                if not isinstance(skill_path, str) or not isinstance(enabled, bool):
-                    errors.append("each skills.config entry needs a path and boolean enabled")
-                    continue
-                skills.append(skill_path)
-                if not enabled:
-                    continue
-                resolved = Path(skill_path)
-                if not resolved.is_absolute():
-                    resolved = source_root / resolved
-                resolved = resolved.resolve()
-                try:
-                    resolved.relative_to(source_root)
-                except ValueError:
-                    errors.append(f"enabled skill path escapes source root: {skill_path}")
-                    continue
-                if not resolved.is_file():
-                    errors.append(f"referenced skill not found: {skill_path}")
-    else:
-        errors.append("skills must be a string array or a config table")
-    return {
-        "source": source_id,
-        "kind": "agent",
-        "name": name,
-        "format": "codex-toml",
-        "path": str(path.relative_to(source_root)),
-        "requested_tools": [],
-        "requested_mcps": sorted(mcps),
-        "requested_skills": sorted(skills),
-        "content_sha256": hashlib.sha256(raw).hexdigest(),
-        "sandbox_mode": sandbox,
-        "configured_model": data.get("model"),
-        "configured_effort": data.get("model_reasoning_effort"),
-        "errors": errors,
-        "warnings": warnings,
-    }
+def _agent_candidate(path, source_id, source_root):
+    from .adapters.codex import _agent_candidate as implementation
+    return implementation(path, source_id, source_root)
 
 
 def _markdown_candidate(
@@ -303,118 +196,23 @@ def _markdown_candidate(
     }
 
 
-def parse_claude_agent(raw: bytes) -> tuple[dict[str, Any], str]:
-    """Parse one Claude agent in the exact form the Claude package installs.
-
-    Discovery and execution share this parser, so an agent that a mapping
-    accepts is one that execution can bind. Values are plain text: quoted
-    strings and YAML arrays or objects are rejected rather than reinterpreted.
-    """
-
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeError as exc:
-        raise CatalogError("Claude agent is not UTF-8") from exc
-    end = text.find("\n---\n", 4)
-    if not text.startswith("---\n") or end < 0:
-        raise CatalogError("Claude agent front matter is missing")
-    metadata: dict[str, Any] = {}
-    for line in text[4:end].splitlines():
-        if not line.strip():
-            continue
-        key, separator, value = line.partition(":")
-        key = key.strip()
-        value = value.strip()
-        if not separator or line.startswith((" ", "\t")):
-            raise CatalogError("Claude agent front matter is not flat key: value text")
-        if key not in CLAUDE_AGENT_ALLOWED_KEYS:
-            raise CatalogError(f"unreviewed Claude agent keys: {key}")
-        if key in metadata:
-            raise CatalogError(f"Claude agent key is repeated: {key}")
-        if not value or value[0] in "\"'[{":
-            raise CatalogError(f"Claude agent {key} must be unquoted plain text")
-        metadata[key] = value
-    missing = sorted({"name", "description", "tools"} - metadata.keys())
-    if missing:
-        raise CatalogError(f"Claude agent is missing: {', '.join(missing)}")
-    if not NAME_RE.match(metadata["name"]):
-        raise CatalogError(
-            "name must use lowercase letters, numbers, underscore, or hyphen"
-        )
-    tools = [item.strip() for item in metadata["tools"].split(",")]
-    if not all(tools) or len(tools) != len(set(tools)):
-        raise CatalogError("Claude agent tools must be a comma-separated list")
-    metadata["tools"] = tools
-    turns = metadata.get("maxTurns")
-    if turns is not None and re.fullmatch(r"[1-9][0-9]{0,3}", turns) is None:
-        raise CatalogError("Claude agent maxTurns must be a positive integer")
-    prompt = text[end + 5:].strip()
-    if not prompt:
-        raise CatalogError("Claude agent prompt is empty")
-    return metadata, prompt
+def parse_claude_agent(raw):
+    from .adapters.claude import parse_claude_agent as implementation
+    return implementation(raw)
 
 
-def _claude_agent_candidate(
-    path: Path,
-    source_id: str,
-    source_root: Path,
-) -> dict[str, Any]:
-    """Describe a Claude agent definition without granting it any authority.
-
-    Claude definitions are inert: every problem, including a symlink or a file
-    outside the project, is reported as a warning so that unrelated Claude files
-    never block Codex readiness. A project mapping that names one rejects any
-    warning before it can be routed.
-    """
-
-    candidate: dict[str, Any] = {
-        "source": source_id,
-        "kind": "agent",
-        "name": path.stem,
-        "format": "claude-md",
-        "path": str(path.relative_to(source_root)),
-        "requested_tools": [],
-        "requested_mcps": [],
-        "requested_skills": [],
-        "content_sha256": None,
-        "sandbox_mode": None,
-        "configured_model": None,
-        "configured_effort": None,
-        "errors": [],
-        "warnings": [],
-    }
-    try:
-        if path.is_symlink():
-            candidate["warnings"].append("Claude agent is a symlink")
-            return candidate
-        path.resolve().relative_to(source_root)
-        raw = path.read_bytes()
-    except (OSError, ValueError) as exc:
-        candidate["warnings"].append(f"Claude agent is unavailable: {exc}")
-        return candidate
-    candidate["content_sha256"] = hashlib.sha256(raw).hexdigest()
-    try:
-        metadata, _ = parse_claude_agent(raw)
-    except CatalogError as exc:
-        candidate["warnings"].append(str(exc))
-        return candidate
-    if metadata["name"] != path.stem:
-        candidate["warnings"].append("file stem differs from agent name")
-    tools = metadata["tools"]
-    candidate.update(
-        name=metadata["name"],
-        requested_tools=sorted(tools),
-        sandbox_mode="read-only" if set(tools) <= CLAUDE_READ_ONLY_TOOLS else None,
-        configured_model=metadata.get("model"),
-    )
-    return candidate
+def _claude_agent_candidate(path, source_id, source_root):
+    from .adapters.claude import _claude_agent_candidate as implementation
+    return implementation(path, source_id, source_root)
 
 
 def _group_key(candidate: dict[str, Any]) -> str:
     # Claude definitions are grouped apart, so they never conflict with a Codex
     # agent of the same name that a project already relies on.
-    if candidate["format"] == "claude-md":
-        return f"{candidate['kind']}:claude-md:{candidate['name']}"
+    namespaced = any(adapter.agent_format == candidate['format'] and adapter.separate_agent_namespace
+                     for adapter in installed_context()[0].adapters.values())
+    if namespaced:
+        return f"{candidate['kind']}:{candidate['format']}:{candidate['name']}"
     return f"{candidate['kind']}:{candidate['name']}"
 
 
@@ -430,9 +228,10 @@ def discover(root: Path, policy: dict[str, Any]) -> dict[str, Any]:
             raise CatalogError(f"source {source['id']} escapes trusted root") from exc
         if not source_root.exists():
             raise CatalogError(f"source root does not exist: {source_root}")
-        for path in sorted((source_root / ".codex" / "agents").glob("*.toml")):
-            _require_contained_file(path, source_root)
-            candidates.append(_agent_candidate(path, source["id"], source_root))
+        adapters = installed_context()[0].adapters.values()
+        for adapter in adapters:
+            if adapter.discovery_phase == 0:
+                candidates.extend(adapter.discover_candidates(source_root, source["id"]))
         for path in sorted((source_root / ".agents" / "skills").glob("*/SKILL.md")):
             _require_contained_file(path, source_root)
             candidates.append(
@@ -445,11 +244,9 @@ def discover(root: Path, policy: dict[str, Any]) -> dict[str, Any]:
                     allowed_tools,
                 )
             )
-        for path in sorted((source_root / ".claude" / "agents").glob("*.md")):
-            # Containment is checked inside, as an inert warning.
-            candidates.append(
-                _claude_agent_candidate(path, source["id"], source_root)
-            )
+        for adapter in adapters:
+            if adapter.discovery_phase != 0:
+                candidates.extend(adapter.discover_candidates(source_root, source["id"]))
         for path in sorted((source_root / ".github" / "agents").glob("*.agent.md")):
             _require_contained_file(path, source_root)
             candidates.append(
@@ -504,3 +301,12 @@ def discover(root: Path, policy: dict[str, Any]) -> dict[str, Any]:
         "errors": errors,
         "ready": not conflicts and not errors,
     }
+
+
+def registered_setup_options(*, registry, catalogue):
+    """Setup choices come from the same validated snapshot as routing."""
+    providers = [name for name, settings in registry.providers.items() if settings['enabled']]
+    models = [name for name, entry in catalogue.models.items() if entry['provider'] in providers]
+    return {'providers': providers, 'models': models,
+            'provider_labels': {name: catalogue.provider_policy[name]['label'] for name in providers},
+            'modes': {name: list(catalogue.models[name]['modes']) for name in models}}

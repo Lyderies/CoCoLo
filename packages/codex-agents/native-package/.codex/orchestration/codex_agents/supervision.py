@@ -17,9 +17,9 @@ STATES = {
     "cancelled",
     "stale",
     "paused",
-    "timed_out",
+    "timed_out", "usage_exhausted",
 }
-TERMINAL = {"completed", "failed", "timed_out", "interrupted", "cancelled"}
+TERMINAL = {"completed", "failed", "timed_out", "interrupted", "cancelled", "usage_exhausted"}
 
 
 class StateError(ValueError):

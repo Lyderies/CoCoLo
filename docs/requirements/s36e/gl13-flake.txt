@@ -1,0 +1,34 @@
+G0 tests.test_orch_16_goal.GL13Handoff.test_GL13_at_255k_the_hand_off_happens_at_the_next_safe_point, run alone 8 times
+(COCOLO_SKIP_REAL_PODMAN=1, one at a time, tfvenv python):
+- 3e08a6c4 (round 1, code stashed): OK, FAILED, OK, OK, FAILED, OK, FAILED, FAILED  -> 4 of 8 failed
+- round 2 working tree:               6 OK, 2 FAILED                                   -> 2 of 8 failed
+Failure: AssertionError 1 != 2 at test_orch_16_goal.py:540 (two hand-off requests seen). The fake agent starts EVERY
+session at FAKE_BASE=255000, so the fresh session's first turn is again past the hard limit and requests a hand-off;
+whether the test reads the count before that second request is timing. Users seen in a failing run: hello,
+ORCH-HANDOFF-REQUEST, the resume message, ORCH-HANDOFF-REQUEST. Not caused by S36e round 2; a fixture or G0 decision.
+
+Round 3 (decision 604, root cause fixed in the fixture, not rerun away): tests/fixtures/s32/fake_agent.py gained
+FAKE_FRESH_BASE (the base of every session after the first one in FAKE_LOG), and tests/goal_runner_support.py Env sets
+FAKE_FRESH_BASE=20000, so the session a hand-off starts begins small as a real one does and the hand-off settles after
+one request. GL13 assertions byte-identical (tests/test_orch_16_goal.py unchanged). 20 consecutive runs of
+`python -B -m unittest tests.test_orch_16_goal.GL13Handoff` (both GL13 tests each run), COCOLO_SKIP_REAL_PODMAN=1:
+run 1: Ran 2 tests in 1.474s OK
+run 2: Ran 2 tests in 1.464s OK
+run 3: Ran 2 tests in 1.471s OK
+run 4: Ran 2 tests in 1.509s OK
+run 5: Ran 2 tests in 1.475s OK
+run 6: Ran 2 tests in 1.429s OK
+run 7: Ran 2 tests in 1.438s OK
+run 8: Ran 2 tests in 1.449s OK
+run 9: Ran 2 tests in 1.456s OK
+run 10: Ran 2 tests in 1.272s OK
+run 11: Ran 2 tests in 1.453s OK
+run 12: Ran 2 tests in 1.028s OK
+run 13: Ran 2 tests in 1.442s OK
+run 14: Ran 2 tests in 1.237s OK
+run 15: Ran 2 tests in 1.524s OK
+run 16: Ran 2 tests in 1.520s OK
+run 17: Ran 2 tests in 1.031s OK
+run 18: Ran 2 tests in 1.454s OK
+run 19: Ran 2 tests in 1.235s OK
+run 20: Ran 2 tests in 1.206s OK

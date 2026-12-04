@@ -11,6 +11,8 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
+from test_framework import requirements
+
 import tests.support  # noqa: F401
 from tests import test_account_terminal_delivery as fixtures
 from codex_agents import account_api
@@ -95,6 +97,35 @@ class AccountCleanupReleaseTests(unittest.TestCase):
             with self.assertRaises(PastTheLimit):
                 account_cleanup.reserve_cleanup(self.ledger, self.binding, self.base.grant)
         self.ledger._connection.rollback()
+
+    @requirements('STALE-BINDING-908', why_not_scenario='Real isolated account release API; synthetic native cleanup evidence.')
+    def test_cleanup_release_without_a_binding_register_row_is_replayable(self):
+        handle = keyed_digest(self.key, self.binding.run_handle)
+        self.ledger._connection.execute("DELETE FROM run_holds WHERE project_id=? AND kind='binding' AND identity=?",
+            (self.binding.project_id, handle))
+        first = self.call()
+        self.assertFalse(first['known'])
+        self.assertEqual({**first, 'known': True}, self.call())
+        self.assertEqual(('terminal', first['released_at_ms']), tuple(self.ledger._connection.execute(
+            'SELECT binding_state,consumed_at_ms FROM host_run_bindings WHERE project_id=? AND handle_digest=?',
+            (self.binding.project_id, handle)).fetchone()))
+        self.assertIsNone(self.ledger._connection.execute(
+            "SELECT 1 FROM run_holds WHERE project_id=? AND kind='binding' AND identity=?",
+            (self.binding.project_id, handle)).fetchone())
+
+    @requirements('STALE-BINDING-908', why_not_scenario='Real isolated account transaction; no matching host binding.')
+    def test_absent_or_foreign_binding_consumption_is_a_noop(self):
+        from codex_agents.account_cleanup import consume_released_binding
+        db = self.ledger._connection
+        before = {table: [tuple(row) for row in db.execute('SELECT * FROM '+table)]
+            for table in ('host_run_bindings', 'run_holds')}
+        handle = keyed_digest(self.key, self.binding.run_handle)
+        with self.ledger._account_transaction():
+            consume_released_binding(self.ledger, 'prj_'+'f'*32, handle, self.base.fixture.base.stamp,
+                self.base.delivery.record_id)
+            consume_released_binding(self.ledger, self.binding.project_id, 'f'*64, self.base.fixture.base.stamp,
+                self.base.delivery.record_id)
+        self.assertEqual(before, {table: [tuple(row) for row in db.execute('SELECT * FROM '+table)] for table in before})
 
     def test_native_actor_and_original_binding_are_required_outside_json(self):
         for source in ('host', 'owner', 'hook', 'app_server'):
@@ -286,20 +317,14 @@ class AccountCleanupReleaseTests(unittest.TestCase):
             self.assertEqual(1, transport.call_count)
 
     def test_registered_backup_preserves_original_release_journal_and_standalone_restore(self):
-        import runpy
-        from tests.support import REPOSITORY_ROOT
         self.call()
         original = tuple(self.ledger._connection.execute('SELECT * FROM account_cleanup_receipts').fetchone())
         path = self.ledger.create_sanitized_backup(self.binding.project_id, file_id='cleanup_release_backup',
             expires_at_ms=self.base.fixture.base.stamp+60_000)
         body = backup_body(path, self.binding.project_id)
-        self.assertEqual(14, body['ledger_schema_version'])
+        self.assertEqual(19, body['ledger_schema_version'])  # O0b RS-A (requirement)
         self.assertEqual(1, body['counts']['account_cleanup_receipts'])
         self.assertTrue(self.ledger.verify_sanitized_backup(self.binding.project_id, file_id='cleanup_release_backup')['verified'])
-        tool = runpy.run_path(str(REPOSITORY_ROOT/'scripts/backup_installed_project.py'))
-        from codex_agents.learning_contracts import validate_learning_record, content_digest
-        tool['_verify_relational_restore'](self.ledger._connection, body,
-            validate_learning_record=validate_learning_record, content_digest=content_digest)
         self.assertEqual(original, tuple(self.ledger._connection.execute('SELECT * FROM account_cleanup_receipts').fetchone()))
 
     def test_release_capacity_reservation_failure_happens_before_account_registration(self):

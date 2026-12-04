@@ -1,0 +1,21 @@
+F
+======================================================================
+FAIL: test_every_launch_uses_the_audited_builders (tests.test_setup_wizard_source.WizardSourceTests.test_every_launch_uses_the_audited_builders) (source='terminal_release.py')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_setup_wizard_source.py", line 324, in test_every_launch_uses_the_audited_builders
+    self.assertEqual([], launch_problems(source, name))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ['subprocess started or aliased at line 117']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'subprocess started or aliased at line 117'
+
+- []
++ ['subprocess started or aliased at line 117']
+
+----------------------------------------------------------------------
+Ran 1 test in 0.106s
+
+FAILED (failures=1)

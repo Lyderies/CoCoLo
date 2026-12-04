@@ -1,0 +1,15 @@
+E
+======================================================================
+ERROR: test_package_entry_propagates_supervised_terminal_exit (tests.test_s33e_wizard.EntryBoundaryTests.test_package_entry_propagates_supervised_terminal_exit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 205, in test_package_entry_propagates_supervised_terminal_exit
+    namespace = runpy.run_path(str(entry), run_name='s33e_launcher_test')
+  File "<frozen runpy>", line 293, in run_path
+  File "<frozen runpy>", line 261, in _get_code_from_file
+FileNotFoundError: [Errno 2] No such file or directory: '~/Code/temp/cocolo-s33e-pkg/scripts/cocolo-terminal.py'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+FAILED (errors=1)

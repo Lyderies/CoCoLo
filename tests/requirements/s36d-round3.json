@@ -1,0 +1,12 @@
+{
+ "requirements": [
+  {
+   "id": "S36D-R3-MED1",
+   "statement": "A reserve-blocked cross-provider review alerts and logs once until its launch succeeds or all providers recover below 80 percent."
+  },
+  {
+   "id": "S36D-R3-LOW1",
+   "statement": "Pending alerts are count-capped at 500 with oldest entries folded into counted summaries, surviving restart and draining in order."
+  }
+ ]
+}

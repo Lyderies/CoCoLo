@@ -1,0 +1,140 @@
+{
+ "budget_failures": [],
+ "catalogue_regeneration_byte_identical": true,
+ "catalogue_sha256": "370a09cec490be74748069100775a01cebb477e9f9032bfca516ce2d18376a4a",
+ "elapsed_seconds": 25.860829083016142,
+ "failed_units": [],
+ "job_seconds": 51.569405500777066,
+ "jobs": 2,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_deadlines_retention": 8.439067457919009,
+  "codex:tests.test_history_service_upgrade": 0.862190084066242,
+  "codex:tests.test_legacy_history_compatibility": 0.6269630000460893,
+  "codex:tests.test_lifetime_cap_guard": 0.8405150839826092,
+  "codex:tests.test_project_results": 2.0324390419991687,
+  "codex:tests.test_publication_replay": 1.4720644589979202,
+  "codex:tests.test_record_context": 8.523980207974091,
+  "codex:tests.test_result_publication": 1.0298586660064757,
+  "codex:tests.test_review_binding": 0.9455425000051036,
+  "codex:tests.test_s17c_provider_adapters": 0.819259624928236,
+  "codex:tests.test_test_receipt": 19.429333707899787,
+  "root:test_generate_test_metadata": 6.548191666952334
+ },
+ "over_budget": [],
+ "python": "3.14.7",
+ "tests": {
+  "codex": 297,
+  "root": 4
+ },
+ "workers": [
+  {
+   "log_tail": "...........................\n----------------------------------------------------------------------\nRan 27 tests in 7.901s\n\nOK",
+   "names": [
+    "tests.test_record_context"
+   ],
+   "returncode": 0,
+   "seconds": 8.523980207974091,
+   "suite": "codex"
+  },
+  {
+   "log_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 6.418s\n\nOK",
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "returncode": 0,
+   "seconds": 6.548191666952334,
+   "suite": "root"
+  },
+  {
+   "log_tail": "........................................\n----------------------------------------------------------------------\nRan 40 tests in 0.830s\n\nOK",
+   "names": [
+    "tests.test_publication_replay"
+   ],
+   "returncode": 0,
+   "seconds": 1.4720644589979202,
+   "suite": "codex"
+  },
+  {
+   "log_tail": "............................................\n----------------------------------------------------------------------\nRan 44 tests in 19.196s\n\nOK",
+   "names": [
+    "tests.test_test_receipt"
+   ],
+   "returncode": 0,
+   "seconds": 19.429333707899787,
+   "suite": "codex"
+  },
+  {
+   "log_tail": ".......................\n----------------------------------------------------------------------\nRan 23 tests in 0.589s\n\nOK",
+   "names": [
+    "tests.test_review_binding"
+   ],
+   "returncode": 0,
+   "seconds": 0.9455425000051036,
+   "suite": "codex"
+  },
+  {
+   "log_tail": "..............................................\n----------------------------------------------------------------------\nRan 46 tests in 1.735s\n\nOK",
+   "names": [
+    "tests.test_project_results"
+   ],
+   "returncode": 0,
+   "seconds": 2.0324390419991687,
+   "suite": "codex"
+  },
+  {
+   "log_tail": ".......\n----------------------------------------------------------------------\nRan 7 tests in 0.731s\n\nOK",
+   "names": [
+    "tests.test_lifetime_cap_guard"
+   ],
+   "returncode": 0,
+   "seconds": 0.8405150839826092,
+   "suite": "codex"
+  },
+  {
+   "log_tail": ".........................\n----------------------------------------------------------------------\nRan 25 tests in 0.720s\n\nOK",
+   "names": [
+    "tests.test_s17c_provider_adapters"
+   ],
+   "returncode": 0,
+   "seconds": 0.819259624928236,
+   "suite": "codex"
+  },
+  {
+   "log_tail": "....................................\n----------------------------------------------------------------------\nRan 36 tests in 7.832s\n\nOK",
+   "names": [
+    "tests.test_deadlines_retention"
+   ],
+   "returncode": 0,
+   "seconds": 8.439067457919009,
+   "suite": "codex"
+  },
+  {
+   "log_tail": "..............\n----------------------------------------------------------------------\nRan 14 tests in 0.719s\n\nOK",
+   "names": [
+    "tests.test_result_publication"
+   ],
+   "returncode": 0,
+   "seconds": 1.0298586660064757,
+   "suite": "codex"
+  },
+  {
+   "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 0.240s\n\nOK",
+   "names": [
+    "tests.test_legacy_history_compatibility"
+   ],
+   "returncode": 0,
+   "seconds": 0.6269630000460893,
+   "suite": "codex"
+  },
+  {
+   "log_tail": "..............................\n----------------------------------------------------------------------\nRan 30 tests in 0.495s\n\nOK",
+   "names": [
+    "tests.test_history_service_upgrade"
+   ],
+   "returncode": 0,
+   "seconds": 0.862190084066242,
+   "suite": "codex"
+  }
+ ]
+}

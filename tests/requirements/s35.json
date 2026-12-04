@@ -1,0 +1,105 @@
+{
+ "authority": "docs/requirements/s35/requirements.md",
+ "requirements": [
+  {
+   "id": "HM-S1",
+   "source": "tests/requirements/s35.json#HM-S1",
+   "statement": "A third review round or non-falling nonzero severity on an unmerged branch asks the owner: accept and merge, or continue?"
+  },
+  {
+   "id": "HM-S2",
+   "source": "tests/requirements/s35.json#HM-S2",
+   "statement": "Requirements or diff growth within a fix round is reported."
+  },
+  {
+   "id": "HM-S3",
+   "source": "tests/requirements/s35.json#HM-S3",
+   "statement": "Running agents with no merge into the release branch for 1.5 hours or more warn (exactly 90:00 alerts, decision 641 LOW-1); a recent merge and completed or crashed-runner launches do not."
+  },
+  {
+   "id": "HM-S4",
+   "source": "tests/requirements/s35.json#HM-S4",
+   "statement": "Manual context handoff and resume refusal are superseded by SW-4: existing automatic soft/hard rollover is preserved."
+  },
+  {
+   "id": "HM-S5",
+   "source": "tests/requirements/s35.json#HM-S5",
+   "statement": "Per provider: at 70 percent plan usage without planned handoff warn; a launch with no current reading for its provider is unchecked and warns; 90 percent refuses new adapter starts on that provider only. Runner readings feed durable evidence; unknown never clears a known value and is never 0 percent."
+  },
+  {
+   "id": "HM-S7",
+   "source": "tests/requirements/s35.json#HM-S7",
+   "statement": "A nonclosed run, child or the primary with no new recorded step for ten minutes or more alerts with run, last step, age and waiting queue; eleven and exactly ten alert, nine and closed do not."
+  },
+  {
+   "id": "HM-S8",
+   "source": "tests/requirements/s35.json#HM-S8",
+   "statement": "Worker and verifier results without closure yield a finding naming the refusal and offering closing; closed runs never alert."
+  },
+  {
+   "id": "S35-LIMITS",
+   "source": "tests/requirements/s35.json#S35-LIMITS",
+   "statement": "All applicable spiral limits are validated owner settings in the shared user-settings.json (closed ranges, decided defaults), reloaded without restart and shown in status."
+  },
+  {
+   "id": "S34b-WRITERS",
+   "source": "tests/requirements/s35.json#S34b-WRITERS",
+   "statement": "Packaged runner publishes durable launch intervals with step IDs and usage-check status, completes them on confirmed stop, and projects priority from a versioned durable project record without a plan path."
+  },
+  {
+   "id": "S35-WIRING",
+   "source": "tests/requirements/s35.json#S35-WIRING",
+   "statement": "The collector active project registry installs one combined S1-S8/S6 monitor check per project at the same registration site, idempotently and with project isolation."
+  },
+  {
+   "id": "S35-RECORDS",
+   "source": "tests/requirements/s35.json#S35-RECORDS",
+   "statement": "Versioned closed evidence, bounded reads and retention, pinned no-follow owner-only writers, inert imports, packaged inventory and backup/restore cover the new records."
+  },
+  {
+   "id": "S35-R2-H1",
+   "source": "tests/requirements/s35.json#S35-R2-H1",
+   "statement": "HM-S5 per provider (decision 641): the 90 percent stop is decided once the route provider is known; a provider at or above it stops only its own launches and the other provider launches continue."
+  },
+  {
+   "id": "S35-R2-H2",
+   "source": "tests/requirements/s35.json#S35-R2-H2",
+   "statement": "HM-S5 fails closed per provider (decision 641): an unreadable or absent reading never clears a known value (the last value and its time are kept), a project snapshot never overwrites a newer reading, a stop ends only when its window resets, and unknown usage is the cautious rule of at most two launches on that provider, never 0 percent."
+  },
+  {
+   "id": "S35-R2-H3",
+   "source": "tests/requirements/s35.json#S35-R2-H3",
+   "statement": "Spiral signals read CoCoLo durable records, not only the primary snapshot (decision 641): child stall and unclosed runs from the account ledger, a stalled primary from the runner records, merges from the release branch git history (bounded, read-only), review rounds from the review command records."
+  },
+  {
+   "id": "S35-R2-H4",
+   "source": "tests/requirements/s35.json#S35-R2-H4",
+   "statement": "Every spiral limit lives in the shared user-settings.json in the account state folder (decision 641, owner 341): validated closed ranges with the decided defaults, shown in status once, never changeable through orch by the watched primary or a child."
+  },
+  {
+   "id": "S35-R2-M1",
+   "source": "tests/requirements/s35.json#S35-R2-M1",
+   "statement": "The records lock is waited for in short steps for a bounded time: contention neither fails a launch nor gives a false drift finding."
+  },
+  {
+   "id": "S35-R2-M2",
+   "source": "tests/requirements/s35.json#S35-R2-M2",
+   "statement": "An open launch interval of a crashed runner gives no permanent no-merge alarm: the check ignores intervals whose runner process is gone and the next runner closes them at the crashed runner last recorded state."
+  },
+  {
+   "id": "S35-R2-M3",
+   "source": "tests/requirements/s35.json#S35-R2-M3",
+   "statement": "A launch is marked as having no usage check only when the gate had no current reading for its provider; a reading whose window has not reset is current."
+  },
+  {
+   "id": "S35-R2-L1",
+   "source": "tests/requirements/s35.json#S35-R2-L1",
+   "statement": "Stall and no-merge boundaries are inclusive (exactly 10:00 and exactly 90:00 alert) and each finding names its limit and the setting that changes it."
+  },
+  {
+   "id": "S35-R2-L4",
+   "source": "tests/requirements/s35.json#S35-R2-L4",
+   "statement": "Temporary files a crashed writer left are swept by the next writer and are never backed up; every new count-based limit is registered with how it ends."
+  }
+ ]
+}

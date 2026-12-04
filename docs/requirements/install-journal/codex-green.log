@@ -1,0 +1,180 @@
+test_claude_skill_installs_verifies_and_removes_with_the_package (tests.test_installer.InstallerTests.test_claude_skill_installs_verifies_and_removes_with_the_package) ... ok
+test_clean_project_installs_with_explicit_empty_mapping (tests.test_installer.InstallerTests.test_clean_project_installs_with_explicit_empty_mapping) ... FAIL
+test_identical_unmanaged_files_are_not_claimed (tests.test_installer.InstallerTests.test_identical_unmanaged_files_are_not_claimed) ... ok
+test_install_verify_and_remove (tests.test_installer.InstallerTests.test_install_verify_and_remove) ... FAIL
+test_installed_runtime_creates_registered_project_partition_backup (tests.test_installer.InstallerTests.test_installed_runtime_creates_registered_project_partition_backup) ... FAIL
+test_managed_unlink_stays_with_opened_parent_during_symlink_swap (tests.test_installer.InstallerTests.test_managed_unlink_stays_with_opened_parent_during_symlink_swap) ... ok
+test_managed_write_stays_with_opened_parent_during_symlink_swap (tests.test_installer.InstallerTests.test_managed_write_stays_with_opened_parent_during_symlink_swap) ... ok
+test_manifest_path_traversal_is_rejected (tests.test_installer.InstallerTests.test_manifest_path_traversal_is_rejected) ... ok
+test_only_the_claude_skill_prefix_is_admitted_under_claude (tests.test_installer.InstallerTests.test_only_the_claude_skill_prefix_is_admitted_under_claude) ... ok
+test_reinstall_preserves_project_owned_configuration (tests.test_installer.InstallerTests.test_reinstall_preserves_project_owned_configuration) ... ok
+test_symlinked_install_path_is_rejected (tests.test_installer.InstallerTests.test_symlinked_install_path_is_rejected) ... ok
+test_unmanaged_conflict_blocks_install (tests.test_installer.InstallerTests.test_unmanaged_conflict_blocks_install) ... ok
+test_unmanaged_file_at_the_claude_skill_path_refuses_install (tests.test_installer.InstallerTests.test_unmanaged_file_at_the_claude_skill_path_refuses_install) ... ok
+test_a_real_failure_partway_reports_the_writes_made_before_it (tests.test_installer.WriteReportTests.test_a_real_failure_partway_reports_the_writes_made_before_it)
+R1 with a real mid-step failure (owner fix 6): the fifth file write fails inside the package after four ... ok
+test_an_applied_install_reports_every_path_it_wrote_with_the_digest_on_disk (tests.test_installer.WriteReportTests.test_an_applied_install_reports_every_path_it_wrote_with_the_digest_on_disk)
+R1. Fails on 1d359e3b: the reply has no 'writes' (the caller inferred them by reading files back). ... ok
+test_clean_project_mapping_can_select_packaged_agent (tests.test_installer_2.InstallerTests.test_clean_project_mapping_can_select_packaged_agent) ... FAIL
+test_dangling_manifest_symlink_is_rejected_without_outside_write (tests.test_installer_2.InstallerTests.test_dangling_manifest_symlink_is_rejected_without_outside_write) ... ok
+test_install_retains_pinned_root_during_root_symlink_swap (tests.test_installer_2.InstallerTests.test_install_retains_pinned_root_during_root_symlink_swap) ... ok
+test_manifest_cannot_claim_git_files (tests.test_installer_2.InstallerTests.test_manifest_cannot_claim_git_files) ... ok
+test_manifest_parent_symlink_is_rejected (tests.test_installer_2.InstallerTests.test_manifest_parent_symlink_is_rejected) ... ok
+test_missing_project_inputs_fail_before_install (tests.test_installer_2.InstallerTests.test_missing_project_inputs_fail_before_install) ... ok
+test_modified_file_blocks_remove_and_update (tests.test_installer_2.InstallerTests.test_modified_file_blocks_remove_and_update) ... ok
+test_remove_preserves_unmanifested_bytecode (tests.test_installer_2.InstallerTests.test_remove_preserves_unmanifested_bytecode) ... ok
+test_an_edited_static_file_of_an_earlier_release_is_not_replaced (tests.test_installer_2.RenderedHookTests.test_an_edited_static_file_of_an_earlier_release_is_not_replaced) ... ok
+test_files_planted_in_the_orchestration_folder_refuse_before_any_write (tests.test_installer_2.RenderedHookTests.test_files_planted_in_the_orchestration_folder_refuse_before_any_write) ... ok
+test_install_refuses_an_untrusted_interpreter_or_an_unquotable_project (tests.test_installer_2.RenderedHookTests.test_install_refuses_an_untrusted_interpreter_or_an_unquotable_project) ... ok
+test_install_writes_rendered_hooks_the_local_record_tracks (tests.test_installer_2.RenderedHookTests.test_install_writes_rendered_hooks_the_local_record_tracks) ... ok
+test_remove_takes_the_hooks_and_record_and_refuses_edited_hooks (tests.test_installer_2.RenderedHookTests.test_remove_takes_the_hooks_and_record_and_refuses_edited_hooks) ... ok
+test_update_replaces_the_static_hooks_of_an_earlier_release (tests.test_installer_2.RenderedHookTests.test_update_replaces_the_static_hooks_of_an_earlier_release) ... ok
+test_verify_fails_on_old_edited_and_untrusted_hooks (tests.test_installer_2.RenderedHookTests.test_verify_fails_on_old_edited_and_untrusted_hooks) ... ok
+test_archived_release_ignores_all_version_folders_and_refuses_newer_store (tests.test_bytecode_update.BytecodeUpdateTests.test_archived_release_ignores_all_version_folders_and_refuses_newer_store) ... ok
+test_compile_failure_mid_update_changes_nothing (tests.test_bytecode_update.BytecodeUpdateTests.test_compile_failure_mid_update_changes_nothing) ... ok
+test_declined_records_upgrade_creates_no_prepared_folders (tests.test_bytecode_update.BytecodeUpdateTests.test_declined_records_upgrade_creates_no_prepared_folders) ... ok
+test_failure_while_writing_new_folder_leaves_no_temporary_output (tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output) ... FAIL
+test_install_old_folder_removal_requires_explicit_stop_proof (tests.test_bytecode_update.BytecodeUpdateTests.test_install_old_folder_removal_requires_explicit_stop_proof) ... ok
+test_installed_inventory_accepts_only_the_verified_manifest_files (tests.test_bytecode_update.BytecodeUpdateTests.test_installed_inventory_accepts_only_the_verified_manifest_files) ... ok
+test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder (tests.test_bytecode_update.BytecodeUpdateTests.test_newer_store_and_floor_refusals_read_only_their_own_runtime_folder) ... ok
+test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain (tests.test_bytecode_update.BytecodeUpdateTests.test_old_folder_retained_until_lifetime_pin_is_released_and_leftover_is_plain) ... ok
+test_preparation_command_requires_explicit_apply_before_opening_target (tests.test_bytecode_update.BytecodeUpdateTests.test_preparation_command_requires_explicit_apply_before_opening_target) ... ok
+test_prepared_successor_inventory_survives_the_source_switch (tests.test_bytecode_update.BytecodeUpdateTests.test_prepared_successor_inventory_survives_the_source_switch) ... ok
+test_protected_successor_is_prepared_before_installed_source_switch (tests.test_bytecode_update.BytecodeUpdateTests.test_protected_successor_is_prepared_before_installed_source_switch) ... ok
+test_published_same_digest_is_reused_or_refused_never_rewritten (tests.test_bytecode_update.BytecodeUpdateTests.test_published_same_digest_is_reused_or_refused_never_rewritten) ... ok
+test_release_preparation_verification_failure_removes_its_new_parent (tests.test_bytecode_update.BytecodeUpdateTests.test_release_preparation_verification_failure_removes_its_new_parent) ... ok
+test_rollback_and_refusals_never_borrow_another_versions_folder (tests.test_bytecode_update.BytecodeUpdateTests.test_rollback_and_refusals_never_borrow_another_versions_folder) ... ok
+test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry (tests.test_bytecode_update.BytecodeUpdateTests.test_stop_proof_for_a_digest_without_a_folder_leaves_no_unknown_entry) ... ok
+test_tampered_new_folder_stops_before_source_switch (tests.test_bytecode_update.BytecodeUpdateTests.test_tampered_new_folder_stops_before_source_switch) ... ok
+test_temporary_project_preparation_keeps_the_existing_copy_location_rules (tests.test_bytecode_update.BytecodeUpdateTests.test_temporary_project_preparation_keeps_the_existing_copy_location_rules) ... ok
+test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following (tests.test_bytecode_update.BytecodeUpdateTests.test_uninstall_unlinks_cache_symlinks_and_all_versions_without_following) ... ok
+test_verified_ignored_bytecode_is_not_a_commit_candidate (tests.test_bytecode_update.BytecodeUpdateTests.test_verified_ignored_bytecode_is_not_a_commit_candidate) ... ok
+test_versions_are_immutable_and_verify_selects_installed_source (tests.test_bytecode_update.BytecodeUpdateTests.test_versions_are_immutable_and_verify_selects_installed_source) ... ok
+test_wizard_prepares_bytecode_before_any_takeover (tests.test_bytecode_update.BytecodeUpdateTests.test_wizard_prepares_bytecode_before_any_takeover) ... ok
+test_a_failed_install_after_prepare_bytecode_is_proven (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_failed_install_after_prepare_bytecode_is_proven) ... ok
+test_a_proof_that_cannot_run_is_reported_and_never_says_nothing_unproven_is_left (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_proof_that_cannot_run_is_reported_and_never_says_nothing_unproven_is_left) ... ok
+test_a_second_signal_before_the_exit_proof_cannot_skip_it (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_a_second_signal_before_the_exit_proof_cannot_skip_it) ... ok
+test_back_to_the_main_menu_then_quit_is_proven (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_back_to_the_main_menu_then_quit_is_proven) ... ok
+test_clean_finish_is_proven_once_before_done (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_clean_finish_is_proven_once_before_done) ... ok
+test_no_persisting_command_means_no_proof_process (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_no_persisting_command_means_no_proof_process) ... ok
+test_skip_install_then_registering_the_collector_then_quit_is_proven (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_skip_install_then_registering_the_collector_then_quit_is_proven) ... ok
+test_the_record_is_removed_only_by_a_passed_proof (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_the_record_is_removed_only_by_a_passed_proof) ... ok
+test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record (tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record) ... ok
+test_a_command_is_stopped_at_its_time_limit (tests.test_setup_bytecode_exit_proof_2.ProofProcessTests.test_a_command_is_stopped_at_its_time_limit) ... ok
+test_a_command_never_inherits_ignored_signals (tests.test_setup_bytecode_exit_proof_2.ProofProcessTests.test_a_command_never_inherits_ignored_signals) ... ok
+test_a_later_failed_step_of_an_update_is_proven (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_a_later_failed_step_of_an_update_is_proven) ... ok
+test_a_passed_proof_keeps_the_exit_status_and_runs_once (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_a_passed_proof_keeps_the_exit_status_and_runs_once) ... ok
+test_a_record_left_by_an_earlier_run_is_proven_first (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_a_record_left_by_an_earlier_run_is_proven_first) ... ok
+test_ctrl_c_is_proven (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_ctrl_c_is_proven) ... ok
+test_the_proof_has_a_time_limit_and_a_timeout_fails_closed (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_the_proof_has_a_time_limit_and_a_timeout_fails_closed) ... ok
+test_the_record_is_on_disk_before_the_first_persisting_command_starts (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_the_record_is_on_disk_before_the_first_persisting_command_starts) ... ok
+test_the_record_is_set_by_persisting_commands_and_never_reset_by_the_main_menu (tests.test_setup_bytecode_exit_proof_2.WizardExitProofTests.test_the_record_is_set_by_persisting_commands_and_never_reset_by_the_main_menu) ... ok
+test_actual_host_collector_cli_startups_never_recompile_runtime_imports (tests.test_verified_bytecode.VerifiedBytecodeTests.test_actual_host_collector_cli_startups_never_recompile_runtime_imports) ... ok
+test_all_interpreter_entries_bootstrap_before_nonbootstrap_imports (tests.test_verified_bytecode.VerifiedBytecodeTests.test_all_interpreter_entries_bootstrap_before_nonbootstrap_imports) ... ok
+test_auxiliary_interpreters_use_source_only_bootstrap_flags (tests.test_verified_bytecode.VerifiedBytecodeTests.test_auxiliary_interpreters_use_source_only_bootstrap_flags) ... ok
+test_body_only_plant_in_run_folder_is_caught_by_the_final_fresh_pass (tests.test_verified_bytecode.VerifiedBytecodeTests.test_body_only_plant_in_run_folder_is_caught_by_the_final_fresh_pass) ... ok
+test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest (tests.test_verified_bytecode.VerifiedBytecodeTests.test_both_manifest_readers_accept_only_a_valid_optional_bytecode_digest) ... ok
+test_build_modes_bound_digest_update_and_remove (tests.test_verified_bytecode.VerifiedBytecodeTests.test_build_modes_bound_digest_update_and_remove) ... ok
+test_clone_reads_only_the_explicit_projects_own_interpreter_pin (tests.test_verified_bytecode.VerifiedBytecodeTests.test_clone_reads_only_the_explicit_projects_own_interpreter_pin) ... ok
+test_darwin_temp_root_uses_confstr_without_getconf_or_probe (tests.test_verified_bytecode.VerifiedBytecodeTests.test_darwin_temp_root_uses_confstr_without_getconf_or_probe) ... ok
+test_executable_install_cache_tamper_is_ignored_before_import (tests.test_verified_bytecode.VerifiedBytecodeTests.test_executable_install_cache_tamper_is_ignored_before_import) ... ok
+test_final_proof_fails_closed_on_an_unexpected_error (tests.test_verified_bytecode.VerifiedBytecodeTests.test_final_proof_fails_closed_on_an_unexpected_error) ... ok
+test_final_proof_fails_closed_when_the_target_or_manifest_cannot_be_loaded (tests.test_verified_bytecode.VerifiedBytecodeTests.test_final_proof_fails_closed_when_the_target_or_manifest_cannot_be_loaded) ... ok
+test_final_proof_removes_an_installed_folder_no_manifest_binds (tests.test_verified_bytecode.VerifiedBytecodeTests.test_final_proof_removes_an_installed_folder_no_manifest_binds) ... ok
+test_final_proof_still_proves_the_release_folder_when_nothing_was_installed (tests.test_verified_bytecode.VerifiedBytecodeTests.test_final_proof_still_proves_the_release_folder_when_nothing_was_installed) ... ok
+test_fresh_compile_bytes_are_independent_of_other_compilations (tests.test_verified_bytecode.VerifiedBytecodeTests.test_fresh_compile_bytes_are_independent_of_other_compilations) ... ok
+test_git_pin_follows_a_tmpdir_change_without_a_tmp_probe (tests.test_verified_bytecode.VerifiedBytecodeTests.test_git_pin_follows_a_tmpdir_change_without_a_tmp_probe) ... ok
+test_hidden_home_projects_are_never_bytecode_roots (tests.test_verified_bytecode.VerifiedBytecodeTests.test_hidden_home_projects_are_never_bytecode_roots) ... ok
+test_hidden_project_with_clone_shaped_subfolders_is_not_a_trusted_clone (tests.test_verified_bytecode.VerifiedBytecodeTests.test_hidden_project_with_clone_shaped_subfolders_is_not_a_trusted_clone) ... ok
+test_install_cache_is_local_even_without_gitignore (tests.test_verified_bytecode.VerifiedBytecodeTests.test_install_cache_is_local_even_without_gitignore) ... ok
+test_installer_binds_bytecode_manifest (tests.test_verified_bytecode.VerifiedBytecodeTests.test_installer_binds_bytecode_manifest) ... ok
+test_interpreter_upgrade_gets_a_new_immutable_folder_automatically (tests.test_verified_bytecode.VerifiedBytecodeTests.test_interpreter_upgrade_gets_a_new_immutable_folder_automatically) ... ok
+test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback (tests.test_verified_bytecode.VerifiedBytecodeTests.test_launch_verifies_source_and_leaves_invalid_bytecode_to_source_fallback) ... ok
+test_one_setup_run_compiles_each_source_once_across_processes (tests.test_verified_bytecode.VerifiedBytecodeTests.test_one_setup_run_compiles_each_source_once_across_processes) ... ok
+test_pinned_installer_verify_checks_every_cache_ancestor_mode (tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_installer_verify_checks_every_cache_ancestor_mode) ... ok
+test_pinned_verification_never_round_trips_through_tmp (tests.test_verified_bytecode.VerifiedBytecodeTests.test_pinned_verification_never_round_trips_through_tmp) ... ok
+test_planted_matching_name_cache_is_ignored_and_deferred_source_is_rechecked (tests.test_verified_bytecode.VerifiedBytecodeTests.test_planted_matching_name_cache_is_ignored_and_deferred_source_is_rechecked) ... ok
+test_product_install_verify_update_and_uninstall_cache (tests.test_verified_bytecode.VerifiedBytecodeTests.test_product_install_verify_update_and_uninstall_cache) ... ok
+test_project_cannot_supply_its_own_bytecode_trust_policy (tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_cannot_supply_its_own_bytecode_trust_policy) ... ok
+test_project_writable_and_symlinked_ancestors_never_activate (tests.test_verified_bytecode.VerifiedBytecodeTests.test_project_writable_and_symlinked_ancestors_never_activate) ... ok
+test_protected_copy_read_refuses_a_runtime_file_over_the_byte_limit_and_accepts_it_restored (tests.test_verified_bytecode.VerifiedBytecodeTests.test_protected_copy_read_refuses_a_runtime_file_over_the_byte_limit_and_accepts_it_restored) ... ok
+test_protected_shape_outside_real_codex_root_never_confers_trust (tests.test_verified_bytecode.VerifiedBytecodeTests.test_protected_shape_outside_real_codex_root_never_confers_trust) ... ok
+test_real_interpreter_uses_verified_bytes_and_never_compiles_or_writes (tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_interpreter_uses_verified_bytes_and_never_compiles_or_writes) ... ok
+test_real_protected_container_shape_is_accepted_without_tmp_probe (tests.test_verified_bytecode.VerifiedBytecodeTests.test_real_protected_container_shape_is_accepted_without_tmp_probe) ... ok
+test_registered_project_cannot_acquire_clone_location_trust (tests.test_verified_bytecode.VerifiedBytecodeTests.test_registered_project_cannot_acquire_clone_location_trust) ... ok
+test_rejects_every_untrusted_artifact (tests.test_verified_bytecode.VerifiedBytecodeTests.test_rejects_every_untrusted_artifact) ... ok
+test_run_folder_key_binds_the_interpreter_identity (tests.test_verified_bytecode.VerifiedBytecodeTests.test_run_folder_key_binds_the_interpreter_identity) ... ok
+test_run_folder_must_have_exactly_the_setup_layout (tests.test_verified_bytecode.VerifiedBytecodeTests.test_run_folder_must_have_exactly_the_setup_layout) ... ok
+test_run_folder_symlink_swap_or_outside_private_base_is_refused (tests.test_verified_bytecode.VerifiedBytecodeTests.test_run_folder_symlink_swap_or_outside_private_base_is_refused) ... ok
+test_scratch_base_executes_attest_only_from_the_clone_layout (tests.test_verified_bytecode.VerifiedBytecodeTests.test_scratch_base_executes_attest_only_from_the_clone_layout) ... ok
+test_self_consistent_foreign_payload_is_not_a_fresh_compile (tests.test_verified_bytecode.VerifiedBytecodeTests.test_self_consistent_foreign_payload_is_not_a_fresh_compile) ... ok
+test_setup_final_proof_fails_on_a_body_only_plant_and_removes_the_unproven_folder (tests.test_verified_bytecode.VerifiedBytecodeTests.test_setup_final_proof_fails_on_a_body_only_plant_and_removes_the_unproven_folder) ... ok
+test_start_helpers_never_probe_tmp_even_without_tmpdir (tests.test_verified_bytecode.VerifiedBytecodeTests.test_start_helpers_never_probe_tmp_even_without_tmpdir) ... ok
+test_start_location_check_never_probes_tmp (tests.test_verified_bytecode.VerifiedBytecodeTests.test_start_location_check_never_probes_tmp) ... ok
+test_status_names_the_fix_while_the_record_exists (tests.test_verified_bytecode.VerifiedBytecodeTests.test_status_names_the_fix_while_the_record_exists) ... ok
+test_unproven_record_is_private_atomic_and_needs_the_account_home (tests.test_verified_bytecode.VerifiedBytecodeTests.test_unproven_record_is_private_atomic_and_needs_the_account_home) ... ok
+test_unproven_record_makes_a_protected_copy_and_the_clone_run_from_source (tests.test_verified_bytecode.VerifiedBytecodeTests.test_unproven_record_makes_a_protected_copy_and_the_clone_run_from_source) ... ok
+test_unrelated_corrupt_records_leave_own_verified_bytecode_active_at_constant_cost (tests.test_verified_bytecode.VerifiedBytecodeTests.test_unrelated_corrupt_records_leave_own_verified_bytecode_active_at_constant_cost) ... ok
+test_untrusted_run_folder_entries_are_ignored_and_recompiled (tests.test_verified_bytecode.VerifiedBytecodeTests.test_untrusted_run_folder_entries_are_ignored_and_recompiled) ... ok
+test_a_listed_function_gaining_a_limit_is_caught (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_a_listed_function_gaining_a_limit_is_caught) ... ok
+test_a_listed_test_must_exist (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_a_listed_test_must_exist) ... ok
+test_a_new_limit_is_caught (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_a_new_limit_is_caught) ... ok
+test_every_count_based_limit_in_the_runtime_is_listed_with_its_end (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_every_count_based_limit_in_the_runtime_is_listed_with_its_end) ... ok
+test_every_registry_entry_requires_nonempty_end_and_test_even_if_not_a_current_site (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_every_registry_entry_requires_nonempty_end_and_test_even_if_not_a_current_site) ... ok
+test_kinds_require_bounds_only_for_count_bytes_and_time (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_kinds_require_bounds_only_for_count_bytes_and_time) ... ok
+test_overlisted_and_zero_site_check_counts_are_caught (tests.test_lifetime_cap_guard.LifetimeCapGuardTests.test_overlisted_and_zero_site_check_counts_are_caught) ... ok
+
+======================================================================
+FAIL: test_clean_project_installs_with_explicit_empty_mapping (tests.test_installer.InstallerTests.test_clean_project_installs_with_explicit_empty_mapping)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/tests/test_installer.py", line 309, in test_clean_project_installs_with_explicit_empty_mapping
+    self.assertTrue(installer.verify(target)["ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_install_verify_and_remove (tests.test_installer.InstallerTests.test_install_verify_and_remove)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/tests/test_installer.py", line 195, in test_install_verify_and_remove
+    self.assertTrue(installer.verify(target)["ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_installed_runtime_creates_registered_project_partition_backup (tests.test_installer.InstallerTests.test_installed_runtime_creates_registered_project_partition_backup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/tests/test_installer.py", line 334, in test_installed_runtime_creates_registered_project_partition_backup
+    self.assertEqual(0, registered.returncode, registered.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "collector did not become healthy",
+  "ready": false
+}
+
+
+======================================================================
+FAIL: test_clean_project_mapping_can_select_packaged_agent (tests.test_installer_2.InstallerTests.test_clean_project_mapping_can_select_packaged_agent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/tests/test_installer_2.py", line 240, in test_clean_project_mapping_can_select_packaged_agent
+    self.assertTrue(installer.verify(target)["ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_failure_while_writing_new_folder_leaves_no_temporary_output (tests.test_bytecode_update.BytecodeUpdateTests.test_failure_while_writing_new_folder_leaves_no_temporary_output)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-installj/packages/codex-agents/tests/test_bytecode_update.py", line 200, in test_failure_while_writing_new_folder_leaves_no_temporary_output
+    self.assertEqual(before, {str(p.relative_to(target)) for p in target.rglob('*')})
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'.codex/orchestration/install-pending.json'
+
+----------------------------------------------------------------------
+Ran 123 tests in 100.179s
+
+FAILED (failures=5)

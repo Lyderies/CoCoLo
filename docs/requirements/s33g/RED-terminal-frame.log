@@ -1,0 +1,14 @@
+....F....
+======================================================================
+FAIL: test_no_terminal_frame_cannot_pass_frames (tests.test_s33g_check_client.ClientCheckTests.test_no_terminal_frame_cannot_pass_frames)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/packages/codex-agents/tests/test_s33g_check_client.py", line 199, in test_no_terminal_frame_cannot_pass_frames
+    self.assertFalse(checks['frames'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.338s
+
+FAILED (failures=1)

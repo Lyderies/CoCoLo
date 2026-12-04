@@ -1,0 +1,103 @@
+Timeout (0:04:00)!
+Thread 0x000000017b9b7000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x000000017999f000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x0000000177987000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x000000017596f000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x0000000173957000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x000000017193f000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x000000016f927000 [signature-fixed-worker] (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 369 in wait
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 670 in wait
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 195 in _worker_loop
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_worker_pool.py", line 204 in _worker
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1024 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1082 in _bootstrap_inner
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/threading.py", line 1044 in _bootstrap
+
+Thread 0x0000000201a29300 (most recent call first):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1920 in _execute_child
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1039 in __init__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 555 in run
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_bridge.py", line 95 in git
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_bridge.py", line 148 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_account_launch_claims.py", line 126 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_account_claim_operation.py", line 28 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_account_claim_storage.py", line 31 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_project_execution_grant.py", line 28 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_run_provenance.py", line 31 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_project_worker_result.py", line 29 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_project_open_scope.py", line 35 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_account_original_open.py", line 41 in setUp
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_account_original_open.py", line 181 in setUp
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py", line 612 in _callSetUp
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py", line 665 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py", line 725 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 122 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 84 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 122 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 84 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 122 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 84 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/runner.py", line 257 in run
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_reply_shape_live.py", line 140 in observed
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_reply_shape_live.py", line 155 in test_every_operation_in_both_tables_was_produced_live
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py", line 615 in _callTestMethod
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py", line 669 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/case.py", line 725 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 122 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 84 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 122 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 84 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 122 in run
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/suite.py", line 84 in __call__
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/runner.py", line 257 in run
+  File "~/Code/temp/cocolo-s39a/scripts/test_worker.py", line 221 in main
+  File "<string>", line 4 in <module>

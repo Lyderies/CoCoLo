@@ -11,6 +11,9 @@ from typing import Any
 
 import tomllib
 
+from .installed_catalogue import load_context, using_context
+from .model_catalogue import load_catalogue_schema
+from .provider_registry import ConfigurationError
 from .catalog import CatalogError, discover, load_discovery_policy
 from .contracts import ContractError
 from .hook_config import (
@@ -54,24 +57,6 @@ from .learning_engine import (
 )
 from .routing import PolicyError, load_effective_policy, load_policy, route_task
 
-EXPECTED_ROLE_MAP = {
-    "inventory": "codex_agents_researcher",
-    "research": "codex_agents_researcher",
-    "planning": "codex_agents_planner",
-    "coding": "codex_agents_implementation_worker",
-    "security": "codex_agents_security_reviewer",
-    "verification": "codex_agents_verification_worker",
-}
-EXPECTED_CLAUDE_ROLE_MAP = {
-    "inventory": "claude_agents_researcher",
-    "research": "claude_agents_researcher",
-    "planning": "claude_agents_planner",
-    "coding": "claude_agents_implementation_worker",
-    "security": "claude_agents_security_reviewer",
-    "verification": "claude_agents_verification_worker",
-}
-EXPECTED_AGENTS = set(EXPECTED_ROLE_MAP.values())
-EXPECTED_VERIFICATION_ROLE = "codex_agents_verification_worker"
 RESULT_TEMPLATE_MARKER = '{"assignment_id":"<assignment_id>"'
 EXPECTED_SKILLS = {
     "orchestrate-agents",
@@ -109,7 +94,7 @@ def _validate_evaluation(
     path = root / ".codex" / "orchestration" / relative
     try:
         report = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, RecursionError) as exc:
         errors.append(f"cannot load evaluation evidence: {exc}")
         return
     if report.get("ready") is not True:
@@ -178,7 +163,10 @@ def _validate_claude_skill(root: Path, errors: list[str]) -> None:
         errors.append(f"Claude skill {CLAUDE_ORCHESTRATION_SKILL} has invalid frontmatter")
 
 
-def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str]) -> None:
+def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str], *, registry, catalogue) -> None:
+    expected_roles = next(adapter.expected_role_map for adapter in registry.adapters.values()
+                          if adapter.legacy_root_policy)
+    expected_agents = set(expected_roles.values())
     found: set[str] = set()
     for agent_file in sorted((root / ".codex" / "agents").glob("*.toml")):
         relative = agent_file.relative_to(root)
@@ -193,7 +181,7 @@ def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str]) -> N
             errors.append(f"{relative}: missing {', '.join(missing)}")
             continue
         found.add(data["name"])
-        package_agent = data["name"] in EXPECTED_AGENTS
+        package_agent = data["name"] in expected_agents
         if package_agent and data["name"] != agent_file.stem:
             errors.append(f"{relative}: name must match file stem")
         if package_agent and ("model" in data or "model_reasoning_effort" in data):
@@ -207,7 +195,7 @@ def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str]) -> N
             )
         if package_agent and RESULT_TEMPLATE_MARKER not in data["developer_instructions"]:
             errors.append(f"{relative}: packaged result template is required")
-    missing = EXPECTED_AGENTS - found
+    missing = expected_agents - found
     if missing:
         errors.append(
             "missing package agents: " + ", ".join(sorted(missing))
@@ -215,17 +203,21 @@ def _validate_agents(root: Path, policy: dict[str, Any], errors: list[str]) -> N
     verification = policy["verification"]
     if verification["role"] not in found:
         errors.append("verification role does not exist")
-    if policy["roles"] != EXPECTED_ROLE_MAP:
-        errors.append("routing policy role mapping must match package policy")
-    if policy.get("providers", {}).get("claude", {}).get("roles") != (
-        EXPECTED_CLAUDE_ROLE_MAP
-    ):
-        errors.append("routing policy Claude role mapping must match package policy")
-    if verification["role"] != EXPECTED_VERIFICATION_ROLE:
+    if policy['roles'] != expected_roles:
+        errors.append('routing policy role mapping must match package policy')
+    for provider, adapter in registry.adapters.items():
+        if adapter.policy_roles(policy) != adapter.expected_role_map:
+            errors.append(f'routing policy {provider} role mapping must match package policy')
+        for role in adapter.policy_roles(policy).values():
+            if role not in catalogue.roles:
+                errors.append("routing policy role mapping must match package policy")
+            elif catalogue.provider_for_role(role) != provider:
+                errors.append(f"routing role {role} belongs to another provider")
+    if verification['role'] != expected_roles['verification']:
         errors.append("verification role must match package verifier")
 
 
-def _validate_schemas(root: Path, errors: list[str]) -> None:
+def _validate_schemas(root: Path, errors: list[str], *, registry, catalogue) -> None:
     schema_root = root / ".codex" / "orchestration" / "schemas"
     expected = {
         "task.schema.json",
@@ -276,8 +268,8 @@ def _validate_schemas(root: Path, errors: list[str]) -> None:
     }
     for path in sorted(schema_root.glob("*.json")):
         try:
-            data = json.loads(path.read_text())
-        except json.JSONDecodeError as exc:
+            data = load_catalogue_schema(path, registry=registry, catalogue=catalogue)
+        except (json.JSONDecodeError, RecursionError, ConfigurationError) as exc:
             errors.append(f"{path.relative_to(root)}: invalid JSON: {exc}")
             continue
         if data.get("type") != "object" or data.get("additionalProperties") is not False:
@@ -422,7 +414,7 @@ def _validate_learning_producers(root: Path, errors: list[str]) -> None:
     path = root / ".codex" / "orchestration" / "config" / "learning-producers.json"
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, RecursionError) as exc:
         errors.append(f"cannot load learning producer matrix: {exc}")
         return
     producers = data.get("producers") if isinstance(data, dict) else None
@@ -547,7 +539,7 @@ def _validate_learning_hooks(root: Path, errors: list[str]) -> None:
         return
     try:
         data = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         errors.append(f"cannot load learning hook configuration: {exc}")
         return
     if not isinstance(data, dict) or set(data) != {"description", "hooks"}:
@@ -619,7 +611,7 @@ def _validate_learning_overhead(root: Path, errors: list[str]) -> None:
     path = root / ".codex" / "orchestration" / "config" / "learning-overhead.json"
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, RecursionError) as exc:
         errors.append(f"cannot load learning overhead limits: {exc}")
         return
     expected_fields = {
@@ -646,7 +638,7 @@ def _validate_learning_overhead(root: Path, errors: list[str]) -> None:
             errors.append(f"learning overhead {section} is invalid")
 
 
-def validate_package(root: Path) -> dict[str, Any]:
+def _validate_package(root: Path, registry, catalogue) -> dict[str, Any]:
     root = root.resolve()
     package_errors: list[str] = []
     project_errors: list[str] = []
@@ -654,7 +646,7 @@ def validate_package(root: Path) -> dict[str, Any]:
     orchestration = root / ".codex" / "orchestration"
     try:
         policy = load_policy(orchestration / "config" / "routing-policy.json")
-    except PolicyError as exc:
+    except (PolicyError, ConfigurationError) as exc:
         return {
             "ready": False,
             "package_ready": False,
@@ -664,10 +656,10 @@ def validate_package(root: Path) -> dict[str, Any]:
             "project_errors": [],
             "warnings": [],
         }
-    _validate_agents(root, policy, package_errors)
+    _validate_agents(root, policy, package_errors, registry=registry, catalogue=catalogue)
     _validate_skills(root, package_errors)
     _validate_claude_skill(root, package_errors)
-    _validate_schemas(root, package_errors)
+    _validate_schemas(root, package_errors, registry=registry, catalogue=catalogue)
     _validate_learning_producers(root, package_errors)
     _validate_learning_clients(root, package_errors)
     _validate_learning_releases(root, package_errors)
@@ -815,17 +807,18 @@ def validate_package(root: Path) -> dict[str, Any]:
                 ),
             ),
         ]
-        if (routes[0]["model"], routes[0]["effort"]) != ("gpt-6.1-sol", "low"):
+        if (routes[0]["model"], routes[0]["effort"]) != (catalogue.routes["smoke_bounded"], "low"):
             package_errors.append("bounded inventory smoke task did not prefer Sol/low")
-        if (routes[1]["model"], routes[1]["effort"]) != ("gpt-6.1-sol", "high"):
+        if (routes[1]["model"], routes[1]["effort"]) != (catalogue.routes["smoke_planning"], "high"):
             package_errors.append("critical risk changed the evidence-based planning route")
         if routes[1]["topology"] != "parallel" or not routes[1]["verification_required"]:
             package_errors.append("critical risk changed topology or bypassed verification")
-        if (routes[2]["model"], routes[2]["effort"]) != ("gpt-6-astra", "high"):
+        if (routes[2]["model"], routes[2]["effort"]) != (catalogue.routes["hard_end_to_end"], "high"):
             package_errors.append("evidenced hard end-to-end task did not route to Astra/high")
+        default_provider = catalogue.provider_for_model(catalogue.routes['legacy_fallback'])
         if any(
-            route["provider"] != "codex"
-            or (route["verifier"] or {}).get("provider", "codex") != "codex"
+            route['provider'] != default_provider
+            or (route['verifier'] or {}).get('provider', default_provider) != default_provider
             for route in routes
         ):
             package_errors.append("default routing selected a provider other than Codex")
@@ -849,3 +842,14 @@ def validate_package(root: Path) -> dict[str, Any]:
         "project_errors": project_errors,
         "warnings": sorted(set(warnings)),
     }
+
+
+def validate_package(root: Path) -> dict[str, Any]:
+    root = root.resolve()
+    try:
+        registry, catalogue = load_context(root / '.codex' / 'orchestration' / 'config')
+    except ConfigurationError as exc:
+        return {'ready': False, 'package_ready': False, 'project_ready': False,
+                'errors': [str(exc)], 'package_errors': [str(exc)], 'project_errors': [], 'warnings': []}
+    with using_context(registry, catalogue):
+        return _validate_package(root, registry, catalogue)

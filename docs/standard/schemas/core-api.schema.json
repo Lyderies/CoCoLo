@@ -1,0 +1,906 @@
+{
+ "$defs": {
+  "error": {
+   "additionalProperties": false,
+   "properties": {
+    "error": {
+     "additionalProperties": false,
+     "properties": {
+      "code": {
+       "enum": [
+        -32700,
+        -32603,
+        -32602,
+        -32601,
+        -32600,
+        -32000
+       ],
+       "type": "integer"
+      },
+      "data": {
+       "properties": {
+        "code": {
+         "enum": [
+          "parse_error",
+          "invalid_request",
+          "method_not_found",
+          "invalid_params",
+          "version_mismatch",
+          "not_initialized",
+          "unauthorized",
+          "forbidden",
+          "owner_terminal_only",
+          "confirm_required",
+          "confirm_invalid",
+          "confirm_expired",
+          "cursor_expired",
+          "not_found",
+          "conflict",
+          "too_large",
+          "rate_limited",
+          "too_many_connections",
+          "too_many_subscriptions",
+          "timeout",
+          "unavailable",
+          "internal_error"
+         ],
+         "type": "string"
+        },
+        "seq_at": {
+         "minimum": 0,
+         "type": "integer"
+        }
+       },
+       "required": [
+        "code",
+        "seq_at"
+       ],
+       "type": "object"
+      },
+      "message": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "code",
+      "data",
+      "message"
+     ],
+     "type": "object"
+    },
+    "id": {
+     "anyOf": [
+      {
+       "type": [
+        "string",
+        "integer"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "jsonrpc": {
+     "const": "2.0"
+    }
+   },
+   "required": [
+    "error",
+    "id",
+    "jsonrpc"
+   ],
+   "type": "object"
+  },
+  "event": {
+   "additionalProperties": false,
+   "properties": {
+    "data": {
+     "type": "object"
+    },
+    "kind": {
+     "enum": [
+      "unit.created",
+      "unit.updated",
+      "state.changed",
+      "alert.guard",
+      "decision.requested",
+      "decision.answered",
+      "query.queued",
+      "query.answered",
+      "command.requested",
+      "command.executed",
+      "health.changed",
+      "goal.changed",
+      "goal.step.changed",
+      "goal.iteration",
+      "goal.recurring"
+     ],
+     "type": "string"
+    },
+    "seq": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "session": {
+     "type": "string"
+    },
+    "ts": {
+     "type": "number"
+    },
+    "unit_id": {
+     "type": "string"
+    },
+    "v": {
+     "const": 1
+    }
+   },
+   "required": [
+    "data",
+    "kind",
+    "seq",
+    "ts",
+    "v"
+   ],
+   "type": "object"
+  },
+  "initialize_result": {
+   "additionalProperties": false,
+   "properties": {
+    "features": {
+     "items": {
+      "enum": [
+       "events",
+       "resume",
+       "talk",
+       "controls"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "protocol": {
+     "const": "1.0"
+    },
+    "scope": {
+     "enum": [
+      "read",
+      "agent",
+      "orchestrator",
+      "confirm",
+      "owner",
+      "none"
+     ],
+     "type": "string"
+    },
+    "seq_at": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "features",
+    "protocol",
+    "scope",
+    "seq_at"
+   ],
+   "type": "object"
+  },
+  "reply": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/success"
+    },
+    {
+     "$ref": "#/$defs/error"
+    }
+   ]
+  },
+  "request": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": [
+      "string",
+      "integer"
+     ]
+    },
+    "jsonrpc": {
+     "const": "2.0"
+    },
+    "method": {
+     "enum": [
+      "billing.attest",
+      "changes.diff",
+      "changes.list",
+      "ci.get",
+      "client_range.widen",
+      "clients.get",
+      "commands.get",
+      "commands.list",
+      "context.push",
+      "control.handoff",
+      "control.pause",
+      "control.resume",
+      "control.stop",
+      "decision.answer",
+      "decisions.list",
+      "events.subscribe",
+      "goal.approve",
+      "goal.create",
+      "goal.get",
+      "goal.import",
+      "goal.list",
+      "goal.log",
+      "goal.pause",
+      "goal.propose",
+      "goal.resume",
+      "goal.step",
+      "goal.steps",
+      "goal.stop",
+      "goal.update",
+      "health.get",
+      "history.list",
+      "initialize",
+      "install.reviewed",
+      "install.run",
+      "messages.list",
+      "queries.get",
+      "queries.list",
+      "query.ask",
+      "query.reply",
+      "records.write",
+      "routing.get",
+      "routing.set",
+      "runs.list",
+      "schema.get",
+      "settings.get",
+      "setup.run",
+      "state.get",
+      "token.mint",
+      "unit.cancel",
+      "unit.message",
+      "unit.verdict",
+      "units.activity",
+      "units.get",
+      "units.history",
+      "units.list",
+      "update.run",
+      "usage.get",
+      "usage.history",
+      "versions.get"
+     ],
+     "type": "string"
+    },
+    "params": {
+     "type": "object"
+    }
+   },
+   "required": [
+    "jsonrpc",
+    "method"
+   ],
+   "type": "object"
+  },
+  "schema_get_result": {
+   "additionalProperties": false,
+   "properties": {
+    "error_codes": {
+     "items": {
+      "enum": [
+       "parse_error",
+       "invalid_request",
+       "method_not_found",
+       "invalid_params",
+       "version_mismatch",
+       "not_initialized",
+       "unauthorized",
+       "forbidden",
+       "owner_terminal_only",
+       "confirm_required",
+       "confirm_invalid",
+       "confirm_expired",
+       "cursor_expired",
+       "not_found",
+       "conflict",
+       "too_large",
+       "rate_limited",
+       "too_many_connections",
+       "too_many_subscriptions",
+       "timeout",
+       "unavailable",
+       "internal_error"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "event_kinds": {
+     "items": {
+      "enum": [
+       "unit.created",
+       "unit.updated",
+       "state.changed",
+       "alert.guard",
+       "decision.requested",
+       "decision.answered",
+       "query.queued",
+       "query.answered",
+       "command.requested",
+       "command.executed",
+       "health.changed",
+       "goal.changed",
+       "goal.step.changed",
+       "goal.iteration",
+       "goal.recurring"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "methods": {
+     "additionalProperties": {
+      "additionalProperties": false,
+      "properties": {
+       "confirm": {
+        "type": "boolean"
+       },
+       "scope": {
+        "enum": [
+         "read",
+         "agent",
+         "orchestrator",
+         "confirm",
+         "owner"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "confirm",
+       "scope"
+      ],
+      "type": "object"
+     },
+     "propertyNames": {
+      "enum": [
+       "changes.diff",
+       "changes.list",
+       "ci.get",
+       "clients.get",
+       "commands.get",
+       "commands.list",
+       "context.push",
+       "control.handoff",
+       "control.pause",
+       "control.resume",
+       "control.stop",
+       "decision.answer",
+       "decisions.list",
+       "events.subscribe",
+       "goal.approve",
+       "goal.create",
+       "goal.get",
+       "goal.import",
+       "goal.list",
+       "goal.log",
+       "goal.pause",
+       "goal.propose",
+       "goal.resume",
+       "goal.step",
+       "goal.steps",
+       "goal.stop",
+       "goal.update",
+       "health.get",
+       "history.list",
+       "messages.list",
+       "queries.get",
+       "queries.list",
+       "query.ask",
+       "query.reply",
+       "routing.get",
+       "routing.set",
+       "runs.list",
+       "schema.get",
+       "settings.get",
+       "state.get",
+       "unit.cancel",
+       "unit.message",
+       "unit.verdict",
+       "units.activity",
+       "units.get",
+       "units.history",
+       "units.list",
+       "usage.get",
+       "usage.history",
+       "versions.get"
+      ],
+      "type": "string"
+     },
+     "required": [
+      "changes.diff",
+      "changes.list",
+      "ci.get",
+      "clients.get",
+      "commands.get",
+      "commands.list",
+      "context.push",
+      "control.handoff",
+      "control.pause",
+      "control.resume",
+      "control.stop",
+      "decision.answer",
+      "decisions.list",
+      "events.subscribe",
+      "goal.approve",
+      "goal.create",
+      "goal.get",
+      "goal.import",
+      "goal.list",
+      "goal.log",
+      "goal.pause",
+      "goal.propose",
+      "goal.resume",
+      "goal.step",
+      "goal.steps",
+      "goal.stop",
+      "goal.update",
+      "health.get",
+      "history.list",
+      "messages.list",
+      "queries.get",
+      "queries.list",
+      "query.ask",
+      "query.reply",
+      "routing.get",
+      "routing.set",
+      "runs.list",
+      "schema.get",
+      "settings.get",
+      "state.get",
+      "unit.cancel",
+      "unit.message",
+      "unit.verdict",
+      "units.activity",
+      "units.get",
+      "units.history",
+      "units.list",
+      "usage.get",
+      "usage.history",
+      "versions.get"
+     ],
+     "type": "object"
+    },
+    "notifications": {
+     "items": {
+      "enum": [
+       "events.event",
+       "events.dropped",
+       "events.end"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "protocol": {
+     "const": "1.0"
+    },
+    "seq_at": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "walled": {
+     "items": {
+      "enum": [
+       "billing.attest",
+       "client_range.widen",
+       "install.reviewed",
+       "install.run",
+       "records.write",
+       "setup.run",
+       "token.mint",
+       "update.run"
+      ],
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "error_codes",
+    "event_kinds",
+    "methods",
+    "notifications",
+    "protocol",
+    "seq_at",
+    "walled"
+   ],
+   "type": "object"
+  },
+  "success": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "anyOf": [
+      {
+       "type": [
+        "string",
+        "integer"
+       ]
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "jsonrpc": {
+     "const": "2.0"
+    },
+    "result": {
+     "properties": {
+      "seq_at": {
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "seq_at"
+     ],
+     "type": "object"
+    }
+   },
+   "required": [
+    "id",
+    "jsonrpc",
+    "result"
+   ],
+   "type": "object"
+  }
+ },
+ "$id": "urn:cocolo:standard:0.1:core-api",
+ "$ref": "#/$defs/reply",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "description": "JSON-RPC 2.0 over newline-delimited JSON on a local socket (STD-10..STD-16).",
+ "title": "CoCoLo core API",
+ "x-application-error-code": -32000,
+ "x-cocolo-standard-version": "0.1",
+ "x-event-fields": {
+  "alert.guard": [
+   "summary",
+   "why"
+  ],
+  "command.executed": [
+   "command_id",
+   "method",
+   "reason",
+   "state"
+  ],
+  "command.requested": [
+   "command_id",
+   "method"
+  ],
+  "decision.answered": [
+   "decision_id"
+  ],
+  "decision.requested": [
+   "decision_id",
+   "summary"
+  ],
+  "goal.changed": [
+   "goal_id",
+   "state",
+   "summary"
+  ],
+  "goal.iteration": [
+   "n",
+   "picked",
+   "slots_used"
+  ],
+  "goal.recurring": [
+   "failure_class",
+   "step_id"
+  ],
+  "goal.step.changed": [
+   "state",
+   "step_id",
+   "summary"
+  ],
+  "health.changed": [
+   "code",
+   "summary"
+  ],
+  "query.answered": [
+   "query_id"
+  ],
+  "query.queued": [
+   "query_id"
+  ],
+  "state.changed": [
+   "phase",
+   "what"
+  ],
+  "unit.created": [
+   "kind",
+   "state",
+   "summary",
+   "title"
+  ],
+  "unit.updated": [
+   "state",
+   "summary",
+   "title",
+   "verdict"
+  ]
+ },
+ "x-method-scopes": {
+  "changes.diff": "read",
+  "changes.list": "read",
+  "ci.get": "read",
+  "clients.get": "read",
+  "commands.get": "read",
+  "commands.list": "read",
+  "context.push": "agent",
+  "control.handoff": "confirm",
+  "control.pause": "confirm",
+  "control.resume": "confirm",
+  "control.stop": "owner",
+  "decision.answer": "owner",
+  "decisions.list": "read",
+  "events.subscribe": "read",
+  "goal.approve": "owner",
+  "goal.create": "owner",
+  "goal.get": "read",
+  "goal.import": "owner",
+  "goal.list": "read",
+  "goal.log": "read",
+  "goal.pause": "confirm",
+  "goal.propose": "orchestrator",
+  "goal.resume": "confirm",
+  "goal.step": "read",
+  "goal.steps": "read",
+  "goal.stop": "owner",
+  "goal.update": "owner",
+  "health.get": "read",
+  "history.list": "read",
+  "messages.list": "read",
+  "queries.get": "read",
+  "queries.list": "read",
+  "query.ask": "read",
+  "query.reply": "orchestrator",
+  "routing.get": "read",
+  "routing.set": "owner",
+  "runs.list": "read",
+  "schema.get": "read",
+  "settings.get": "read",
+  "state.get": "read",
+  "unit.cancel": "confirm",
+  "unit.message": "owner",
+  "unit.verdict": "owner",
+  "units.activity": "read",
+  "units.get": "read",
+  "units.history": "read",
+  "units.list": "read",
+  "usage.get": "read",
+  "usage.history": "read",
+  "versions.get": "read"
+ },
+ "x-needs-confirm": [
+  "control.handoff",
+  "control.pause",
+  "control.resume",
+  "control.stop",
+  "goal.approve",
+  "goal.import",
+  "goal.pause",
+  "goal.resume",
+  "goal.stop",
+  "goal.update",
+  "routing.set",
+  "unit.cancel"
+ ],
+ "x-protocol-acceptance": "same-major",
+ "x-protocol-version": "1.0",
+ "x-rpc-codes": {
+  "internal_error": -32603,
+  "invalid_params": -32602,
+  "invalid_request": -32600,
+  "method_not_found": -32601,
+  "parse_error": -32700
+ },
+ "x-scope-methods": {
+  "agent": [
+   "changes.diff",
+   "changes.list",
+   "ci.get",
+   "clients.get",
+   "commands.get",
+   "commands.list",
+   "context.push",
+   "decisions.list",
+   "events.subscribe",
+   "goal.get",
+   "goal.list",
+   "goal.log",
+   "goal.step",
+   "goal.steps",
+   "health.get",
+   "history.list",
+   "messages.list",
+   "queries.get",
+   "queries.list",
+   "query.ask",
+   "routing.get",
+   "runs.list",
+   "schema.get",
+   "settings.get",
+   "state.get",
+   "units.activity",
+   "units.get",
+   "units.history",
+   "units.list",
+   "usage.get",
+   "usage.history",
+   "versions.get"
+  ],
+  "confirm": [
+   "changes.diff",
+   "changes.list",
+   "ci.get",
+   "clients.get",
+   "commands.get",
+   "commands.list",
+   "context.push",
+   "control.handoff",
+   "control.pause",
+   "control.resume",
+   "decisions.list",
+   "events.subscribe",
+   "goal.get",
+   "goal.list",
+   "goal.log",
+   "goal.pause",
+   "goal.resume",
+   "goal.step",
+   "goal.steps",
+   "health.get",
+   "history.list",
+   "messages.list",
+   "queries.get",
+   "queries.list",
+   "query.ask",
+   "routing.get",
+   "runs.list",
+   "schema.get",
+   "settings.get",
+   "state.get",
+   "unit.cancel",
+   "units.activity",
+   "units.get",
+   "units.history",
+   "units.list",
+   "usage.get",
+   "usage.history",
+   "versions.get"
+  ],
+  "orchestrator": [
+   "changes.diff",
+   "changes.list",
+   "ci.get",
+   "clients.get",
+   "commands.get",
+   "commands.list",
+   "context.push",
+   "decisions.list",
+   "events.subscribe",
+   "goal.get",
+   "goal.list",
+   "goal.log",
+   "goal.propose",
+   "goal.step",
+   "goal.steps",
+   "health.get",
+   "history.list",
+   "messages.list",
+   "queries.get",
+   "queries.list",
+   "query.ask",
+   "query.reply",
+   "routing.get",
+   "runs.list",
+   "schema.get",
+   "settings.get",
+   "state.get",
+   "units.activity",
+   "units.get",
+   "units.history",
+   "units.list",
+   "usage.get",
+   "usage.history",
+   "versions.get"
+  ],
+  "owner": [
+   "changes.diff",
+   "changes.list",
+   "ci.get",
+   "clients.get",
+   "commands.get",
+   "commands.list",
+   "context.push",
+   "control.handoff",
+   "control.pause",
+   "control.resume",
+   "control.stop",
+   "decision.answer",
+   "decisions.list",
+   "events.subscribe",
+   "goal.approve",
+   "goal.create",
+   "goal.get",
+   "goal.import",
+   "goal.list",
+   "goal.log",
+   "goal.pause",
+   "goal.resume",
+   "goal.step",
+   "goal.steps",
+   "goal.stop",
+   "goal.update",
+   "health.get",
+   "history.list",
+   "messages.list",
+   "queries.get",
+   "queries.list",
+   "query.ask",
+   "query.reply",
+   "routing.get",
+   "routing.set",
+   "runs.list",
+   "schema.get",
+   "settings.get",
+   "state.get",
+   "unit.cancel",
+   "unit.message",
+   "unit.verdict",
+   "units.activity",
+   "units.get",
+   "units.history",
+   "units.list",
+   "usage.get",
+   "usage.history",
+   "versions.get"
+  ],
+  "read": [
+   "changes.diff",
+   "changes.list",
+   "ci.get",
+   "clients.get",
+   "commands.get",
+   "commands.list",
+   "decisions.list",
+   "events.subscribe",
+   "goal.get",
+   "goal.list",
+   "goal.log",
+   "goal.step",
+   "goal.steps",
+   "health.get",
+   "history.list",
+   "messages.list",
+   "queries.get",
+   "queries.list",
+   "query.ask",
+   "routing.get",
+   "runs.list",
+   "schema.get",
+   "settings.get",
+   "state.get",
+   "units.activity",
+   "units.get",
+   "units.history",
+   "units.list",
+   "usage.get",
+   "usage.history",
+   "versions.get"
+  ]
+ }
+}

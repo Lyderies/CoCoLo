@@ -1,0 +1,381 @@
+{
+ "authority": "docs/requirements/s17c.md",
+ "requirements": [
+  {
+   "id": "PP-1.1",
+   "statement": "A trusted installed registry resolves provider ids and host-client ids to adapters. Check: register `stubprov`/`stubprov-cli` with only configuration and a stub adapter; both ids resolve to that same adapter, and routing selects `stub-model-1`.",
+   "source": "tests/requirements/s17c.json#PP-1.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
+   ]
+  },
+  {
+   "id": "PP-1.2",
+   "statement": "Adding or dropping a provider changes only its adapter package and declarative configuration; adding or dropping a model changes configuration only. Check: the same shared entry points process a third provider without monkeypatching shared code; dropping its registry entry prevents new selection. Setup, stores, dispatch, reports, schemas and runtime packaging must use this boundary without provider-name branches. Full consumer migration and packaging proof remain S17c work.",
+   "source": "tests/requirements/s17c.json#PP-1.2",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
+   ]
+  },
+  {
+   "id": "PP-1.3",
+   "statement": "The registry is a strict, versioned JSON file, loaded before selection. Check: reject duplicate keys/ids, unknown fields, unsupported schema versions, untrusted adapter keys, duplicate host-client ownership and adapter version mismatch.",
+   "source": "tests/requirements/s17c.json#PP-1.3",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_registry_rejects_invalid_format_before_effects"
+   ]
+  },
+  {
+   "id": "PP-2.1",
+   "statement": "An adapter checks its API/client versions and capabilities, prepares a trusted executable/environment and accepts an explicit `read-only` or `contained-write` request. Check: unsupported mode/effort/version is refused before its prepare/launch methods run; both supported read and gated-write launches succeed with the requested mode intact. `read-only` and `contained-write` are the closed shared mode vocabulary; a write request never becomes a read request.",
+   "source": "tests/requirements/s17c.json#PP-2.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_real_adapters_preserve_read_only_runner_arguments_and_results",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
+    "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue"
+   ]
+  },
+  {
+   "id": "PP-2.2",
+   "statement": "Adapters expose cancellation/stop and bounded compatibility/health diagnostics. Check: diagnostic requests carry a deadline and stopping a run uses its pinned adapter, even when the current context has a newer version of the same provider. Real process stop/death proof and containment are S20/S26 checks.",
+   "source": "tests/requirements/s17c.json#PP-2.2",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
+   ]
+  },
+  {
+   "id": "PP-3.1",
+   "statement": "Each write adapter supplies a callable pre-effect gate transport. Check: registration rejects a write-declaring adapter without a gate with `ConfigurationError/capability_unsupported`, even if its catalogue only advertises read mode; it can never appear as a write choice. A bound decision authorizes only the matching run, effect and request; refusal, escalation, missing/malformed/stale decision, transport failure or timeout prevents execution. Test an actual write-capable stub, malformed effects (including missing `run_id`), explicit transport denial, malformed/missing replies, timeout and crash; all block the fake effect. An after-effect observation cannot satisfy this check.",
+   "source": "tests/requirements/s17c.json#PP-3.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_write_transports_are_declared_but_refused_before_preparation",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue",
+    "codex:tests.test_s17c_stored_records.GateFieldChecksTests.test_field_invalid_decisions_that_the_authority_would_accept_are_refused_by_the_product_itself"
+   ]
+  },
+  {
+   "id": "PP-3.2",
+   "statement": "Codex writes use `codex app-server` with `approvalPolicy=untrusted`; a silent approver is timed out and the server stopped. Check: S18's live matrix proves no `acceptForSession` or execpolicy amendment, and tests Claude first then Codex, including command/edit/MCP/network bypasses, detached server and optional hooks. S17c establishes the gate boundary; this RED module does not prove live GA-16.",
+   "source": "tests/requirements/s17c.json#PP-3.2",
+   "checks": []
+  },
+  {
+   "id": "PP-4.1",
+   "statement": "Adapters normalize subscription identity, billing eligibility, usage, limits, reset times and availability, preserving unknown values. Check: shared admission accepts eligible stub evidence and refuses blocked evidence; its usage report shows stub tokens and retains an unknown limit/reset as `null`.",
+   "source": "tests/requirements/s17c.json#PP-4.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+    "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns"
+   ]
+  },
+  {
+   "id": "PP-4.2",
+   "statement": "Shared admission retains spend, headroom, capacity and identity rules. Check: independently deny a spend block, exhausted headroom, zero capacity and unknown identity even when routing succeeds. Normalization cannot bypass these rules.",
+   "source": "tests/requirements/s17c.json#PP-4.2",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_normalization_keeps_shared_spend_headroom_capacity_and_identity_gates",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards"
+   ]
+  },
+  {
+   "id": "PP-4.3",
+   "statement": "A single configured provider is a valid installation. Check: a Claude-only registry/catalogue routes, then a Codex-only one routes. When a requested capability or independent reviewer is unavailable, refuse plainly rather than installing or selecting another provider implicitly. In each single-provider install, explicitly requesting the other provider gives `provider_unknown`, an unsupported mode gives `capability_unsupported`, and a reviewer constrained to a different provider gives `reviewer_unavailable`. No fallback is returned.",
+   "source": "tests/requirements/s17c.json#PP-4.3",
+   "checks": [
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_claude_only_install_routes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_codex_only_install_routes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_single_provider_refuses_other_provider_capability_and_independent_reviewer",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch"
+   ]
+  },
+  {
+   "id": "PP-5.1",
+   "statement": "Each adapter captures observed model identity, usage, activity, raw/final results and terminal state in a closed, validated shared envelope. Check: a stub result survives capture/read with its observed identity and unknown usage intact; adapter capture output with any missing or extra field is rejected. Stored envelopes with missing/extra fields, wrong schema version/type or malformed nested usage are rejected with `record_invalid`. Shared lifecycle code retains result custody, crash recovery and OS/container death proof (S26/S28 acceptance).",
+   "source": "tests/requirements/s17c.json#PP-5.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.BillingTranscriptTests.test_probe_protocol_and_normalized_record_bytes_match_round_one",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_usage_and_capture_preserve_unknowns_and_observed_identity",
+    "codex:tests.test_s17c_installed_catalogue.ReadOnlyTranscriptTests.test_launch_argv_environment_control_bytes_and_records_match_round_one",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run"
+   ]
+  },
+  {
+   "id": "PP-5.2",
+   "statement": "Shared health reports adapter diagnostics with a bounded deadline and names the provider. Check: stub diagnostics reach health unchanged in meaning; unavailable, failed and timed-out diagnostics give a named finding with the requested provider and specific code, never another provider's status.",
+   "source": "tests/requirements/s17c.json#PP-5.2",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_health_is_bounded_and_does_not_claim_an_unobserved_login",
+    "codex:tests.test_s17c_installed_catalogue.RealObservationTests.test_real_health_names_unavailable_and_timed_out_clients",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_failed_and_unavailable_health_produce_named_findings",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics"
+   ]
+  },
+  {
+   "id": "PP-6.1",
+   "statement": "One strict versioned JSON catalogue explicitly maps model ids to provider, client aliases, supported efforts/modes and allowed helper/probe models. Routes, roles, reviewer/verifier choices, labels, egress and reviewed client ranges are configuration. Check: `stub-model-1` resolves entirely from these fields, and a second opaque model can be added by changing only the catalogue. Changing named routes and roles changes the selected provider/model; only a named selector can use explicitly configured ordered fallbacks. Changing provider policy changes setup labels, allowed launch egress and the accepted client version range.",
+   "source": "tests/requirements/s17c.json#PP-6.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_context_is_reused_and_explicit_config_does_not_replace_it",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_catalogue_rejects_duplicate_unknown_and_incompatible_input",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_claude_only_install_routes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_codex_only_install_routes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_provider_policy_controls_labels_egress_and_reviewed_client_versions",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_routes_roles_and_explicit_fallback_configuration_drive_selection",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing"
+   ]
+  },
+  {
+   "id": "PP-6.2",
+   "statement": "Shared code does not infer provider or usage shape from a model prefix, or fix baseline/fallback model ids. Check: the AST test reports every current executable model/role provider-prefix check and fixed model comparison outside the exact adapter package documented below as `path:line: code`. It covers prefix names/aliases and comprehension variables, unanchored regexes, membership, slices, split comparisons and catalogue-role prefixes. Non-model strings such as `review_runner`'s `route[\"agent_type\"]` are excluded. Findings must become empty after migration, without an allowlist of current offenders.",
+   "source": "tests/requirements/s17c.json#PP-6.2",
+   "checks": [
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_ast_matcher_covers_aliases_regex_membership_split_and_roles",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_shared_ast_has_no_model_prefix_provider_inference"
+   ]
+  },
+  {
+   "id": "PP-7.1",
+   "statement": "Validate registry and catalogue before admission or launch, rejecting duplicate/unknown fields and ids, cross-provider helper/probe/alias references, unsupported effort/mode, and incompatible adapter/API versions. Check: each invalid fixture raises `ConfigurationError` with a specific `reason_code` and offending field/id/value and invokes no adapter effect. Include missing route/role/fallback models, duplicate array members and unknown provider-policy owners.",
+   "source": "tests/requirements/s17c.json#PP-7.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_cross_provider_client_model_alias_is_rejected_before_effects",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_installed_configuration_owns_all_legacy_models_roles_and_host_ids",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_catalogue_rejects_duplicate_unknown_and_incompatible_input",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_registry_rejects_invalid_format_before_effects",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_effort_version_and_missing_mode_refuse_before_prepare",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unsupported_write_refuses_before_prepare_or_launch",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_write_adapter_without_gate_is_rejected_even_for_read_only_catalogue"
+   ]
+  },
+  {
+   "id": "PP-7.2",
+   "statement": "Unknown, removed or disabled providers get a named plain refusal with no implicit fallback. Check: with other eligible providers present, selection returns `decision=deny`, `reason_code=provider_unknown` or `provider_disabled`, names the requested provider in its message and supplies no route/model fallback. An unknown model gives `model_unknown`; unsupported mode/effort or missing write gate gives `capability_unsupported`. These are distinct from an unavailable provider.",
+   "source": "tests/requirements/s17c.json#PP-7.2",
+   "checks": [
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_single_provider_refuses_other_provider_capability_and_independent_reviewer",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unknown_disabled_and_unknown_model_refuse_without_fallback"
+   ]
+  },
+  {
+   "id": "PP-7.3",
+   "statement": "Catalogue-derived enums retain closed record shapes. Check: registered opaque ids are accepted, unknown ids and extra record fields are rejected; removal cannot reinterpret or invalidate retained historical envelopes.",
+   "source": "tests/requirements/s17c.json#PP-7.3",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_rejects_malformed_adapter_result_and_reader_rejects_bad_envelope",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run"
+   ]
+  },
+  {
+   "id": "PP-8.1",
+   "statement": "A third provider (`stubprov`, model `stub-model-1`) works through shared setup, routing, admission, gate, usage, results and health using only configuration plus an adapter. Check: the in-process tests call real shared consumer entry points with injected installed adapters; they never replace consumer implementations.",
+   "source": "tests/requirements/s17c.json#PP-8.1",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_record_validator_uses_scoped_catalogue_with_closed_fields",
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_existing_task_selector_selects_third_adapter_from_configuration",
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_host_detection_uses_registered_adapter_markers_with_ambiguity_refusal",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_another_opaque_model_needs_catalogue_change_only",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_gate_requires_bound_fresh_allow_and_denies_transport_failure",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_supported_launch_preserves_read_and_write_modes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_admission_retains_shared_guards",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_health_uses_bounded_diagnostics",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_registry_setup_and_routing",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_third_adapter_usage_report_preserves_unknowns",
+    "codex:tests.test_s17c_stored_records.GateFieldChecksTests.test_field_invalid_decisions_that_the_authority_would_accept_are_refused_by_the_product_itself"
+   ]
+  },
+  {
+   "id": "PP-8.2",
+   "statement": "Removal stops new selection while old records remain readable with their original ids and revisions. Check: serialize a captured stub result, drop the provider, reload configuration and read exactly that record while a new route is denied.",
+   "source": "tests/requirements/s17c.json#PP-8.2",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledCatalogueTests.test_every_marked_schema_uses_injected_catalogue_and_preserves_closed_shapes",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_unknown_disabled_and_unknown_model_refuse_without_fallback"
+   ]
+  },
+  {
+   "id": "PP-8.3",
+   "statement": "Active runs retain their pinned adapter and registry/catalogue revisions until settled, even after removal. Check: retain the old registry/catalogue snapshot, remove the provider from a new snapshot, and capture its terminal result with unchanged pins. Also keep the provider installed at a newer adapter version and different revisions, then pass the old route with the new context: capture and stop must call only the pinned old adapter and retain the route's old revisions. Full restart/custody and promise-table evidence remains required in S17c, S29b and S30; these fast tests do not complete it.",
+   "source": "tests/requirements/s17c.json#PP-8.3",
+   "checks": [
+    "codex:tests.test_s17c_installed_catalogue.InstalledExecutionTests.test_real_stop_requires_owned_ticket_and_never_signals_a_caller_pid",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_capture_uses_route_pins_with_different_current_context",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_drop_refuses_selection_preserves_history_and_pinned_run",
+    "codex:tests.test_s17c_provider_adapters.ProviderAdapterTests.test_stop_uses_only_pinned_adapter_after_current_version_changes"
+   ]
+  },
+  {
+   "id": "PP-8.4",
+   "statement": "A provider id is `[a-z][a-z0-9_-]{0,31}`; the registry refuses any other id (`field_unknown`). Provider columns of `launch_inputs`, `active_run_capacity` and `account_observation_requests` accept exactly that syntax in the schema and no longer name `codex` or `claude`; the writers check a new row's provider against the installed catalogue first (`stored_provider_unknown`, no row written). Check: with a stub third provider in a scoped installed context, each writer stores its row, and with the provider dropped each writer refuses and writes nothing, while the row already stored reads back unchanged. A fresh ledger's three CREATE statements carry no provider list.",
+   "source": "tests/requirements/s17c.json#PP-8.4",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_each_writer_stores_a_catalogue_provider_and_refuses_an_unknown_one_without_a_row",
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_fresh_ledger_provider_columns_name_no_provider",
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_provider_id_syntax_is_one_rule_shared_by_registry_and_stores",
+    "codex:tests.test_s17c_stored_records.StoredProviderColumnTests.test_the_schema_check_still_refuses_a_malformed_provider_value"
+   ]
+  },
+  {
+   "id": "PP-8.5",
+   "statement": "The admission evidence index keeps a provider-neutral `bootstrap_pass` (passing decision with an account, for any provider; the row already carries its provider). Admission capture and run retention select first-pass and latest-older-reading evidence for exactly the providers whose installed adapter declares `billing_bootstrap`, by one generated query per provider set. Check: a stub bootstrap provider's first passing decision and latest older readings are kept at any age and its older history is not, exactly as for Claude; a stub without the flag keeps neither; codex and claude results are unchanged (the existing admission tests are not edited).",
+   "source": "tests/requirements/s17c.json#PP-8.5",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_bootstrap_providers_first_passing_decision_is_kept_at_any_age_and_a_later_one_is_not",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_bootstrap_providers_latest_older_billing_and_headroom_per_account_are_kept",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_a_provider_without_the_bootstrap_flag_keeps_neither",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_retention_protects_exactly_what_admission_selects_for_each_installed_bootstrap_set",
+    "codex:tests.test_s17c_stored_records.BootstrapEvidenceTests.test_the_index_marks_a_passing_decision_with_an_account_of_any_provider"
+   ]
+  },
+  {
+   "id": "PP-8.6",
+   "statement": "`signature_input_wire` version 2 (magic `SIGJOB\\0\\2`) carries the provider as length-prefixed text matching the PP-8.4 syntax instead of a two-entry index. The encoder emits the unchanged version-1 frame for `codex` and `claude` and version 2 for any other provider id; the decoder reads both. Check: a stub provider round-trips at the byte and field limits, a malformed, truncated, oversized or non-canonical provider is `signature_wire_invalid_input`, and the version-1 golden frame is byte-identical.",
+   "source": "tests/requirements/s17c.json#PP-8.6",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_malformed_truncated_or_non_canonical_provider_is_refused",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_third_provider_round_trips_in_a_version_two_frame",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_a_version_two_frame_attains_the_derived_allowance_and_not_one_byte_more",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_the_helper_codec_syntax_equals_the_stored_provider_syntax",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_the_real_helper_codec_path_reads_a_third_provider_frame",
+    "codex:tests.test_s17c_stored_records.SignatureWireVersionTwoTests.test_version_one_stays_byte_identical_for_the_two_historical_providers_and_is_still_read"
+   ]
+  },
+  {
+   "id": "PP-8.7",
+   "statement": "Ledger schema 19 holds the new layouts. The 18 -> 19 step needs the owner's consented upgrade, runs in one account transaction, loosens the three provider checks in place (rows untouched), rebuilds the derived evidence index and proves that every previous `claude_pass` row is a `bootstrap_pass` row of provider `claude`. Fresh ledgers are created at 19. Check: a ledger shaped exactly as released 0.8.74 wrote it (its four CREATE statements and rows) opens refused without consent, upgrades with it, keeps all rows and the admission result, and then stores a stub provider's rows; a 0.8.74 runtime refuses the schema-19 store as newer.",
+   "source": "tests/requirements/s17c.json#PP-8.7",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_register_refuses_a_schema_18_ledger_until_the_owner_upgrades_it",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_half_converted_ledger_is_refused_and_left_unchanged",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_ledger_shaped_as_0874_wrote_it_upgrades_with_consent_and_only_with_consent",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_a_runtime_that_knows_schema_18_refuses_the_new_store_as_newer",
+    "codex:tests.test_s17c_stored_records.LedgerUpgradeTests.test_after_the_upgrade_a_third_provider_is_stored_and_the_old_rows_still_read",
+    "codex:tests.test_s17c_stored_records.ReleasedLayoutTests.test_the_legacy_layouts_regenerate_exactly_the_text_released_0874_created"
+   ]
+  },
+  {
+   "id": "PP-8.8",
+   "statement": "Project backups written before schema 19 keep verifying after the upgrade. The reference schema for a format-3 backup of ledger version below 19 carries the schema-18 provider check text for `launch_inputs`, `active_run_capacity` and `account_observation_requests`; version 19 carries the current text. Check: backup files written by the 0.8.74-era code at ledger schemas 12, 17 and 18 (committed fixtures) verify with the current code, and a file written now at each of 12, 17, 18, 19 verifies.",
+   "source": "tests/requirements/s17c.json#PP-8.8",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.OlderProjectBackupTests.test_backups_written_by_the_0874_era_code_verify_at_schemas_12_17_and_18",
+    "codex:tests.test_s17c_stored_records.OlderProjectBackupTests.test_backups_written_now_verify_at_every_supported_schema_and_differ_only_in_the_provider_check"
+   ]
+  },
+  {
+   "id": "PP-8.9",
+   "statement": "The whole-ledger copy is taken before any step that edits the store, including 18 -> 19, while per-project record consent stays off for 18. Check: `ledger_schema_edited` reports 18, and 16 and 17 too (decision 520, PP-8.16: their chain now reaches the 18 -> 19 step), and not 19, while `ledger_schema_behind` still reports none for 16, 17 and 18; the registration upgrade (`--upgrade-ledger`) and the takeover adoption both leave a copy whose bytes and rows equal the ledger before the step, then upgrade.",
+   "source": "tests/requirements/s17c.json#PP-8.9",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_a_failed_18_to_19_registration_tells_the_owner_where_the_copy_is_and_success_names_the_step",
+    "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_a_successful_18_to_19_registration_reports_the_schema_it_upgraded_from",
+    "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_learning_migrate_project_copies_an_18_ledger_before_the_step",
+    "codex:tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step",
+    "codex:tests.test_s17c_stored_records.WholeLedgerCopyTests.test_adoption_copies_an_18_ledger_before_the_step_without_asking_for_project_backups",
+    "codex:tests.test_s17c_stored_records.WholeLedgerCopyTests.test_the_copy_predicate_reports_18_and_the_records_predicate_does_not"
+   ]
+  },
+  {
+   "id": "PP-8.10",
+   "statement": "Retention and capture treat a provider's bootstrap evidence as protected whether or not the provider is enabled, and Claude's stays protected even if its adapter is absent. Check: with Claude disabled, retention still protects its first passing decision and latest older readings; re-enabled, capture still selects them. Residual (round-5 confirm LOW-2, owner decision 466): protection of a bootstrap provider that is *removed* from configuration is special-cased to Claude (`HISTORICAL_BOOTSTRAP`), so a future bootstrap provider that is dropped loses it. The provider-neutral rule (protect every provider named by a stored `bootstrap_pass` row, or every retired catalogue entry with `billing_bootstrap`) belongs with the add/drop restart and custody proof in plan step S29b (PP-8.3's full evidence), which also removes the Claude literal from this requirement.",
+   "source": "tests/requirements/s17c.json#PP-8.10",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.DisabledBootstrapProviderTests.test_a_disabled_third_providers_bootstrap_evidence_is_protected_too",
+    "codex:tests.test_s17c_stored_records.DisabledBootstrapProviderTests.test_disabling_or_removing_claude_does_not_unprotect_its_first_passing_decision"
+   ]
+  },
+  {
+   "id": "PP-8.11",
+   "statement": "The step is checked exactly and fails closed. The in-step post-check accepts only the schema-19 text, `PRAGMA quick_check` must be `ok` inside the transaction, and any SQLite error from the step is the normal `LedgerError` refusal with the ledger left at 18. The provider check also refuses an embedded NUL. A version-2 signature frame naming `codex` or `claude` is refused (one canonical encoding).",
+   "source": "tests/requirements/s17c.json#PP-8.11",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_sqlite_error_in_the_step_is_the_normal_refusal_and_leaves_18",
+    "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_step_that_changed_nothing_is_not_accepted_by_the_post_check",
+    "codex:tests.test_s17c_stored_records.StepHardeningTests.test_a_version_two_frame_naming_a_version_one_provider_is_refused",
+    "codex:tests.test_s17c_stored_records.StepHardeningTests.test_quick_check_must_be_ok_inside_the_transaction",
+    "codex:tests.test_s17c_stored_records.StepHardeningTests.test_the_provider_check_refuses_an_embedded_nul"
+   ]
+  },
+  {
+   "id": "PP-8.12",
+   "statement": "A write-mode route (`workspace-write`) is still accepted by native route selection (`route_task`, unchanged requirement tests) and refused only where an adapter would be dispatched; bridge dispatch maps the route's sandbox mode to the registry mode explicitly. Check: `route_task` accepts the mapped native write route; dispatch of `contained-write` to an adapter that does not declare it is denied before preparation.",
+   "source": "tests/requirements/s17c.json#PP-8.12",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.RegisteredModeScopeTests.test_dispatch_maps_the_sandbox_mode_explicitly_and_an_adapter_without_write_refuses_it"
+   ]
+  },
+  {
+   "id": "PP-8.13",
+   "statement": "The account observation worker reaches the provider's public entry point with the same call shape it had before adapters: the project root is the first positional argument of `providers.observe_codex(root, run_id=..., phase=..., ...)`. Existing instrumentation that wraps that entry point (`tests/test_account_observation_jobs.py`) therefore sees every probe; a keyword `project_root=` raised inside the worker thread and was reported only as `observation_unavailable`. Check: the codex adapter's `observe_snapshot` calls a replaced `providers.observe_codex` with the root positional and `run_id`/`phase` as keywords.",
+   "source": "tests/requirements/s17c.json#PP-8.13",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.ObservationEntryShapeTests.test_the_codex_adapter_calls_the_public_observation_entry_with_the_root_positional"
+   ]
+  },
+  {
+   "id": "PP-8.14",
+   "statement": "Expected observation failures (`ObservationError`, OS, timeout, value errors) stay `observation_unavailable`; a programming error (`TypeError`, `AttributeError`, `NameError`, lookup or assertion errors) leaves the observation worker and is published as that lane's worker fault (`observation_worker_failed` with the error type), never as an unavailable provider. Check: the worker entry re-raises each; the job health shows the type.",
+   "source": "tests/requirements/s17c.json#PP-8.14",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.ObservationFailureKindsTests.test_expected_failures_are_unavailable_and_programming_errors_reach_the_worker_fault_path",
+    "codex:tests.test_s17c_stored_records.ObservationWorkerFaultVisibleTests.test_a_programming_error_in_the_probe_path_is_published_as_a_worker_fault_with_its_type"
+   ]
+  },
+  {
+   "id": "PP-8.15",
+   "statement": "The owner's standalone backup helper (`scripts/backup_installed_project.py`) backs up a ledger at every supported schema before its upgrade, with the exact column inventory of that schema: the `admission_evidence` table of a ledger at schema 18 or older has the released `claude_pass` column, at 19 the provider-neutral `bootstrap_pass`. The parent's checks (before anything is created) and the isolated child's check (inside its one snapshot) select the inventory by the schema the ledger file is at (its `user_version`, read on each one's own connection); a table whose columns belong to another schema version is refused. The runtime's own per-project backup check (`project_backup.check_inventory`, the backup a 14 or 15 ledger's upgrade takes first) accepts the released layout of the ledger's version (`learning_store.other_table_columns`, which the helper's copy is pinned equal to at every supported schema) and, below 19 only, the current layout as well, exactly as the runtime's admission evidence layout check reads a ledger below 19; at 19 it accepts only the current layout. Check: a ledger shaped exactly as released 0.8.74/0.8.75 wrote it (schema 18) is backed up, written, checked and registered by the helper; a schema-19 ledger too; a schema-18 ledger with `bootstrap_pass` and a schema-19 ledger with `claude_pass` are refused by the helper's parent and child checks before anything is written; the runtime's upgrade backup of the released layout at 15 and 18 is written and verifies, and its check refuses that layout at 19.",
+   "source": "tests/requirements/s17c.json#PP-8.15",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_a_column_of_another_schema_version_is_refused_by_the_parent_and_the_child",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_a_ledger_as_released_0874_and_0875_wrote_it_is_backed_up_by_the_helper",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_a_schema_19_ledger_is_backed_up_by_the_helper",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_the_helpers_inventory_equals_the_runtimes_at_every_supported_schema",
+    "codex:tests.test_s17c_stored_records.OwnerBackupHelperSchemaTests.test_the_runtimes_own_upgrade_backup_of_a_released_layout_selects_the_same_inventory"
+   ]
+  },
+  {
+   "id": "PP-8.16",
+   "statement": "The whole-ledger copy is taken whenever the consented upgrade chain will pass the 18 -> 19 step, whatever schema it starts from (\"copy before any schema edit\"): a ledger at 16 or 17 is copied whole before it is upgraded, although its 16 -> 17 and 17 -> 18 steps alone are additive. Per-project record backups stay off for 16 and 17. Check: `learning-register --upgrade-ledger` from schema 16 and from 17 reports a copy whose schema, objects and rows equal the ledger before the upgrade, and the ledger ends at 19.",
+   "source": "tests/requirements/s17c.json#PP-8.16",
+   "checks": [
+    "codex:tests.test_s17c_stored_records.OlderStartWholeLedgerCopyTests.test_a_schema_16_ledger_is_copied_whole_before_its_upgrade_to_19",
+    "codex:tests.test_s17c_stored_records.OlderStartWholeLedgerCopyTests.test_a_schema_17_ledger_is_copied_whole_before_its_upgrade_to_19"
+   ]
+  }
+ ]
+}

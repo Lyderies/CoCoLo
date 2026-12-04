@@ -47,7 +47,11 @@ class PureImportsOnly(importlib.abc.MetaPathFinder):
             raise AssertionError("owner/provider import: " + fullname)
 sys.meta_path.insert(0, PureImportsOnly())
 from codex_agents import learning_cycle_core as core
-from codex_agents.contracts import ContractError
+from pathlib import Path
+from codex_agents.contracts import ContractError, bind_fixed_provider_view
+# Exactly what the sandboxed signature helper does (S17c PP-1): the fixed provider view is read once from the
+# installed configuration before any input and before the I/O guard below; the calculation itself stays I/O free.
+bind_fixed_provider_view(Path(sys.argv[1]) / "config")
 
 assert not any(forbidden(name) for name in sys.modules)
 def deny_io(event, args):

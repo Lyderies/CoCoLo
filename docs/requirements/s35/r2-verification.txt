@@ -1,0 +1,26 @@
+# Round 2 registered module run (non-socket), parallel_tests --jobs 6
+FAILED codex:tests.test_health_ledger_fix#0 (exit 1)
+FAILED (failures=1)
+FAILED codex:tests.test_s35_health_spiral (exit 1)
+FAILED (failures=2, errors=10)
+elapsed_seconds 11.0
+job_seconds 50.643
+failed_units ["codex:tests.test_health_ledger_fix#0", "codex:tests.test_s35_health_spiral"]
+metadata_errors []
+requirement_failures ["HM-S3", "HM-S5", "S34b-WRITERS", "S35-LIMITS", "S35-RECORDS", "S9-HM4-4"]
+budget_failures []
+over_budget []
+
+# Socket/process modules (env -i, TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1, --jobs 4):
+# test_learning_store test_collector_first_response test_collector_read_scope test_collector_stale test_s7_owner_load test_s32_runner_socket
+elapsed_seconds 14.2
+job_seconds 39.317
+failed_units []
+metadata_errors []
+requirement_failures []
+budget_failures []
+over_budget []
+
+# Notes: test_s35_health_spiral fails only in the 12 round-1 tests listed in assertions.md (decision 641 conflicts,
+# proposed patch r2-proposed-assertions.patch makes the module 47/47). test_health_ledger_fix (S9-HM4-4) already fails
+# on a6d5a41a/c30ac24c with the same JSON-loader sites; round 2 adds none (round 1 site at record project fixed).

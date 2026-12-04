@@ -1,0 +1,240 @@
+{
+ "$id": "urn:cocolo:standard:0.1:result-envelope",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "A helper's result (STD-7..STD-9): a copy of the shipped schemas/result.schema.json.",
+ "properties": {
+  "admission_state": {
+   "enum": [
+    "unverified",
+    "accepted",
+    "rejected",
+    "pending"
+   ]
+  },
+  "artifacts": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "assignment_id": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "evidence": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "criterion_id": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "details": {
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "pass",
+       "fail",
+       "observed",
+       "not_run"
+      ]
+     },
+     "reference": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "type": {
+      "enum": [
+       "command",
+       "source",
+       "artifact",
+       "review",
+       "observation"
+      ]
+     }
+    },
+    "required": [
+     "criterion_id",
+     "type",
+     "reference",
+     "outcome",
+     "details"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "execution_state": {
+   "enum": [
+    "completed",
+    "failed",
+    "timed_out",
+    "interrupted",
+    "cancelled",
+    "invalid",
+    "usage_exhausted"
+   ]
+  },
+  "remaining_risks": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "retry": {
+   "additionalProperties": false,
+   "properties": {
+    "attempt": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "retry_of_assignment_id": {
+     "minLength": 1,
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "attempt",
+    "retry_of_assignment_id"
+   ],
+   "type": "object"
+  },
+  "semantic_verdict": {
+   "enum": [
+    "pass",
+    "ready",
+    "ready-with-corrections",
+    "not-ready",
+    "blocked",
+    "reject",
+    "not-applicable"
+   ]
+  },
+  "status": {
+   "enum": [
+    "completed",
+    "failed",
+    "blocked",
+    "interrupted",
+    "cancelled"
+   ]
+  },
+  "summary": {
+   "type": "string"
+  },
+  "unverified_claims": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "usage": {
+   "additionalProperties": false,
+   "properties": {
+    "cached_tokens": {
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "cost": {
+     "minimum": 0,
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "input_tokens": {
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "latency_ms": {
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "output_tokens": {
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "reasoning_tokens": {
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "tool_calls": {
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "type": [
+    "object",
+    "null"
+   ]
+  }
+ },
+ "required": [
+  "assignment_id",
+  "status",
+  "summary",
+  "artifacts",
+  "evidence",
+  "unverified_claims",
+  "remaining_risks"
+ ],
+ "title": "CoCoLo result envelope",
+ "type": "object",
+ "x-cocolo-standard-version": "0.1",
+ "x-result-diagnostic-only-reason-codes": [
+  "contract_validation_failed",
+  "inconsistent_axes"
+ ],
+ "x-result-validation-reason-codes": [
+  "assignment_mismatch",
+  "axes_admission_without_completion",
+  "axes_retry_lineage",
+  "axes_status_verdict_mismatch",
+  "axes_verdict_without_completion",
+  "child_set_admission",
+  "child_set_timeout",
+  "duplicate_criterion",
+  "evidence_details_not_text",
+  "evidence_empty_criterion",
+  "evidence_empty_reference",
+  "evidence_missing_fields",
+  "evidence_unknown_fields",
+  "evidence_unsupported_outcome",
+  "evidence_unsupported_type",
+  "failed_completed_evidence",
+  "invalid_evidence",
+  "invalid_shape",
+  "invalid_status",
+  "invalid_usage",
+  "missing_evidence",
+  "missing_required_evidence",
+  "missing_required_fields",
+  "structured_output_missing",
+  "unknown_criterion",
+  "unknown_fields"
+ ],
+ "x-source": "packages/codex-agents/native-package/.codex/orchestration/schemas/result.schema.json"
+}

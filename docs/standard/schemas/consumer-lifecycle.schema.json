@@ -1,0 +1,639 @@
+{
+ "$defs": {
+  "live_attempt": {
+   "additionalProperties": false,
+   "properties": {
+    "cancellation_state": {
+     "enum": [
+      "cleanup_confirmed",
+      "running",
+      "stop_requested",
+      "terminal_observed"
+     ],
+     "type": "string"
+    },
+    "cleanup_confirmed": {
+     "type": "boolean"
+    },
+    "durable": {
+     "const": false
+    },
+    "health": {
+     "enum": [
+      "active",
+      "cleaned",
+      "quiet",
+      "stale",
+      "starting",
+      "stopping",
+      "terminal",
+      "unavailable"
+     ],
+     "type": "string"
+    },
+    "kind": {
+     "const": "attempt"
+    },
+    "liveness": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/liveness"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "liveness_frozen": {
+     "type": "boolean"
+    },
+    "observed_at_ns": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "ready": {
+     "const": true
+    },
+    "stop_reason": {
+     "anyOf": [
+      {
+       "enum": [
+        "absolute_deadline",
+        "cancel_requested",
+        "monitor_unavailable",
+        "startup_silence",
+        "work_silence"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "stop_requested": {
+     "type": "boolean"
+    },
+    "terminal_observed": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "cancellation_state",
+    "cleanup_confirmed",
+    "durable",
+    "health",
+    "kind",
+    "liveness",
+    "liveness_frozen",
+    "observed_at_ns",
+    "ready",
+    "stop_reason",
+    "stop_requested",
+    "terminal_observed"
+   ],
+   "type": "object"
+  },
+  "live_orchestration": {
+   "additionalProperties": false,
+   "properties": {
+    "cleanup_confirmed": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "durable": {
+     "const": false
+    },
+    "health_counts": {
+     "additionalProperties": false,
+     "properties": {
+      "active": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "cleaned": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "quiet": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "stale": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "starting": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "stopping": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "terminal": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "unavailable": {
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "active",
+      "cleaned",
+      "quiet",
+      "stale",
+      "starting",
+      "stopping",
+      "terminal",
+      "unavailable"
+     ],
+     "type": "object"
+    },
+    "kind": {
+     "const": "orchestration"
+    },
+    "observed_at_ns": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "ready": {
+     "const": true
+    },
+    "stop_requested": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "terminal_observed": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "tracked_attempts": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "cleanup_confirmed",
+    "durable",
+    "health_counts",
+    "kind",
+    "observed_at_ns",
+    "ready",
+    "stop_requested",
+    "terminal_observed",
+    "tracked_attempts"
+   ],
+   "type": "object"
+  },
+  "liveness": {
+   "additionalProperties": false,
+   "properties": {
+    "activity_events": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "elapsed_ms": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "hard_deadline_remaining_ms": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "health": {
+     "enum": [
+      "active",
+      "cleaned",
+      "quiet",
+      "stale",
+      "starting",
+      "stopping",
+      "terminal",
+      "unavailable"
+     ],
+     "type": "string"
+    },
+    "last_activity_category": {
+     "anyOf": [
+      {
+       "enum": [
+        "qualifying_work",
+        "startup"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "silence_age_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "silence_remaining_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "startup_remaining_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "stop_reason": {
+     "anyOf": [
+      {
+       "enum": [
+        "absolute_deadline",
+        "cancel_requested",
+        "monitor_unavailable",
+        "startup_silence",
+        "work_silence"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "terminal": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "activity_events",
+    "elapsed_ms",
+    "hard_deadline_remaining_ms",
+    "health",
+    "last_activity_category",
+    "silence_age_ms",
+    "silence_remaining_ms",
+    "startup_remaining_ms",
+    "stop_reason",
+    "terminal"
+   ],
+   "type": "object"
+  },
+  "refused": {
+   "additionalProperties": false,
+   "properties": {
+    "capacity_state": {
+     "enum": [
+      "held",
+      "released"
+     ],
+     "type": "string"
+    },
+    "error": {
+     "type": "string"
+    },
+    "outcome": {
+     "const": "unknown"
+    },
+    "ready": {
+     "const": false
+    },
+    "reason_code": {
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "type": "string"
+    },
+    "terminal_state": {
+     "const": "abandoned"
+    }
+   },
+   "required": [
+    "error",
+    "ready",
+    "reason_code"
+   ],
+   "type": "object"
+  },
+  "run_control_reply": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/live_attempt"
+    },
+    {
+     "$ref": "#/$defs/live_orchestration"
+    },
+    {
+     "$ref": "#/$defs/usage_recovery_view"
+    },
+    {
+     "$ref": "#/$defs/refused"
+    }
+   ]
+  },
+  "usage_recovery_state": {
+   "enum": [
+    "cancelled",
+    "failed",
+    "registered",
+    "resending",
+    "running",
+    "usage_exhausted",
+    "waiting_for_usage"
+   ],
+   "type": "string"
+  },
+  "usage_recovery_view": {
+   "additionalProperties": false,
+   "properties": {
+    "message": {
+     "type": "string"
+    },
+    "orchestration_handle": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "ready": {
+     "type": "boolean"
+    },
+    "reason_code": {
+     "anyOf": [
+      {
+       "enum": [
+        "usage_exhausted",
+        "waiting_for_usage"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "replacement_run_handle": {
+     "anyOf": [
+      {
+       "pattern": "^hrn_[0-9a-f]{48}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "reset_at_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "resets": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "run_handle": {
+     "pattern": "^hrn_[0-9a-f]{48}$",
+     "type": "string"
+    },
+    "state": {
+     "$ref": "#/$defs/usage_recovery_state"
+    }
+   },
+   "required": [
+    "message",
+    "orchestration_handle",
+    "ready",
+    "reason_code",
+    "replacement_run_handle",
+    "reset_at_ms",
+    "resets",
+    "run_handle",
+    "state"
+   ],
+   "type": "object"
+  }
+ },
+ "$id": "urn:cocolo:standard:0.1:consumer-lifecycle",
+ "$ref": "#/$defs/run_control_reply",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "description": "The shipped lifecycle a project such as local-routing runs as a client of CoCoLo (STD-25..STD-29): its inputs are the existing shipped schemas (x-input-schemas, by digest); the learning-run-status / learning-cancel-run reply is run_control_reply. Future application and executor interfaces are not part of 0.1.",
+ "title": "CoCoLo consumer lifecycle",
+ "x-cocolo-standard-version": "0.1",
+ "x-control-reason-codes": [
+  "control_attempt_not_found",
+  "control_binding_conflict",
+  "control_invalid_input",
+  "control_invalid_request",
+  "control_invalid_response",
+  "control_not_authorized",
+  "control_request_conflict",
+  "control_unavailable",
+  "control_wrong_owner",
+  "control_wrong_scope"
+ ],
+ "x-final": {
+  "usage_recovery_state": [
+   "cancelled"
+  ]
+ },
+ "x-input-schemas": {
+  "assignment": {
+   "path": "schemas/assignment.schema.json",
+   "sha256": "d780a9176c8fcba56012f8bd5e831c7656806203ba5ac7b84004284c5d7b9140"
+  },
+  "operational_checks": {
+   "path": "schemas/operational-checks.schema.json",
+   "sha256": "91e2043cc6934962b7f5175833e626ff9ab266f5317fdbfbcc4af5edeb9c436b"
+  },
+  "parent_grant": {
+   "path": "schemas/parent-grant.schema.json",
+   "sha256": "3053ff8bccf545d51947f9d4347e30764181d951d7b03c5721d74fe718344c23"
+  },
+  "result": {
+   "path": "schemas/result.schema.json",
+   "sha256": "3acc70153dce2e5be9adb8b8ede4a33aad2aa72375f8870507437fdbbafb0cfb"
+  },
+  "task": {
+   "path": "schemas/task.schema.json",
+   "sha256": "241e5e025f1b62031411cda45a603ddc9d27bb12d8e5fde43a6da2f8f7e3d276"
+  }
+ },
+ "x-not-in-0.1-commands": [
+  "dispatch-preflight",
+  "inventory",
+  "learning-bind-host-agent",
+  "learning-observe-host-run",
+  "route"
+ ],
+ "x-steps": [
+  {
+   "commands": [
+    "validate",
+    "learning-status"
+   ],
+   "inputs": [],
+   "output": "readiness: package_ready, project_ready, collector",
+   "step": "check"
+  },
+  {
+   "commands": [
+    "learning-open-orchestration"
+   ],
+   "inputs": [],
+   "output": "an orc_ handle",
+   "step": "open_orchestration"
+  },
+  {
+   "commands": [
+    "learning-route"
+   ],
+   "inputs": [
+    "task"
+   ],
+   "output": "the route (provider, model, effort, dispatch)",
+   "step": "route"
+  },
+  {
+   "commands": [
+    "validate-assignment",
+    "result-preflight"
+   ],
+   "inputs": [
+    "task",
+    "assignment",
+    "parent_grant"
+   ],
+   "output": "the validated assignment; the literal result template and consistency rules",
+   "step": "assign"
+  },
+  {
+   "commands": [
+    "provider-observe",
+    "learning-open-host-run"
+   ],
+   "inputs": [
+    "task",
+    "assignment",
+    "parent_grant"
+   ],
+   "output": "an hrn_ run handle, or a refusal (usage: waiting_for_usage)",
+   "step": "open"
+  },
+  {
+   "commands": [
+    "dispatch"
+   ],
+   "inputs": [
+    "task",
+    "assignment",
+    "parent_grant"
+   ],
+   "output": "the fenced result and bridge_report",
+   "step": "dispatch"
+  },
+  {
+   "commands": [
+    "learning-run-status",
+    "learning-cancel-run"
+   ],
+   "inputs": [],
+   "output": "run_control_reply",
+   "step": "status_cancel"
+  },
+  {
+   "commands": [
+    "validate-result",
+    "learning-record-host-result",
+    "learning-classify-host-run-abandoned"
+   ],
+   "inputs": [
+    "result"
+   ],
+   "output": "host_outcome_digest",
+   "step": "record"
+  },
+  {
+   "commands": [
+    "learning-run-operational-checks",
+    "learning-record-operational-qa",
+    "learning-review"
+   ],
+   "inputs": [
+    "operational_checks",
+    "result"
+   ],
+   "output": "operational QA: accepted or not, with its receipt",
+   "step": "verify_qa"
+  },
+  {
+   "commands": [
+    "learning-checkpoint-orchestration",
+    "learning-pause-orchestration",
+    "learning-resume-orchestration",
+    "learning-close-orchestration",
+    "learning-orchestration-status",
+    "learning-orchestration-report"
+   ],
+   "inputs": [],
+   "output": "orchestration state and its report",
+   "step": "checkpoint_close"
+  }
+ ],
+ "x-transitions": {
+  "usage_recovery_state": {
+   "failed": [
+    "cancelled"
+   ],
+   "registered": [
+    "cancelled",
+    "usage_exhausted",
+    "waiting_for_usage"
+   ],
+   "resending": [
+    "cancelled",
+    "failed",
+    "running",
+    "usage_exhausted",
+    "waiting_for_usage"
+   ],
+   "running": [
+    "cancelled",
+    "failed",
+    "usage_exhausted",
+    "waiting_for_usage"
+   ],
+   "usage_exhausted": [
+    "cancelled",
+    "failed",
+    "resending"
+   ],
+   "waiting_for_usage": [
+    "cancelled",
+    "resending",
+    "usage_exhausted"
+   ]
+  }
+ }
+}

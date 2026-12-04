@@ -1,0 +1,10 @@
+{
+ "authority": "docs/requirements/s32/R3.md",
+ "requirements": [
+  {
+   "id": "S32-R3-1",
+   "statement": "Every allowed query.reply appends its canonical answer record, including idempotent replays, while retaining reply bounds and append-only locked auditing.",
+   "checks": []
+  }
+ ]
+}

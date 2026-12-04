@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "source_repository": "Lyderies/CoCoLo//packages/terminal/src",
+  "source_commit": "601207c0e0ee1e3e07caca9b166a38ced90e8f07",
+  "go_version": "1.27.4",
+  "status": "pending committed source and reviewed release build (S50a)",
+  "binaries": {
+    "darwin-amd64": {
+      "file": "cocolo-terminal-darwin-amd64",
+      "sha256": null
+    },
+    "darwin-arm64": {
+      "file": "cocolo-terminal-darwin-arm64",
+      "sha256": null
+    },
+    "linux-amd64": {
+      "file": "cocolo-terminal-linux-amd64",
+      "sha256": null
+    },
+    "linux-arm64": {
+      "file": "cocolo-terminal-linux-arm64",
+      "sha256": null
+    }
+  }
+}

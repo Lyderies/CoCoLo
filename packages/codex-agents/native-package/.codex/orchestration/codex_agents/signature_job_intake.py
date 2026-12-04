@@ -9,6 +9,8 @@ durable claims and conservative recovery. Handles and snapshots confer no proof.
 
 from __future__ import annotations
 
+from .installed_catalogue import CatalogueSet
+
 from collections import deque
 from dataclasses import dataclass
 
@@ -239,7 +241,7 @@ class SignatureJobIntake:
 
     def capture(self, project_id: str, provider: str, work_limits: SQLReadLimits) -> object:
         self._guard()
-        if not matches(project_id, _PROJECT) or type(provider) is not str or provider not in {"codex", "claude"}:
+        if not matches(project_id, _PROJECT) or type(provider) is not str or provider not in CatalogueSet('providers'):
             raise SignatureJobError("signature_job_invalid_request")
         if type(work_limits) is not SQLReadLimits:
             raise SignatureJobError("signature_job_invalid_request")
@@ -346,7 +348,7 @@ class SignatureJobIntake:
         to the actual fixed worker. No caller supplies a snapshot or parser.
         """
         self._guard()
-        if (not matches(project_id, _PROJECT) or type(provider) is not str or provider not in {"codex", "claude"}
+        if (not matches(project_id, _PROJECT) or type(provider) is not str or provider not in CatalogueSet('providers')
                 or type(work_limits) is not SQLReadLimits):
             raise SignatureJobError("signature_job_invalid_request")
         work_limits.__post_init__()

@@ -1,0 +1,277 @@
+{
+ "authority": "docs/requirements/s18.md",
+ "requirements": [
+  {
+   "id": "S18-1",
+   "statement": "One durable decision per effect, bound to provider/run/attempt/id/request digest and policy, before any allow is returned. Missing record, forged, altered, stale and replayed decisions never authorize.",
+   "source": "tests/requirements/s18.json#S18-1",
+   "checks": [
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_adapter_interface_requires_bound_gate_and_consumes_once",
+    "codex:tests.test_gate_server.GateServerTests.test_capacity_private_journal_and_lifetime",
+    "codex:tests.test_gate_server.GateServerTests.test_journal_fsync_failure_and_silent_recorder_never_publish",
+    "codex:tests.test_gate_server.GateServerTests.test_missing_record_failure_forgery_and_expiry",
+    "codex:tests.test_gate_server.GateServerTests.test_record_before_allow_single_use_and_attempt_binding",
+    "codex:tests.test_gate_server.GateServerTests.test_registered_gate_checks_attempt_and_never_trusts_json_allow"
+   ]
+  },
+  {
+   "id": "S18-2",
+   "statement": "Permitted edit runs only after its recorded allow; refused, escalated, missing or malformed replies have no effect. Command, edit, MCP and network bypass attempts are checked.",
+   "source": "tests/requirements/s18.json#S18-2",
+   "checks": [
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_matrix_permitted_refused_escalated_command_edit_mcp_network",
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal",
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_workspace_reads_not_recorded_and_hook_client_failure_blocks",
+    "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket",
+    "codex:tests.test_gate_socket.GateSocketTests.test_live_unix_hook_allow_refuse_and_server_disappearance"
+   ]
+  },
+  {
+   "id": "S18-3",
+   "statement": "Same matrix through actual JSON-RPC request/reply transport; commands and file changes require a matching started item; MCP elicitation and network attempts refuse.",
+   "source": "tests/requirements/s18.json#S18-3",
+   "checks": [
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_autoapproved_read_record_and_unapproved_write_completion",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_file_content_binding_and_forbidden_amendments_on_wire",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_matrix_command_edit_refuse_escalate_mcp_network_and_wire"
+   ]
+  },
+  {
+   "id": "S18-4",
+   "statement": "Failed/disconnected/timed-out hook, gate, recorder or approver cannot allow; an actual silent approver is bounded and the owned app-server is killed. No detached endpoint can be attached.",
+   "source": "tests/requirements/s18.json#S18-4",
+   "checks": [
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_hook_entrypoint_isolated_help_and_malformed_input_block",
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_silent_approver_and_missing_gate_reply_kill_and_reap",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_untrusted_executable_and_start_failure_close_gate_before_effect",
+    "codex:tests.test_gate_server.GateServerTests.test_missing_record_failure_forgery_and_expiry",
+    "codex:tests.test_gate_server.GateServerTests.test_owner_exact_question_600_seconds_and_explicit_answer",
+    "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority",
+    "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket",
+    "codex:tests.test_gate_socket.GateSocketTests.test_disconnected_and_silent_hook_close_gate",
+    "codex:tests.test_gate_socket.GateSocketTests.test_live_unix_hook_allow_refuse_and_server_disappearance"
+   ]
+  },
+  {
+   "id": "S18-5",
+   "statement": "Interim choices 9/10/12 have one explicit configuration point each; policy stays pure. Unknown choice values refuse construction.",
+   "source": "tests/requirements/s18.json#S18-5",
+   "checks": [
+    "codex:tests.test_gate_policy.S18InterimPolicyTests.test_interim_choices_have_one_closed_config_point_each"
+   ]
+  },
+  {
+   "id": "S18-6",
+   "statement": "Claude launch tool list contains no shell, web, MCP, spawning or alternate execution tools; synchronous PreToolUse hook covers every tool. Hook failure exits blocking and cannot fall through to allow.",
+   "source": "tests/requirements/s18.json#S18-6",
+   "checks": [
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_hook_entrypoint_isolated_help_and_malformed_input_block",
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_matrix_permitted_refused_escalated_command_edit_mcp_network",
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_synchronous_hook_config_no_shell_and_writes_disabled",
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_workspace_reads_not_recorded_and_hook_client_failure_blocks",
+    "codex:tests.test_gate_policy.S18InterimPolicyTests.test_interim_choices_have_one_closed_config_point_each",
+    "codex:tests.test_gate_server.GateServerTests.test_socket_service_protocol_without_opening_a_socket",
+    "codex:tests.test_gate_socket.GateSocketTests.test_live_unix_hook_allow_refuse_and_server_disappearance"
+   ]
+  },
+  {
+   "id": "S18-7",
+   "statement": "Codex launch is owned `codex app-server` stdio, thread/start approvalPolicy untrusted, network and web search disabled. Start/stop/deadline/TERM/KILL/reap are bounded. Existing codex exec is read-only only; production writes stay disabled.",
+   "source": "tests/requirements/s18.json#S18-7",
+   "checks": [
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_closed_startup_metadata_and_inert_reasoning_are_validated",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_partial_frames_and_eof",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_real_pipe_reader_timeout_on_fake_owned_process",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_untrusted_executable_and_start_failure_close_gate_before_effect"
+   ]
+  },
+  {
+   "id": "S18-8",
+   "statement": "Every Codex frame and message has strict bounded JSON and known fields/types, ids and thread/turn/item binding; unknown/malformed requests or notifications stop the session.",
+   "source": "tests/requirements/s18.json#S18-8",
+   "checks": [
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_closed_startup_metadata_and_inert_reasoning_are_validated",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_item_message_and_byte_caps_and_duplicate_requests",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_partial_frames_and_eof",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_real_pipe_reader_timeout_on_fake_owned_process",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval"
+   ]
+  },
+  {
+   "id": "S18-9",
+   "statement": "Owner ask is bound to the exact effect. Only explicit fresh allow before 600 seconds can permit; refuse, silence, disconnect, late/malformed response refuse.",
+   "source": "tests/requirements/s18.json#S18-9",
+   "checks": [
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_missing_malformed_disconnected_timeout_and_owner_refusal",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_silent_approver_and_missing_gate_reply_kill_and_reap",
+    "codex:tests.test_gate_server.GateServerTests.test_owner_exact_question_600_seconds_and_explicit_answer",
+    "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority"
+   ]
+  },
+  {
+   "id": "S18-10",
+   "statement": "On-wire replies contain only plain accept/decline (MCP decline). Never send acceptForSession, execpolicy amendments or caller-provided configuration.",
+   "source": "tests/requirements/s18.json#S18-10",
+   "checks": [
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_file_content_binding_and_forbidden_amendments_on_wire",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_matrix_command_edit_refuse_escalate_mcp_network_and_wire",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_outgoing_rpc_cannot_change_policy_or_send_unreviewed_method",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval"
+   ]
+  },
+  {
+   "id": "S18-11",
+   "statement": "Codex self-approved commands can only complete without approval if proven read-only by a narrow grammar and the policy. Record them as reads, never as pre-effect decisions. Unapproved writes fail the session.",
+   "source": "tests/requirements/s18.json#S18-11",
+   "checks": [
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_autoapproved_read_record_and_unapproved_write_completion",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_failed_selfapproved_read_is_still_recorded",
+    "codex:tests.test_gate_policy.S18InterimPolicyTests.test_autoapproved_read_recognizer_is_narrow"
+   ]
+  },
+  {
+   "id": "S18-12",
+   "statement": "Frames, lifetime bytes, effects/observations, pending items, ids, journal bytes, calls, run lifetime and callback workers are capped; errors close authority. New runtime modules are packaged.",
+   "source": "tests/requirements/s18.json#S18-12",
+   "checks": [
+    "codex:tests.test_claude_gate_transport.ClaudeGateTests.test_synchronous_hook_config_no_shell_and_writes_disabled",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_item_message_and_byte_caps_and_duplicate_requests",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_owned_launch_untrusted_no_network_and_bounded_kill",
+    "codex:tests.test_codex_gate_transport.CodexGateTests.test_strict_frames_unknown_fields_binding_and_missing_approval",
+    "codex:tests.test_gate_server.GateServerTests.test_capacity_private_journal_and_lifetime",
+    "codex:tests.test_gate_server.GateServerTests.test_gate_lifetime_byte_cap_exact_limit_accepted_one_past_refused_next_gate_recovers",
+    "codex:tests.test_gate_server.GateServerTests.test_journal_fsync_failure_and_silent_recorder_never_publish",
+    "codex:tests.test_gate_server.GateServerTests.test_silent_approver_actually_times_out_and_closes_authority",
+    "codex:tests.test_gate_server.GateServerTests.test_socket_service_received_bytes_and_connection_caps_at_the_boundary",
+    "codex:tests.test_gate_socket.GateSocketTests.test_disconnected_and_silent_hook_close_gate"
+   ]
+  },
+  {
+   "id": "S18-R2-M1",
+   "statement": "Both hook entry points block with exit 2 on bootstrap/import/input/output failures, arbitrary exceptions and catchable termination signals. Emit deny JSON whenever output is available. SIGKILL/interpreter failure cannot be converted by Python; owner verification must prove external hook death also denies.",
+   "source": "tests/requirements/s18.json#S18-R2-M1",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_hook_all_failure_paths_exit_blocking_two"
+   ]
+  },
+  {
+   "id": "S18-R2-M2",
+   "statement": "Never construct an empty setting-sources value. Without offline proof of an explicit no-user/no-project value for the catalogue's reviewed Claude range, refuse gated launch until an owner-verified value is recorded. At launch reject reachable user/project settings, merged allow rules and managed settings.",
+   "source": "tests/requirements/s18.json#S18-R2-M2",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_launch_rejects_reachable_allow_rules",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_unverified_claude_no_sources_refuses_launch",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_verified_fixture_emits_explicit_nonempty_source_and_checks_gate_settings"
+   ]
+  },
+  {
+   "id": "S18-R2-M3",
+   "statement": "Registry and routing require enabled write transport and a live bound gate; routing additionally matches this run and attempt. A callable unbound gate never supplies capability.",
+   "source": "tests/requirements/s18.json#S18-R2-M3",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_callable_unbound_gate_is_not_registry_capability",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_route_requires_enabled_live_gate_for_exact_run"
+   ]
+  },
+  {
+   "id": "S18-R2-L1",
+   "statement": "Journal owner deadline refusals durably even after authority closes; never publish allow or start another owner worker.",
+   "source": "tests/requirements/s18.json#S18-R2-L1",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_owner_timeout_is_durable_after_authority_closes"
+   ]
+  },
+  {
+   "id": "S18-R2-L3",
+   "statement": "After bounded TERM wait, always KILL the owned process group, including when its leader already exited, then reap within the bound.",
+   "source": "tests/requirements/s18.json#S18-R2-L3",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_owned_group_is_killed_even_if_leader_exits_on_term"
+   ]
+  },
+  {
+   "id": "S18-R2-L4",
+   "statement": "Before any app-server launch, CODEX_HOME config.toml must be absent or exactly the expected empty bytes; reject symlinks, other file types and unexpected configuration.",
+   "source": "tests/requirements/s18.json#S18-R2-L4",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_codex_config_absent_empty_and_symlink_boundaries",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_codex_home_unexpected_config_refused_before_popen"
+   ]
+  },
+  {
+   "id": "S18-R2-L5",
+   "statement": "Per-run adapter binding is explicitly released, closes its gate and cannot retain or clear another run's authority.",
+   "source": "tests/requirements/s18.json#S18-R2-L5",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_shared_adapter_binding_released_on_server_close_and_scope_exit",
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_shared_adapter_binding_released_per_run"
+   ]
+  },
+  {
+   "id": "S18-R2-L6",
+   "statement": "Claude default/plan permission modes are blocking mismatches before any gate permission is issued; dontAsk remains required.",
+   "source": "tests/requirements/s18.json#S18-R2-L6",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_claude_default_and_plan_modes_deny_before_gate_allow"
+   ]
+  },
+  {
+   "id": "S18-R2-L7",
+   "statement": "STATUS records round 1 as committed a25d5ff1 and round 2 as uncommitted, with current evidence and owner blockers.",
+   "source": "tests/requirements/s18.json#S18-R2-L7",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.SecurityCorrectionsTests.test_status_identifies_committed_round_one"
+   ]
+  },
+  {
+   "id": "S18-R3-N1",
+   "statement": "A Claude PreToolUse payload with no permission_mode refuses (deny, authority closed, no journal row); it never defaults to dontAsk.",
+   "source": "tests/requirements/s18.json#S18-R3-N1",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_missing_permission_mode_refuses"
+   ]
+  },
+  {
+   "id": "S18-R3-N2",
+   "statement": "The Claude gate settings file is validated whole: exactly the bytes render_gate_hooks renders (defaultMode dontAsk, empty allow, exactly CoCoLo's one PreToolUse hook and command); unknown keys, a permissive mode, empty or extra hooks or an altered command refuse.",
+   "source": "tests/requirements/s18.json#S18-R3-N2",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits",
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_gate_settings_file_validated_whole",
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_gate_settings_read_is_one_bounded_regular_file_read_for_hash_validate_and_spawn"
+   ]
+  },
+  {
+   "id": "S18-R3-N3",
+   "statement": "The hook's --help, -h and any unknown or abbreviated argument exit 2 with the deny answer in the shim and the library entry.",
+   "source": "tests/requirements/s18.json#S18-R3-N3",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_hook_help_and_unknown_arguments_exit_2"
+   ]
+  },
+  {
+   "id": "S18-R3-N4",
+   "statement": "The checked cwd and environment are bound to the launch: spawn re-checks and refuses any change since the check and starts with exactly the checked cwd and environment snapshot; Codex re-checks its config layers immediately before the spawn.",
+   "source": "tests/requirements/s18.json#S18-R3-N4",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_claude_launch_uses_checked_values_and_refuses_changes_before_spawn",
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_layers_rechecked_immediately_before_spawn_with_one_snapshot"
+   ]
+  },
+  {
+   "id": "S18-R3-N5",
+   "statement": "Every Codex configuration layer of the reviewed client range (CODEX_HOME files and profiles, project .codex layers, the account's ~/.codex, system and managed layers) is absent or exact before an app-server launch; an unknown layer refuses.",
+   "source": "tests/requirements/s18.json#S18-R3-N5",
+   "checks": [
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_home_entry_cap_and_gate_settings_size_cross_their_limits",
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_codex_layers_rechecked_immediately_before_spawn_with_one_snapshot",
+    "codex:tests.test_s18_security_corrections.FollowUpTests.test_every_codex_config_layer_absent_or_exact"
+   ]
+  }
+ ]
+}

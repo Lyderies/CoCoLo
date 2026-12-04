@@ -1,0 +1,75 @@
+{
+ "schema": 1,
+ "python": "3.14.7",
+ "platform": "Darwin",
+ "modules": {
+  "codex:tests.test_s36d_goal_engine": 0.39850999996997416,
+  "root:test_generate_test_metadata": 6.443870292045176
+ },
+ "jobs": 2,
+ "elapsed_seconds": 6.4469637089641765,
+ "job_seconds": 6.84238029201515,
+ "metadata_errors": [],
+ "budget_failures": [],
+ "over_budget": [],
+ "workers": [
+  {
+   "log": "/private/tmp/ptai2wbwd_/2.log",
+   "log_tail": "...................\n----------------------------------------------------------------------\nRan 19 tests in 0.242s\n\nOK",
+   "names": [
+    "tests.test_s36d_goal_engine"
+   ],
+   "outcomes": {
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_completed_recurring_analysis_does_not_repeat_without_a_new_failure": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_executable_check_escalates_only_once_across_restart": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_review_cannot_authorize_a_merge": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failure_bin_expires_from_its_latest_event": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_import_has_no_io": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_long_question_is_still_asked_once": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_nested_route_override_refused_and_input_detached": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_other_running_children_count_against_the_ceiling": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_paused_result_records_failure_without_launch_or_message": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_queued_review_blocks_heavy_check_before_it_launches": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_ready_review_queues_one_merge": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_stop_drain_cannot_be_resumed_into_new_launches": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_evidence_kind_cannot_finish_a_step": "passed",
+    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_goal_ids_never_mutate": "passed",
+    "codex:tests.test_s36d_goal_engine.GoalIdBoundaries.test_control_commands_require_the_current_goal_id": "passed"
+   },
+   "returncode": 0,
+   "seconds": 0.39850999996997416,
+   "suite": "codex",
+   "summary": "",
+   "tests": 19,
+   "timed_out": false,
+   "unit": "tests.test_s36d_goal_engine",
+   "violations": []
+  },
+  {
+   "log": "/private/tmp/ptai2wbwd_/1.log",
+   "log_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 6.317s\n\nOK",
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "outcomes": {
+    "root:test_generate_test_metadata.GeneratorTests.test_L8_3_hand_registered_check_is_preserved": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_output_is_deterministic_and_sorted": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_regenerating_is_a_noop_and_keeps_hand_registered_checks": "passed",
+    "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included": "passed"
+   },
+   "returncode": 0,
+   "seconds": 6.443870292045176,
+   "suite": "root",
+   "summary": "",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "test_generate_test_metadata",
+   "violations": []
+  }
+ ]
+}

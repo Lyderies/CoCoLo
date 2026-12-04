@@ -2,6 +2,7 @@
 import hashlib
 import json
 import threading
+from tests.support import settle  # noqa: E402
 import unittest
 from unittest import mock
 
@@ -343,7 +344,7 @@ class LearningChunkMembershipTests(unittest.TestCase):
                 failures.append(error.reason_code)
         worker = threading.Thread(target=other)
         worker.start()
-        worker.join(5)
+        settle(worker)
         self.assertFalse(worker.is_alive())
         self.assertEqual(["history_wrong_owner"], failures)
         self.reopen()

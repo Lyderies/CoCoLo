@@ -1,0 +1,53 @@
+FFF....
+======================================================================
+FAIL: test_candidate_pipeline_has_executable_lifecycle_checks (test_e2e_requirements.E2ERequirementsTests.test_candidate_pipeline_has_executable_lifecycle_checks) (requirement='L19.1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/tests/test_e2e_requirements.py", line 61, in test_candidate_pipeline_has_executable_lifecycle_checks
+    self.assertEqual([check], self.requirements[requirement]['checks'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['l19_1_pipeline_accepts_within_bounds_and_refuses_beyond'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'l19_1_pipeline_accepts_within_bounds_and_refuses_beyond'
+
+- ['l19_1_pipeline_accepts_within_bounds_and_refuses_beyond']
++ []
+
+======================================================================
+FAIL: test_candidate_pipeline_has_executable_lifecycle_checks (test_e2e_requirements.E2ERequirementsTests.test_candidate_pipeline_has_executable_lifecycle_checks) (requirement='L19.2')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/tests/test_e2e_requirements.py", line 61, in test_candidate_pipeline_has_executable_lifecycle_checks
+    self.assertEqual([check], self.requirements[requirement]['checks'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['l19_2_pipeline_records_steps_in_order'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'l19_2_pipeline_records_steps_in_order'
+
+- ['l19_2_pipeline_records_steps_in_order']
++ []
+
+======================================================================
+FAIL: test_candidate_pipeline_has_executable_lifecycle_checks (test_e2e_requirements.E2ERequirementsTests.test_candidate_pipeline_has_executable_lifecycle_checks) (requirement='L19.3')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/tests/test_e2e_requirements.py", line 61, in test_candidate_pipeline_has_executable_lifecycle_checks
+    self.assertEqual([check], self.requirements[requirement]['checks'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['l19_3_project_pipeline_records_and_routes_end_state'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'l19_3_project_pipeline_records_and_routes_end_state'
+
+- ['l19_3_project_pipeline_records_and_routes_end_state']
++ []
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.108s
+
+FAILED (failures=3)

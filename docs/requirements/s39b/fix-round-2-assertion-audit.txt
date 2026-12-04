@@ -1,0 +1,2 @@
+All 24 pre-existing test methods retain all 81 assertion expressions unchanged from HEAD.
+Only new MovedRoutingTests methods were added.

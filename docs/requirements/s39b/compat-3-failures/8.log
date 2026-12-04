@@ -1,0 +1,327 @@
+EEE..F..FFFFFFFFFFFFFFFFFF
+======================================================================
+ERROR: test_a_closed_connection_releases_its_context_at_once (tests.test_service_host.EnrolledFrontendTests.test_a_closed_connection_releases_its_context_at_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 360, in setUp
+    self.frontend.listen(self.root/'p.sock', 'project')
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/service_host.py", line 240, in listen
+    listener.bind(str(path))
+    ~~~~~~~~~~~~~^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_a_line_completed_after_the_deadline_is_refused (tests.test_service_host.EnrolledFrontendTests.test_a_line_completed_after_the_deadline_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 360, in setUp
+    self.frontend.listen(self.root/'p.sock', 'project')
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/service_host.py", line 240, in listen
+    listener.bind(str(path))
+    ~~~~~~~~~~~~~^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_a_refused_attach_and_a_closed_frontend_leave_no_context (tests.test_service_host.EnrolledFrontendTests.test_a_refused_attach_and_a_closed_frontend_leave_no_context)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 360, in setUp
+    self.frontend.listen(self.root/'p.sock', 'project')
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/service_host.py", line 240, in listen
+    listener.bind(str(path))
+    ~~~~~~~~~~~~~^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+FAIL: test_UP1_a_directory_made_while_another_thread_binds_a_listener_is_owner_only (tests.test_service_host.OwnerDirectoryWhileListeningTests.test_UP1_a_directory_made_while_another_thread_binds_a_listener_is_owner_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 513, in test_UP1_a_directory_made_while_another_thread_binds_a_listener_is_owner_only
+    self.assertEqual([], failures)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [PermissionError(1, 'Operation not permitted')]
+
+Second list contains 1 additional elements.
+First extra element 0:
+PermissionError(1, 'Operation not permitted')
+
+- []
++ [PermissionError(1, 'Operation not permitted')]
+
+======================================================================
+FAIL: test_finished_exchanges_free_their_context_slots (tests.test_service_host.ServiceHostTests.test_finished_exchanges_free_their_context_slots)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 315, in test_finished_exchanges_free_their_context_slots
+    _, ready = self.start()
+               ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_finished_exchanges_free_their_context_slots (tests.test_service_host.ServiceHostTests.test_finished_exchanges_free_their_context_slots)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_fresh_cli_lifecycle_uses_only_what_the_host_published (tests.test_service_host.ServiceHostTests.test_fresh_cli_lifecycle_uses_only_what_the_host_published)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 154, in test_fresh_cli_lifecycle_uses_only_what_the_host_published
+    server, ready = self.start()
+                    ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_fresh_cli_lifecycle_uses_only_what_the_host_published (tests.test_service_host.ServiceHostTests.test_fresh_cli_lifecycle_uses_only_what_the_host_published)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations (tests.test_service_host.ServiceHostTests.test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 268, in test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations
+    first, _ = self.start()
+               ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations (tests.test_service_host.ServiceHostTests.test_known_gap_a_new_supervisor_generation_cannot_read_earlier_orchestrations)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_only_a_fresh_exact_single_use_preamble_reaches_the_owner (tests.test_service_host.ServiceHostTests.test_only_a_fresh_exact_single_use_preamble_reaches_the_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 197, in test_only_a_fresh_exact_single_use_preamble_reaches_the_owner
+    _, ready = self.start()
+               ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_only_a_fresh_exact_single_use_preamble_reaches_the_owner (tests.test_service_host.ServiceHostTests.test_only_a_fresh_exact_single_use_preamble_reaches_the_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_restart_replaces_the_capability_and_keeps_history (tests.test_service_host.ServiceHostTests.test_restart_replaces_the_capability_and_keeps_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 278, in test_restart_replaces_the_capability_and_keeps_history
+    first, ready = self.start()
+                   ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_restart_replaces_the_capability_and_keeps_history (tests.test_service_host.ServiceHostTests.test_restart_replaces_the_capability_and_keeps_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_second_host_refuses_without_disturbing_the_first (tests.test_service_host.ServiceHostTests.test_second_host_refuses_without_disturbing_the_first)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 241, in test_second_host_refuses_without_disturbing_the_first
+    _, ready = self.start()
+               ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_second_host_refuses_without_disturbing_the_first (tests.test_service_host.ServiceHostTests.test_second_host_refuses_without_disturbing_the_first)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_second_host_with_another_history_still_cannot_take_the_same_root (tests.test_service_host.ServiceHostTests.test_second_host_with_another_history_still_cannot_take_the_same_root)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 255, in test_second_host_with_another_history_still_cannot_take_the_same_root
+    _, ready = self.start()
+               ~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_second_host_with_another_history_still_cannot_take_the_same_root (tests.test_service_host.ServiceHostTests.test_second_host_with_another_history_still_cannot_take_the_same_root)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients (tests.test_service_host.ServiceHostTests.test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 294, in test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients
+    _, ready = self.start(pending=2, enrollment_timeout_ms=300)
+               ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients (tests.test_service_host.ServiceHostTests.test_stalled_unenrolled_senders_are_dropped_and_do_not_hold_enrolled_clients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+======================================================================
+FAIL: test_unenrolled_control_connections_cannot_take_the_project_listeners_budget (tests.test_service_host.ServiceHostTests.test_unenrolled_control_connections_cannot_take_the_project_listeners_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 327, in test_unenrolled_control_connections_cannot_take_the_project_listeners_budget
+    _, ready = self.start(pending=2, enrollment_timeout_ms=5000)
+               ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 81, in start
+    return server, self.read_server(server, expect)
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_unenrolled_control_connections_cannot_take_the_project_listeners_budget (tests.test_service_host.ServiceHostTests.test_unenrolled_control_connections_cannot_take_the_project_listeners_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+----------------------------------------------------------------------
+Ran 17 tests in 26.497s
+
+FAILED (failures=19, errors=3)

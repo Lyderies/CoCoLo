@@ -1,4 +1,6 @@
 """Closed non-spending observation values; no caller or launch authority."""
+
+from .installed_catalogue import CatalogueSet
 from dataclasses import asdict, dataclass
 
 from .contracts import ContractError
@@ -26,7 +28,7 @@ class ObservationInput:
     phase: str | None = None
 
     def __post_init__(self):
-        if (type(self.provider) is not str or self.provider not in {'codex', 'claude'}
+        if (type(self.provider) is not str or self.provider not in CatalogueSet('providers')
                 or ((self.run_handle is None) != (self.phase is None))
                 or (self.run_handle is not None and
                     (not matches(self.run_handle, _RUN) or type(self.phase) is not str

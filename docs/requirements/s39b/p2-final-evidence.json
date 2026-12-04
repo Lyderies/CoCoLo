@@ -1,0 +1,24 @@
+{
+ "module": "codex:tests.test_s39b_project_lifecycle",
+ "checks": [
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_and_promotion_record_in_project_shared_refuses",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_canary_requires_checked_qa_and_complete_review",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_failed_canary_is_not_ready_and_paid_reason_is_plain",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_cli_routes_all_p2_commands",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_drift_reads_indexed_evidence_past_lifetime_cap_and_fails_back",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_migration_rollback_protects_each_p2_type",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_missing_authority_and_failed_atomic_commit_cannot_activate_canary",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_native_adapter_and_collector_verify_exact_project_grant",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_paid_or_unknown_canary_refused_plainly_without_writes",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_promotion_refuses_canary_outcome_invalidated_after_report",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_promotion_refuses_missing_or_unchecked_canary_evidence",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_request_capacity_releases_and_refuses_without_writes",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_rollback_restores_previous_promoted_configuration",
+  "codex:tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_wire_requires_exact_authorized_grant_and_emits_promotion_reply"
+ ],
+ "count": 15,
+ "actual_seconds": null,
+ "module_passed": true,
+ "metadata_errors": []
+}

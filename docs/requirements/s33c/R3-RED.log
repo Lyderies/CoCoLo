@@ -1,0 +1,41 @@
+FFEF
+======================================================================
+ERROR: test_waiter_with_short_deadline_gets_previous_capacity (tests.test_s33c_core_reads.CapacityReadsTests.test_waiter_with_short_deadline_gets_previous_capacity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 258, in test_waiter_with_short_deadline_gets_previous_capacity
+    self.service._capacity(time.monotonic() + 1)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+TypeError: CoreService._capacity() takes 1 positional argument but 2 were given
+
+======================================================================
+FAIL: test_concurrent_expiry_refresh_is_single_flight_including_failure (tests.test_s33c_core_reads.CapacityReadsTests.test_concurrent_expiry_refresh_is_single_flight_including_failure) (raw={'results': {'live': 2, 'limit': 8}})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 246, in test_concurrent_expiry_refresh_is_single_flight_including_failure
+    self.assertEqual(1, len(calls))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 8
+
+======================================================================
+FAIL: test_concurrent_expiry_refresh_is_single_flight_including_failure (tests.test_s33c_core_reads.CapacityReadsTests.test_concurrent_expiry_refresh_is_single_flight_including_failure) (raw=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 246, in test_concurrent_expiry_refresh_is_single_flight_including_failure
+    self.assertEqual(1, len(calls))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 8
+
+======================================================================
+FAIL: test_each_call_cleans_only_its_own_proofs_with_reused_enrollment (tests.test_s33c_core_reads.CapacityReadsTests.test_each_call_cleans_only_its_own_proofs_with_reused_enrollment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 340, in test_each_call_cleans_only_its_own_proofs_with_reused_enrollment
+    self.assertNotIn(proofs['second'], withdrawn)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: b'proof-1' unexpectedly found in [b'proof-0', b'proof-1']
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.101s
+
+FAILED (failures=3, errors=1)

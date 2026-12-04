@@ -1,0 +1,29 @@
+S39c L19 native e2e diagnosis (2026-11-29, head 820eb62c)
+
+Symptom: `scripts/e2e_lifecycle.py --flows L19` (jobs 1) hit the primary's 900 s timeout after three
+`setup_added` lines; a reviewer run hit its 290 s budget.
+
+Verdict: SLOW, not a hang; not caused by S39c; no product or harness defect. No code changed.
+- A partial run (`--flows X`) also runs every check of the every-flow requirements G1..G9
+  (run_checks selects item["flow"] == "all"; by design: G1/G8 judge every step). Sorted order:
+  g1, g2*, g3*, g4*, g5, g6, g7 v0.3.1..v0.3.4, g8, g9, then l19_*.
+- `setup_added` is printed by G7 (e2e_checks_update_history.history_kept), once per earlier release.
+  Three lines = the run was inside the fourth G7 update when killed, i.e. the L19 checks had not started.
+- Prior G timings (reviews/040-l1-timing in the control project): G1..G9 alone 624 s / 930 s jobs 1
+  (G6 266-285 s, G5 78-131 s, each G7 42-75 s). 900 s cannot hold G + L19 at jobs 1.
+
+Measured (TMPDIR=<scratch> COCOLO_SKIP_REAL_PODMAN=1, tfvenv python, faulthandler
+dump_traceback_later, hard 300 s cap):
+- L19 checks alone on 820eb62c (`--execute l19_1..,l19_2..,l19_3..`): all PASS, 29.7 s wall;
+  l19_1 27.259 s (incl. the one-time core_api scene setup), l19_2 0.840 s, l19_3 0.822 s
+  (core_api group budget 60 s; per-check subprocess cap 40 s).
+- G7 v0.3.4 alone on 820eb62c: PASS 64.1 s (prints its setup_added line) - the step where the
+  primary's run was killed finishes normally.
+- `--flows L19` on S39b aa5b5cfc (L19 has no checks there): same G sequence; stack dumps at 100 s in
+  g2_claude_primary_worker..., at 200 s in g3_claude_primary_verifier_ready... (moving, not stuck);
+  stopped at the 295 s cap. 86013a85: e2e harness and requirements identical to aa5b5cfc
+  (git diff --stat aa5b5cfc 86013a85 -- scripts/e2e* tests/e2e is empty), so not run separately.
+
+How to run the L19 gate: `--flows L19 --jobs 4` (as earlier flow gates, ~5 min) with a timeout above the
+G6 group (~300 s) plus load margin, or the three L19 checks alone via the worker form above for the
+S39c-only evidence.

@@ -1,0 +1,13 @@
+Round 2 red, run against the unchanged b8c974cd module (41 tests, 10 failures and 2 errors):
+ERROR: test_each_project_has_its_own_registration
+ERROR: test_records_are_read_through_the_pinned_directory_descriptor
+FAIL: test_it_is_a_registered_health_check_with_closed_findings (per-project name)
+FAIL: test_a_priority_record_version_must_be_the_integer_one (x2)
+FAIL: test_a_records_directory_others_can_write_is_refused
+FAIL: test_a_records_directory_swapped_for_a_symlink_after_registering_is_refused
+FAIL: test_a_symlinked_records_directory_is_refused
+FAIL: test_a_valid_row_over_the_row_cap_is_refused_and_one_at_the_cap_is_read
+FAIL: test_each_malformed_row_alone_is_refused (v true, v 1.0, ended_ms missing)
+Mutation checks (each survived the round 1 tests, now killed): no past-start clipping, no future-end clipping, minimum
+exclusive of exactly 10 minutes, no row cap, no duplicate-id check, no ended_ms requirement, no reversed-interval check.
+Green: 41 tests OK.

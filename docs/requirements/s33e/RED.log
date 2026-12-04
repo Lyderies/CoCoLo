@@ -1,0 +1,17 @@
+E
+======================================================================
+ERROR: test_s33e_wizard (unittest.loader._FailedTest.test_s33e_wizard)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_s33e_wizard
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/loader.py", line 141, in loadTestsFromName
+    module = __import__(module_name)
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 10, in <module>
+    from setup_wizard import terminal_actions
+ImportError: cannot import name 'terminal_actions' from 'setup_wizard' (~/Code/temp/cocolo-s33e-pkg/scripts/setup_wizard/__init__.py)
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.000s
+
+FAILED (errors=1)

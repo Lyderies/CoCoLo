@@ -74,7 +74,7 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "model": {
-      "enum": [
+      "x-catalogue-enum": "models", "enum": [
         "gpt-5.6-luna",
         "gpt-5.6-terra",
         "gpt-5.6-sol",
@@ -99,7 +99,7 @@
       ]
     },
     "role": {
-      "enum": [
+      "x-catalogue-enum": "roles", "enum": [
         "codex_agents_researcher",
         "codex_agents_planner",
         "codex_agents_implementation_worker",
@@ -186,7 +186,7 @@
       ]
     },
     "execution_state": {
-      "enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid"]
+      "enum": ["completed", "failed", "timed_out", "interrupted", "cancelled", "invalid", "usage_exhausted"]
     },
     "semantic_verdict": {
       "enum": ["pass", "ready", "ready-with-corrections", "not-ready", "blocked", "reject", "not-applicable"]
@@ -234,6 +234,13 @@
           "duplicate_criterion",
           "failed_completed_evidence",
           "invalid_evidence",
+          "evidence_missing_fields",
+          "evidence_unknown_fields",
+          "evidence_unsupported_type",
+          "evidence_empty_criterion",
+          "evidence_empty_reference",
+          "evidence_unsupported_outcome",
+          "evidence_details_not_text",
           "invalid_shape",
           "invalid_status",
           "invalid_usage",

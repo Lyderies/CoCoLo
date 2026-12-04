@@ -1,0 +1,225 @@
+................EEEEEEEEEE
+======================================================================
+ERROR: test_malformed_signature_values_are_refused_before_any_owner_or_record_value (tests.test_admission_inputs.AdmissionInputOwnerTests.test_malformed_signature_values_are_refused_before_any_owner_or_record_value)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_missing_and_inactive_projects_keep_the_account_error_contract (tests.test_admission_inputs.AdmissionInputOwnerTests.test_missing_and_inactive_projects_keep_the_account_error_contract)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_outer_transaction_and_wrong_thread_fail_before_filesystem_work (tests.test_admission_inputs.AdmissionInputOwnerTests.test_outer_transaction_and_wrong_thread_fail_before_filesystem_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_owner_header_checks_precede_owner_blob_fetch (tests.test_admission_inputs.AdmissionInputOwnerTests.test_owner_header_checks_precede_owner_blob_fetch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_project_metadata_is_preflighted_without_legacy_unbounded_reads (tests.test_admission_inputs.AdmissionInputOwnerTests.test_project_metadata_is_preflighted_without_legacy_unbounded_reads)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_real_second_writer_commit_cannot_mix_headers_and_values (tests.test_admission_inputs.AdmissionInputOwnerTests.test_real_second_writer_commit_cannot_mix_headers_and_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_restoration_fault_discards_capture_and_poison_prevents_reuse (tests.test_admission_inputs.AdmissionInputOwnerTests.test_restoration_fault_discards_capture_and_poison_prevents_reuse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_rollback_fault_poisons_and_refuses_reuse_without_database_work (tests.test_admission_inputs.AdmissionInputOwnerTests.test_rollback_fault_poisons_and_refuses_reuse_without_database_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_sql_work_limit_refuses_without_fetching_raw_values (tests.test_admission_inputs.AdmissionInputOwnerTests.test_sql_work_limit_refuses_without_fetching_raw_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+======================================================================
+ERROR: test_success_restores_scope_settings_and_closes_all_cursors (tests.test_admission_inputs.AdmissionInputOwnerTests.test_success_restores_scope_settings_and_closes_all_cursors)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 88, in validate_collector_runtime
+    raise ContractError("installed collector identity is inconsistent")
+codex_agents.contracts.ContractError: installed collector identity is inconsistent
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_admission_inputs.py", line 58, in setUp
+    authorize_collector_runtime(self.state, ORCHESTRATION_ROOT / "cli.py")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 2216, in authorize_collector_runtime
+    identity = validate_collector_runtime(cli_path)
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py", line 95, in validate_collector_runtime
+    raise CollectorAuthorizationError(
+    ...<2 lines>...
+    ) from exc
+codex_agents.collector_contracts.CollectorAuthorizationError: installed package integrity validation failed
+
+----------------------------------------------------------------------
+Ran 26 tests in 1.509s
+
+FAILED (errors=10)

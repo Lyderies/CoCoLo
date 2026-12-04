@@ -1,0 +1,19 @@
+{
+ "base": "83a143c4",
+ "files": {
+  "packages/codex-agents/tests/test_orch_16_goal.py": {
+   "existing_methods": 48,
+   "new_methods": 0
+  },
+  "packages/codex-agents/tests/test_s36d_goal_engine.py": {
+   "existing_methods": 19,
+   "new_methods": 9
+  },
+  "packages/codex-agents/tests/test_s36a_pending.py": {
+   "existing_methods": 1,
+   "new_methods": 1
+  }
+ },
+ "changes": [],
+ "existing_assertions_unchanged": true
+}

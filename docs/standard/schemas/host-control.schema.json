@@ -1,0 +1,599 @@
+{
+ "$defs": {
+  "attempt_result": {
+   "additionalProperties": false,
+   "properties": {
+    "cancellation_state": {
+     "enum": [
+      "cleanup_confirmed",
+      "running",
+      "stop_requested",
+      "terminal_observed"
+     ],
+     "type": "string"
+    },
+    "cleanup_confirmed": {
+     "type": "boolean"
+    },
+    "durable": {
+     "const": false
+    },
+    "health": {
+     "enum": [
+      "active",
+      "cleaned",
+      "quiet",
+      "stale",
+      "starting",
+      "stopping",
+      "terminal",
+      "unavailable"
+     ],
+     "type": "string"
+    },
+    "kind": {
+     "const": "attempt"
+    },
+    "liveness": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/liveness"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "liveness_frozen": {
+     "type": "boolean"
+    },
+    "stop_reason": {
+     "anyOf": [
+      {
+       "enum": [
+        "absolute_deadline",
+        "cancel_requested",
+        "monitor_unavailable",
+        "startup_silence",
+        "work_silence"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "stop_requested": {
+     "type": "boolean"
+    },
+    "terminal_observed": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "cancellation_state",
+    "cleanup_confirmed",
+    "durable",
+    "health",
+    "kind",
+    "liveness",
+    "liveness_frozen",
+    "stop_reason",
+    "stop_requested",
+    "terminal_observed"
+   ],
+   "type": "object"
+  },
+  "liveness": {
+   "additionalProperties": false,
+   "properties": {
+    "activity_events": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "elapsed_ms": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "hard_deadline_remaining_ms": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "health": {
+     "enum": [
+      "active",
+      "cleaned",
+      "quiet",
+      "stale",
+      "starting",
+      "stopping",
+      "terminal",
+      "unavailable"
+     ],
+     "type": "string"
+    },
+    "last_activity_category": {
+     "anyOf": [
+      {
+       "enum": [
+        "qualifying_work",
+        "startup"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "silence_age_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "silence_remaining_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "startup_remaining_ms": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "stop_reason": {
+     "anyOf": [
+      {
+       "enum": [
+        "absolute_deadline",
+        "cancel_requested",
+        "monitor_unavailable",
+        "startup_silence",
+        "work_silence"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "terminal": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "activity_events",
+    "elapsed_ms",
+    "hard_deadline_remaining_ms",
+    "health",
+    "last_activity_category",
+    "silence_age_ms",
+    "silence_remaining_ms",
+    "startup_remaining_ms",
+    "stop_reason",
+    "terminal"
+   ],
+   "type": "object"
+  },
+  "orchestration_result": {
+   "additionalProperties": false,
+   "properties": {
+    "cleanup_confirmed": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "durable": {
+     "const": false
+    },
+    "health_counts": {
+     "additionalProperties": false,
+     "properties": {
+      "active": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "cleaned": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "quiet": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "stale": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "starting": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "stopping": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "terminal": {
+       "minimum": 0,
+       "type": "integer"
+      },
+      "unavailable": {
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "active",
+      "cleaned",
+      "quiet",
+      "stale",
+      "starting",
+      "stopping",
+      "terminal",
+      "unavailable"
+     ],
+     "type": "object"
+    },
+    "kind": {
+     "const": "orchestration"
+    },
+    "stop_requested": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "terminal_observed": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "tracked_attempts": {
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "cleanup_confirmed",
+    "durable",
+    "health_counts",
+    "kind",
+    "stop_requested",
+    "terminal_observed",
+    "tracked_attempts"
+   ],
+   "type": "object"
+  },
+  "refusal": {
+   "additionalProperties": false,
+   "properties": {
+    "refused": {
+     "enum": [
+      "service_refused_busy",
+      "service_refused_enrollment",
+      "service_refused_late",
+      "service_refused_unavailable"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "refused"
+   ],
+   "type": "object"
+  },
+  "reply": {
+   "additionalProperties": false,
+   "properties": {
+    "observed_at_ns": {
+     "anyOf": [
+      {
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "protocol_version": {
+     "const": 1
+    },
+    "ready": {
+     "type": "boolean"
+    },
+    "reason_code": {
+     "anyOf": [
+      {
+       "enum": [
+        "control_attempt_not_found",
+        "control_binding_conflict",
+        "control_invalid_input",
+        "control_invalid_request",
+        "control_invalid_response",
+        "control_not_authorized",
+        "control_request_conflict",
+        "control_unavailable",
+        "control_wrong_owner",
+        "control_wrong_scope"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "request_digest": {
+     "anyOf": [
+      {
+       "pattern": "^[0-9a-f]{64}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "request_id": {
+     "anyOf": [
+      {
+       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "result": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/attempt_result"
+      },
+      {
+       "$ref": "#/$defs/orchestration_result"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "scope": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/scope"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "target": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/target"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "observed_at_ns",
+    "protocol_version",
+    "ready",
+    "reason_code",
+    "request_digest",
+    "request_id",
+    "result",
+    "scope",
+    "target"
+   ],
+   "type": "object"
+  },
+  "request": {
+   "additionalProperties": false,
+   "properties": {
+    "operation": {
+     "enum": [
+      "project.cancel",
+      "project.status"
+     ],
+     "type": "string"
+    },
+    "primary_session_id": {
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$",
+     "type": "string"
+    },
+    "project_id": {
+     "pattern": "^prj_[0-9a-f]{32}$",
+     "type": "string"
+    },
+    "protocol_version": {
+     "const": 1
+    },
+    "request_id": {
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$",
+     "type": "string"
+    },
+    "runtime_digest": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "supervisor_generation": {
+     "maximum": 9223372036854775807,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "supervisor_instance_id": {
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$",
+     "type": "string"
+    },
+    "target": {
+     "$ref": "#/$defs/target"
+    }
+   },
+   "required": [
+    "operation",
+    "primary_session_id",
+    "project_id",
+    "protocol_version",
+    "request_id",
+    "runtime_digest",
+    "supervisor_generation",
+    "supervisor_instance_id",
+    "target"
+   ],
+   "type": "object"
+  },
+  "scope": {
+   "additionalProperties": false,
+   "properties": {
+    "primary_session_id": {
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$",
+     "type": "string"
+    },
+    "project_id": {
+     "pattern": "^prj_[0-9a-f]{32}$",
+     "type": "string"
+    },
+    "runtime_digest": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "supervisor_generation": {
+     "maximum": 9223372036854775807,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "supervisor_instance_id": {
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "primary_session_id",
+    "project_id",
+    "runtime_digest",
+    "supervisor_generation",
+    "supervisor_instance_id"
+   ],
+   "type": "object"
+  },
+  "target": {
+   "additionalProperties": false,
+   "properties": {
+    "attempt": {
+     "anyOf": [
+      {
+       "maximum": 2147483647,
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "orchestration_handle": {
+     "pattern": "^orc_[0-9a-f]{48}$",
+     "type": "string"
+    },
+    "run_handle": {
+     "anyOf": [
+      {
+       "pattern": "^hrn_[0-9a-f]{48}$",
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "attempt",
+    "orchestration_handle",
+    "run_handle"
+   ],
+   "type": "object"
+  }
+ },
+ "$id": "urn:cocolo:standard:0.1:host-control",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "description": "CoCoLo's own project host: project.status and project.cancel between CoCoLo's client and its host (STD-17..STD-22). Served by CoCoLo only; a consumer reaches it through learning-run-status and learning-cancel-run (consumer-lifecycle.schema.json).",
+ "oneOf": [
+  {
+   "$ref": "#/$defs/request"
+  },
+  {
+   "$ref": "#/$defs/reply"
+  },
+  {
+   "$ref": "#/$defs/refusal"
+  }
+ ],
+ "title": "CoCoLo project host control wire",
+ "x-cocolo-standard-version": "0.1",
+ "x-max-frame-bytes": 16384,
+ "x-max-request-bytes": 65536,
+ "x-orchestration": {
+  "operations": [
+   "orchestration.checkpoint",
+   "orchestration.close",
+   "orchestration.open",
+   "orchestration.packet",
+   "orchestration.pause",
+   "orchestration.resume",
+   "orchestration.rollover",
+   "orchestration.status"
+  ],
+  "protocol_version": 1,
+  "states": [
+   "active",
+   "cancelled",
+   "completed",
+   "failed",
+   "interrupted",
+   "paused",
+   "rolled_over"
+  ],
+  "terminal_states": [
+   "cancelled",
+   "completed",
+   "failed",
+   "interrupted",
+   "rolled_over"
+  ]
+ },
+ "x-protocol-acceptance": "exact",
+ "x-protocol-version": 1,
+ "x-service-protocol-reason-codes": [
+  "duplicate_fields",
+  "invalid_encoding",
+  "invalid_envelope",
+  "invalid_json",
+  "invalid_target",
+  "request_too_large",
+  "unsupported_operation",
+  "unsupported_version"
+ ]
+}

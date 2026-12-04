@@ -1,0 +1,17 @@
+F
+======================================================================
+FAIL: test_sanitized_proposal_body_keeps_its_byte_limit (tests.test_core_api_goal.GoalReviewRound3.test_sanitized_proposal_body_keeps_its_byte_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36c/packages/codex-agents/tests/test_core_api_goal.py", line 518, in test_sanitized_proposal_body_keeps_its_byte_limit
+    self.assertEqual('too_large', self.error_code(c, 'goal.propose', {'kind': 'unit', 'text': '$1 ' * 2000}))
+                                  ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s36c/packages/codex-agents/tests/core_api_support.py", line 110, in error_code
+    self.fail("%s was allowed" % method)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: goal.propose was allowed
+
+----------------------------------------------------------------------
+Ran 1 test in 0.170s
+
+FAILED (failures=1)

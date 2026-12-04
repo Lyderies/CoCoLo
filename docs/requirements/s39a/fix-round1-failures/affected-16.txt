@@ -1,0 +1,73 @@
+...........................FFFF
+======================================================================
+FAIL: test_actual_b_api_commits_while_a_owner_holds_a_write_transaction (tests.test_history_api.HistoryProcessApiTests.test_actual_b_api_commits_while_a_owner_holds_a_write_transaction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 738, in test_actual_b_api_commits_while_a_owner_holds_a_write_transaction
+    a, process, _ = self.start("a", PROJECT_A, mode="hold")
+                    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 716, in start
+    self.assert_line(process, "ready")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 721, in assert_line
+    self.assertEqual(expected, process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+======================================================================
+FAIL: test_explicit_record_read_frame_can_exceed_the_ordinary_reply_limit (tests.test_history_api.HistoryProcessApiTests.test_explicit_record_read_frame_can_exceed_the_ordinary_reply_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 750, in test_explicit_record_read_frame_can_exceed_the_ordinary_reply_limit
+    client, process, _ = self.start("large-read", PROJECT_A, mode="formatted-read")
+                         ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 716, in start
+    self.assert_line(process, "ready")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 721, in assert_line
+    self.assertEqual(expected, process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+======================================================================
+FAIL: test_lost_reply_is_not_retried_and_explicit_retry_returns_first_metadata (tests.test_history_api.HistoryProcessApiTests.test_lost_reply_is_not_retried_and_explicit_retry_returns_first_metadata)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 724, in test_lost_reply_is_not_retried_and_explicit_retry_returns_first_metadata
+    client, process, _ = self.start("lost", PROJECT_A, mode="drop")
+                         ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 716, in start
+    self.assert_line(process, "ready")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 721, in assert_line
+    self.assertEqual(expected, process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+======================================================================
+FAIL: test_terminal_delivery_and_acknowledgement_replay_survive_process_restart (tests.test_history_api.HistoryProcessApiTests.test_terminal_delivery_and_acknowledgement_replay_survive_process_restart)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 760, in test_terminal_delivery_and_acknowledgement_replay_survive_process_restart
+    client, _, stop = self.start("terminal", PROJECT_A)
+                      ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 716, in start
+    self.assert_line(process, "ready")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_history_api.py", line 721, in assert_line
+    self.assertEqual(expected, process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+----------------------------------------------------------------------
+Ran 31 tests in 1.567s
+
+FAILED (failures=4)

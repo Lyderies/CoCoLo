@@ -35,6 +35,9 @@ values that would move them (``cli._require_own_roots``).
 
 from __future__ import annotations
 
+import contextlib
+import bytecode_runtime
+import fcntl
 import hashlib
 import json
 import os
@@ -95,6 +98,7 @@ PRIMARY_HOST_COMMANDS = (
     "provider-observe",
     "learning-run-operational-checks",
     "learning-record-operational-qa",
+    "learning-review",
 )
 CLI_RELATIVE = Path(".codex") / "orchestration" / "cli.py"
 MANIFEST_RELATIVE = ".codex/orchestration/install-manifest.json"
@@ -368,11 +372,15 @@ def _manifest_files(raw: bytes) -> dict[str, str]:
 
     try:
         manifest = json.loads(raw)
-    except (UnicodeError, ValueError) as exc:
+    except (UnicodeError, ValueError, RecursionError) as exc:
         raise HostCommandError("the install manifest is invalid") from exc
     if (
         not isinstance(manifest, dict)
-        or set(manifest) != {"format", "version", "files"}
+        or set(manifest) not in ({"format", "version", "files"},
+                                 {"format", "version", "files", "bytecode_digest"})
+        or ("bytecode_digest" in manifest and (not isinstance(manifest["bytecode_digest"], str)
+            or len(manifest["bytecode_digest"]) != 64
+            or not set(manifest["bytecode_digest"]) <= frozenset("0123456789abcdef")))
         or manifest["format"] != 1
         or not isinstance(manifest["version"], str)
         or not isinstance(manifest["files"], dict)
@@ -418,11 +426,41 @@ def _runtime_contents(root: Path) -> dict[str, bytes]:
     """This package's runtime files (RUNTIME_FILES, a constant) as they sit under `root`."""
 
     contents: dict[str, bytes] = {}
-    for relative in RUNTIME_FILES:
-        content = _read_nofollow(root, ORCHESTRATION_PREFIX + relative, MAX_RUNTIME_FILE_BYTES)
-        if content is None:
-            raise HostCommandError("an installed runtime file is missing")
-        contents[relative] = content
+    # Pin each source directory once per verification. A launch still reads and
+    # hashes every file, without reopening the same ancestors for every module.
+    directories = {}
+    try:
+        directories[''] = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        for relative in RUNTIME_FILES:
+            parts = PurePosixPath(ORCHESTRATION_PREFIX + relative).parts
+            parent = ''
+            for part in parts[:-1]:
+                child = parent + '/' + part if parent else part
+                if child not in directories:
+                    directories[child] = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                                 dir_fd=directories[parent])
+                parent = child
+            descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=directories[parent])
+            try:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise HostCommandError('a runtime file is not a regular file')
+                chunks, size = [], 0
+                while chunk := os.read(descriptor, 1_048_576):
+                    size += len(chunk)
+                    if size > MAX_RUNTIME_FILE_BYTES:
+                        raise HostCommandError('a runtime file is too large')
+                    chunks.append(chunk)
+                contents[relative] = b''.join(chunks)
+            finally:
+                os.close(descriptor)
+    except FileNotFoundError:
+        raise HostCommandError('an installed runtime file is missing') from None
+    except OSError:
+        raise HostCommandError('a runtime file is a symlink or unavailable') from None
+    finally:
+        for descriptor in reversed(tuple(directories.values())):
+            os.close(descriptor)
     return contents
 
 
@@ -477,7 +515,15 @@ def project_extra_files(root: Path, also_allowed: set[str] | None = None) -> lis
     """
 
     allowed = {*RUNTIME_FILES, *PACKAGE_DATA_FILES, *PROJECT_FILES, *(also_allowed or ())}
+    allowed.update(installed_bytecode_files(root))
     return unexpected_entries(root / ".codex" / "orchestration", allowed, ignore_finder=True)
+
+
+def installed_bytecode_files(root: Path) -> set[str]:
+    try:
+        return bytecode_runtime.installed_inventory(Path(root) / '.codex/orchestration')
+    except (OSError, ValueError, KeyError, TypeError, EOFError):
+        return set()  # The exact-file walk reports the unverified cache as extra.
 
 
 def _project_holds_extra_files(root: Path) -> bool:
@@ -486,7 +532,7 @@ def _project_holds_extra_files(root: Path) -> bool:
     return bool(project_extra_files(root))
 
 
-def _copy_manifest(version: str, contents: dict[str, bytes]) -> bytes:
+def _copy_manifest(version: str, contents: dict[str, bytes], bytecode_digest: str | None = None) -> bytes:
     """The manifest a copy carries: exactly the runtime files and their digests."""
 
     manifest = {
@@ -497,6 +543,8 @@ def _copy_manifest(version: str, contents: dict[str, bytes]) -> bytes:
             for relative in RUNTIME_FILES
         },
     }
+    if bytecode_digest is not None:
+        manifest["bytecode_digest"] = bytecode_digest
     return (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 
@@ -557,7 +605,7 @@ def _binding_bytes(root: Path, digest: str, version: str, clone: Path) -> bytes:
 def _parse_binding(raw: bytes) -> dict[str, str]:
     try:
         binding = json.loads(raw)
-    except (UnicodeError, ValueError) as exc:
+    except (UnicodeError, ValueError, RecursionError) as exc:
         raise HostCommandError("the protected runtime binding is invalid") from exc
     if (
         not isinstance(binding, dict)
@@ -624,7 +672,10 @@ def bound_project_root(orchestration_root: Path) -> Path | None:
     return root
 
 
-def runtime_copy_problem(copy: Path, root: Path) -> str | None:
+def runtime_copy_problem(
+    copy: Path, root: Path, *, check_bytecode: bool = True, _candidate=None,
+    _allow_missing_interpreter=False, _bytecode_digest=None,
+) -> str | None:
     """Why `copy` is not the protected copy of `root`'s current runtime, or None.
 
     The copy must sit where no workspace or temporary directory reaches and
@@ -639,8 +690,6 @@ def runtime_copy_problem(copy: Path, root: Path) -> str | None:
         problem = trusted_location_problem(copy / CLI_RELATIVE, [root, *temp_roots()])
         if problem is not None:
             return f"the runtime copy cannot be trusted: {problem}"
-        if _unexpected_entries(copy, _copy_files()):
-            return "the runtime copy holds files it should not, such as bytecode"
         raw = _read_nofollow(copy, BINDING_RELATIVE, MAX_BINDING_BYTES)
         if raw is None:
             return "the runtime copy has no binding"
@@ -650,10 +699,22 @@ def runtime_copy_problem(copy: Path, root: Path) -> str | None:
         ours = _runtime_contents(copy)
         if runtime_digest(ours) != copy.name:
             return "the runtime copy's files differ from its name"
-        if _read_nofollow(copy, MANIFEST_RELATIVE, MAX_MANIFEST_BYTES) != _copy_manifest(
-            binding["version"], ours
-        ):
+        record = _read_nofollow(copy, MANIFEST_RELATIVE, MAX_MANIFEST_BYTES)
+        _manifest_files(record or b"")
+        bytecode_digest = json.loads(record).get("bytecode_digest")
+        if record != _copy_manifest(binding["version"], ours, bytecode_digest):
             return "the runtime copy's manifest differs from its files"
+        import bytecode_runtime
+        cache_files = bytecode_runtime.copy_inventory(copy / '.codex/orchestration',
+                         recompile=check_bytecode, allow_missing_interpreter=_allow_missing_interpreter,
+                         bytecode_digest=_bytecode_digest, contents=ours)
+        if _unexpected_entries(copy, _copy_files() | {ORCHESTRATION_PREFIX + name for name in cache_files}):
+            return "the runtime copy holds files it should not, such as bytecode"
+        if _candidate is not None:
+            version, contents = _candidate
+            if binding['version'] != version or ours != contents:
+                return 'the prepared runtime copy differs from the candidate release'
+            return None
         project_manifest = _read_nofollow(root, MANIFEST_RELATIVE, MAX_MANIFEST_BYTES)
         if project_manifest is None:
             return "the project has no install manifest"
@@ -661,6 +722,10 @@ def runtime_copy_problem(copy: Path, root: Path) -> str | None:
             return "the project's installed version differs from the runtime copy's"
         if _runtime_contents(root) != ours:
             return "the runtime copy differs from the project's installed files"
+    except RecursionError:  # S9-HM4-4: a deeply nested manifest is a plain refusal, never a crash
+        return "the runtime copy's manifest is invalid"
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as exc:
+        return "bytecode verification failed: " + str(exc)
     except HostCommandError as exc:
         return str(exc)
     return None
@@ -976,6 +1041,7 @@ def install_runtime_copy(
     project_root: Path,
     environ: Mapping[str, str] | None = None,
     clone_root: Path | None = None,
+    *, candidate: tuple[str, dict[str, bytes]] | None = None,
 ) -> tuple[Path, str]:
     """Copy the project's installed runtime to its protected location; return it and what happened.
 
@@ -991,8 +1057,9 @@ def install_runtime_copy(
     root, cli = project_cli(project_root)
     codex_home(environ)
     manifest = _require_manifest(root)
-    _validate_runtime(cli)
-    if _project_holds_extra_files(root):
+    if candidate is None:
+        _validate_runtime(cli)
+    if candidate is None and _project_holds_extra_files(root):
         raise HostCommandError(
             "the project's .codex/orchestration folder holds files the package does not "
             "install, such as bytecode or extra modules; remove them, update the install "
@@ -1001,9 +1068,12 @@ def install_runtime_copy(
     # The copy is exactly this package's runtime file set, read once, and its bytes
     # must be the runtime this code records for itself; the project's manifest only
     # supplies the version.
-    files = _runtime_contents(root)
+    if candidate is None:
+        files = _runtime_contents(root)
+        version = _manifest_version(manifest)
+    else:
+        version, files = candidate
     digest = runtime_digest(files)
-    version = _manifest_version(manifest)
     if digest != COLLECTOR_RUNTIME_DIGEST or version != PACKAGE_VERSION:
         raise HostCommandError(
             "the installed runtime differs from this package's recorded runtime; "
@@ -1025,10 +1095,31 @@ def install_runtime_copy(
     staging = f".{copy.name}.{token}.tmp"
     aside = f".{copy.name}.{token}.old"
     clone = Path(os.path.realpath(clone_root)) if clone_root is not None else root
+    held = None
+    project_lock = None
     try:
+        # RS-E E2a-4 (review round 1): a replacement takes the project's stable lock, as prune, removal and pins do.
+        project_lock = _take_project_lock(container)
         if os.path.lexists(copy):
-            if runtime_copy_problem(copy, root) is None and _bound_clone(copy) == clone:
+            import bytecode_runtime
+            cache_root = copy / '.codex/orchestration'
+            if (not os.path.lexists(bytecode_runtime.folder(cache_root))
+                    and runtime_copy_problem(copy, root, check_bytecode=False, _candidate=candidate,
+                                             _allow_missing_interpreter=True) is None):
+                bound = bytecode_runtime.build(cache_root)
+                _record_bytecode_install(container, copy, bound)
+            if runtime_copy_problem(copy, root, _candidate=candidate) is None and (
+                    _bound_clone(copy) == clone or _registered(container, copy.name)):
+                # Decision 179: the registered copy (the one the launch record names) is never replaced while it
+                # verifies; only where setup ran differs, which a launch target does not consult (E2a-3).
                 return copy, "unchanged"
+            if candidate is not None:
+                raise HostCommandError('bytecode preparation cannot reuse the existing launch-copy folder; '
+                                       'its contents or setup binding differ')
+            # RS-E E2a-4: never replace a copy a launcher holds in use.
+            held = _lock_copy(container, copy.name, exclusive=True)
+            if held is None:
+                raise HostCommandError("the runtime copy is in use by a starting service; run setup again shortly")
             os.rename(copy.name, aside, src_dir_fd=container, dst_dir_fd=container)
             outcome = "replaced"
         os.mkdir(staging, 0o700, dir_fd=container)
@@ -1042,13 +1133,28 @@ def install_runtime_copy(
             )
         finally:
             os.close(staged)
+        import bytecode_runtime
+        cache_root = copy.parent / staging / ".codex/orchestration"
+        bytecode_digest = bytecode_runtime.build(cache_root, filename_root=copy / ".codex/orchestration")
+        manifest_path = copy.parent / staging / MANIFEST_RELATIVE
+        manifest_path.write_bytes(_copy_manifest(version, files, bytecode_digest))
+        manifest_path.chmod(0o600)
         try:
             os.rename(staging, copy.name, src_dir_fd=container, dst_dir_fd=container)
         except OSError:
             # Another setup published this copy first; it must verify like any other.
-            if runtime_copy_problem(copy, root) is not None:
+            if runtime_copy_problem(copy, root, _candidate=candidate) is not None:
                 raise HostCommandError("a differing runtime copy appeared while setup ran") from None
             outcome = "unchanged"
+        _record_bytecode_install(container, copy, bytecode_digest)
+        # This verified build pins its services until process exit. An exclusive
+        # copy pin can therefore prove it unused even before its first launch.
+        pins = _pins_directory(container, create=True)
+        try:
+            os.close(os.open(copy.name + '.lifetime', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
+                             0o600, dir_fd=pins))
+        finally:
+            os.close(pins)
     except OSError as exc:
         raise HostCommandError("the runtime copy could not be written") from exc
     finally:
@@ -1057,12 +1163,37 @@ def install_runtime_copy(
                 remove_tree_at(container, leftover)
             except OSError:
                 pass
+        if held is not None:
+            _unpin(container, copy.name, held)
+        if project_lock is not None:
+            os.close(project_lock)
         os.close(container)
-    problem = runtime_copy_problem(copy, root)
+    problem = runtime_copy_problem(copy, root, _candidate=candidate)
     if problem is not None:
         raise HostCommandError(f"the runtime copy could not be verified: {problem}")
     _validate_runtime(copy / CLI_RELATIVE)
     return copy, outcome
+
+
+def _record_bytecode_install(container, copy, bound):
+    """Persist the source binding and artifact digest outside executable copies."""
+    import bytecode_runtime
+    raw = _read_nofollow(copy, BINDING_RELATIVE, MAX_BINDING_BYTES)
+    record = dict(_parse_binding(raw), bytecode_digest=bound)
+    content = (json.dumps(record, sort_keys=True, indent=2) + '\n').encode()
+    pins = _pins_directory(container, create=True)
+    name = bytecode_runtime.install_record_path(copy / '.codex/orchestration').name
+    try:
+        temporary = '.' + name + '.' + secrets.token_hex(8) + '.tmp'
+        try:
+            _write_new_file(pins, temporary, content)
+            os.rename(temporary, name, src_dir_fd=pins, dst_dir_fd=pins)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=pins)
+        os.fsync(pins)
+    finally:
+        os.close(pins)
 
 
 def _bound_clone(copy: Path) -> Path | None:
@@ -1070,10 +1201,404 @@ def _bound_clone(copy: Path) -> Path | None:
     return None if raw is None else Path(_parse_binding(raw)["clone_root"])
 
 
+# RS-E E2a-4: pins beside the copies, in `.pins` (removed once empty). The project's stable lock is its copies'
+# folder itself (a directory is never replaced while its project's copies exist): prune, replacement, removal and
+# the registered marks take it, exclusive and in turn, so a mark and a removal never interleave. `<digest>.lock` is held shared by a launcher from its
+# verification until its child serves, and exclusive (never waited for) by a prune, replacement or removal of that
+# copy; an acquirer checks that the path still names the inode it locked, so a lock file a remover dropped is never
+# taken as a pin. `<digest>.registered` marks the copy the collector's launch record names: setup adds the new mark
+# before its record commits and drops the earlier one only after it.
+PINS = ".pins"
+
+
+def _pins_directory(container: int, *, create: bool) -> int | None:
+    try:
+        if create:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(PINS, 0o700, dir_fd=container)
+        descriptor = os.open(PINS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=container)
+    except FileNotFoundError:
+        return None
+    info = os.fstat(descriptor)
+    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o077:
+        os.close(descriptor)
+        raise HostCommandError("the runtime copy pins are not private")
+    return descriptor
+
+
+def _take_project_lock(container: int) -> int:
+    """The project's stable lock (its copies' folder), exclusive (a short wait for another setup step); the
+    returned descriptor holds it."""
+    descriptor = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=container)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    except OSError:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+@contextlib.contextmanager
+def _project_locked(container: int):
+    descriptor = _take_project_lock(container)
+    try:
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _lock_copy(container: int, name: str, *, exclusive: bool) -> int | None:
+    """The copy's pin lock, taken without waiting; its descriptor holds it, or None when someone else holds it or
+    the lock file this opened was dropped meanwhile."""
+    pins = _pins_directory(container, create=True)
+    if pins is None:
+        return None  # its pins folder was removed between its creation and its open
+    try:
+        try:
+            descriptor = os.open(name + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=pins)
+        except FileNotFoundError:
+            return None  # its pins folder was just emptied and removed
+        try:
+            fcntl.flock(descriptor, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            try:
+                named = os.stat(name + ".lock", dir_fd=pins, follow_symlinks=False)
+            except FileNotFoundError:
+                named = None
+            opened = os.fstat(descriptor)
+            if named is None or (named.st_dev, named.st_ino) != (opened.st_dev, opened.st_ino):
+                raise BlockingIOError()
+        except OSError:
+            os.close(descriptor)
+            return None
+        return descriptor
+    finally:
+        os.close(pins)
+
+
+def _unpin(container: int, name: str, held: int) -> None:
+    """Drop a removed or replaced copy's lock file while still holding it (a later acquirer sees the new inode),
+    and the pins folder once it is empty."""
+    try:
+        pins = _pins_directory(container, create=False)
+        if pins is not None:
+            try:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(name + ".lock", dir_fd=pins)
+                for suffix in ('.lifetime', '.stopped'):
+                    if suffix == '.lifetime' and name in os.listdir(container):
+                        continue  # a replacement at the same digest uses the lifetime protocol
+                    with contextlib.suppress(FileNotFoundError):
+                        os.unlink(name + suffix, dir_fd=pins)
+                if name not in os.listdir(container):
+                    for entry in os.listdir(pins):
+                        if entry.startswith(name + '.') and entry.endswith('.install.json'):
+                            os.unlink(entry, dir_fd=pins)
+            finally:
+                os.close(pins)
+            with contextlib.suppress(OSError):
+                os.rmdir(PINS, dir_fd=container)
+    finally:
+        os.close(held)
+
+
+def _registered(container: int, name: str) -> bool:
+    pins = _pins_directory(container, create=False)
+    if pins is None:
+        return False
+    try:
+        os.stat(name + ".registered", dir_fd=pins, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
+    finally:
+        os.close(pins)
+
+
+def _set_mark(container: int, name: str) -> None:
+    """Under the project lock: mark an existing copy registered (durably)."""
+    try:
+        os.stat(name, dir_fd=container, follow_symlinks=False)
+    except FileNotFoundError:
+        raise HostCommandError("the runtime copy is gone") from None
+    pins = _pins_directory(container, create=True)  # under the project lock: nothing removes it meanwhile
+    if pins is None:
+        raise HostCommandError("the runtime copy pins are unavailable")
+    try:
+        os.close(os.open(name + ".registered", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600, dir_fd=pins))
+        os.fsync(pins)
+    finally:
+        os.close(pins)
+
+
+def _drop_marks(container: int, *, keep: str | None = None, only: str | None = None) -> None:
+    """Under the project lock: drop every mark but `keep`'s, or only `only`'s."""
+    pins = _pins_directory(container, create=False)
+    if pins is None:
+        return
+    try:
+        for entry in os.listdir(pins):
+            if entry.endswith(".registered") and entry != f"{keep}.registered" and (
+                    only is None or entry == f"{only}.registered"):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(entry, dir_fd=pins)
+        os.fsync(pins)
+    finally:
+        os.close(pins)
+    with contextlib.suppress(OSError):
+        os.rmdir(PINS, dir_fd=container)
+
+
+def _copy_container(copy: Path, *, create: bool = False) -> int:
+    copy = Path(copy)
+    if copy.parent.parent.name != RUNTIME_CONTAINER:
+        raise HostCommandError("the launch target is not a protected runtime copy")
+    try:
+        container = open_private_directories(copy.parent.parent.parent, (RUNTIME_CONTAINER, copy.parent.name),
+                                             create=create)
+    except (OSError, HostPathError) as exc:
+        raise HostCommandError("the runtime copy directory is unavailable") from exc
+    if container is None:
+        raise HostCommandError("the runtime copy directory is unavailable")
+    return container
+
+
+@contextlib.contextmanager
+def pin_runtime_copy(copy: Path):
+    """Hold `copy` in use (shared, never waited for): no prune, replacement or removal takes it meanwhile."""
+    container = _copy_container(copy)
+    try:
+        held = _lock_copy(container, Path(copy).name, exclusive=False)
+    finally:
+        os.close(container)
+    if held is None:
+        raise HostCommandError("the runtime copy is being changed by setup; try again")
+    try:
+        yield Path(copy)
+    finally:
+        os.close(held)
+
+
+@contextlib.contextmanager
+def running_runtime_copy(orchestration_root):
+    """A service keeps its launch copy pinned for its entire process lifetime."""
+    copy = Path(orchestration_root).parent.parent
+    if copy.parent.parent.name != RUNTIME_CONTAINER:
+        yield  # Source-only development and archived release trees.
+        return
+    with pin_runtime_copy(copy):
+        container = _copy_container(copy)
+        try:
+            pins = _pins_directory(container, create=True)
+            try:
+                os.close(os.open(copy.name + '.lifetime', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
+                                 0o600, dir_fd=pins))
+            finally:
+                os.close(pins)
+        finally:
+            os.close(container)
+        yield
+
+
+def _stop_proven(container, name):
+    # Empty stray directories have no launch source or bytecode. They are not
+    # predecessor runtimes and need no process-stop proof.
+    descriptors = []
+    try:
+        parent = container
+        for part in (name, '.codex', 'orchestration'):
+            parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            descriptors.append(parent)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    finally:
+        for descriptor in reversed(descriptors):
+            os.close(descriptor)
+    pins = _pins_directory(container, create=False)
+    if pins is None:
+        return False
+    try:
+        for suffix in ('.lifetime', '.stopped'):
+            try:
+                info = os.stat(name + suffix, dir_fd=pins, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if (stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                    and stat.S_IMODE(info.st_mode) == 0o600):
+                return True
+        return False
+    finally:
+        os.close(pins)
+
+
+def cleanup_runtime_copies(project_root, keep, environ=None, *, stopped=()):
+    """Update-end/setup retry: retain legacy copies without stop proof, and report leftovers."""
+    import bytecode_runtime
+    lines = bytecode_runtime.prune(Path(project_root) / '.codex/orchestration', stopped=stopped)
+    try:
+        container = _copy_container(keep)
+        try:
+            with _project_locked(container):
+                pins = _pins_directory(container, create=True)
+                try:
+                    for name in stopped:
+                        if len(name) == 64 and set(name) <= _HEX:
+                            os.close(os.open(name + '.stopped', os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW,
+                                             0o600, dir_fd=pins))
+                    os.fsync(pins)
+                finally:
+                    os.close(pins)
+        finally:
+            os.close(container)
+        prune_runtime_copies(project_root, keep, environ, require_stop=True)
+        container = _copy_container(keep)
+        try:
+            for name in os.listdir(container):
+                if name not in {Path(keep).name, PINS}:
+                    lines.append('Old CoCoLo bytecode folder retained: ' + str(Path(keep).parent / name)
+                                 + ' (still in use, stop not proven, or removal could not finish).')
+        finally:
+            os.close(container)
+    except (OSError, HostPathError, HostCommandError) as error:
+        lines.append('Old CoCoLo bytecode folder cleanup could not finish: ' + str(error))
+    return lines
+
+
+def discard_prepared_copy(copy):
+    """Undo an unpublished launch target if later bytecode preparation fails."""
+    container = _copy_container(copy)
+    try:
+        with _project_locked(container):
+            if _registered(container, copy.name):
+                return
+            held = _lock_copy(container, copy.name, exclusive=True)
+            if held is None:
+                return
+            try:
+                remove_tree_at(container, copy.name)
+            finally:
+                _unpin(container, copy.name, held)
+    finally:
+        os.close(container)
+
+
+def mark_registered_copy(copy: Path) -> None:
+    """Mark `copy` as the one the collector's launch record names; the project's earlier mark goes."""
+    container = _copy_container(copy)
+    try:
+        with _project_locked(container):
+            _set_mark(container, Path(copy).name)
+            _drop_marks(container, keep=Path(copy).name)
+    finally:
+        os.close(container)
+
+
+def verified_launch_bytecode_digest(copy: Path) -> str | None:
+    """Setup-only authority: freshly verify before recording a cache in the ledger.
+
+    Missing historical/source-only targets carry no cache authority. A start of
+    such a record must wait for setup to prepare and record verified bytecode.
+    """
+    import bytecode_runtime
+    runtime = Path(copy) / '.codex/orchestration'
+    if not os.path.lexists(runtime):
+        return None
+    try:
+        if bytecode_runtime.runtime_digest(runtime) != Path(copy).name:
+            raise ValueError('bytecode source differs from launch digest')
+        manifest = bytecode_runtime.folder(runtime) / bytecode_runtime.MANIFEST
+        bound = hashlib.sha256(bytecode_runtime._read(manifest)).hexdigest()
+        bytecode_runtime.copy_inventory(runtime, recompile=True, bytecode_digest=bound)
+        return bound
+    except (OSError, ValueError, KeyError, TypeError, EOFError) as error:
+        raise HostCommandError('bytecode launch recording failed: ' + str(error)) from None
+
+
+def launch_target_problem(
+    copy: Path, project_root: Path, environ: Mapping[str, str] | None = None,
+    *, bytecode_digest: str | None = None,
+) -> str | None:
+    """RS-E E2a-3: why `copy` cannot be this project's launch target, or None.
+
+    It must be this project's protected copy at the place setup writes it, named by its digest, bound to this
+    project and verifying byte for byte (`runtime_copy_problem`). Where setup ran (`clone_root`) is not consulted.
+    """
+    try:
+        root, _cli = project_cli(project_root)
+        copy = Path(copy)
+        if copy != _copy_root(root, copy.name, environ):
+            return "the launch target is not this project's protected runtime copy"
+    except HostCommandError as exc:
+        return str(exc)
+    # Launch verifies source, external bytecode binding and the exact cache
+    # inventory. Only install/verify/reuse freshly compile; starts check bytes.
+    if bytecode_digest is not None:
+        return runtime_copy_problem(copy, root, check_bytecode=False, _bytecode_digest=bytecode_digest)
+    return runtime_copy_problem(copy, root, check_bytecode=False)
+
+
+def _record_target(copy, project_root, record_launch, environ) -> str:
+    """RS-E E2a-3: the collector's launch record names this copy only once it is a valid launch target. E2a-4: the
+    copy is marked registered before the record commits and the earlier mark dropped only after, so no prune ever
+    removes the copy a record names. A refused record keeps the earlier record and mark (and drops only a mark it
+    added). Decision 179: the project lock is held from the mark to the cleanup, so concurrent setups take turns and
+    none clears the mark of the record that won; a record whose outcome is unknown (its reply lost after a possible
+    commit) keeps both marks until the next record that succeeds."""
+    try:
+        container = _copy_container(copy)
+    except HostCommandError:
+        return "not_recorded"
+    try:
+        with _project_locked(container):
+            earlier = _registered(container, copy.name)
+            _set_mark(container, copy.name)
+            outcome = "refused"
+            try:
+                if launch_target_problem(copy, project_root, environ) is None:
+                    record_launch(copy, copy.name)
+                    outcome = "recorded"
+            except Exception as error:
+                outcome = "unknown" if _outcome_unknown(error) else "refused"
+            if outcome == "recorded":
+                _drop_marks(container, keep=copy.name)
+            elif outcome == "refused" and not earlier:
+                _drop_marks(container, only=copy.name)
+        return "recorded" if outcome == "recorded" else "not_recorded"
+    except (OSError, HostCommandError):
+        return "not_recorded"
+    finally:
+        os.close(container)
+
+
+def _outcome_unknown(error: Exception) -> bool:
+    """Decision 179: whether a failed record may still have committed: the collector exchange failed after the
+    request may have been delivered (a transport failure, or a reply it could not read: invalid or oversized).
+    A refusal the collector named, setup's own check and a failure before any write are known to change nothing."""
+    from .collector_contracts import CollectorError, CollectorTransportError
+    if isinstance(error, CollectorTransportError):
+        return True
+    return isinstance(error, CollectorError) and error.code in {None, "response_invalid", "transport_unavailable"}
+
+
+def record_setup_launch(project_root: Path, record_launch, environ: Mapping[str, str] | None = None,
+                        clone_root: Path | None = None) -> str:
+    """RS-E E2a-10 (decision 171): setup's registration step, for every project (Codex rule or not): install the
+    protected runtime copy and record it as the launch target. `recorded` or `not_recorded`; never raises."""
+    try:
+        copy, _outcome = install_runtime_copy(project_root, environ, clone_root)
+    except Exception:
+        return "not_recorded"
+    return _record_target(copy, project_root, record_launch, environ)
+
+
 def prune_runtime_copies(
-    project_root: Path, keep: Path, environ: Mapping[str, str] | None = None
+    project_root: Path, keep: Path, environ: Mapping[str, str] | None = None, *, require_stop: bool = False
 ) -> list[str]:
-    """Remove this project's other runtime copies once the rule names `keep`."""
+    """Remove this project's other runtime copies once the rule names `keep`.
+
+    RS-E E2a-4: the registered copy and copies held in use are skipped, as is the pins folder.
+    """
 
     root, _cli = project_cli(project_root)
     home = codex_home(environ)
@@ -1083,13 +1608,27 @@ def prune_runtime_copies(
     if container is None:
         return []
     removed = []
+    project_lock = None
     try:
+        project_lock = _take_project_lock(container)
         with os.scandir(container) as entries:
             names = sorted(entry.name for entry in entries)
         for name in names:
-            if name != keep.name and remove_tree_at(container, name):
-                removed.append(str(keep.parent / name))
+            if name in {keep.name, PINS} or _registered(container, name):
+                continue
+            if require_stop and not _stop_proven(container, name):
+                continue
+            held = _lock_copy(container, name, exclusive=True)
+            if held is None:
+                continue  # in use by a launcher or a running service: kept
+            try:
+                if remove_tree_at(container, name):
+                    removed.append(str(keep.parent / name))
+            finally:
+                _unpin(container, name, held)
     finally:
+        if project_lock is not None:
+            os.close(project_lock)
         os.close(container)
     return removed
 
@@ -1101,6 +1640,7 @@ def install_rule(
     *,
     replace: bool = False,
     clone_root: Path | None = None,
+    record_launch=None,
 ) -> dict[str, str]:
     """Owner setup: write the protected runtime copy, then the rule that names it.
 
@@ -1111,16 +1651,21 @@ def install_rule(
 
     copy, copy_outcome = install_runtime_copy(project_root, environ, clone_root)
     outcome = write_rule(project_root, environ, interpreter, replace=replace)
+    launch = None if record_launch is None else _record_target(copy, project_root, record_launch, environ)
     if outcome != "differs":
         try:
-            prune_runtime_copies(project_root, copy, environ)
-        except (OSError, HostPathError):
+            for line in cleanup_runtime_copies(project_root, copy, environ):
+                print(line, file=sys.stderr)
+        except (OSError, HostPathError, HostCommandError):
             pass  # an older copy no rule names is inert; the next setup retries
-    return {
+    report = {
         "codex_rule": outcome,
         "runtime_copy": str(copy),
         "runtime_copy_status": copy_outcome,
     }
+    if launch is not None:
+        report["launch_record"] = launch
+    return report
 
 
 def remove_rule(
@@ -1180,8 +1725,42 @@ def _remove_from(home: Path, digest: str) -> list[str]:
     if container is None:
         return removed
     try:
-        if remove_tree_at(container, digest):
-            removed.append(str(canonical / RUNTIME_CONTAINER / digest))
+        # RS-E E2a-4: a copy held in use, or the registered one, is left in place (and so is its folder); the others
+        # go. All under the project's stable lock.
+        held, busy = [], []
+        project = None
+        try:
+            project = open_private_directories(canonical, (RUNTIME_CONTAINER, digest), create=False)
+        except HostPathError:
+            project = None
+        if project is not None:
+            try:
+                held.append(_take_project_lock(project))
+                with os.scandir(project) as entries:
+                    names = sorted(entry.name for entry in entries if entry.name != PINS)
+                for name in names:
+                    if _registered(project, name) or not _stop_proven(project, name):
+                        busy.append(name)
+                        print('Old CoCoLo bytecode folder retained: ' + str(canonical / RUNTIME_CONTAINER / digest / name)
+                              + ' (still registered or stop not proven).', file=sys.stderr)
+                        continue
+                    descriptor = _lock_copy(project, name, exclusive=True)
+                    if descriptor is None:
+                        busy.append(name)
+                    else:
+                        held.append(descriptor)
+                if busy:
+                    for name in names:
+                        if name not in busy and remove_tree_at(project, name):
+                            removed.append(str(canonical / RUNTIME_CONTAINER / digest / name))
+            finally:
+                os.close(project)
+        try:
+            if not busy and remove_tree_at(container, digest):
+                removed.append(str(canonical / RUNTIME_CONTAINER / digest))
+        finally:
+            for descriptor in held:
+                os.close(descriptor)
     finally:
         os.close(container)
     return removed

@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_collector_registration_uses_active_project_roots_without_sockets (tests.test_s35_health_spiral.WiringTests.test_collector_registration_uses_active_project_roots_without_sockets)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s35/packages/codex-agents/tests/test_s35_health_spiral.py", line 392, in test_collector_registration_uses_active_project_roots_without_sockets
+    self.assertEqual(1, len(service.health_monitor._checks))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+----------------------------------------------------------------------
+Ran 1 test in 0.265s
+
+FAILED (failures=1)

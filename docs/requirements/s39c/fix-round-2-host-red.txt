@@ -1,0 +1,29 @@
+FF
+======================================================================
+FAIL: test_routing_read_enrolls_as_the_calling_host (tests.test_s39c_project_routing.CalibrationTests.test_routing_read_enrolls_as_the_calling_host) (host='codex-host-v1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 201, in test_routing_read_enrolls_as_the_calling_host
+    self.assertEqual(host, enroll.call_args.kwargs['host_client'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'codex-host-v1' != 'owner-cli-v1'
+- codex-host-v1
++ owner-cli-v1
+
+
+======================================================================
+FAIL: test_routing_read_enrolls_as_the_calling_host (tests.test_s39c_project_routing.CalibrationTests.test_routing_read_enrolls_as_the_calling_host) (host='claude-host-v1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 201, in test_routing_read_enrolls_as_the_calling_host
+    self.assertEqual(host, enroll.call_args.kwargs['host_client'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'claude-host-v1' != 'owner-cli-v1'
+- claude-host-v1
++ owner-cli-v1
+
+
+----------------------------------------------------------------------
+Ran 1 test in 0.078s
+
+FAILED (failures=2)

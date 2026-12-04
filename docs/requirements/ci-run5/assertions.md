@@ -1,0 +1,4 @@
+# CI run 5
+1. tests/test_e2e_version_jump.py VersionJumpTests: now `skipIf(sys.platform != "darwin", LINUX_SKIP)`. Recorded reason (also the skip text): the 0.8.74 build's validate runs an operational sandbox preflight that cannot pass on a Linux runner (macOS sandbox tooling; "Operational checks need macOS today"); the jump is proven on macOS (decision 789). Pure judge tests of the module still run everywhere. SKIP ON LINUX: owner/primary decision recorded by the coordinator.
+2. tests/test_s13_budgets.py check_b1: limits 5 ms (register, memory writer) and limit_ms (total) -> the same x CI factor from scripts/test-budget-policy.json (ci_factor 2.0) when GITHUB_ACTIONS == 'true'; unchanged (x1) elsewhere. Reason: 5.83 ms on a shared runner (run 5).
+3. tests/test_host_slots.py record(): no expectation changed; on failure the message now includes every raise site of history_invalid_response (innermost frames), the terminal state and result size.

@@ -1,0 +1,12 @@
+{
+ "base": "6520404b",
+ "existing_methods": 28,
+ "changed_assertions": [],
+ "fixture_change": "RoundTwo reserve recovery sets both providers to 79 and then both to 80; no assertion edits.",
+ "new_methods": [
+  "RoundThree.test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations",
+  "RoundThree.test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore",
+  "RoundThree.test_unknown_or_missing_provider_usage_does_not_end_a_wait",
+  "RoundThree.test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does"
+ ]
+}

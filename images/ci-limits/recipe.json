@@ -1,0 +1,16 @@
+{
+  "status": "ci-probe-only",
+  "origin": "reviewed-ci-probe",
+  "output_image": "docker.io/library/python@sha256:593bd06efe90efa80dc4eee3948be7c0fde4134606dd40d8dd8dbcade98e669c",
+  "scope": "S29a disposable limit probes only; no provider clients or credentials; not an S20 production image approval",
+  "environment": {
+    "PATH": "/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "LANG": "C.UTF-8",
+    "GPG_KEY": "7169605F62C751356D054A26A821E680E5FA6305",
+    "PYTHON_VERSION": "3.12.12",
+    "PYTHON_SHA256": "fb85a13414b028c49ba18bbd523c2d055a30b56b18b92ce454ea2c51edc656c4",
+    "container": "podman",
+    "HOSTNAME": "cocolo-s29a",
+    "HOME": "/var/cocolo-home"
+  }
+}

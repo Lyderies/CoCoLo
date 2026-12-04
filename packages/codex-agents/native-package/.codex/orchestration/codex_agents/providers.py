@@ -6,8 +6,13 @@ raw email, organisation and account identifiers never leave this module.
 
 from __future__ import annotations
 
+from .adapters.app_server import ReadOnlyAppServerSession
+from .provider_registry import ConfigurationError
+from .installed_catalogue import provider_adapter
+import sys
+
 import hashlib
-import json
+import json as json
 import os
 import pwd
 import re
@@ -46,11 +51,12 @@ from .contracts import ContractError
 from .git_plumbing import XCRUN_NO_CACHE
 from .host_paths import executable_location_problem, temp_roots
 from .learning_contracts import (
-    CLAUDE_AUTH_METHODS,
-    CLAUDE_OVERAGE_DISABLED_REASONS,
-    CLAUDE_SUBSCRIPTION_TYPES,
+    validate_learning_record,
+    CLAUDE_AUTH_METHODS as CLAUDE_AUTH_METHODS,
+    CLAUDE_OVERAGE_DISABLED_REASONS as CLAUDE_OVERAGE_DISABLED_REASONS,
+    CLAUDE_SUBSCRIPTION_TYPES as CLAUDE_SUBSCRIPTION_TYPES,
     CLAUDE_WINDOW_SCOPES,
-    CODEX_PLAN_TYPES,
+    CODEX_PLAN_TYPES as CODEX_PLAN_TYPES,
     CODEX_SUBSCRIPTION_PLAN_TYPES as CODEX_SUBSCRIPTION_PLAN_TYPES,
     content_digest,
     keyed_digest,
@@ -58,9 +64,9 @@ from .learning_contracts import (
     validate_admission_decision,
     validate_billing_attestation,
     validate_billing_grant,
-    validate_provider_billing,
+    validate_provider_billing as validate_provider_billing,
     validate_provider_headroom,
-    validate_provider_identity,
+    validate_provider_identity as validate_provider_identity,
 )
 
 # The app-server also exposes methods that spend or change account state, so
@@ -87,9 +93,10 @@ CLIENT_VERSION_PATTERNS = {
 class AdmissionDenied(ContractError):
     """A host run was denied; `reason_code` is stable and safe to print."""
 
-    def __init__(self, reason_code: str) -> None:
+    def __init__(self, reason_code: str, *, retry_at: str | None = None) -> None:
         super().__init__(f"provider admission denied: {reason_code}")
         self.reason_code = reason_code
+        self.retry_at = retry_at
 
 
 class ObservationError(ContractError):
@@ -141,45 +148,8 @@ def _timestamp_ms(value: Any) -> int | None:
     return int(value * 1000) if value < 10**11 else int(value)
 
 
-def parse_claude_auth_status(
-    raw: bytes | str,
-    *,
-    digest_key: bytes,
-    observed_at_ms: int,
-    client: tuple[str, str],
-    client_version: str | None = None,
-) -> dict[str, Any]:
-    """Turn `claude auth status --json` output into a fingerprinted identity."""
-
-    try:
-        data = json.loads(raw)
-    except (TypeError, ValueError) as exc:
-        raise ContractError("Claude auth status is not JSON") from exc
-    if not isinstance(data, dict):
-        raise ContractError("Claude auth status is not an object")
-    logged_in = data.get("loggedIn")
-    if not isinstance(logged_in, bool):
-        raise ContractError("Claude auth status lacks a login state")
-    record = _record(
-        "provider_identity",
-        {
-            "provider": "claude",
-            "account_fingerprint": _fingerprint(
-                digest_key, "claude", data.get("orgId"), data.get("email")
-            ),
-            "logged_in": logged_in,
-            "auth_method": _allowed(data.get("authMethod"), CLAUDE_AUTH_METHODS),
-            "subscription_type": _allowed(
-                data.get("subscriptionType"), CLAUDE_SUBSCRIPTION_TYPES
-            ),
-            "plan_type": None,
-            "client_path": client[0],
-            "client_sha256": client[1],
-            "client_version": _version_or_none(client_version),
-            "observed_at_ms": observed_at_ms,
-        },
-    )
-    return validate_provider_identity(record)
+def parse_claude_auth_status(raw: bytes | str, *, digest_key: bytes, observed_at_ms: int, client: tuple[str, str], client_version: str | None=None) -> dict[str, Any]:
+    return provider_adapter('claude').providers_parse_claude_auth_status(sys.modules[__name__], raw, digest_key=digest_key, observed_at_ms=observed_at_ms, client=client, client_version=client_version)
 
 
 def _version_or_none(value: Any) -> str | None:
@@ -198,9 +168,10 @@ def parse_client_version(provider: str, raw: bytes | str) -> str | None:
             return None
     if not isinstance(raw, str) or len(raw) > MAX_VERSION_BYTES:
         return None
-    pattern = CLIENT_VERSION_PATTERNS.get(provider)
-    match = pattern.fullmatch(raw.strip()) if pattern is not None else None
-    return _version_or_none(match.group(1)) if match else None
+    try:
+        return provider_adapter(provider).parse_client_version(raw)
+    except ConfigurationError:
+        return None
 
 
 def _home() -> str:
@@ -216,8 +187,8 @@ def trusted_search_path() -> str:
     )
 
 
-def resolve_client(name: str, *, untrusted: Iterable[Path] = ()) -> tuple[str, str]:
-    """Find a provider client on the trusted path; return its real path and digest.
+def resolve_client_path(name: str, *, untrusted: Iterable[Path] = ()) -> str:
+    """Find a provider client on the trusted path without reading its contents.
 
     A client runs outside the Codex sandbox, so before anything executes it its
     resolved file must pass the same location checks as the interpreter: no
@@ -237,6 +208,12 @@ def resolve_client(name: str, *, untrusted: Iterable[Path] = ()) -> tuple[str, s
         raise ObservationError(
             f"{name} client is not in a trusted location", "client_unavailable"
         )
+    return real
+
+
+def resolve_client(name: str, *, untrusted: Iterable[Path] = ()) -> tuple[str, str]:
+    """Resolve a trusted executable and hash its contents for a live provider operation."""
+    real = resolve_client_path(name, untrusted=untrusted)
     digest = hashlib.sha256()
     try:
         with open(real, "rb") as handle:
@@ -395,397 +372,41 @@ def read_client_version(
 HELP_OPTION_PATTERN = re.compile(rb"^[ \t]+(?:-[A-Za-z0-9], )?(--[a-z0-9][a-z0-9-]*)", re.MULTILINE)
 
 
-def codex_exec_options(
-    executable: str,
-    *,
-    environ: Mapping[str, str],
-    tmpdir: Path,
-    popen: Callable[..., Any] = subprocess.Popen,
-    timeout: float = OBSERVATION_TIMEOUT_SECONDS,
-) -> frozenset[str]:
-    """The long options the resolved client's `codex exec --help` lists; empty on failure.
-
-    Help makes no model call and loads no configuration.
-    """
-
-    try:
-        output = _bounded_output(
-            [executable, "exec", "--help"],
-            environment=client_environment(environ, tmpdir),
-            timeout=timeout,
-            popen=popen,
-        )
-    except ContractError:
-        return frozenset()
-    return frozenset(
-        match.decode("ascii") for match in HELP_OPTION_PATTERN.findall(output)
-    )
+def codex_exec_options(executable: str, *, environ: Mapping[str, str], tmpdir: Path, popen: Callable[..., Any]=subprocess.Popen, timeout: float=OBSERVATION_TIMEOUT_SECONDS) -> frozenset[str]:
+    return provider_adapter('codex').providers_codex_exec_options(sys.modules[__name__], executable, environ=environ, tmpdir=tmpdir, popen=popen, timeout=timeout)
 
 
-def observe_claude(
-    *,
-    digest_key: bytes,
-    observed_at_ms: int,
-    tmpdir: Path,
-    environ: Mapping[str, str] | None = None,
-    popen: Callable[..., Any] = subprocess.Popen,
-    timeout: float = OBSERVATION_TIMEOUT_SECONDS,
-    untrusted: Iterable[Path] = (),
-) -> list[dict[str, Any]]:
-    caller = os.environ if environ is None else environ
-    _require_no_api_keys(caller)
-    executable, client_sha256 = resolve_client("claude", untrusted=untrusted)
-    output = _bounded_output(
-        [executable, "auth", "status", "--json"],
-        environment=client_environment(caller, tmpdir),
-        timeout=timeout,
-        popen=popen,
-    )
-    version = read_client_version(
-        "claude", executable, environ=caller, tmpdir=tmpdir, popen=popen, timeout=timeout
-    )
-    return [
-        parse_claude_auth_status(
-            output,
-            digest_key=digest_key,
-            observed_at_ms=observed_at_ms,
-            client=(executable, client_sha256),
-            client_version=version,
-        )
-    ]
+def observe_claude(*, digest_key: bytes, observed_at_ms: int, tmpdir: Path, environ: Mapping[str, str] | None=None, popen: Callable[..., Any]=subprocess.Popen, timeout: float=OBSERVATION_TIMEOUT_SECONDS, untrusted: Iterable[Path]=()) -> list[dict[str, Any]]:
+    return provider_adapter('claude').providers_observe_claude(sys.modules[__name__], digest_key=digest_key, observed_at_ms=observed_at_ms, tmpdir=tmpdir, environ=environ, popen=popen, timeout=timeout, untrusted=untrusted)
 
 
-class AppServerSession:
-    """A stdio app-server session that can send only the allow-listed reads."""
+class AppServerSession(ReadOnlyAppServerSession):
 
-    def __init__(
-        self,
-        project_root: Path,
-        *,
-        environ: Mapping[str, str],
-        tmpdir: Path,
-        popen: Callable[..., Any] = subprocess.Popen,
-        timeout: float = OBSERVATION_TIMEOUT_SECONDS,
-        untrusted: Iterable[Path] = (),
-    ) -> None:
-        _require_no_api_keys(environ)
-        executable, self.client_sha256 = resolve_client("codex", untrusted=untrusted)
-        self.client_path = executable
-        environment = client_environment(environ, tmpdir)
-        self._timeout = timeout
-        self._next_id = 0
-        self._buffer = b""
-        self._received = 0
-        try:
-            self._process = popen(
-                [executable, "app-server", "--listen", "stdio://"],
-                cwd=project_root,
-                env=environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                start_new_session=True,
-            )
-        except OSError as exc:
-            raise ObservationError(
-                "Codex app-server is unavailable", "client_unavailable"
-            ) from exc
-
-    def request(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        if method not in APP_SERVER_METHODS:
-            raise ContractError(f"app-server method is not allow-listed: {method}")
-        identifier = self._next_id
-        self._next_id += 1
-        message = {"method": method, "id": identifier, "params": params}
-        try:
-            self._process.stdin.write((json.dumps(message) + "\n").encode())
-            self._process.stdin.flush()
-        except (OSError, ValueError) as exc:
-            raise ContractError("Codex app-server request failed") from exc
-        response = self._response(identifier)
-        if "error" in response or not isinstance(response.get("result"), dict):
-            raise ContractError(f"Codex app-server {method} failed")
-        return response["result"]
-
-    def notify(self, method: str) -> None:
-        if method not in APP_SERVER_NOTIFICATIONS:
-            raise ContractError(f"app-server notification is not allow-listed: {method}")
-        try:
-            self._process.stdin.write((json.dumps({"method": method}) + "\n").encode())
-            self._process.stdin.flush()
-        except (OSError, ValueError) as exc:
-            raise ContractError("Codex app-server notification failed") from exc
-
-    def _response(self, identifier: int) -> dict[str, Any]:
-        deadline = time.monotonic() + self._timeout
-        stdout = self._process.stdout
-        with selectors.DefaultSelector() as selector:
-            selector.register(stdout, selectors.EVENT_READ)
-            while True:
-                while b"\n" in self._buffer:
-                    line, self._buffer = self._buffer.split(b"\n", 1)
-                    if not line.strip():
-                        continue
-                    try:
-                        message = json.loads(line)
-                    except ValueError as exc:
-                        raise ContractError("Codex app-server output is invalid") from exc
-                    # Server notifications are ignored; only our reply matters.
-                    if isinstance(message, dict) and message.get("id") == identifier:
-                        return message
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or not selector.select(remaining):
-                    raise ObservationError(
-                        "Codex app-server did not respond in time", "observation_timed_out"
-                    )
-                chunk = os.read(stdout.fileno(), 65_536)
-                if not chunk:
-                    raise ContractError("Codex app-server closed early")
-                self._received += len(chunk)
-                if self._received > MAX_OBSERVATION_BYTES:
-                    raise ContractError("Codex app-server output is too large")
-                self._buffer += chunk
-
-    def close(self) -> None:
-        process = self._process
-        for stream in (process.stdin, process.stdout):
-            try:
-                stream.close()
-            except (OSError, AttributeError):
-                pass
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError, OSError):
-            pass
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                pass
-            process.wait(timeout=3)
+    def __init__(self, project_root: Path, *, environ: Mapping[str, str], tmpdir: Path, popen: Callable[..., Any]=subprocess.Popen, timeout: float=OBSERVATION_TIMEOUT_SECONDS, untrusted: Iterable[Path]=()) -> None:
+        super().__init__(sys.modules[__name__], project_root, environ=environ, tmpdir=tmpdir, popen=popen, timeout=timeout, untrusted=untrusted)
 
 
-def parse_codex_rate_limits(
-    result: dict[str, Any],
-    *,
-    digest_key: bytes,
-    observed_at_ms: int,
-    client: tuple[str, str],
-    client_version: str | None = None,
-    run_id: str | None = None,
-    phase: str | None = None,
-) -> list[dict[str, Any]]:
-    """Turn an `account/rateLimits/read` result into identity, headroom and billing."""
-
-    snapshot = result.get("rateLimits")
-    if not isinstance(snapshot, dict):
-        raise ContractError("Codex rate limits are unavailable")
-
-    def field(name: str) -> Any:
-        return snapshot.get(name, result.get(name))
-
-    fingerprint = _fingerprint(digest_key, "codex", field("accountId"))
-    windows = []
-    # Windows are identified by duration; primary and secondary are only labels.
-    for key in ("primary", "secondary"):
-        window = snapshot.get(key)
-        if window is None:
-            continue
-        if not isinstance(window, dict):
-            raise ContractError("Codex rate-limit window is invalid")
-        used = window.get("usedPercent")
-        minutes = window.get("windowDurationMins")
-        if isinstance(used, bool) or not isinstance(used, (int, float)):
-            raise ContractError("Codex rate-limit window lacks used percent")
-        windows.append(
-            {
-                "window_minutes": (
-                    minutes
-                    if isinstance(minutes, int) and not isinstance(minutes, bool)
-                    and minutes > 0 else None
-                ),
-                "scope": None,
-                "used_percent": min(max(float(used), 0.0), 100.0),
-                "resets_at": _timestamp_ms(window.get("resetsAt")),
-            }
-        )
-    windows.sort(key=lambda item: (item["window_minutes"] is None, item["window_minutes"] or 0))
-    credits = snapshot.get("credits")
-    has_credits = unlimited = None
-    if isinstance(credits, dict):
-        has_credits = credits.get("hasCredits")
-        unlimited = credits.get("unlimited")
-    has_credits = has_credits if isinstance(has_credits, bool) else None
-    unlimited = unlimited if isinstance(unlimited, bool) else None
-    spend_control = snapshot.get("spendControlReached", result.get("spendControlReached"))
-    spend_control = spend_control if isinstance(spend_control, bool) else None
-    ordinary = field("ordinaryUsageAllowed")
-    if has_credits is True or unlimited is True:
-        paid_usable: bool | None = True
-    elif has_credits is False and unlimited is False:
-        paid_usable = False
-    else:
-        paid_usable = None
-    common = {"provider": "codex", "account_fingerprint": fingerprint}
-    return [
-        validate_provider_identity(_record("provider_identity", {
-            **common,
-            "logged_in": True,
-            "auth_method": None,
-            "subscription_type": None,
-            "plan_type": _allowed(field("planType"), CODEX_PLAN_TYPES),
-            "client_path": client[0],
-            "client_sha256": client[1],
-            "client_version": _version_or_none(client_version),
-            "observed_at_ms": observed_at_ms,
-        })),
-        validate_provider_headroom(_record("provider_headroom", {
-            **common, "windows": windows, "status": None, "run_id": run_id,
-            "phase": phase, "observed_at_ms": observed_at_ms,
-        })),
-        validate_provider_billing(_record("provider_billing", {
-            **common,
-            "paid_usage_usable": paid_usable,
-            "has_credits": has_credits,
-            "unlimited": unlimited,
-            "spend_control_reached": spend_control,
-            "ordinary_usage_allowed": ordinary if isinstance(ordinary, bool) else None,
-            "is_using_overage": None,
-            "overage_status": None,
-            "overage_disabled_reason": None,
-            "run_id": run_id,
-            "phase": phase,
-            "observed_at_ms": observed_at_ms,
-        })),
-    ]
+def parse_codex_rate_limits(result: dict[str, Any], *, digest_key: bytes, observed_at_ms: int, client: tuple[str, str], client_version: str | None=None, run_id: str | None=None, phase: str | None=None) -> list[dict[str, Any]]:
+    return provider_adapter('codex').providers_parse_codex_rate_limits(sys.modules[__name__], result, digest_key=digest_key, observed_at_ms=observed_at_ms, client=client, client_version=client_version, run_id=run_id, phase=phase)
 
 
-def observe_codex(
-    project_root: Path,
-    *,
-    digest_key: bytes,
-    observed_at_ms: int,
-    tmpdir: Path,
-    environ: Mapping[str, str] | None = None,
-    popen: Callable[..., Any] = subprocess.Popen,
-    run_id: str | None = None,
-    phase: str | None = None,
-    untrusted: Iterable[Path] = (),
-) -> list[dict[str, Any]]:
-    caller = os.environ if environ is None else environ
-    session = AppServerSession(
-        project_root, environ=caller, tmpdir=tmpdir, popen=popen, untrusted=untrusted
-    )
-    try:
-        session.request(
-            "initialize",
-            {"clientInfo": {
-                "name": "codex_agents_admission",
-                "title": "codex-agents provider observation",
-                "version": "0.2.0",
-            }},
-        )
-        session.notify("initialized")
-        result = session.request("account/rateLimits/read", {})
-    finally:
-        session.close()
-    # The version comes from the same resolved client the session ran.
-    version = read_client_version(
-        "codex", session.client_path, environ=caller, tmpdir=tmpdir, popen=popen
-    )
-    return parse_codex_rate_limits(
-        result,
-        digest_key=digest_key,
-        observed_at_ms=observed_at_ms,
-        client=(session.client_path, session.client_sha256),
-        client_version=version,
-        run_id=run_id,
-        phase=phase,
-    )
+def observe_codex(project_root: Path, *, digest_key: bytes, observed_at_ms: int, tmpdir: Path, environ: Mapping[str, str] | None=None, popen: Callable[..., Any]=subprocess.Popen, run_id: str | None=None, phase: str | None=None, untrusted: Iterable[Path]=()) -> list[dict[str, Any]]:
+    return provider_adapter('codex').providers_observe_codex(sys.modules[__name__], project_root, digest_key=digest_key, observed_at_ms=observed_at_ms, tmpdir=tmpdir, environ=environ, popen=popen, run_id=run_id, phase=phase, untrusted=untrusted)
 
 
-def claude_rate_limit_records(
-    rate_limit_info: dict[str, Any],
-    *,
-    account_fingerprint: str,
-    observed_at_ms: int,
-    run_id: str | None = None,
-    phase: str | None = None,
-) -> list[dict[str, Any]]:
-    """Turn one stream `rate_limit_info` object into headroom and billing records."""
+def claude_rate_limit_records(rate_limit_info: dict[str, Any], *, account_fingerprint: str, observed_at_ms: int, run_id: str | None=None, phase: str | None=None, probe_id: str | None=None) -> list[dict[str, Any]]:
+    return provider_adapter('claude').providers_claude_rate_limit_records(sys.modules[__name__], rate_limit_info, account_fingerprint=account_fingerprint, observed_at_ms=observed_at_ms, run_id=run_id, phase=phase, probe_id=probe_id)
 
-    if not isinstance(rate_limit_info, dict):
-        raise ContractError("Claude rate-limit event is invalid")
-    status = rate_limit_info.get("status")
-    if status not in {"allowed", "allowed_warning", "rejected"}:
-        raise ContractError("Claude rate-limit status is invalid")
-    windows: list[dict[str, Any]] = []
-    unified = rate_limit_info.get("unifiedWindows")
-    entries = (
-        [(scope, value) for scope, value in sorted(unified.items())]
-        if isinstance(unified, dict)
-        else [(rate_limit_info.get("rateLimitType"), rate_limit_info)]
-    )
-    for scope, entry in entries:
-        if not isinstance(entry, dict):
-            raise ContractError("Claude rate-limit window is invalid")
-        utilization = entry.get("utilization")
-        if utilization is not None and (
-            isinstance(utilization, bool)
-            or not isinstance(utilization, (int, float))
-            or not 0 <= utilization <= 1
-        ):
-            raise ContractError("Claude utilization must be a fraction")
-        if entry.get("status") == "rejected":
-            status = "rejected"
-        label = _scope(scope)
-        windows.append({
-            "window_minutes": CLAUDE_WINDOW_MINUTES.get(label or ""),
-            "scope": label,
-            "used_percent": None if utilization is None else float(utilization) * 100,
-            "resets_at": _timestamp_ms(entry.get("resetsAt")),
-        })
-    using = rate_limit_info.get("isUsingOverage")
-    using = using if isinstance(using, bool) else None
-    overage = rate_limit_info.get("overageStatus")
-    overage = overage if overage in {"allowed", "allowed_warning", "rejected"} else None
-    reason = _allowed(
-        rate_limit_info.get("overageDisabledReason"), CLAUDE_OVERAGE_DISABLED_REASONS
-    )
-    # Overage counts as unusable only on exact evidence: not in use, rejected,
-    # and an allow-listed reason. Anything else is usable or unknown, and both
-    # deny admission.
-    if using is True or overage in {"allowed", "allowed_warning"}:
-        paid_usable: bool | None = True
-    elif using is False and overage == "rejected" and reason is not None:
-        paid_usable = False
-    else:
-        paid_usable = None
-    common = {"provider": "claude", "account_fingerprint": account_fingerprint}
-    if run_id is not None and phase is None:
-        phase = "during"
-    return [
-        validate_provider_headroom(_record("provider_headroom", {
-            **common, "windows": windows, "status": status, "run_id": run_id,
-            "phase": phase, "observed_at_ms": observed_at_ms,
-        })),
-        validate_provider_billing(_record("provider_billing", {
-            **common,
-            "paid_usage_usable": paid_usable,
-            "has_credits": None,
-            "spend_control_reached": None,
-            "unlimited": None,
-            "ordinary_usage_allowed": None,
-            "is_using_overage": using,
-            "overage_status": overage,
-            "overage_disabled_reason": reason,
-            "run_id": run_id,
-            "phase": phase,
-            "observed_at_ms": observed_at_ms,
-        })),
-    ]
+
+def probe_records(records: list[dict[str, Any]], probe_id: str) -> list[dict[str, Any]]:
+    """Bind all retained probe observations, including partial failures, before hashing or storing them."""
+    result = []
+    for record in records:
+        material = {k: v for k, v in record.items() if k != 'record_id'}
+        material['probe_id'] = probe_id
+        result.append(validate_learning_record({**material,
+            'record_id': material['record_type'] + ':' + content_digest(material)}))
+    return result
 
 
 def headroom_record(
@@ -866,3 +487,44 @@ def admission_record(decision: dict[str, Any], run_id: str | None) -> dict[str, 
     return validate_admission_decision(
         _record("admission_decision", {**decision, "run_id": run_id})
     )
+
+
+def launch_registered(request, *, registry, catalogue, dispatch_context=None):
+    """Validate selection and client policy before adapter preparation has effects."""
+    from .model_catalogue import version_reviewed
+    from .provider_registry import ConfigurationError
+    from .routing import route_registered
+
+    route = route_registered(request, registry=registry, catalogue=catalogue)
+    if route.get('decision') == 'deny':
+        return route
+    provider = route['provider']
+
+    def deny(code, message):
+        return {'decision': 'deny', 'reason_code': code, 'message': f'{provider}: {message}'}
+
+    if 'adapter_version' in request and request['adapter_version'] != route['adapter_version']:
+        return deny('version_unsupported', f"adapter_version {request['adapter_version']!r}")
+    policy = route['provider_policy']
+    if 'client_version' in request:
+        try:
+            reviewed = version_reviewed(request['client_version'], policy['reviewed_client_range'])
+        except ConfigurationError:
+            reviewed = False
+        if not reviewed:
+            return deny('version_unsupported', f"client_version {request['client_version']!r}")
+    if 'egress_host' in request and request['egress_host'] not in policy['egress']:
+        return deny('egress_denied', f"egress_host {request['egress_host']!r}")
+    from .installed_catalogue import using_context
+    adapter = registry.resolve_provider(provider)
+    with using_context(registry, catalogue):
+        arguments = {**request, **route}
+        if dispatch_context is not None:
+            arguments['dispatch_context'] = dispatch_context
+        prepared = adapter.prepare(arguments)
+        return adapter.launch(prepared)
+
+
+def stop_registered(route, run_id, *, deadline_ms, registry, catalogue):
+    """Stopping an active run always uses its retained installed adapter version."""
+    return registry.pinned_adapter(route).stop(run_id, deadline_ms=deadline_ms)

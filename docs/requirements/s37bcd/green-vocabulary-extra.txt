@@ -1,0 +1,15 @@
+[60s] 0/22 units done, 0 failed; running: codex:tests.test_account_claim_jobs#0 60s, codex:tests.test_account_claim_jobs#1 60s
+[120s] 0/22 units done, 0 failed; running: codex:tests.test_account_claim_jobs#0 120s, codex:tests.test_account_claim_jobs#1 120s
+[180s] 0/22 units done, 0 failed; running: codex:tests.test_account_claim_jobs#0 180s, codex:tests.test_account_claim_jobs#1 180s
+RUN RECORD: docs/requirements/s37bcd/vocabulary-extra-timings.json.run.json
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/scripts/parallel_tests.py", line 689, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "~/Code/temp/cocolo-s37bcd/scripts/parallel_tests.py", line 684, in main
+    return run(args.jobs, suites, args.save_timings, args.keep, set(args.stage or STAGE_NAMES), modules, args.shard, args.profile,
+               **options)
+  File "~/Code/temp/cocolo-s37bcd/scripts/parallel_tests.py", line 474, in run
+    time.sleep(0.05)
+    ~~~~~~~~~~^^^^^^
+KeyboardInterrupt

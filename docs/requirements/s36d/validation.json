@@ -1,0 +1,223 @@
+{
+ "base": "5c972da6",
+ "uncommitted": true,
+ "rounds": [
+  {
+   "file": "validation-timings.json.run.json",
+   "elapsed_seconds": 40.738,
+   "worker_seconds": 65.92,
+   "modules": {
+    "codex:tests.test_core_api_goal": 0.8538350000744686,
+    "codex:tests.test_lifetime_cap_guard": 0.9285474590724334,
+    "codex:tests.test_orch_16_goal": 27.33333308401052,
+    "codex:tests.test_routing": 1.9645289169857278,
+    "codex:tests.test_s32_runner_records": 0.97365370800253,
+    "codex:tests.test_s36a_pending": 1.3783818329684436,
+    "codex:tests.test_s36b_goal_records": 25.447477207984775,
+    "codex:tests.test_s36d_goal_engine": 0.3357471660710871,
+    "root:test_generate_test_metadata": 6.704569582943805
+   },
+   "metadata_errors": [],
+   "budget_failures": [],
+   "over_budget": []
+  },
+  {
+   "file": "final-timings.json.run.json",
+   "elapsed_seconds": 29.792,
+   "worker_seconds": 36.566,
+   "modules": {
+    "codex:tests.test_lifetime_cap_guard": 0.9312156250234693,
+    "codex:tests.test_orch_16_goal": 27.03790087508969,
+    "codex:tests.test_s36a_pending": 1.4102923750178888,
+    "codex:tests.test_s36d_goal_engine": 0.3977239999221638,
+    "root:test_generate_test_metadata": 6.788895583013073
+   },
+   "metadata_errors": [],
+   "budget_failures": [],
+   "over_budget": []
+  },
+  {
+   "file": "metadata-timings.json.run.json",
+   "elapsed_seconds": 6.383,
+   "worker_seconds": 6.772,
+   "modules": {
+    "codex:tests.test_s36d_goal_engine": 0.3916621250100434,
+    "root:test_generate_test_metadata": 6.379953584051691
+   },
+   "metadata_errors": [],
+   "budget_failures": [],
+   "over_budget": []
+  },
+  {
+   "file": "closeout-timings.json.run.json",
+   "elapsed_seconds": 6.447,
+   "worker_seconds": 6.842,
+   "modules": {
+    "codex:tests.test_s36d_goal_engine": 0.39850999996997416,
+    "root:test_generate_test_metadata": 6.443870292045176
+   },
+   "metadata_errors": [],
+   "budget_failures": [],
+   "over_budget": []
+  }
+ ],
+ "latest_modules": {
+  "codex:tests.test_s36b_goal_records": {
+   "tests": 24,
+   "seconds": 25.447,
+   "returncode": 0
+  },
+  "root:test_generate_test_metadata": {
+   "tests": 5,
+   "seconds": 6.444,
+   "returncode": 0
+  },
+  "codex:tests.test_routing": {
+   "tests": 59,
+   "seconds": 1.965,
+   "returncode": 0
+  },
+  "codex:tests.test_s36d_goal_engine": {
+   "tests": 19,
+   "seconds": 0.399,
+   "returncode": 0
+  },
+  "codex:tests.test_s32_runner_records": {
+   "tests": 8,
+   "seconds": 0.974,
+   "returncode": 0
+  },
+  "codex:tests.test_lifetime_cap_guard": {
+   "tests": 7,
+   "seconds": 0.931,
+   "returncode": 0
+  },
+  "codex:tests.test_s36a_pending": {
+   "tests": 1,
+   "seconds": 1.41,
+   "returncode": 0
+  },
+  "codex:tests.test_core_api_goal": {
+   "tests": 46,
+   "seconds": 0.854,
+   "returncode": 0
+  },
+  "codex:tests.test_orch_16_goal": {
+   "tests": 48,
+   "seconds": 27.038,
+   "returncode": 0
+  }
+ },
+ "module_count": 9,
+ "tests": 217,
+ "latest_worker_seconds": 65.462,
+ "expected_failures_in_goal_module": 12,
+ "pending_tests_remaining": 18,
+ "graduated_tests": 33,
+ "requirements": {
+  "GL-1": "passed",
+  "GL-10": "passed",
+  "GL-11": "passed",
+  "GL-12": "passed",
+  "GL-13": "unchecked",
+  "GL-14": "unchecked",
+  "GL-15": "passed",
+  "GL-16": "passed",
+  "GL-17": "unchecked",
+  "GL-17.G4": "passed",
+  "GL-18": "passed",
+  "GL-19": "passed",
+  "GL-19.G1": "passed",
+  "GL-19.G4": "passed",
+  "GL-2": "passed",
+  "GL-2.G4": "passed",
+  "GL-20": "unchecked",
+  "GL-21": "unchecked",
+  "GL-22": "unchecked",
+  "GL-22.G2": "passed",
+  "GL-23": "unchecked",
+  "GL-24": "passed",
+  "GL-25": "unchecked",
+  "GL-26": "passed",
+  "GL-26.G1": "passed",
+  "GL-26.G4": "passed",
+  "GL-27": "passed",
+  "GL-27.G2": "passed",
+  "GL-27.G4": "passed",
+  "GL-3": "passed",
+  "GL-4": "passed",
+  "GL-5": "passed",
+  "GL-6": "unchecked",
+  "GL-6.G2": "passed",
+  "GL-7": "passed",
+  "GL-7.G4": "passed",
+  "GL-8": "passed",
+  "GL-8.G4": "passed",
+  "GL-9": "passed",
+  "S36B-LOW1": "passed",
+  "S36B-LOW2": "passed",
+  "S36B-LOW3": "passed",
+  "S36B-LOW4": "passed",
+  "S36B-LOW5": "passed",
+  "S36B-MED1": "passed",
+  "S36B-MED2": "passed"
+ },
+ "catalogue": {
+  "twice_byte_identical": true,
+  "sha256": "115a192ee1feee8e125c7855e29fd5272b78700205027125da40689b5e4f7514"
+ },
+ "runtime": {
+  "version": "0.8.77",
+  "pinned_digest": "8bd8f1d5f7a099a5ffe49133ce3070728c37f09546bd07c70e2f48f87691f26e",
+  "current_digest": "4e401d68edd527ad0a8b05e53b7bbc6bbc688829648eda8a82d95e3d81cd8be2",
+  "matches": false,
+  "passed_checks": [
+   "test_the_runtime_file_set_is_exactly_the_package_orchestration_files",
+   "test_versions_increase_and_digests_are_unique"
+  ],
+  "primary_gate": "Bump VERSION and record combined batch digest, then rerun test_runtime_release. Existing pins unchanged."
+ },
+ "assertions": {
+  "compared_test_methods": {
+   "packages/codex-agents/tests/test_orch_16_goal.py": 48,
+   "packages/codex-agents/tests/test_s36b_goal_records.py": 24,
+   "tests/test_generate_test_metadata.py": 5
+  },
+  "assertion_changes": [
+   {
+    "file": "packages/codex-agents/tests/test_orch_16_goal.py",
+    "test": "GL9Reserve.test_GL9_windows_at_79_80_and_95",
+    "old": [
+     3,
+     "501226d70619484ccfef2f0af0e2795c7167f4d408203410035374dde00211ac"
+    ],
+    "new": [
+     4,
+     "56e13f7e69e3bdcadb2a411f573cbd5e950bfb1a9bf19886f88c7f5c85198161"
+    ]
+   },
+   {
+    "file": "tests/test_generate_test_metadata.py",
+    "test": "GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests",
+    "old": [
+     3,
+     "dcb6fa7a5615e83d8a3154ae597b32e7a7c4cfae0ebb896f297bad946294c0b1"
+    ],
+    "new": [
+     3,
+     "e8d169496ff254565e7103d0d156794a9cd1e875efff7a64fcc330ed8adb0be9"
+    ]
+   }
+  ],
+  "allowed": true
+ },
+ "stored_record_shape_changed": "Additive optional G2 fields in existing schema-1 JSON records; no SQLite migration, new record file, collector op or closed reason code. See records-upgrade.md.",
+ "all_processes_finished": true,
+ "additional_scoped_validation": {
+  "command": "COCOLO_SKIP_REAL_PODMAN=1 PYTHONPATH=../../scripts ~/Code/temp/cocolo-tfvenv/bin/python -B -m unittest tests.test_s36d_goal_engine tests.test_orch_16_goal.GL27PauseStop",
+  "tests": 21,
+  "seconds": 0.269,
+  "result": "passed",
+  "evidence": "stop-drain-green.log"
+ }
+}

@@ -1,0 +1,344 @@
+.F.F.EEFF.
+======================================================================
+ERROR: test_status_allows_time_for_owner_signature_verification (tests.test_learning_cli.LearningCliTests.test_status_allows_time_for_owner_signature_verification)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli.py", line 84, in test_status_allows_time_for_owner_signature_verification
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_status_allows_time_for_owner_signature_verification (tests.test_learning_cli.LearningCliTests.test_status_allows_time_for_owner_signature_verification)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 375, in _stop_collector
+    client.shutdown()
+    ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 466, in shutdown
+    self._request(
+    ~~~~~~~~~~~~~^
+        {"protocol": COLLECTOR_PROTOCOL_VERSION,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         "op": "shutdown_if_drained" if only_if_drained else "shutdown"},
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        earlier_collector=earlier_collector, echo_digest=echo_digest,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 211, in _request
+    raise CollectorTransportError("collector is unavailable", code="transport_unavailable")
+codex_agents.collector_contracts.CollectorTransportError: collector is unavailable
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 15194, in acquire
+    client.health()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 284, in health
+    response = self._request(request)
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 211, in _request
+    raise CollectorTransportError("collector is unavailable", code="transport_unavailable")
+codex_agents.collector_contracts.CollectorTransportError: collector is unavailable
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 269, in tearDown
+    self._stop_collector()
+    ~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 377, in _stop_collector
+    maintenance = CollectorMaintenance.acquire(
+        LearningState(self.state_root, create=False),
+        ORCHESTRATION_ROOT / "cli.py",
+        self.project,
+    )
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 15205, in acquire
+    raise CollectorError("collector writer did not stop for maintenance")
+codex_agents.collector_contracts.CollectorError: collector writer did not stop for maintenance
+
+======================================================================
+FAIL: test_concurrent_direct_commands_serialize_and_leave_collector_active (tests.test_learning_cli.LearningCliTests.test_concurrent_direct_commands_serialize_and_leave_collector_active)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli.py", line 199, in test_concurrent_direct_commands_serialize_and_leave_collector_active
+    self.assertTrue(self._run("learning-status")["active"])
+                    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : {
+  "account_capacity": null,
+  "account_health": {
+    "attention": [],
+    "lanes": null,
+    "reason_code": "account_health_unavailable",
+    "reasons": [
+      "account_health_unavailable",
+      "account_slots_unavailable"
+    ],
+    "slots": null,
+    "state": "unknown"
+  },
+  "account_holds": null,
+  "active": false,
+  "bytecode": null,
+  "client_failures": {
+    "collector_start_failed": {
+      "count": 1,
+      "updated_at_ms": 1795909302447
+    }
+  },
+  "container_holds": null,
+  "earlier_version_runs": null,
+  "error": "Collector status is unavailable.",
+  "health_monitor": null,
+  "hint": "If this ran inside the Codex sandbox: run host-command --project-root <exact-root> and repeat this command with its argv_prefix; if codex_rule is not installed, ask the owner to run ./setup.sh (Codex commands step).",
+  "ingestion": {
+    "accepted_hook_event_count": 0,
+    "coverage": {
+      "child_lifecycle": true,
+      "child_usage": false,
+      "root_lifecycle": true,
+      "root_usage": false,
+      "tool_lifecycle": true
+    },
+    "freshness": {
+      "age_ms": null,
+      "message": "Hook delivery is unknown while the collector is unavailable.",
+      "state": "unavailable"
+    },
+    "hook_event_counts": {
+      "session_ended": 0,
+      "session_started": 0,
+      "subagent_started": 0,
+      "subagent_stop_observed": 0,
+      "tool_output_observed": 0,
+      "tool_started": 0,
+      "turn_interrupted": 0,
+      "turn_started": 0,
+      "turn_stop_observed": 0
+    },
+    "ingestion_state": "unavailable",
+    "last_accepted_hook_event_at_ms": null,
+    "last_rejected_hook_event_at_ms": null,
+    "managed_lifecycle": {
+      "host_runs_abandoned": 0,
+      "host_runs_opened": 0,
+      "host_runs_pending": 0,
+      "host_runs_terminal": 0,
+      "host_usage_complete": 0,
+      "host_usage_unknown": 0,
+      "native_agent_bindings": 0,
+      "operational_qa_failed": 0,
+      "operational_qa_passed": 0,
+      "orchestrations_active": null,
+      "orchestrations_closed": null,
+      "orchestrations_paused": null,
+      "orchestrations_unknown_reason": "this project's service is not running, so its orchestrations cannot be counted now: start it (learning-start-project-service) and ask again"
+    },
+    "registered_project_state": "unavailable",
+    "rejected_hook_event_count": 0
+  },
+  "learning_migration": "unavailable",
+  "learning_migration_failure": null,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "owner_key": {
+    "last_replaced_at_ms": null,
+    "replacements": null,
+    "state": "unavailable"
+  },
+  "project_capacity": null,
+  "project_holds": null,
+  "provider_attestations": {
+    "claude": {
+      "state": "unavailable"
+    },
+    "codex": {
+      "state": "unavailable"
+    }
+  },
+  "ready": false,
+  "reason_code": "status_collector_transport_unavailable",
+  "recovery": null,
+  "recovery_pending": null,
+  "result_custody": null,
+  "result_retirement_repairs": null,
+  "run_usage": {
+    "child_runs": null,
+    "note": "This project's service is not running or did not answer, so recent run usage is unknown (not zero). learning-usage-report reads it from the stored records.",
+    "primary_session": null,
+    "report_command": "learning-usage-report",
+    "state": "unavailable",
+    "truncated": null,
+    "window_days": 7
+  },
+  "unresolved_launches": null
+}
+
+
+======================================================================
+FAIL: test_only_learning_register_creates_missing_runtime_authorization (tests.test_learning_cli.LearningCliTests.test_only_learning_register_creates_missing_runtime_authorization)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli.py", line 155, in test_only_learning_register_creates_missing_runtime_authorization
+    registered = self._run("learning-register")
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "collector did not become healthy",
+  "ready": false
+}
+
+
+======================================================================
+FAIL: test_status_recovers_collector_and_direct_command_restarts_it (tests.test_learning_cli.LearningCliTests.test_status_recovers_collector_and_direct_command_restarts_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli.py", line 112, in test_status_recovers_collector_and_direct_command_restarts_it
+    first = self._run("learning-status")
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1 : {
+  "account_capacity": null,
+  "account_health": {
+    "attention": [],
+    "lanes": null,
+    "reason_code": "account_health_unavailable",
+    "reasons": [
+      "account_health_unavailable",
+      "account_slots_unavailable"
+    ],
+    "slots": null,
+    "state": "unknown"
+  },
+  "account_holds": null,
+  "active": false,
+  "bytecode": null,
+  "client_failures": {
+    "collector_start_failed": {
+      "count": 1,
+      "updated_at_ms": 1795909312641
+    }
+  },
+  "container_holds": null,
+  "earlier_version_runs": null,
+  "error": "Collector status is unavailable.",
+  "health_monitor": null,
+  "hint": "If this ran inside the Codex sandbox: run host-command --project-root <exact-root> and repeat this command with its argv_prefix; if codex_rule is not installed, ask the owner to run ./setup.sh (Codex commands step).",
+  "ingestion": {
+    "accepted_hook_event_count": 0,
+    "coverage": {
+      "child_lifecycle": true,
+      "child_usage": false,
+      "root_lifecycle": true,
+      "root_usage": false,
+      "tool_lifecycle": true
+    },
+    "freshness": {
+      "age_ms": null,
+      "message": "Hook delivery is unknown while the collector is unavailable.",
+      "state": "unavailable"
+    },
+    "hook_event_counts": {
+      "session_ended": 0,
+      "session_started": 0,
+      "subagent_started": 0,
+      "subagent_stop_observed": 0,
+      "tool_output_observed": 0,
+      "tool_started": 0,
+      "turn_interrupted": 0,
+      "turn_started": 0,
+      "turn_stop_observed": 0
+    },
+    "ingestion_state": "unavailable",
+    "last_accepted_hook_event_at_ms": null,
+    "last_rejected_hook_event_at_ms": null,
+    "managed_lifecycle": {
+      "host_runs_abandoned": 0,
+      "host_runs_opened": 0,
+      "host_runs_pending": 0,
+      "host_runs_terminal": 0,
+      "host_usage_complete": 0,
+      "host_usage_unknown": 0,
+      "native_agent_bindings": 0,
+      "operational_qa_failed": 0,
+      "operational_qa_passed": 0,
+      "orchestrations_active": null,
+      "orchestrations_closed": null,
+      "orchestrations_paused": null,
+      "orchestrations_unknown_reason": "this project's service is not running, so its orchestrations cannot be counted now: start it (learning-start-project-service) and ask again"
+    },
+    "registered_project_state": "unavailable",
+    "rejected_hook_event_count": 0
+  },
+  "learning_migration": "unavailable",
+  "learning_migration_failure": null,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "owner_key": {
+    "last_replaced_at_ms": null,
+    "replacements": null,
+    "state": "unavailable"
+  },
+  "project_capacity": null,
+  "project_holds": null,
+  "provider_attestations": {
+    "claude": {
+      "state": "unavailable"
+    },
+    "codex": {
+      "state": "unavailable"
+    }
+  },
+  "ready": false,
+  "reason_code": "status_collector_transport_unavailable",
+  "recovery": null,
+  "recovery_pending": null,
+  "result_custody": null,
+  "result_retirement_repairs": null,
+  "run_usage": {
+    "child_runs": null,
+    "note": "This project's service is not running or did not answer, so recent run usage is unknown (not zero). learning-usage-report reads it from the stored records.",
+    "primary_session": null,
+    "report_command": "learning-usage-report",
+    "state": "unavailable",
+    "truncated": null,
+    "window_days": 7
+  },
+  "unresolved_launches": null
+}
+
+
+======================================================================
+FAIL: test_status_reports_unregistered_project_without_identifiers (tests.test_learning_cli.LearningCliTests.test_status_reports_unregistered_project_without_identifiers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_cli.py", line 189, in test_status_reports_unregistered_project_without_identifiers
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        "unregistered", report["ingestion"]["registered_project_state"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: 'unregistered' != 'unavailable'
+- unregistered
++ unavailable
+
+
+----------------------------------------------------------------------
+Ran 9 tests in 15.785s
+
+FAILED (failures=4, errors=2)

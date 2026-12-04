@@ -1,0 +1,93 @@
+...FF..FF.
+======================================================================
+FAIL: test_a_schema_16_ledger_migrated_through_17_gets_the_indexes (tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_a_schema_16_ledger_migrated_through_17_gets_the_indexes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s14b_upgrade_indexes.py", line 82, in test_a_schema_16_ledger_migrated_through_17_gets_the_indexes
+    self.cli._run('learning-register', '--upgrade-ledger')
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptk6req8q6/3/tmpb_w3gp4d/state/ledger-before-upgrade/learning-schema16-1795913517827.sqlite3",
+  "ledger_schema_version": 16,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_cli_upgrade_ledger_creates_the_five_indexes_and_a_sweep_removes_a_record (tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_cli_upgrade_ledger_creates_the_five_indexes_and_a_sweep_removes_a_record)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s14b_upgrade_indexes.py", line 48, in test_cli_upgrade_ledger_creates_the_five_indexes_and_a_sweep_removes_a_record
+    self.cli._run('learning-register', '--upgrade-ledger')
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptk6req8q6/3/tmpngj4hcqy/state/ledger-before-upgrade/learning-schema6-1795913535901.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_offline_register_upgrade_ledger_performs_17_to_18_with_the_indexes (tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_offline_register_upgrade_ledger_performs_17_to_18_with_the_indexes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s14b_upgrade_indexes.py", line 75, in test_offline_register_upgrade_ledger_performs_17_to_18_with_the_indexes
+    self.cli._run('learning-register', '--upgrade-ledger')
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptk6req8q6/3/tmpcc5kuksq/state/ledger-before-upgrade/learning-schema17-1795913559391.sqlite3",
+  "ledger_schema_version": 17,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step (tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s14b_upgrade_indexes.py", line 62, in test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step
+    self.cli._run('learning-register', '--upgrade-ledger')  # leaves the collector running
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptk6req8q6/3/tmpeeaff11d/state/ledger-before-upgrade/learning-schema6-1795913570403.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+----------------------------------------------------------------------
+Ran 10 tests in 68.559s
+
+FAILED (failures=4)

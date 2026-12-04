@@ -1,0 +1,40 @@
+{
+  "budget_failures": [],
+  "elapsed_seconds": 6.660455291974358,
+  "metadata_errors": [],
+  "modules": {
+    "codex:tests.test_s33h_settings": 0.16389483294915408,
+    "root:test_generate_test_metadata": 6.49075945909135
+  },
+  "workers": [
+    {
+      "outcomes": {
+        "root:test_generate_test_metadata.GeneratorTests.test_L8_3_hand_registered_check_is_preserved": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_output_is_deterministic_and_sorted": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_regenerating_is_a_noop_and_keeps_hand_registered_checks": "passed",
+        "root:test_generate_test_metadata.GeneratorTests.test_requirement_json_sources_are_included": "passed"
+      },
+      "returncode": 0,
+      "seconds": 6.49075945909135,
+      "tests": 5,
+      "unit": "test_generate_test_metadata"
+    },
+    {
+      "outcomes": {
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_bad_field_shapes_and_sensitive_extras_never_escape": "failed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_deadline_and_closed_parameter_allowlist": "passed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_empty_and_changed_records_are_not_cached_or_defaulted": "failed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_engine_reserve_is_fixed_and_goal_state_is_bounded": "passed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_missing_damaged_oversized_and_unsafe_records_are_unknown": "failed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_real_goal_records_round_trip_read_only_without_extra_fields": "failed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_special_record_cannot_block_the_reader": "passed",
+        "codex:tests.test_s33h_settings.SettingsReadTests.test_writer_kinds_remain_readable_and_bad_entries_are_counted": "passed"
+      },
+      "returncode": 1,
+      "seconds": 0.16389483294915408,
+      "tests": 8,
+      "unit": "tests.test_s33h_settings"
+    }
+  ]
+}

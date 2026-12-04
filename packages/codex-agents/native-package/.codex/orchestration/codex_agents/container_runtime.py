@@ -1,0 +1,2028 @@
+"""One child run in a hardened podman container: launch, check, stop, and "gone" asked of the OS.
+
+Owner decisions 2026-11-21 (PLAN-0.4.0.md, "Containment decided" and "Health monitor"): every
+child runs in a podman container with a hardened profile checked at each start; "gone" is asked
+of the OS; a deterministic health monitor whose first check is "every COCOLO container belongs to
+a live run". Evidence: RESEARCH-0.4.0-podman-spike.md (the tested profile, PC-1..7) and
+RESEARCH-0.4.0-supervision.md (SIGTERM, grace, kill the group; ask the OS; "stop failed" holds
+the slot).
+
+Requirements:
+- CS-1 Launch: a run's container is identified (its name, derived from the run id, and the labels
+  `cocolo.run=<run id>` and `cocolo.project=<project id>`) and that identity is handed to the
+  caller's `record` before the container is created, so the caller records it first. The container
+  uses the spike's hardened profile: read-only root, capped tmpfs for /tmp and the home folder,
+  cap-drop ALL, no-new-privileges, a seccomp profile denying nested user namespaces, keep-id user
+  1000:1000, pids/memory/cpu limits, only the given workspace mounted (read-only unless asked), and
+  network none unless a per-run internal network is given (one that is not internal is refused).
+  The image is never pulled.
+- CS-2 Check at start: after start, the effective limits are read back from the container's cgroup
+  on the podman host (pids.max, memory.max, memory.swap.max, cpu.max: the tightest value from the
+  container's cgroup down to the one its first process sits in, so neither podman's report nor the
+  image is trusted for them), with the capability sets, no-new-privileges and seccomp mode of its
+  first process (/proc/<pid>/status there), and
+  `unshare -Ur` must fail inside with "Operation not permitted". The configured read-only root,
+  mounts and network are compared too. Any mismatch, or a check that cannot run, stops and removes
+  the container and refuses plainly (fail closed). The command itself waits behind a gate (the
+  entrypoint waits for GATE_FILE, then execs the command) that is opened only after every check
+  passed, so a refused container never ran the command.
+- CS-3 Stop: SIGTERM to the container's first process, a grace (default 10 s), then SIGKILL to
+  every process in it (`podman stop --time`), then removal (`podman rm --force`, repeated while
+  waiting for "gone").
+- CS-4 Gone: the container no longer exists, or it has exited; and its cgroup, when known (recorded
+  at launch or read while it ran), is gone or reports `populated 0`. A cgroup still populated, a
+  container still running, or anything unreadable after the kill and a timeout is "stop_failed"
+  (the caller must hold the slot and tell the owner), never "gone".
+- CS-5 Health monitor check 1 (`sweep_orphans`): list containers carrying this project's label;
+  any whose run id is not in the caller's set of live runs is stopped and removed through CS-3/CS-4
+  and reported. A row without this project's label (another project, or no COCOLO label at all) is
+  never touched; a row with the label but a name that is not that run's identity is reported
+  "skipped" and left alone.
+- CS-6 Unavailable podman: every operation answers a plain Refusal (reason and one-line message),
+  never an exception trace, when podman is missing, hangs, or its machine or service is stopped.
+- C2 (PLAN-0.4.0-supervisor-slices.md): every run's container also carries `cocolo.kind=run`; a spec
+  may set the run's absolute deadline on the container itself (`timeout_seconds`: podman's
+  `--timeout`, enforced by conmon, so it fires with the service gone), and the start check compares
+  the timeout podman reports with it (fail closed). `attach_arguments` names the local command that
+  streams the container's output and exits with its exit code.
+
+- C4 (PLAN-0.4.0-supervisor-slices.md): a per-run network must carry the run's own `cocolo.run` and
+  `cocolo.project` labels, or the launch is refused before anything exists (`network_not_this_run`).
+  `stop` may be given the labels the container must carry: a container under that name whose labels
+  differ is not the run's and is left alone (`stop_failed`, never "gone"). The project's listing
+  (`list_project`) and the orphan stop (`stop_orphans`) are separate steps, so a caller can read its
+  live set after the listing (an identity recorded before its container was created is then never
+  swept).
+
+- HM-1 (PLAN-0.4.0-supervisor-slices.md): `list_runs` lists every run container on this podman
+  (`cocolo.kind=run`), whatever its project, for the collector's health check (`health_containers`),
+  which then stops each project's orphans through `stop_orphans` with that project's own live set.
+
+- Decision 49 (ANALYSIS-0.4.0-container-stop.md, CS-1..CS-6 of that analysis): `stop` is the ONE stop tool, used
+  by the supervisor (C3's stop action, C4's recovery, HM-1's health check) and by the detached watchdog. Nothing
+  it starts survives it: every podman command runs in a process group of its own, under a small guard that kills
+  the group when the stop tool's process dies (a pipe that closes with it: SIGKILL included) and the stop tool
+  kills the group when the command ends, even a command that exited and left a child, and reaps it (CS-1, CS-2).
+  One absolute deadline (`deadline`, on the runtime's clock; one is made when none is given) bounds every command,
+  wait and reap of the stop: a command is given only the time left less the reap's, and a stop that runs out of
+  time answers "deadline" (CS-3). The grace is the smaller of the configured one and the time left at the moment
+  of the stop, less STOP_GRACE_MARGIN_SECONDS (CS-4). A group that cannot be killed or reaped, or a removal that
+  fails, is reported in the answer and ends the stop, never swallowed (CS-5). Gone is only the OS's word: an
+  unreadable state is never gone (CS-6). The run's own time limit (`podman create --timeout`) is a backstop that
+  fires with the service gone; it is set only when `podman version` shows a client and server of at least
+  MIN_TIMEOUT_PODMAN_VERSION, and a launch that skips it says why in its checks ("timeout backstop").
+
+- C-VM / HM-5 / M3-32 (S19, docs/requirements/s19.md): on a Mac CoCoLo has a podman machine of its own (`cocolo`, or
+  `cocolo-` and a suffix; the owner's default machine is never used or touched). `machine_init_args` only BUILDS the init
+  command (the setup step asks the owner first; nothing here creates, stops, resets or removes a machine): exactly one
+  volume, the workspace root, and the chosen memory, CPUs and disk, none below the minimum. `inspect_machine` reads
+  the machine (`podman machine inspect`; its shares from `/proc/mounts` inside it) and `machine_refusal` turns what it
+  found into a plain refusal: not CoCoLo's, stopped, below the minimum, memory not as set, shares not exactly the root.
+  A runtime given a `machine_spec` makes that check before it creates anything. `machine_start` and `machine_disk_usage`
+  are the only other machine commands (start; a read-only `df`).
+  Round 2: the workspace root is resolved (symlinks, `~`, letter case on macOS) and must be strictly inside the set
+  workspace base, never the home, above it or `/` (`machine_workspace_root`); the shares are compared by host source
+  (podman's virtiofs tag of the host folder) and guest target over every mount line, of any type, so a foreign source
+  at the root, any other share and any nested mount refuse; and a runtime with a `machine_spec` is bound to that
+  machine (`bind_to_machine`: container commands carry `--connection <name>`, machine commands must name it, the
+  shares are read by `podman machine ssh <name>`), never the default machine.
+  Round 3: `machine=` alone binds the same way (the watchdog's and the HM-1 sweep's runtime), and folders are
+  compared by their identity on disk, never by folding letter case.
+
+The caller's duties (not done here): include every run whose identity it recorded in the live set
+it gives the sweep (a launch between its snapshot and the listing would otherwise be swept), keep
+the slot of any run whose stop is not "gone", and keep the seccomp profile file owner-only.
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+from dataclasses import dataclass, field, replace
+import hashlib
+import json
+import os
+import pwd
+from pathlib import Path
+import stat
+import re
+import select
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Callable, Iterable, Mapping, Protocol, Sequence
+
+RUN_LABEL = "cocolo.run"
+PROJECT_LABEL = "cocolo.project"
+KIND_LABEL = "cocolo.kind"
+RUN_KIND = "run"
+# Longest deadline a container is given (podman's --timeout, in seconds): a week.
+MAX_TIMEOUT_SECONDS = 7 * 24 * 3600
+DEFAULT_NAME_PREFIX = "cocolo-run-"
+WORKSPACE_TARGET = "/workspace"
+CONTAINER_HOME = "/var/cocolo-home"
+CONTAINER_USER = (1000, 1000)
+GATE_FILE = "/tmp/.cocolo-start"
+DEFAULT_GRACE_SECONDS = 10
+DEFAULT_GONE_TIMEOUT_SECONDS = 10.0
+DEFAULT_COMMAND_TIMEOUT_SECONDS = 30.0
+# Decision 49: what a stop keeps back from the time it has left for the kill, the removal and asking the OS "gone"
+# (the grace is cut to what remains after it), and the longest the end of a command's process group may take.
+STOP_GRACE_MARGIN_SECONDS = 4.0
+REAP_SECONDS = 1.0
+# The oldest podman (client and server) whose `create --timeout` the backstop relies on. Not verified against a
+# release list: a podman older than this runs without the backstop, and says so (see the module notes).
+MIN_TIMEOUT_PODMAN_VERSION = (4, 0)
+# The command guard is started like the watchdog itself (host_paths.PYTHON_ISOLATION_FLAGS, repeated here: the
+# watchdog loads this file from its own folder).
+GUARD_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
+CPU_PERIOD_US = 100_000
+CLONE_NEWUSER = 0x10000000
+# Review source (S20 Choice 6, interim, S20-3b): the bundled default-deny profile plus signalfd and signalfd4, which
+# podman --init (catatonit) needs ("failed to create signalfd") and the common default profiles allow. No other change.
+BUNDLED_SECCOMP_SHA256 = "22047ee988bbd0db3a36e66d954cec520d6d52de4b92980f4eaabdb1eb880346"
+BUNDLED_SECCOMP_PATH = str(Path(__file__).with_name("child-seccomp.json"))
+DEFAULT_SECCOMP_PATH = "/usr/share/containers/seccomp.json"
+# Fixed paths, never a search path (the same rule as process_tree's ps).
+PODMAN_PATHS = ("/opt/podman/bin/podman", "/opt/homebrew/bin/podman", "/usr/local/bin/podman", "/usr/bin/podman")
+# C3: what the podman client reads from its environment to find its machine or service (a process
+# started with a bare environment, such as the detached watchdog, is given these and nothing else).
+PODMAN_ENVIRONMENT = ("HOME", "USER", "LOGNAME", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                      "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINER_SSHKEY", "CONTAINERS_CONF",
+                      "CONTAINERS_REGISTRIES_CONF", "CONTAINERS_STORAGE_CONF")
+_ZERO_CAPS = "0000000000000000"
+
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}")
+_PREFIX = re.compile(r"[a-z][a-z0-9-]{0,30}-")
+_IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]{0,511}")
+_NETWORK = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
+_HOST_PATH = re.compile(r"/[A-Za-z0-9@._:/-]{1,1023}")
+_CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
+_GATE_SCRIPT = (f'while [ ! -e {GATE_FILE} ]; do sleep 0.1; done; rm -f {GATE_FILE}; exec "$@"')
+_STDIN_FILE = '/tmp/cocolo-task-stdin'
+_STDIN_GATE_SCRIPT = _GATE_SCRIPT + f' < {_STDIN_FILE}'
+_WRITE_STDIN = (
+    "import os,sys\n"
+    "raw=sys.stdin.buffer.read(1048577)\n"
+    "if len(raw)>1048576: sys.exit(1)\n"
+    f"fd=os.open({_STDIN_FILE!r},os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)\n"
+    "with os.fdopen(fd,'wb') as stream: stream.write(raw)\n"
+)
+# $1 the podman client, $2 the container, then podman's global options.
+_ATTACH_SCRIPT = ('p=$1; n=$2; shift 2; "$p" "$@" logs --follow "$n" || exit 125; '
+                  'c=$("$p" "$@" wait "$n") || exit 125; '
+                  'case $c in ""|*[!0-9]*) exit 125;; esac; [ "$c" -le 255 ] || exit 125; exit "$c"')
+TMPFS_PROBE = """import json, os
+mounts = {}
+with open('/proc/self/mountinfo') as stream:
+ for line in stream:
+  left, right = line.split(' - ', 1)
+  mounts[left.split()[4]] = right.split()[0]
+answer = {}
+for path in ('/tmp', '/var/cocolo-home'):
+ stat = os.statvfs(path)
+ answer[path] = [mounts.get(path), stat.f_frsize * stat.f_blocks]
+print(json.dumps(answer))
+"""
+_UNREACHABLE_MARKS = ("cannot connect to podman", "unable to connect to podman")
+_NO_SUCH_CONTAINER = ("no such container", "no container with name or id")
+_RUNNING_STATES = ("running", "paused", "stopping", "removing", "restarting", "unknown")
+
+
+# ------------------------------------------------------------------------------------------------
+# Values
+# ------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ContainerLimits:
+    pids: int = 128
+    memory_bytes: int = 512 * 1024 * 1024
+    cpu_millicores: int = 1000
+    tmpfs_bytes: int = 64 * 1024 * 1024
+
+    def problems(self) -> list[str]:
+        return [f"{name} must be a positive whole number" for name, value in (
+            ("pids", self.pids), ("memory_bytes", self.memory_bytes), ("cpu_millicores", self.cpu_millicores),
+            ("tmpfs_bytes", self.tmpfs_bytes)) if type(value) is not int or value <= 0]
+
+    @property
+    def cpu_quota_us(self) -> int:
+        return self.cpu_millicores * CPU_PERIOD_US // 1000
+
+
+def reviewed_recipe():
+    """Installed review authority, loaded only at a start; never caller configuration."""
+    return json.loads(Path(__file__).with_name('child-image-recipe.json').read_bytes())
+
+
+def reviewed_image_problems(image):
+    try:
+        recipe = reviewed_recipe()
+        reviewed = recipe['output_image']
+        if reviewed is None:
+            return ['image not reviewed yet']
+        if not isinstance(reviewed, str) or not re.fullmatch(r'[^@]+@sha256:[0-9a-f]{64}', reviewed):
+            return ['the reviewed image digest is invalid']
+        if image != reviewed:
+            return ['the image differs from the reviewed recipe output digest']
+        environment = recipe['environment']
+        if not isinstance(environment, dict) or any(
+                not isinstance(k, str) or not _ENV_NAME.fullmatch(k)
+                or not isinstance(v, str) or '\0' in v for k, v in environment.items()):
+            return ['the reviewed image environment is invalid']
+    except (OSError, ValueError, TypeError, KeyError):
+        return ['the reviewed image recipe is unavailable']
+    return []
+
+
+def profile_bytes(profile, digest=BUNDLED_SECCOMP_SHA256):
+    if digest != BUNDLED_SECCOMP_SHA256:
+        raise ValueError('seccomp_sha256 must equal the bundled profile digest')
+    if os.path.realpath(profile) != profile:
+        raise ValueError('the seccomp profile must not be a symlink')
+    fd = os.open(profile, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError('the seccomp profile must be a regular file')
+        content = stream.read(1024 * 1024 + 1)
+    if hashlib.sha256(content).hexdigest() != BUNDLED_SECCOMP_SHA256:
+        raise ValueError('the seccomp profile digest differs from the bundled sha256')
+    return content
+
+
+@contextlib.contextmanager
+def private_seccomp(profile, state_root):
+    """Copy the bytes just hashed; the engine never reads the mutable source path."""
+    from .login_store import _private_directory, _plain_path
+    content = profile_bytes(profile)
+    root = _plain_path(state_root)
+    _private_directory(root, create=True)
+    directory = root / 'container-profiles'
+    _private_directory(directory, create=True)
+    with tempfile.TemporaryDirectory(prefix='start-', dir=directory) as temporary:
+        target = Path(temporary) / 'seccomp.json'
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Verify after copy, and retain the private directory until checks finish.
+        profile_bytes(str(target))
+        yield str(target)
+
+
+def reviewed_start_arguments(image, profile, digest=BUNDLED_SECCOMP_SHA256):
+    """One policy builder for every product container create, child and proxy."""
+    problems = reviewed_image_problems(image)
+    if problems:
+        raise ValueError('; '.join(problems))
+    profile_bytes(profile, digest)
+    return ['--pull=never', '--read-only', '--init', '--http-proxy=false',
+            '--cap-drop=ALL', '--security-opt=no-new-privileges',
+            f'--security-opt=seccomp={profile}']
+
+
+def effective_start_problems(info, environment):
+    """Do not echo observed values: an injected proxy URL may contain a secret."""
+    problems = []
+    host = info.get('HostConfig')
+    if not isinstance(host, dict) or host.get('Init') is not True:
+        problems.append('the effective container init is missing or disabled')
+    config = info.get('Config')
+    entries = config.get('Env') if isinstance(config, dict) else None
+    if not isinstance(entries, list):
+        return problems + ['the effective container environment is unreadable']
+    observed = {}
+    for entry in entries:
+        if not isinstance(entry, str) or '=' not in entry or '\0' in entry:
+            return problems + ['the effective container environment is malformed']
+        key, value = entry.split('=', 1)
+        if key in observed or not _ENV_NAME.fullmatch(key):
+            return problems + ['the effective container environment has duplicate or malformed names']
+        observed[key] = value
+    try:
+        expected = {**reviewed_recipe()['environment'], **environment}
+    except (OSError, ValueError, KeyError, TypeError):
+        return problems + ['the reviewed image environment is unavailable']
+    if observed != expected:
+        problems.append('the effective container environment differs from the reviewed environment')
+    return problems
+
+
+@dataclass(frozen=True)
+class ContainerSpec:
+    run_id: str
+    image: str
+    command: tuple[str, ...]
+    workspace: str
+    seccomp_profile: str
+    workspace_writable: bool = False
+    network: str | None = None
+    environment: Mapping[str, str] = field(default_factory=dict)
+    limits: ContainerLimits = field(default_factory=ContainerLimits)
+    # C2: the run's deadline, set on the container (podman --timeout); None sets none.
+    timeout_seconds: int | None = None
+    seccomp_sha256: str = BUNDLED_SECCOMP_SHA256
+    login: object | None = None
+    stdin_data: bytes | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class ContainerIdentity:
+    name: str
+    run_id: str
+    project_id: str
+
+    @property
+    def labels(self) -> dict[str, str]:
+        return {RUN_LABEL: self.run_id, PROJECT_LABEL: self.project_id, KIND_LABEL: RUN_KIND}
+
+
+@dataclass(frozen=True)
+class StopResult:
+    """outcome: "gone"; "stop_failed" (not proven gone: hold the slot); "refused" (podman unusable, or a podman
+    command's process group could not be ended); "deadline" (the stop's time ran out before the container was
+    proven gone: hold the slot)."""
+
+    outcome: str
+    detail: str
+    exit_code: int | None = None
+    refusal: "Refusal | None" = None
+
+    @property
+    def gone(self) -> bool:
+        return self.outcome == "gone"
+
+
+@dataclass(frozen=True)
+class Refusal:
+    reason: str
+    message: str
+    cleanup: StopResult | None = None
+
+    @property
+    def ok(self) -> bool:
+        return False
+
+
+@dataclass(frozen=True)
+class Launched:
+    identity: ContainerIdentity
+    container_id: str
+    cgroup_path: str
+    checks: tuple[tuple[str, str], ...]
+
+    @property
+    def ok(self) -> bool:
+        return True
+
+
+@dataclass(frozen=True)
+class GoneState:
+    """state: "gone", "present" or "unknown" (never treat unknown as gone)."""
+
+    state: str
+    detail: str
+    refusal: Refusal | None = None
+
+    @property
+    def gone(self) -> bool:
+        return self.state == "gone"
+
+
+@dataclass(frozen=True)
+class SweepEntry:
+    run_id: str
+    name: str
+    container_id: str
+    outcome: str  # "removed", "stop_failed", "refused" or "skipped"
+    detail: str
+
+
+@dataclass(frozen=True)
+class SweepReport:
+    entries: tuple[SweepEntry, ...] = ()
+    kept: int = 0
+    refusal: Refusal | None = None
+
+
+@dataclass(frozen=True)
+class PodmanResult:
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+@dataclass(frozen=True)
+class PodmanCapture:
+    """S24-4c: a command's raw output bytes, each stream read up to a limit plus one byte (never more);
+    `truncated` when either stream was longer than the limit."""
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+    truncated: bool
+
+
+CAPTURE_CHUNK_BYTES = 65_536
+
+
+def _read_bounded(stream, limit: int) -> bytes:
+    """At most `limit` + 1 bytes, read in chunks, so a longer stream is never held in memory."""
+    data = bytearray()
+    while len(data) <= limit:
+        chunk = stream.read(min(CAPTURE_CHUNK_BYTES, limit + 1 - len(data)))
+        if not chunk:
+            break
+        data.extend(chunk)
+    return bytes(data)
+
+
+class PodmanRunner(Protocol):
+    def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult: ...
+
+
+class HostFiles(Protocol):
+    def read(self, paths: Sequence[str]) -> dict[str, str | None]: ...
+
+
+class HostUnreadable(Exception):
+    """The podman host's files could not be read (not the same as a file being absent)."""
+
+
+class _Refused(Exception):
+    def __init__(self, refusal: Refusal):
+        super().__init__(refusal.message)
+        self.refusal = refusal
+
+
+class ProcessCleanupError(Exception):
+    """A podman command's process group could not be killed or reaped: something it started may still run."""
+
+
+class _DeadlineHit(Exception):
+    """The stop's one deadline ran out (the answer is "deadline")."""
+
+
+class _Budget:
+    """One absolute deadline on the runtime's clock, charged by every command of one stop."""
+
+    def __init__(self, deadline: float, monotonic: Callable[[], float]):
+        self.deadline, self._monotonic = deadline, monotonic
+
+    def left(self) -> float:
+        return self.deadline - self._monotonic()
+
+
+# ------------------------------------------------------------------------------------------------
+# Running podman and reading the podman host's files
+# ------------------------------------------------------------------------------------------------
+
+# Runs one podman command (argv follows the lifeline's and the status pipe's descriptor numbers) as the leader of
+# a process group of its own, and keeps it there: when the stop tool's process dies, the pipe it holds the write
+# end of closes, the guard reads the end of file and kills the whole group (itself, podman and everything podman
+# started), so a SIGKILLed watchdog or service leaves nothing running (decision 49, CS-1). The guard does not
+# leave when podman does: it reports podman's exit status on the status pipe and keeps watching the lifeline, so
+# what podman left behind is covered until the stop tool ends the group itself (`_end_group`), with the leader
+# still unreaped, so the group id is still its own (r4 G1, G2).
+_GUARD = (
+    "import os, select, signal, subprocess, sys\n"
+    "fd, status = int(sys.argv[1]), int(sys.argv[2])\n"
+    "try:\n"
+    "    child = subprocess.Popen(sys.argv[3:])\n"
+    "except OSError as error:\n"
+    "    sys.stderr.write(str(error) + chr(10))\n"
+    "    sys.exit(126 if isinstance(error, PermissionError) else 127)\n"
+    "def end():\n"
+    "    os.killpg(os.getpgrp(), signal.SIGKILL)\n"
+    "while child.poll() is None:\n"
+    "    if select.select([fd], [], [], 0.02)[0] and not os.read(fd, 1):\n"
+    "        end()\n"
+    "try:\n"
+    "    os.write(status, b'%d\\n' % (child.returncode if child.returncode >= 0 else 128 - child.returncode))\n"
+    "    os.close(status)\n"
+    "except OSError:\n"
+    "    pass\n"
+    "while os.read(fd, 1):\n"
+    "    pass\n"
+    "end()\n")
+
+
+def _reap(process: subprocess.Popen, seconds: float) -> bool:
+    """Wait for the (killed) leader; False when it is still not reapable after `seconds`."""
+    try:
+        process.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
+def _end_group(process: subprocess.Popen) -> None:
+    """Kill every process left in the command's group and reap the leader, or raise ProcessCleanupError.
+
+    The group id is the leader's pid, and the leader is still unreaped here (a zombie keeps the id), so the id
+    cannot belong to another group (r4 G2); a group already empty (ESRCH) is the usual, good answer. Anything
+    else is reported (CS-5)."""
+    problem = None
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:  # an empty group: nothing left but, at most, the leader itself
+        with contextlib.suppress(OSError):
+            process.kill()
+    except OSError as error:
+        problem = f"its process group could not be killed ({error.strerror or type(error).__name__})"
+        with contextlib.suppress(OSError):
+            process.kill()
+    if process.returncode is None and not _reap(process, REAP_SECONDS):
+        problem = (problem + "; " if problem else "") + f"its leader was not reaped within {REAP_SECONDS:g} s"
+    if problem is not None:
+        raise ProcessCleanupError(f"a podman command's processes may still be running: {problem}")
+
+
+def _await_status(status_read: int, end: float) -> int | None:
+    """The command's exit status from the guard; None when the guard ended without one (it could not start the
+    command); subprocess.TimeoutExpired once `end` (monotonic) passed."""
+    data = b""
+    while b"\n" not in data:
+        left = end - time.monotonic()
+        if left <= 0:
+            raise subprocess.TimeoutExpired("podman", 0)
+        if select.select([status_read], [], [], left)[0]:
+            chunk = os.read(status_read, 64)
+            if not chunk:
+                break
+            data += chunk
+    try:
+        return int(data.strip())
+    except ValueError:
+        return None
+
+
+def run_guarded(argv: Sequence[str], timeout: float, *, capture_limit: int | None = None, stdin_data: bytes | None = None
+                ) -> "PodmanResult | PodmanCapture":
+    """Run one command to the end under the guard: its result, subprocess.TimeoutExpired once `timeout` passed
+    (counted from this call, setting up and starting included), or ProcessCleanupError. When this returns or
+    raises, nothing the command started is left running, and the kill and the reap are inside `timeout` plus
+    at most REAP_SECONDS. With `capture_limit` (S24-4c) the answer is a PodmanCapture of the raw bytes, each
+    stream read in chunks up to the limit plus one byte, never decoded."""
+    end = time.monotonic() + timeout
+    open_fds: set[int] = set()
+
+    def close(descriptor: int) -> None:
+        if descriptor in open_fds:
+            open_fds.discard(descriptor)
+            os.close(descriptor)
+
+    try:
+        read_end, write_end = os.pipe()
+        open_fds.update((read_end, write_end))
+        status_read, status_write = os.pipe()
+        open_fds.update((status_read, status_write))
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, contextlib.ExitStack() as stack:
+            stdin = subprocess.DEVNULL
+            if stdin_data is not None:
+                from .bridge import MAX_STDIN_BYTES
+                if type(stdin_data) is not bytes or len(stdin_data) > MAX_STDIN_BYTES:
+                    raise ValueError('invalid container stdin')
+                stdin = stack.enter_context(tempfile.TemporaryFile())
+                stdin.write(stdin_data)
+                stdin.seek(0)
+            try:
+                process = subprocess.Popen([sys.executable, *GUARD_FLAGS, "-c", _GUARD, str(read_end),
+                                            str(status_write), *argv],
+                                           stdin=stdin, stdout=out, stderr=err,
+                                           pass_fds=(read_end, status_write), start_new_session=True)
+            finally:
+                close(read_end)
+                close(status_write)
+            timed_out, code = False, None
+            try:
+                code = _await_status(status_read, end)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+            finally:
+                _end_group(process)
+            if timed_out:
+                raise subprocess.TimeoutExpired(list(argv), timeout)
+            out.seek(0)
+            err.seek(0)
+            if capture_limit is not None:
+                stdout, stderr = _read_bounded(out, capture_limit), _read_bounded(err, capture_limit)
+                return PodmanCapture(process.returncode if code is None else code, stdout, stderr,
+                                     len(stdout) > capture_limit or len(stderr) > capture_limit)
+            return PodmanResult(process.returncode if code is None else code, out.read().decode("utf-8", "replace"),
+                                err.read().decode("utf-8", "replace"))
+    finally:
+        for descriptor in tuple(open_fds):
+            close(descriptor)
+
+
+class SubprocessPodman:
+    """Runs the podman client at a fixed path, each command under `run_guarded` (nothing it starts outlives
+    the call); FileNotFoundError when there is none."""
+
+    def __init__(self, podman_path: str | None = None, *, global_args: Sequence[str] = ()):
+        self.podman_path = podman_path
+        self.global_args = tuple(global_args)
+
+    def path(self) -> str:
+        if self.podman_path is not None:
+            return self.podman_path
+        for candidate in PODMAN_PATHS:
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        raise FileNotFoundError("podman")
+
+    def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
+        path = self.path()
+        if not os.path.isfile(path) or not os.access(path, os.X_OK):
+            raise FileNotFoundError(path)
+        return run_guarded([path, *self.global_args, *args], timeout)
+
+    def capture(self, args: Sequence[str], timeout: float, limit: int) -> PodmanCapture:
+        """S24-4c: the same command with its raw output bytes, bounded while read (see run_guarded)."""
+        path = self.path()
+        if not os.path.isfile(path) or not os.access(path, os.X_OK):
+            raise FileNotFoundError(path)
+        return run_guarded([path, *self.global_args, *args], timeout, capture_limit=limit)
+
+    def write_input(self, args: Sequence[str], timeout: float, raw: bytes) -> PodmanResult:
+        """Owner 927: the guarded podman exec receives task bytes through stdin only."""
+        path = self.path()
+        if not os.path.isfile(path) or not os.access(path, os.X_OK):
+            raise FileNotFoundError(path)
+        return run_guarded([path, *self.global_args, *args], timeout, stdin_data=raw)
+
+
+def _check_host_paths(paths: Sequence[str]) -> None:
+    for path in paths:
+        if not _HOST_PATH.fullmatch(path) or "/../" in path + "/" or "//" in path:
+            raise HostUnreadable(f"refusing to read an unexpected path on the podman host: {path!r}")
+
+
+class LocalHostFiles:
+    """Linux: podman runs on this machine, so its cgroup and /proc files are local."""
+
+    def __init__(self, root: str = "/"):
+        self.root = root
+
+    def read(self, paths: Sequence[str]) -> dict[str, str | None]:
+        _check_host_paths(paths)
+        found: dict[str, str | None] = {}
+        for path in paths:
+            try:
+                with open(os.path.join(self.root, path.lstrip("/")), encoding="utf-8") as handle:
+                    found[path] = handle.read()
+            except FileNotFoundError:
+                found[path] = None
+            except OSError as error:
+                raise HostUnreadable(f"could not read {path} on the podman host: {error.strerror}") from None
+        return found
+
+
+_RECORD = "\x1e"
+_ABSENT = "\x18"
+_FAILED = "\x15"
+
+
+class MachineHostFiles:
+    """macOS: the files live in podman's Linux VM, read with `podman machine ssh` (read only)."""
+
+    def __init__(self, runner: PodmanRunner, machine: str | None = None, timeout: float = 30.0):
+        self.runner = runner
+        self.machine = machine
+        self.timeout = timeout
+
+    def read(self, paths: Sequence[str], timeout: float | None = None) -> dict[str, str | None]:
+        _check_host_paths(paths)
+        if not paths:
+            return {}
+        script = ("for p in " + " ".join(shlex.quote(p) for p in paths) + "; do printf '\\036%s\\n' \"$p\"; "
+                  "if [ -e \"$p\" ]; then cat \"$p\" || printf '\\025'; else printf '\\030'; fi; done")
+        args = ["machine", "ssh", *([self.machine] if self.machine else []), script]
+        try:
+            result = self.runner(args, self.timeout if timeout is None else min(self.timeout, timeout))
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise HostUnreadable(f"podman machine ssh failed: {type(error).__name__}") from None
+        if result.returncode != 0:
+            raise HostUnreadable("podman machine ssh failed: " + _first_line(result.stderr))
+        found: dict[str, str | None] = {}
+        for record in result.stdout.split(_RECORD)[1:]:
+            path, _, content = record.partition("\n")
+            if content.endswith(_FAILED):
+                raise HostUnreadable(f"could not read {path} on the podman host")
+            found[path] = None if content == _ABSENT else content
+        if set(found) != set(paths):
+            raise HostUnreadable("the podman host's answer did not cover every file asked for")
+        return found
+
+
+def default_host_files(runner: PodmanRunner, machine: str | None = None) -> HostFiles:
+    return MachineHostFiles(runner, machine) if sys.platform == "darwin" else LocalHostFiles()
+
+
+# ------------------------------------------------------------------------------------------------
+# The seccomp profile: the podman host's default with nested user namespaces denied
+# ------------------------------------------------------------------------------------------------
+
+def derive_seccomp_profile(default_profile: Mapping) -> dict:
+    """Spike PC-2 gap 1: the default allows `unshare -Ur` (fake root). Remove unconditional clone,
+    clone3 and unshare; allow clone/unshare only without CLONE_NEWUSER; deny them with it (EPERM);
+    clone3 answers ENOSYS so libc falls back to clone, whose flags seccomp can see."""
+    profile = copy.deepcopy(dict(default_profile))
+    removed = False
+    for rule in profile.get("syscalls", []):
+        if rule.get("action") == "SCMP_ACT_ALLOW" and not rule.get("args") and not rule.get("includes"):
+            names = rule.get("names", [])
+            kept = [name for name in names if name not in ("clone", "clone3", "unshare")]
+            if len(kept) != len(names):
+                removed = removed or "clone" in names
+                rule["names"] = kept
+    if not removed:
+        raise ValueError("the default seccomp profile has no unconditional allow rule for clone to restrict")
+
+    def masked(value: int) -> list[dict]:
+        # The flags are argument 0 of clone and unshare on x86_64 and arm64 (s390x differs: not supported).
+        return [{"index": 0, "value": CLONE_NEWUSER, "valueTwo": value, "op": "SCMP_CMP_MASKED_EQ"}]
+
+    profile["syscalls"] = [rule for rule in profile["syscalls"] if rule.get("names")] + [
+        {"names": ["clone", "unshare"], "action": "SCMP_ACT_ALLOW", "args": masked(0)},
+        {"names": ["clone", "unshare"], "action": "SCMP_ACT_ERRNO", "errnoRet": 1, "args": masked(CLONE_NEWUSER)},
+        {"names": ["clone3"], "action": "SCMP_ACT_ERRNO", "errnoRet": 38},
+    ]
+    return profile
+
+
+def read_default_seccomp_profile(host_files: HostFiles) -> dict | Refusal:
+    try:
+        text = host_files.read([DEFAULT_SECCOMP_PATH])[DEFAULT_SECCOMP_PATH]
+    except HostUnreadable as error:
+        return Refusal("seccomp_unreadable", str(error))
+    if text is None:
+        return Refusal("seccomp_unreadable", f"the podman host has no {DEFAULT_SECCOMP_PATH}")
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return Refusal("seccomp_unreadable", f"{DEFAULT_SECCOMP_PATH} on the podman host is not JSON")
+
+
+# ------------------------------------------------------------------------------------------------
+# The runtime
+# ------------------------------------------------------------------------------------------------
+
+def _tightest(values: Sequence[str | None], *, cpu: bool = False) -> str | None:
+    """The effective cgroup v2 limit along a path: the smallest value ("max" is no limit); for
+    cpu.max the smallest quota/period share. None when a level's file is missing or unreadable."""
+    best: tuple[float, str] | None = None
+    for raw in values:
+        text = (raw or "").strip()
+        if not text:
+            return None
+        try:
+            if cpu:
+                quota, period = text.split()
+                key = float("inf") if quota == "max" else int(quota) / int(period)
+            else:
+                key = float("inf") if text == "max" else int(text)
+        except ValueError:
+            return None
+        if best is None or key < best[0]:
+            best = (key, text)
+    return None if best is None else best[1]
+
+
+def _stable_version(text: str) -> tuple[int, int, int, int]:
+    """A podman version as a sortable key: (major, minor, patch, 0 for a pre-release or 1 for a release);
+    ValueError for anything that is not exactly `[v]X.Y.Z[-pre-release]` (r4 V1)."""
+    found = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?", text)
+    if found is None:
+        raise ValueError(f"not a version: {text!r}")
+    return int(found[1]), int(found[2]), int(found[3]), 0 if found[4] else 1
+
+
+def _call_podman(runner: PodmanRunner, args: Sequence[str], timeout: float) -> PodmanResult:
+    """One podman command; a podman that is missing, hangs or cannot reach its machine is a _Refused."""
+    try:
+        result = runner(list(args), timeout)
+    except (FileNotFoundError, PermissionError, NotADirectoryError):
+        raise _Refused(Refusal("podman_missing", "podman is not installed (looked in "
+                               + ", ".join(PODMAN_PATHS) + "); containers cannot run")) from None
+    except subprocess.TimeoutExpired:
+        raise _Refused(Refusal("podman_timeout", f"podman did not answer `{args[0]}` within "
+                               f"{timeout:g} s; its machine may be stuck")) from None
+    except ProcessCleanupError as error:
+        raise _Refused(Refusal("podman_cleanup_failed", str(error))) from None
+    except OSError as error:
+        raise _Refused(Refusal("podman_unavailable", f"podman could not be run: {error.strerror}")) from None
+    if result.returncode == 125 and any(mark in result.stderr.lower() for mark in _UNREACHABLE_MARKS):
+        raise _Refused(Refusal("podman_unavailable", "podman is installed but not reachable: its machine or "
+                               "service is stopped (start it with `podman machine start`)"))
+    return result
+
+
+def _call_podman_capture(runner: PodmanRunner, args: Sequence[str], timeout: float, limit: int
+                         ) -> PodmanCapture | Refusal:
+    """S24-4c: one podman command's raw output (a runner without `capture` is refused, never decoded)."""
+    capture = getattr(runner, "capture", None)
+    if capture is None:
+        return Refusal("podman_failed", "this podman runner cannot capture raw output")
+    try:
+        result = capture(list(args), timeout, limit)
+    except (FileNotFoundError, PermissionError, NotADirectoryError):
+        return Refusal("podman_missing", "podman is not installed; containers cannot run")
+    except subprocess.TimeoutExpired:
+        return Refusal("podman_timeout", f"podman did not answer `{args[0]}` within {timeout:g} s")
+    except ProcessCleanupError as error:
+        return Refusal("podman_cleanup_failed", str(error))
+    except OSError as error:
+        return Refusal("podman_unavailable", f"podman could not be run: {error.strerror or error}")
+    if not isinstance(result, PodmanCapture):
+        return Refusal("podman_failed", "podman's raw output could not be read")
+    return result
+
+
+def _listing(runner: PodmanRunner, label: str, timeout: float) -> list[dict] | Refusal:
+    """`podman ps --all` filtered on one label (`key=value`): its rows with a labels map, or a Refusal."""
+    try:
+        listing = _call_podman(runner, ["ps", "--all", f"--filter=label={label}", "--format=json"], timeout)
+    except _Refused as refused:
+        return refused.refusal
+    if listing.returncode != 0:
+        return Refusal("podman_failed", "podman could not list containers: " + _first_line(listing.stderr))
+    try:
+        rows = json.loads(listing.stdout or "[]")
+    except (ValueError, RecursionError):
+        rows = None
+    if not isinstance(rows, list):
+        return Refusal("podman_failed", "podman's container list was not readable")
+    # S19b-2e: every row is checked strictly; one of the wrong shape makes the whole listing unreadable (that
+    # machine's refusal), so nothing is decided from a part of it.
+    for row in rows:
+        if _row_problem(row) is not None:
+            return Refusal("podman_failed", "podman's container list was not readable: " + _row_problem(row))
+    return rows
+
+
+def _row_problem(row: object) -> str | None:
+    """Why a `podman ps --format=json` row is not of podman's shape (labels, names and id are text), or None."""
+    if not isinstance(row, dict):
+        return "a row is not an object"
+    labels = row.get("Labels")
+    if not isinstance(labels, dict) or not all(type(k) is str and type(v) is str for k, v in labels.items()):
+        return "a row's labels are not text"
+    names = row.get("Names", [])
+    if names is not None and (not isinstance(names, list) or not all(type(n) is str for n in names)):
+        return "a row's names are not text"
+    if "Id" in row and type(row["Id"]) is not str:
+        return "a row's id is not text"
+    return None
+
+
+def list_runs(runner: PodmanRunner, *, command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS) -> list[dict] | Refusal:
+    """HM-1: every run container on this podman, whatever its project (`cocolo.kind=run`), or a Refusal.
+
+    A listing only: nothing is started, stopped or changed, and no machine is started (a stopped one is
+    the `podman_unavailable` refusal)."""
+    rows = _listing(runner, f"{KIND_LABEL}={RUN_KIND}", command_timeout)
+    if isinstance(rows, Refusal):
+        return rows
+    return [row for row in rows if row["Labels"].get(KIND_LABEL) == RUN_KIND]
+
+
+def _first_line(text: str) -> str:
+    for line in (text or "").splitlines():
+        if line.strip():
+            return line.strip()[:300]
+    return "no message"
+
+
+# ------------------------------------------------------------------------------------------------
+# S19: CoCoLo's own podman machine (macOS)
+# ------------------------------------------------------------------------------------------------
+
+# The "smallest working" tier of RESEARCH-0.4.0-vm-sizing.md. ESTIMATES until measured on a second VM (needs the
+# owner's OK); this is the one place to correct them.
+MIN_MACHINE_MEMORY_MIB = 3072
+MIN_MACHINE_CPUS = 2
+MIN_MACHINE_DISK_GIB = 20
+MACHINE_TIMEOUT_SECONDS = 30.0
+MACHINE_START_TIMEOUT_SECONDS = 180.0
+_MACHINE_NAME = re.compile(r"cocolo(-[a-z0-9]{1,24})?")
+# S19-1b: the filesystems a Fedora CoreOS machine has of its own (its disk, kernel and memory filesystems). A mount of
+# any other type is a share from outside the machine (virtiofs, 9p, NFS, CIFS/SMB, FUSE, or a type not known here),
+# and only the one share of the workspace root is allowed.
+_LOCAL_FS_TYPES = frozenset(("autofs", "binfmt_misc", "bpf", "btrfs", "cgroup", "cgroup2", "composefs", "configfs",
+                             "debugfs", "devpts", "devtmpfs", "efivarfs", "erofs", "ext2", "ext3", "ext4", "fusectl",
+                             "hugetlbfs", "mqueue", "nsfs", "overlay", "proc", "pstore", "ramfs", "rpc_pipefs",
+                             "securityfs", "selinuxfs", "squashfs", "sysfs", "tmpfs", "tracefs", "vfat", "xfs"))
+_SHARE_TYPE = "virtiofs"
+_TAG_DIGITS = 36
+_DF_FIELDS = 6
+# S19-3a: global options that would pick another podman service than the checked machine's connection.
+_CONNECTION_OPTIONS = ("--connection", "-c", "--url", "--remote", "-r", "--identity", "--host", "-H")
+
+
+@dataclass(frozen=True)
+class MachineSpec:
+    """The machine setting. `workspace_base` is the folder the workspace root must be strictly inside (S19-1a);
+    none set refuses the setting."""
+
+    name: str
+    workspace_root: str
+    memory_mib: int
+    cpus: int
+    disk_gib: int
+    workspace_base: str | None = None
+
+
+@dataclass(frozen=True)
+class MachineState:
+    """What `podman machine inspect` said; `shares` is None while the machine is stopped (they cannot be read).
+    `mounts` is (source, target, type) of every share and of every mount at or under the workspace root (S19-1b);
+    `shares` their guest targets."""
+
+    name: str
+    running: bool
+    memory_mib: int
+    cpus: int
+    disk_gib: int
+    shares: tuple[str, ...] | None
+    mounts: tuple[tuple[str, str, str], ...] | None = None
+
+
+def podman_mount_tag(host_path: str) -> str:
+    """podman 6's virtiofs tag of a host folder (the first 36 hex digits of the SHA-256 of its path): the source a
+    share shows inside the machine, so the guest's /proc/mounts proves which host folder it is."""
+    return hashlib.sha256(host_path.encode("utf-8")).hexdigest()[:_TAG_DIGITS]
+
+
+def _darwin_path(path: str) -> str | None:
+    """The folder's own path as macOS names it (letter case and symlinks resolved), or None when it cannot be opened."""
+    try:
+        import fcntl
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0))
+    except (ImportError, OSError):
+        return None
+    try:
+        raw = fcntl.fcntl(descriptor, fcntl.F_GETPATH, bytes(1024))
+    except (AttributeError, OSError):
+        return None
+    finally:
+        os.close(descriptor)
+    found = raw.split(b"\0", 1)[0].decode("utf-8", "surrogateescape")
+    return found if found.startswith("/") else None
+
+
+def _canonical(path: str) -> str:
+    """The real path: symlinks followed, `..` and a trailing slash removed and, on macOS, the letter case its folders
+    really have (the part that does not exist yet is kept as given)."""
+    resolved = os.path.realpath(path)
+    if sys.platform != "darwin":
+        return resolved
+    head, tail = resolved, []
+    while True:
+        found = _darwin_path(head)
+        if found is not None:
+            return os.path.join(found, *reversed(tail)) if tail else found
+        parent = os.path.dirname(head)
+        if parent == head:
+            return resolved
+        tail.append(os.path.basename(head))
+        head = parent
+
+
+def _identity(path: str) -> tuple[int, int] | None:
+    """The folder's identity on disk (device, inode), or None when it is not there (a test fakes a volume here)."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_dev, info.st_ino
+
+
+def _same_folder(first: str, second: str) -> bool:
+    """The same folder: the same (canonical) path, or both there with one identity on disk. Letter case is never
+    folded by name (S19 round 3): on a case-insensitive volume the two names have one identity, on a case-sensitive
+    one they are two folders (or one is missing)."""
+    if first == second:
+        return True
+    one = _identity(first)
+    return one is not None and one == _identity(second)
+
+
+def _home_and_above() -> list[str]:
+    """The owner's home (from $HOME and the password database), each resolved, and every folder above it up to /."""
+    homes = {os.path.expanduser("~")}
+    try:
+        import pwd
+        homes.add(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, OSError):
+        pass
+    chain: list[str] = []
+    for home in homes:
+        if not isinstance(home, str) or not home.startswith("/"):
+            continue
+        for path in {home, _canonical(home)}:
+            while True:
+                chain.append(path)
+                parent = os.path.dirname(path)
+                if parent == path:
+                    break
+                path = parent
+    return chain or ["/"]
+
+
+def _plain_folder(value: object) -> str | None:
+    """An absolute folder path of the allowed characters, `~` expanded, or None."""
+    if type(value) is not str or not value:
+        return None
+    if value == "~" or value.startswith("~/"):
+        value = os.path.expanduser("~") + value[1:]
+    trimmed = value.rstrip("/") or "/"
+    if trimmed != "/" and (not _HOST_PATH.fullmatch(trimmed) or "//" in trimmed):
+        return None
+    if ".." in trimmed.split("/"):
+        return None
+    return trimmed
+
+
+def machine_workspace_root(spec: MachineSpec) -> str | Refusal:
+    """S19-1a: the resolved workspace root of this setting, or why it cannot be shared. Nothing is written or run."""
+    base, root = _plain_folder(spec.workspace_base), _plain_folder(spec.workspace_root)
+    if base is None:
+        return Refusal("machine_spec", "no workspace base is set for the machine, so no folder can be shared with it")
+    if root is None:
+        return Refusal("machine_spec", "the workspace root for the machine must be an absolute path of plain letters, "
+                       "digits and . _ - @ : with no .. in it")
+    above = _home_and_above()
+    resolved_base, resolved = _canonical(base), _canonical(root)
+    if any(_same_folder(resolved, folder) for folder in above):
+        return Refusal("machine_spec", "the workspace root for the machine is your home folder or a folder above it; "
+                       "only one folder of its own, inside the workspace base, is shared")
+    if any(_same_folder(resolved_base, folder) for folder in above):
+        return Refusal("machine_spec", "the workspace base for the machine is your home folder or a folder above it; "
+                       "it must be a folder of its own")
+    parent, inside = os.path.dirname(resolved), False
+    while parent != os.path.dirname(parent):
+        if _same_folder(parent, resolved_base):
+            inside = True
+            break
+        parent = os.path.dirname(parent)
+    if not inside:
+        return Refusal("machine_spec", "the workspace root for the machine is not inside the workspace base (after "
+                       "following its links), so it is not shared")
+    if not _HOST_PATH.fullmatch(resolved) or "//" in resolved:
+        return Refusal("machine_spec", "the workspace root for the machine resolves to a path with characters that "
+                       "cannot be shared")
+    return resolved
+
+
+def _too_small(memory: object, cpus: object, disk: object) -> list[str]:
+    floors = (("memory", memory, MIN_MACHINE_MEMORY_MIB, " MiB"), ("CPUs", cpus, MIN_MACHINE_CPUS, ""),
+              ("disk", disk, MIN_MACHINE_DISK_GIB, " GiB"))
+    return [f"{word} {value}{unit} is below the minimum {floor}{unit}" for word, value, floor, unit in floors
+            if type(value) is not int or value < floor]
+
+
+def machine_spec_refusal(spec: MachineSpec) -> Refusal | None:
+    """Why this machine setting cannot be used, in plain words, or None. Nothing is written or run."""
+    if type(spec.name) is not str or _MACHINE_NAME.fullmatch(spec.name) is None:
+        return Refusal("machine_not_cocolo", "CoCoLo only uses its own machine (named cocolo); your own machine is "
+                       "never used, started or changed by it")
+    root = machine_workspace_root(spec)
+    if isinstance(root, Refusal):
+        return root
+    low = _too_small(spec.memory_mib, spec.cpus, spec.disk_gib)
+    if low:
+        return Refusal("machine_below_minimum", "the machine is too small to run children: " + "; ".join(low))
+    return None
+
+
+def machine_init_args(spec: MachineSpec) -> list[str] | Refusal:
+    """The command that would create CoCoLo's machine, only built (the setup step runs it after the owner agrees):
+    one volume, the resolved workspace root, and the chosen size. Created stopped; starting is the health check's job.
+    S19b-5: an explicit `--volume` replaces podman 6.1's default list (/Users, /private, /var/folders and
+    ~/.config/containers:/etc/containers), so only the root is shared; `--update-connection=false` keeps the owner's
+    default podman connection where it is."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    root = machine_workspace_root(spec)
+    return ["machine", "init", "--cpus", str(spec.cpus), "--memory", str(spec.memory_mib), "--disk-size",
+            str(spec.disk_gib), "--volume", f"{root}:{root}", "--update-connection=false", spec.name]
+
+
+def _unescape(field: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda found: chr(int(found[1], 8)), field)
+
+
+def _mounts(text: str, root: str) -> tuple[tuple[str, str, str], ...]:
+    """S19-1b: every share (a type the machine has not of its own) and every mount at or under the root, as
+    (source, target, type); ValueError for a line that is not a mount line."""
+    found = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split()
+        if len(fields) < 4:
+            raise ValueError("not a mount line")
+        source, target, kind = _unescape(fields[0]), _unescape(fields[1]), fields[2]
+        if kind not in _LOCAL_FS_TYPES or target == root or target.startswith(root + "/"):
+            found.append((source, target, kind))
+    return tuple(sorted(found))
+
+
+class MachineBoundPodman(SubprocessPodman):
+    """S19-3a: the podman client bound to CoCoLo's machine: every container command carries `--connection <name>`
+    (podman's connection of that machine, so a detached watchdog and the attach command are bound too), and a
+    machine command is let through only when it names this machine. The flag wins over CONTAINER_HOST and
+    CONTAINER_CONNECTION in the environment."""
+
+    def __init__(self, podman: SubprocessPodman, machine: str):
+        _refuse_connection_options(podman.global_args)
+        super().__init__(podman.podman_path, global_args=(*podman.global_args, "--connection", machine))
+        self.machine = machine
+        self._plain = podman
+
+    @property
+    def unbound(self) -> SubprocessPodman:
+        """The client before binding (its own global options): what a detached watchdog rebinds from."""
+        return self._plain
+
+    def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
+        args = list(args)
+        if args[:1] == ["machine"]:
+            _check_machine_args(args, self.machine)
+            return self._plain(args, timeout)
+        return super().__call__(args, timeout)
+
+
+class _MachineBoundRunner:
+    """S19-3a for any other podman runner (a test's fake): the same binding as MachineBoundPodman."""
+
+    def __init__(self, runner: PodmanRunner, machine: str):
+        self.runner = runner
+        self.machine = machine
+
+    def __call__(self, args: Sequence[str], timeout: float) -> PodmanResult:
+        args = list(args)
+        if args[:1] == ["machine"]:
+            _check_machine_args(args, self.machine)
+            return self.runner(args, timeout)
+        return self.runner(["--connection", self.machine, *args], timeout)
+
+    def capture(self, args: Sequence[str], timeout: float, limit: int) -> PodmanCapture:
+        capture = getattr(self.runner, "capture", None)
+        if capture is None or list(args)[:1] == ["machine"]:
+            raise OSError("this podman runner cannot capture raw output")
+        return capture(["--connection", self.machine, *args], timeout, limit)
+
+    def write_input(self, args: Sequence[str], timeout: float, raw: bytes) -> PodmanResult:
+        writer = getattr(self.runner, 'write_input', None)
+        if writer is None or list(args)[:1] != ['exec']:
+            raise OSError('this podman runner cannot deliver stdin')
+        return writer(['--connection', self.machine, *args], timeout, raw)
+
+
+def _refuse_connection_options(global_args: Sequence[str]) -> None:
+    for option in global_args:
+        if any(option == name or option.startswith(name + "=") for name in _CONNECTION_OPTIONS):
+            raise ValueError("the podman client already picks a connection; CoCoLo's machine binds its own")
+
+
+def _check_machine_args(args: list[str], machine: str) -> None:
+    if len(args) < 3 or args[2] != machine:
+        raise OSError("a machine command that does not name CoCoLo's machine was not run")
+
+
+def bind_to_machine(runner: PodmanRunner, machine: str) -> PodmanRunner:
+    """S19-3a: `runner` with every command bound to `machine` (see MachineBoundPodman); ValueError for a name that is
+    not CoCoLo's machine."""
+    if type(machine) is not str or _MACHINE_NAME.fullmatch(machine) is None:
+        raise ValueError("the machine is not CoCoLo's own machine")
+    if isinstance(runner, (MachineBoundPodman, _MachineBoundRunner)):
+        if runner.machine != machine:
+            raise ValueError("the podman client is bound to another machine")
+        return runner
+    if isinstance(runner, SubprocessPodman):
+        return MachineBoundPodman(runner, machine)
+    return _MachineBoundRunner(runner, machine)
+
+
+def _refusing_runner(args: Sequence[str], timeout: float) -> PodmanResult:
+    raise OSError("the machine setting is not CoCoLo's own machine, so podman is not used")
+
+
+class _RefusingHostFiles:
+    """S19b-2a: the host reader of a runtime with no usable machine: nothing is read, nothing is proven."""
+
+    def read(self, paths: Sequence[str]) -> dict[str, str | None]:
+        raise HostUnreadable("no machine is set for CoCoLo, so nothing is read")
+
+
+def inspect_machine(runner: PodmanRunner, spec: MachineSpec, host_files: HostFiles | None = None,
+                    timeout: float = MACHINE_TIMEOUT_SECONDS) -> MachineState | Refusal:
+    """Read CoCoLo's machine (a listing only). A Refusal when the setting is unusable, podman does not answer, or the
+    machine is missing or unreadable; podman's own words are never repeated.
+
+    S19-3a/S19-1c: the shares are read only inside the named machine (`podman machine ssh <name>`, framed): the given
+    reader is used only when it is a MachineHostFiles of this machine, any other (a local reader, an unnamed or
+    another machine's one) is not."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    root = machine_workspace_root(spec)
+    try:
+        result = _call_podman(runner, ["machine", "inspect", spec.name], timeout)
+    except _Refused as refused:
+        return refused.refusal
+    if result.returncode != 0 and "does not exist" in result.stderr.lower():
+        return Refusal("machine_missing", "CoCoLo's machine does not exist yet; run setup to create it (it asks first)")
+    try:
+        rows = json.loads(result.stdout or "[]") if result.returncode == 0 else None
+        row = rows[0]
+        resources = row["Resources"]
+        name, state = row["Name"], row["State"]
+        memory, cpus, disk = resources["Memory"], resources["CPUs"], resources["DiskSize"]
+        if (type(name) is not str or type(state) is not str
+                or any(type(value) is not int for value in (memory, cpus, disk))):
+            raise ValueError("shape")
+    except (ValueError, TypeError, KeyError, IndexError, RecursionError):
+        return Refusal("machine_unreadable", "podman's answer about CoCoLo's machine could not be read")
+    if name != spec.name:
+        return Refusal("machine_not_cocolo", "podman answered for a machine that is not CoCoLo's own; nothing was used")
+    running = state == "running"
+    shares = mounts = None
+    if running:
+        bound = isinstance(host_files, MachineHostFiles) and host_files.machine == spec.name
+        reader = host_files if bound else MachineHostFiles(runner, spec.name, timeout)
+        try:
+            text = reader.read(["/proc/mounts"])["/proc/mounts"]
+            if text is None:
+                raise ValueError("no mount table")
+            mounts = _mounts(text, root)
+        except (HostUnreadable, ValueError):
+            return Refusal("machine_unreadable", "the shares of CoCoLo's machine could not be read")
+        shares = tuple(sorted(target for _, target, _ in mounts))
+    return MachineState(name, running, memory, cpus, disk, shares, mounts)
+
+
+def machine_refusal(spec: MachineSpec, state: MachineState) -> Refusal | None:
+    """The plain reason new runs are refused on this machine, or None when it is as set and safe to use."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    if not state.running:
+        return Refusal("machine_stopped", "CoCoLo's machine is not running; it is started when no run is live")
+    low = _too_small(state.memory_mib, state.cpus, state.disk_gib)
+    if low:
+        return Refusal("machine_below_minimum", "CoCoLo's machine is too small to run children: " + "; ".join(low))
+    if state.memory_mib != spec.memory_mib:
+        return Refusal("machine_memory", f"CoCoLo's machine has {state.memory_mib} MiB of memory, not the "
+                       f"{spec.memory_mib} MiB it was set to")
+    root = machine_workspace_root(spec)
+    expected = ((podman_mount_tag(root), root, _SHARE_TYPE),)
+    if state.mounts != expected:
+        mounts = state.mounts or ()
+        at_root = [mount for mount in mounts if mount[1] == root]
+        if any(mount[1].startswith(root + "/") for mount in mounts):
+            why = "something is mounted inside the workspace root"
+        elif at_root and at_root[0] not in expected:
+            why = "the folder shared at the workspace root is not the workspace root"
+        elif not at_root:
+            why = "the workspace root is not shared"
+        else:
+            why = "it shares another folder too"
+        return Refusal("machine_mounts", "CoCoLo's machine mounts something other than only the workspace root ("
+                       + why + "), so no run is started on it")
+    return None
+
+
+def machine_start(runner: PodmanRunner, spec: MachineSpec, timeout: float = MACHINE_START_TIMEOUT_SECONDS
+                  ) -> Refusal | None:
+    """Start CoCoLo's own machine (never any other); None when podman reports it started."""
+    refusal = machine_spec_refusal(spec)
+    if refusal is not None:
+        return refusal
+    try:
+        result = _call_podman(runner, ["machine", "start", spec.name], timeout)
+    except _Refused as refused:
+        return refused.refusal
+    if result.returncode != 0:
+        return Refusal("machine_start_failed", "podman could not start CoCoLo's machine (another machine may be "
+                       "running: only one runs at a time on a Mac)")
+    return None
+
+
+def machine_disk_usage(runner: PodmanRunner, name: str, timeout: float = MACHINE_TIMEOUT_SECONDS
+                       ) -> tuple[int, int, int]:
+    """(total, used, free) bytes of the machine's disk, read inside it (`df`, read only); OSError when unreadable."""
+    if type(name) is not str or _MACHINE_NAME.fullmatch(name) is None:
+        raise OSError("not CoCoLo's machine")
+    try:
+        result = _call_podman(runner, ["machine", "ssh", name, "df -P -B1 /var"], timeout)
+        if result.returncode != 0:
+            raise OSError("the machine did not answer")
+        fields = result.stdout.splitlines()[1].split()
+        total, used, free = (int(fields[1]), int(fields[2]), int(fields[3]))
+        if len(fields) != _DF_FIELDS:
+            raise ValueError("shape")
+    except _Refused:
+        raise OSError("podman did not answer") from None
+    except (ValueError, IndexError):
+        raise OSError("the disk reading was not readable") from None
+    return total, used, free
+
+
+class ContainerRuntime:
+    def __init__(self, project_id: str, *, name_prefix: str = DEFAULT_NAME_PREFIX,
+                 runner: PodmanRunner | None = None, host_files: HostFiles | None = None,
+                 machine: str | None = None, machine_spec: MachineSpec | None = None,
+                 unavailable: Refusal | None = None, monotonic: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep,
+                 command_timeout: float = DEFAULT_COMMAND_TIMEOUT_SECONDS, poll_seconds: float = 0.25,
+                 workspace_base: str | None = None, state_root: str | None = None):
+        if not _ID.fullmatch(project_id or ""):
+            raise ValueError("project id must be 1-128 letters, digits or : . _ -")
+        if not _PREFIX.fullmatch(name_prefix):
+            raise ValueError("name prefix must be lowercase letters, digits and dashes, ending with a dash")
+        self.workspace_base = workspace_base if workspace_base is not None else (
+            None if machine_spec is None else machine_spec.workspace_base)
+        self.state_root = Path(state_root) if state_root is not None else Path(pwd.getpwuid(os.getuid()).pw_dir).resolve() / '.local/state/codex-agents'
+        self._login_leases = {}
+        self.project_id = project_id
+        self.name_prefix = name_prefix
+        self.runner = runner if runner is not None else SubprocessPodman()
+        # S19b-2a: no usable machine (a Mac with none set, an unreadable setting): every launch refuses with this
+        # reason and no podman command is ever issued (never podman's default machine).
+        self.unavailable = unavailable
+        if unavailable is not None:
+            if not isinstance(unavailable, Refusal) or machine_spec is not None or machine is not None:
+                raise ValueError("an unavailable runtime takes a Refusal and no machine")
+            self.runner = _refusing_runner
+            host_files = _RefusingHostFiles()
+        if machine_spec is not None or machine is not None:
+            # S19-3a: everything this runtime does goes to the checked machine, never to the default one. A
+            # `machine` alone (the watchdog's and the recovery's runtime, S19 round 3) binds the same way.
+            name = machine_spec.name if machine_spec is not None else machine
+            if machine is not None and machine != name:
+                raise ValueError("the machine named is not the machine the setting checks")
+            if isinstance(host_files, LocalHostFiles) or (isinstance(host_files, MachineHostFiles)
+                                                           and host_files.machine != name):
+                raise ValueError("the podman host reader is not bound to the machine the setting checks")
+            if type(name) is not str or _MACHINE_NAME.fullmatch(name) is None:
+                if machine_spec is None:
+                    raise ValueError("the machine is not CoCoLo's own machine")
+                self.runner = _refusing_runner  # not CoCoLo's: the launch refuses before podman, and so does all else
+            else:
+                self.runner = bind_to_machine(self.runner, name)
+            if host_files is None:
+                host_files = MachineHostFiles(self.runner, name if type(name) is str else None)
+        self.machine = getattr(self.runner, "machine", None)  # the machine this runtime is bound to, or None
+        self.host_files = host_files if host_files is not None else default_host_files(self.runner, machine)
+        self.monotonic = monotonic
+        self.sleep = sleep
+        self.command_timeout = command_timeout
+        self.poll_seconds = poll_seconds
+        self.machine_spec = machine_spec  # S19: when set, a launch first checks CoCoLo's machine
+
+    def _machine_refusal(self) -> Refusal | None:
+        state = inspect_machine(self.runner, self.machine_spec, self.host_files, self.command_timeout)
+        return state if isinstance(state, Refusal) else machine_refusal(self.machine_spec, state)
+
+    # -- identity (CS-1)
+    def identity(self, run_id: str) -> ContainerIdentity:
+        if not isinstance(run_id, str) or not _ID.fullmatch(run_id):
+            raise ValueError("run id must be 1-128 letters, digits or : . _ -")
+        digest = hashlib.sha256(f"{self.project_id}\0{run_id}".encode()).hexdigest()[:32]
+        return ContainerIdentity(self.name_prefix + digest, run_id, self.project_id)
+
+    # -- podman
+    def _podman(self, args: Sequence[str], timeout: float | None = None, *, budget: _Budget | None = None
+                ) -> PodmanResult:
+        """One podman command. With a `budget` (a stop's one deadline) it is given only the time left, less
+        REAP_SECONDS for ending its process group; no time left, or a command the deadline cut short, is the
+        stop's `_DeadlineHit`, not a hung podman."""
+        limit = timeout or self.command_timeout
+        cut = False
+        if budget is not None:
+            room = budget.left() - REAP_SECONDS
+            if room <= 0:
+                raise _DeadlineHit(f"no time was left to run `podman {args[0]}`")
+            if room < limit:
+                limit, cut = room, True
+        try:
+            return _call_podman(self.runner, args, limit)
+        except _Refused as refused:
+            if cut and refused.refusal.reason == "podman_timeout":
+                raise _DeadlineHit(f"`podman {args[0]}` was cut short by the deadline") from None
+            raise
+
+    def _inspect(self, ref: str, budget: _Budget | None = None) -> dict | None:
+        result = self._podman(["container", "inspect", ref], budget=budget)
+        if result.returncode != 0:
+            if any(mark in result.stderr.lower() for mark in _NO_SUCH_CONTAINER):
+                return None
+            raise _Refused(Refusal("podman_failed", "podman could not inspect the container: "
+                                   + _first_line(result.stderr)))
+        try:
+            rows = json.loads(result.stdout)
+            return rows[0] if rows else None
+        except (ValueError, IndexError, TypeError, RecursionError):
+            raise _Refused(Refusal("podman_failed", "podman's inspect answer was not readable")) from None
+
+    # -- S24-1b: the supported lifecycle interface for a one-shot run (the S24 test container). Callers outside
+    # this module use these, never `_inspect`/`_podman`; each answers a value or a Refusal and never raises
+    # for a podman fault. S24-1c: each only serves a container carrying this project's CoCoLo labels (and the
+    # given `labels`, e.g. one run's identity labels); any other container is refused as `not_owned`.
+    def _owned(self, ref: str, labels: Mapping[str, str] | None) -> dict | None | Refusal:
+        try:
+            info = self._inspect(ref)
+        except _Refused as refused:
+            return refused.refusal
+        if info is None:
+            return None
+        wanted = {PROJECT_LABEL: self.project_id, KIND_LABEL: RUN_KIND, **(labels or {})}
+        if not isinstance(info, dict) or not self._carries(info, wanted):
+            return Refusal("not_owned", "the container is not one of this project's CoCoLo containers")
+        return info
+
+    def inspect_container(self, ref: str, *, labels: Mapping[str, str] | None = None) -> dict | None | Refusal:
+        """podman's description of the container, None when there is no such container, or a Refusal."""
+        return self._owned(ref, labels)
+
+    def wait_container(self, ref: str, timeout: float, *, labels: Mapping[str, str] | None = None
+                       ) -> int | Refusal:
+        """The container command's exit status once it ends (`podman wait`), or a Refusal."""
+        owned = self._owned(ref, labels)
+        if not isinstance(owned, dict):
+            return owned if isinstance(owned, Refusal) else Refusal("podman_failed", "there is no such container")
+        try:
+            result = self._podman(["wait", ref], timeout=timeout)
+        except _Refused as refused:
+            return refused.refusal
+        if result.returncode != 0 or not re.fullmatch(r"-?[0-9]{1,5}\s*", result.stdout or ""):
+            return Refusal("podman_failed", "podman could not report the container's exit status")
+        return int(result.stdout)
+
+    def container_logs(self, ref: str, timeout: float, *, limit: int, labels: Mapping[str, str] | None = None
+                       ) -> tuple[bytes, bytes] | Refusal:
+        """(stdout, stderr) of the container as raw bytes, each complete, or a Refusal (S24-4c): a failed
+        `podman logs`, a runner that cannot capture raw bytes, or a stream over `limit` bytes (found while
+        reading, the rest never read into memory) is never a partial answer."""
+        owned = self._owned(ref, labels)
+        if not isinstance(owned, dict):
+            return owned if isinstance(owned, Refusal) else Refusal("podman_failed", "there is no such container")
+        result = _call_podman_capture(self.runner, ["logs", ref], timeout or self.command_timeout, limit)
+        if isinstance(result, Refusal):
+            return result
+        if result.truncated:
+            return Refusal("output_too_large", "the container output is larger than the capture limit")
+        if result.returncode != 0:
+            return Refusal("podman_failed", "podman could not read the container output: "
+                           + _first_line(result.stderr.decode("utf-8", "replace")))
+        return result.stdout, result.stderr
+
+    # -- validation and arguments (CS-1)
+    def _spec_problems(self, spec: ContainerSpec) -> list[str]:
+        problems = reviewed_image_problems(spec.image)
+        if not isinstance(spec.run_id, str) or not _ID.fullmatch(spec.run_id):
+            problems.append("the run id must be 1-128 letters, digits or : . _ -")
+        if (not isinstance(spec.image, str) or not _IMAGE.fullmatch(spec.image)
+                or not re.fullmatch(r"[^@]+@sha256:[0-9a-f]{64}", spec.image)):
+            problems.append("the image must be pinned by an exact sha256 digest")
+        if not spec.command or not all(isinstance(part, str) and "\0" not in part for part in spec.command):
+            problems.append("the command must be a non-empty list of strings")
+        workspace = spec.workspace
+        if not isinstance(workspace, str) or not os.path.isabs(workspace):
+            problems.append("the workspace must be an absolute path")
+        elif any(char in workspace for char in ",:\n\0"):
+            problems.append("the workspace path must not contain , : or a newline")
+        elif os.path.realpath(workspace) != workspace or not os.path.isdir(workspace):
+            problems.append("the workspace must be an existing folder named without symlinks")
+        profile = spec.seccomp_profile
+        if not isinstance(profile, str) or not os.path.isabs(profile) or "," in profile or not os.path.isfile(profile):
+            problems.append("the seccomp profile must be an existing file named by an absolute path")
+        problems.extend(self._profile_problems(spec))
+        from .login_store import safe_workspace, validate_login
+        try:
+            safe_workspace(spec.workspace, workspace_base=self.workspace_base, state_root=self.state_root)
+            if spec.login is not None:
+                validate_login(spec.login, require_writer=True)
+                if (spec.login.state_root.resolve() != self.state_root.resolve()
+                        or not os.path.samefile(spec.login.state_root, self.state_root)):
+                    raise ValueError('the selected login is outside the configured CoCoLo state root')
+        except (ValueError, TypeError, OSError):
+            problems.append("the workspace or login path is unsafe or unreadable")
+        if spec.network is not None and not _NETWORK.fullmatch(spec.network):
+            problems.append("the network must be a plain network name")
+        for name, value in dict(spec.environment).items():
+            if not _ENV_NAME.fullmatch(str(name)) or not isinstance(value, str) or "\0" in value:
+                problems.append(f"environment entry {name!r} is not a plain NAME=value")
+        from .login_store import validate_extra_environment
+        try:
+            validate_extra_environment(spec.environment)
+        except ValueError as error:
+            problems.append(str(error))
+        if "HOME" in dict(spec.environment):
+            problems.append("environment entry HOME is set by the profile")
+        timeout = spec.timeout_seconds
+        if timeout is not None and (type(timeout) is not int or not 0 < timeout <= MAX_TIMEOUT_SECONDS):
+            problems.append(f"the timeout must be a whole number of seconds from 1 to {MAX_TIMEOUT_SECONDS}")
+        if spec.stdin_data is not None:
+            from .bridge import MAX_STDIN_BYTES
+            if type(spec.stdin_data) is not bytes or len(spec.stdin_data) > MAX_STDIN_BYTES:
+                problems.append('the container stdin is invalid or too large')
+        if not isinstance(spec.limits, ContainerLimits):
+            problems.append("the limits must be ContainerLimits")
+        else:
+            problems.extend(spec.limits.problems())
+        return problems
+
+    def _profile_problems(self, spec):
+        try:
+            profile_bytes(spec.seccomp_profile, spec.seccomp_sha256)
+        except (OSError, TypeError, ValueError) as error:
+            return [str(error)]
+        return []
+
+    def create_arguments(self, spec: ContainerSpec, identity: ContainerIdentity) -> list[str]:
+        """The hardened profile (spike, PC-1..4). Every option uses the --name=value form."""
+        from .login_store import child_environment, login_mount
+        limits = spec.limits
+        environment = child_environment(None if spec.login is None else spec.login.provider, spec.environment)
+        mount = None if spec.login is None else login_mount(spec.login)
+        uid, gid = CONTAINER_USER
+        args = [
+            "create", f"--name={identity.name}",
+            *(f"--label={key}={value}" for key, value in identity.labels.items()),
+            *reviewed_start_arguments(spec.image, spec.seccomp_profile, spec.seccomp_sha256),
+            f"--tmpfs=/tmp:size={limits.tmpfs_bytes}",
+            f"--tmpfs={CONTAINER_HOME}:size={limits.tmpfs_bytes},mode=0700,U",
+            f"--env=HOME={CONTAINER_HOME}",
+            f"--userns=keep-id:uid={uid},gid={gid}",
+            f"--pids-limit={limits.pids}",
+            f"--memory={limits.memory_bytes}", f"--memory-swap={limits.memory_bytes}",
+            f"--cpu-period={CPU_PERIOD_US}", f"--cpu-quota={limits.cpu_quota_us}",
+            f"--network={spec.network or 'none'}",
+            f"--volume={spec.workspace}:{WORKSPACE_TARGET}:{'rw' if spec.workspace_writable else 'ro'}",
+            "--stop-signal=SIGTERM",
+            *([f"--timeout={spec.timeout_seconds}"] if spec.timeout_seconds is not None else []),
+            *([f"--volume={mount[0]}:{mount[1]}:rw"] if mount else []),
+            *(f"--env={name}={value}" for name, value in environment.items()),
+            "--entrypoint=" + json.dumps(["/bin/sh", "-c",
+                _GATE_SCRIPT if spec.stdin_data is None else _STDIN_GATE_SCRIPT, "cocolo-gate"]),
+            spec.image, *spec.command,
+        ]
+        return args
+
+    # -- launch (CS-1, CS-2)
+    def launch(self, spec: ContainerSpec, record: Callable[[ContainerIdentity], None]) -> Launched | Refusal:
+        problems = reviewed_image_problems(spec.image)
+        if problems:
+            return Refusal('invalid_spec', '; '.join(problems))
+        if self.unavailable is not None:
+            return self.unavailable
+        problems = self._spec_problems(spec)
+        if problems:
+            return Refusal("invalid_spec", "the container request is invalid: " + "; ".join(problems))
+        if self.machine_spec is not None:
+            refusal = self._machine_refusal()
+            if refusal is not None:
+                return refusal
+        with contextlib.ExitStack() as stack:
+            try:
+                profile = stack.enter_context(private_seccomp(spec.seccomp_profile, self.state_root))
+            except (OSError, ValueError, TypeError) as error:
+                return Refusal('invalid_spec', 'the container profile could not be prepared: ' + _first_line(str(error)))
+            return self._launch_reviewed(spec, record, profile)
+
+    def _launch_reviewed(self, spec, record, profile):
+        identity = self.identity(spec.run_id)
+        try:
+            if spec.network is not None:
+                refusal = self._network_refusal(spec.network, identity)
+                if refusal is not None:
+                    return refusal
+            try:
+                record(identity)
+            except Exception as error:  # the caller's store: refuse rather than run unrecorded
+                return Refusal("record_failed", "the container's identity could not be recorded, so it was not "
+                               f"created: {type(error).__name__}: {_first_line(str(error))}")
+            backstop, note = self._timeout_backstop(spec)
+            arguments = self.create_arguments(replace(spec, seccomp_profile=profile), identity)
+            if not backstop:  # a podman that does not take `--timeout`: the run goes without it (and says so)
+                arguments = [argument for argument in arguments if not argument.startswith("--timeout=")]
+            if spec.login is not None:
+                try:
+                    spec.login.writer.claim(identity.name)
+                except ValueError as error:
+                    return Refusal("invalid_spec", str(error))
+                self._login_leases[identity.name] = spec.login.writer
+            created = self._podman(arguments)
+            if created.returncode != 0:
+                text = created.stderr.lower()
+                if "already in use" in text:
+                    return Refusal("name_in_use", f"a container named {identity.name} already exists; it was "
+                                   "left alone")
+                cleanup = self.stop(identity.name, grace_seconds=0)
+                if "image not known" in text or "no such image" in text:
+                    return Refusal("image_missing", f"the image {spec.image} is not present (it is never pulled "
+                                   "automatically)", cleanup)
+                return Refusal("create_failed", "podman could not create the container: "
+                               + _first_line(created.stderr), cleanup)
+            started = self._podman(["start", identity.name])
+            if started.returncode != 0:
+                return Refusal("start_failed", "podman could not start the container: " + _first_line(started.stderr),
+                               self.stop(identity.name, grace_seconds=0))
+            if self._profile_problems(replace(spec, seccomp_profile=profile)):
+                return Refusal('start_check_failed', 'the private seccomp profile changed',
+                               self.stop(identity.name, grace_seconds=0))
+            return self._check_and_open(spec, identity, backstop, note)
+        except _Refused as refused:
+            return refused.refusal
+
+    def _timeout_backstop(self, spec: ContainerSpec) -> tuple[bool, str]:
+        """Decision 49: whether the run's deadline can also be podman's own (`create --timeout`), and the plain
+        line that says so, or why not ("" when the spec has no deadline). Both the client and the server it
+        talks to must be at least MIN_TIMEOUT_PODMAN_VERSION; a version that cannot be read is not supported."""
+        if spec.timeout_seconds is None:
+            return False, ""
+        try:
+            result = self._podman(["version", "--format=json"])
+        except _Refused as refused:
+            if refused.refusal.reason == "podman_cleanup_failed":  # something it started may still run: a failure
+                raise
+            return False, ("skipped: podman's version could not be asked, so its --timeout cannot be relied on ("
+                           + refused.refusal.reason + ")")
+        try:
+            document = json.loads(result.stdout) if result.returncode == 0 else None
+            found = {side: str(document[side]["Version"]) for side in ("Client", "Server")}
+            numbers = {side: _stable_version(text) for side, text in found.items()}
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            return False, ("skipped: podman's client and server versions could not both be read, so its --timeout "
+                           "cannot be relied on ("
+                           + _first_line(result.stderr if result.returncode else "unreadable answer") + ")")
+        old = [f"{side.lower()} {found[side]}" for side, number in numbers.items()
+               if number < (*MIN_TIMEOUT_PODMAN_VERSION, 0, 1)]
+        if old:
+            return False, (f"skipped: podman {', '.join(old)} is older than "
+                           f"{'.'.join(map(str, MIN_TIMEOUT_PODMAN_VERSION))}, so --timeout is not relied on")
+        return True, "applied (podman " + ", ".join(f"{side.lower()} {text}" for side, text in found.items()) + ")"
+
+    def _network_refusal(self, network: str, identity: ContainerIdentity) -> Refusal | None:
+        result = self._podman(["network", "inspect", "--format=json", network])
+        if result.returncode != 0:
+            return Refusal("network_missing", f"the network {network} does not exist")
+        try:
+            rows = json.loads(result.stdout)
+            internal = rows[0].get("internal") is True and len(rows) == 1
+            labels = rows[0].get("labels") or {}
+        except (ValueError, IndexError, AttributeError, TypeError, RecursionError):
+            internal, labels = False, {}
+        if not internal:
+            return Refusal("network_not_internal", f"the network {network} is not an internal (per-run) network; "
+                           "a container gets no network or an internal one")
+        # C4: the per-run network is this run's own, by its labels.
+        if (not isinstance(labels, dict) or labels.get(RUN_LABEL) != identity.run_id
+                or labels.get(PROJECT_LABEL) != identity.project_id):
+            return Refusal("network_not_this_run", f"the network {network} is not this run's own (its "
+                           f"{RUN_LABEL} and {PROJECT_LABEL} labels do not name this run); it was not used")
+        return None
+
+    def _check_and_open(self, spec: ContainerSpec, identity: ContainerIdentity, backstop: bool = True,
+                        note: str = "") -> Launched | Refusal:
+        cgroup_path, container_id, checks = "", "", []
+        try:
+            info = self._inspect(identity.name)
+            if info is None:
+                problems = ["the container vanished right after it started"]
+            else:
+                cgroup_path = (info.get("State") or {}).get("CgroupPath") or ""
+                container_id = str(info.get("Id") or "")
+                checks, problems = self._start_checks(spec, identity, info, backstop)
+            if not problems:
+                # Every check passed: let the command run.
+                if spec.stdin_data is not None:
+                    writer = getattr(self.runner, 'write_input', None)
+                    if writer is None:
+                        problems = ['the container transport cannot deliver stdin']
+                    else:
+                        # The provider stays behind its gate until its private tmpfs
+                        # input file is complete. No owner text enters podman's argv.
+                        try:
+                            fed = _call_podman(lambda args, timeout: writer(args, timeout, spec.stdin_data),
+                                ['exec', '--interactive', identity.name, 'python3', '-c', _WRITE_STDIN],
+                                self.command_timeout)
+                            if fed.returncode != 0:
+                                problems = ['the container stdin could not be delivered']
+                        except _Refused:
+                            problems = ['the container stdin could not be delivered']
+            if not problems:
+                opened = self._podman(["exec", identity.name, "touch", GATE_FILE])
+                if opened.returncode != 0:
+                    problems = ["the start gate could not be opened: " + _first_line(opened.stderr)]
+        except _Refused as refused:
+            problems = [refused.refusal.message]
+        if problems:
+            cleanup = self.stop(identity.name, grace_seconds=0, cgroup_path=cgroup_path or None)
+            return Refusal("start_check_failed", "the container was refused and removed because its start check "
+                           "failed: " + "; ".join(problems), cleanup)
+        return Launched(identity, container_id, cgroup_path,
+                        tuple(checks) + (("timeout backstop", note),) if note else tuple(checks))
+
+    def _start_checks(self, spec: ContainerSpec, identity: ContainerIdentity,
+                      info: Mapping, backstop: bool = True) -> tuple[list[tuple[str, str]], list[str]]:
+        checks: list[tuple[str, str]] = []
+        from .login_store import child_environment
+        environment = {'HOME': CONTAINER_HOME,
+                       **child_environment(None if spec.login is None else spec.login.provider, spec.environment)}
+        problems: list[str] = (self._profile_problems(spec) + reviewed_image_problems(spec.image)
+                               + effective_start_problems(info, environment))
+
+        def expect(label: str, found: str | None, wanted: str) -> None:
+            checks.append((label, "" if found is None else found))
+            if found != wanted:
+                problems.append(f"{label} is {found if found is not None else 'missing'}, expected {wanted}")
+
+        state = info.get("State") or {}
+        host = info.get("HostConfig") or {}
+        if state.get("Status") != "running":
+            problems.append(f"the container is {state.get('Status') or 'in an unknown state'}, not running")
+            return checks, problems
+        cgroup_path, pid = state.get("CgroupPath") or "", state.get("Pid")
+        # Configured values (from podman): read-only root, the one mount, the network, the deadline.
+        if spec.timeout_seconds is not None and backstop:
+            reported = (info.get("Config") or {}).get("Timeout")
+            expect("timeout", str(reported) if type(reported) is int else None, str(spec.timeout_seconds))
+        if host.get("ReadonlyRootfs") is not True:
+            problems.append("the root filesystem is not read-only")
+        mounts = [(m.get("Source"), m.get("Destination"), m.get("RW")) for m in info.get("Mounts") or []]
+        from .login_store import login_mount
+        wanted_mounts = [(spec.workspace, WORKSPACE_TARGET, bool(spec.workspace_writable))]
+        if spec.login is not None:
+            wanted_mounts.append(login_mount(spec.login))
+        if mounts != wanted_mounts:
+            problems.append("the mounts differ from the workspace and selected CoCoLo login")
+        networks = sorted((info.get("NetworkSettings") or {}).get("Networks") or {})
+        if spec.network is None:
+            if host.get("NetworkMode") != "none" or networks not in ([], ["none"]):
+                problems.append(f"the network mode is {host.get('NetworkMode')} {networks}, expected none")
+        elif networks != [spec.network]:
+            problems.append(f"the networks are {networks}, expected [{spec.network}]")
+        # Effective values (from the kernel, on the podman host).
+        if not cgroup_path or type(pid) is not int or pid <= 0:
+            problems.append("podman did not report the container's cgroup and process")
+            return checks, problems
+        limits = spec.limits
+        status_path, membership_path = f"/proc/{pid}/status", f"/proc/{pid}/cgroup"
+        try:
+            process = self.host_files.read([status_path, membership_path])
+            # The first process may sit in a child of the container's cgroup (crun's "container"
+            # leaf under the systemd scope): every level from the container's cgroup down to it
+            # limits it, so the effective value is the tightest one on that path.
+            membership = (process.get(membership_path) or "").strip()
+            own = membership[len("0::"):] if membership.startswith("0::") and "\n" not in membership else ""
+            if own != cgroup_path and not own.startswith(cgroup_path.rstrip("/") + "/"):
+                problems.append(f"the container's first process is not inside its cgroup {cgroup_path}")
+                return checks, problems
+            parts = [part for part in own[len(cgroup_path):].split("/") if part]
+            levels = [cgroup_path] + [cgroup_path.rstrip("/") + "/" + "/".join(parts[:depth])
+                                      for depth in range(1, len(parts) + 1)]
+            names = ("pids.max", "memory.max", "memory.swap.max", "cpu.max")
+            files = self.host_files.read([f"/sys/fs/cgroup{level}/{name}" for level in levels for name in names])
+        except HostUnreadable as error:
+            problems.append(f"the effective limits could not be read: {error}")
+            return checks, problems
+        values = {name: _tightest([files.get(f"/sys/fs/cgroup{level}/{name}") for level in levels],
+                                  cpu=name == "cpu.max") for name in names}
+        expect("pids.max", values["pids.max"], str(limits.pids))
+        expect("memory.max", values["memory.max"], str(limits.memory_bytes))
+        expect("memory.swap.max", values["memory.swap.max"], "0")
+        expect("cpu.max", values["cpu.max"], f"{limits.cpu_quota_us} {CPU_PERIOD_US}")
+        status = {}
+        for line in (process.get(status_path) or "").splitlines():
+            key, _, value = line.partition(":")
+            status[key.strip()] = value.strip()
+        for key in ("CapPrm", "CapEff", "CapBnd"):
+            expect(key, status.get(key), _ZERO_CAPS)
+        expect("NoNewPrivs", status.get("NoNewPrivs"), "1")
+        expect("Seccomp", status.get("Seccomp"), "2")
+        # Decision 464: observe BOTH actual mounts before releasing any client command.
+        result = self._podman(["exec", identity.name, "python3", "-I", "-S", "-c", TMPFS_PROBE])
+        try:
+            observed = json.loads(result.stdout) if result.returncode == 0 else None
+            for target in ("/tmp", CONTAINER_HOME):
+                value = observed.get(target) if isinstance(observed, dict) else None
+                found = (f"{value[0]} {value[1]}" if isinstance(value, list) and len(value) == 2
+                         and isinstance(value[0], str) and type(value[1]) is int else None)
+                expect("tmpfs " + target, found, f"tmpfs {limits.tmpfs_bytes}")
+        except (ValueError, TypeError, RecursionError):
+            problems.append("the tmpfs mount type and capacity could not be read")
+        # Nested user namespaces must be denied by the kernel, inside the container.
+        result = self._podman(["exec", identity.name, "unshare", "-Ur", "true"])
+        if result.returncode == 0:
+            verdict = "allowed"
+        elif "operation not permitted" in (result.stderr + result.stdout).lower() and result.returncode not in (
+                125, 126, 127):
+            verdict = "denied"
+        else:
+            verdict = "not checked (" + _first_line(result.stderr) + ")"
+        expect("nested user namespace", verdict, "denied")
+        return checks, problems
+
+    # -- gone (CS-4)
+    def gone(self, ref: str, *, cgroup_path: str | None = None) -> GoneState:
+        try:
+            return self._gone_state(ref, cgroup_path)
+        except _Refused as refused:
+            return GoneState("unknown", refused.refusal.message, refused.refusal)
+        except ProcessCleanupError as error:
+            refusal = Refusal("podman_cleanup_failed", str(error))
+            return GoneState("unknown", refusal.message, refusal)
+
+    def _read_host(self, paths: Sequence[str], budget: _Budget | None) -> dict[str, str | None]:
+        """The podman host's files; on a podman machine (a command of its own) within a stop's deadline."""
+        if budget is None or not isinstance(self.host_files, MachineHostFiles):
+            return self.host_files.read(paths)
+        room = budget.left() - REAP_SECONDS
+        if room <= 0:
+            raise _DeadlineHit("no time was left to read the podman host's files")
+        return self.host_files.read(paths, timeout=room)
+
+    def _gone_state(self, ref: str, cgroup_path: str | None, budget: _Budget | None = None) -> GoneState:
+        info = self._inspect(ref, budget)
+        if info is not None:
+            status = str((info.get("State") or {}).get("Status") or "unknown")
+            if status in _RUNNING_STATES or status not in ("exited", "stopped", "created", "configured"):
+                return GoneState("present", f"the container is {status}")
+            if not cgroup_path:
+                return GoneState("unknown", f"the container is {status} but its cgroup was not recorded")
+        elif not cgroup_path:
+            return GoneState("gone", "the container no longer exists")
+        events_path = f"/sys/fs/cgroup{cgroup_path}/cgroup.events"
+        try:
+            events = self._read_host([events_path], budget)[events_path]
+        except HostUnreadable as error:
+            return GoneState("unknown", f"its cgroup could not be read: {error}")
+        where = "the container no longer exists" if info is None else "the container has exited"
+        if events is None:
+            return GoneState("gone", f"{where} and its cgroup is gone")
+        fields = dict(line.split(" ", 1) for line in events.splitlines() if " " in line)
+        if fields.get("populated", "").strip() == "0":
+            return GoneState("gone", f"{where} and its cgroup reports populated 0")
+        if fields.get("populated", "").strip() == "1":
+            return GoneState("present", f"{where} but its cgroup still reports populated 1")
+        return GoneState("unknown", "its cgroup's events could not be understood")
+
+    # -- stop (CS-3, CS-4)
+    def stop(self, ref: str, *, grace_seconds: int = DEFAULT_GRACE_SECONDS,
+             gone_timeout: float = DEFAULT_GONE_TIMEOUT_SECONDS, cgroup_path: str | None = None,
+             labels: Mapping[str, str] | None = None, deadline: float | None = None) -> StopResult:
+        """Stop and remove the container; with `labels`, only one that carries every one of them (C4).
+
+        Decision 49: `deadline` is the stop's ONE absolute deadline, on this runtime's clock (`monotonic`): every
+        command, wait and reap of the stop is charged to it, and a stop that runs out of it answers "deadline".
+        None: the stop gives itself the grace, the gone timeout and four commands' worth of time."""
+        if deadline is None:
+            deadline = self.monotonic() + (grace_seconds if type(grace_seconds) is int else 0) + gone_timeout \
+                + 4 * self.command_timeout
+        budget = _Budget(deadline, self.monotonic)
+        try:
+            result = self._stop(ref, grace_seconds, gone_timeout, cgroup_path, labels, budget)
+            if result.gone:
+                lease = self._login_leases.pop(ref, None)
+                if lease is not None:
+                    lease.finish(gone=True)
+            return result
+        except _Refused as refused:
+            return StopResult("refused", refused.refusal.message + "; the container is not known to be gone",
+                              refusal=refused.refusal)
+        except ProcessCleanupError as error:
+            refusal = Refusal("podman_cleanup_failed", str(error))
+            return StopResult("refused", refusal.message + "; the container is not known to be gone",
+                              refusal=refusal)
+        except _DeadlineHit as hit:
+            return StopResult("deadline", f"the stop's time ran out before the container was proven gone ({hit}); "
+                              "hold its slot and tell the owner")
+
+    def _stop(self, ref: str, grace_seconds: int, gone_timeout: float, cgroup_path: str | None,
+              labels: Mapping[str, str] | None, budget: _Budget) -> StopResult:
+        if type(grace_seconds) is not int or grace_seconds < 0:
+            raise ValueError("grace_seconds must be a whole number of seconds, 0 or more")
+        if cgroup_path is not None and not _HOST_PATH.fullmatch(cgroup_path):
+            raise ValueError("cgroup_path is not a cgroup path")
+        info = self._inspect(ref, budget)
+        exit_code = None
+        removal_error = None
+        if info is not None and labels is not None and not self._carries(info, labels):
+            return StopResult("stop_failed", f"a container named {ref} exists but its labels are not this run's; it "
+                              "was left alone. Hold its slot and tell the owner")
+        if info is not None:
+            state = info.get("State") or {}
+            cgroup_path = cgroup_path or state.get("CgroupPath") or None
+            if state.get("Status") in _RUNNING_STATES:
+                # SIGTERM to the first process, the grace, then SIGKILL to every process in the container. The
+                # grace is what the time left allows once the margin for the kill, the removal and asking the
+                # OS is kept back (CS-4), whole seconds.
+                grace = min(grace_seconds, max(0, int(budget.left() - STOP_GRACE_MARGIN_SECONDS)))
+                self._podman(["stop", f"--time={grace}", ref], timeout=grace + self.command_timeout, budget=budget)
+            after = self._inspect(ref, budget)
+            if after is not None:
+                code = (after.get("State") or {}).get("ExitCode")
+                exit_code = code if type(code) is int else None
+                removal_error = self._remove(ref, budget) or removal_error
+        end = min(self.monotonic() + gone_timeout, budget.deadline)
+        while True:
+            state = self._gone_state(ref, cgroup_path, budget)
+            if state.gone:
+                return StopResult("gone", state.detail, exit_code)
+            if self.monotonic() >= end:
+                if budget.left() <= 0:
+                    raise _DeadlineHit(state.detail)
+                return StopResult("stop_failed", f"not gone {gone_timeout:g} s after the kill: {state.detail}"
+                                  + (f"; podman rm said: {removal_error}" if removal_error else "")
+                                  + "; hold its slot and tell the owner", exit_code)
+            self.sleep(max(0.0, min(self.poll_seconds, budget.left())))
+            again = self._inspect(ref, budget)
+            if again is not None:
+                if labels is not None and not self._carries(again, labels):
+                    return StopResult("stop_failed", f"a container named {ref} that is not this run's appeared; it "
+                                      "was left alone. Hold its slot and tell the owner", exit_code)
+                removal_error = self._remove(ref, budget) or removal_error
+
+    @staticmethod
+    def _carries(info: Mapping, labels: Mapping[str, str]) -> bool:
+        found = (info.get("Config") or {}).get("Labels")
+        return isinstance(found, dict) and all(found.get(name) == value for name, value in labels.items())
+
+    def attach_arguments(self, ref: str) -> list[str]:
+        """C2: a local command that streams the container's output (`podman logs --follow`, from its
+        start, so nothing written before it began is lost) and then exits with the container's exit
+        code (`podman wait`), or 125 when either cannot be read. Only for the subprocess runner."""
+        if not isinstance(self.runner, SubprocessPodman):
+            raise ValueError("attaching needs the podman client at a fixed path")
+        if not isinstance(ref, str) or not _ID.fullmatch(ref):
+            raise ValueError("the container reference is not a plain name")
+        return ["/bin/sh", "-c", _ATTACH_SCRIPT, "cocolo-attach", self.runner.path(), ref, *self.runner.global_args]
+
+    def _remove(self, ref: str, budget: _Budget | None = None) -> str | None:
+        """Kill whatever is left in the container and remove it; podman's own words when it said it could not."""
+        result = self._podman(["rm", "--force", "--time=0", ref], budget=budget)
+        if result.returncode != 0 and not any(mark in result.stderr.lower() for mark in _NO_SUCH_CONTAINER):
+            return _first_line(result.stderr)
+        return None
+
+    # -- health monitor check 1 (CS-5), and C4's recovery listing
+    def list_project(self) -> list[dict] | Refusal:
+        """Every container carrying this project's label (`podman ps --all`), or a Refusal (podman unusable)."""
+        rows = _listing(self.runner, f"{PROJECT_LABEL}={self.project_id}", self.command_timeout)
+        if isinstance(rows, Refusal):
+            return rows
+        return [row for row in rows if row["Labels"].get(PROJECT_LABEL) == self.project_id]
+
+    def sweep_orphans(self, live_run_ids: Iterable[str], *, grace_seconds: int = DEFAULT_GRACE_SECONDS,
+                      gone_timeout: float = DEFAULT_GONE_TIMEOUT_SECONDS) -> SweepReport:
+        rows = self.list_project()
+        if isinstance(rows, Refusal):
+            return SweepReport(refusal=rows)
+        return self.stop_orphans(rows, live_run_ids, grace_seconds=grace_seconds, gone_timeout=gone_timeout)
+
+    def stop_orphans(self, rows: Sequence[Mapping], live_run_ids: Iterable[str], *,
+                     grace_seconds: int = DEFAULT_GRACE_SECONDS,
+                     gone_timeout: float = DEFAULT_GONE_TIMEOUT_SECONDS) -> SweepReport:
+        """Stop each listed run container of this project whose run id is not live; report every one."""
+        live = set(live_run_ids)
+        entries: list[SweepEntry] = []
+        kept = 0
+        for row in rows:
+            labels = row.get("Labels") if isinstance(row, dict) else None
+            if not isinstance(labels, dict) or labels.get(PROJECT_LABEL) != self.project_id:
+                continue  # not this project's: never touched
+            run_id = labels.get(RUN_LABEL)
+            names = row.get("Names") or []
+            name = names[0] if isinstance(names, list) and len(names) == 1 else ""
+            container_id = str(row.get("Id") or "")
+            try:
+                expected = self.identity(run_id).name if isinstance(run_id, str) else None
+            except ValueError:
+                expected = None
+            if expected is None or name != expected or not _CONTAINER_ID.fullmatch(container_id):
+                entries.append(SweepEntry(str(run_id), str(name), container_id, "skipped",
+                                          "carries this project's label but is not a COCOLO run's container; "
+                                          "left alone"))
+                continue
+            if run_id in live:
+                kept += 1
+                continue
+            result = self.stop(container_id, grace_seconds=grace_seconds, gone_timeout=gone_timeout,
+                               labels={PROJECT_LABEL: self.project_id, RUN_LABEL: run_id})
+            outcome = {"gone": "removed"}.get(result.outcome, result.outcome)
+            entries.append(SweepEntry(run_id, name, container_id, outcome,
+                                      f"no live run {run_id}: {result.detail}"))
+        return SweepReport(tuple(entries), kept)

@@ -1,3 +1,4 @@
+# ruff: noqa: E402 -- source-only bootstrap precedes application imports.
 """Fixed private-helper entry point; importing it launches nothing.
 
 The actual trusted parent must supply the reviewed OS policy, process/descriptor
@@ -7,6 +8,20 @@ No scheduler or normal service operation invokes this entry point.
 """
 
 from __future__ import annotations
+
+# S13H-2: source-only bootstrap; ordinary bytecode lookup stays disabled.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.dirname(_bc_os.path.dirname(__file__))
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import errno
 import os
@@ -53,6 +68,16 @@ def signature_process_arguments(arguments: list[str]) -> tuple[str, SignatureWir
     if len(arguments) == 3 and arguments[0] == "prepare":
         return "prepare", SignatureWireLimits(_number(arguments[1]), _number(arguments[2]))
     raise SignatureProcessError()
+
+
+def _bind_provider_view() -> None:
+    # Read before confinement and before any input; no adapter or persistence is loaded.
+    from pathlib import Path
+    from .contracts import bind_fixed_provider_view
+    try:
+        bind_fixed_provider_view(Path(__file__).resolve().parent.parent / "config")
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SignatureProcessError() from None
 
 
 def _confine() -> None:
@@ -168,6 +193,7 @@ def main(arguments: list[str] | None = None) -> int:
 
     try:
         mode, limits = signature_process_arguments(sys.argv[1:] if arguments is None else arguments)
+        _bind_provider_view()
         _confine()
         _require_fork_denial()
         if mode == "prepare":

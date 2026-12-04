@@ -1,0 +1,178 @@
+{
+  "record_scan": {
+    "elapsed_seconds": 29.1,
+    "job_seconds": 57.688,
+    "units": 16,
+    "tests": {
+      "codex": 204
+    },
+    "failed_units": [
+      "codex:tests.test_learning_migration#1",
+      "codex:tests.test_learning_migration#0",
+      "codex:tests.test_reply_shape_compatibility"
+    ],
+    "metadata_errors": [],
+    "requirement_failures": [
+      "RS-B-B4m-2"
+    ],
+    "slowest_units": [
+      [
+        "codex:tests.test_learning_migration#1",
+        17.4
+      ],
+      [
+        "codex:tests.test_project_qa_check_receipts",
+        15.2
+      ],
+      [
+        "codex:tests.test_learning_migration#0",
+        6.1
+      ],
+      [
+        "codex:tests.test_learning_source_transfer",
+        5.4
+      ],
+      [
+        "codex:tests.test_learning_source_image",
+        3.2
+      ],
+      [
+        "codex:tests.test_learning_source_image_legacy",
+        2.8
+      ],
+      [
+        "codex:tests.test_holds_report",
+        1.1
+      ],
+      [
+        "codex:tests.test_project_learning_corpus",
+        1.1
+      ]
+    ]
+  },
+  "backup": {
+    "elapsed_seconds": 25.3,
+    "job_seconds": 47.413,
+    "units": 4,
+    "tests": {
+      "codex": 51
+    },
+    "failed_units": [],
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "slowest_units": [
+      [
+        "codex:tests.test_owner_backup_streamed_b",
+        21.0
+      ],
+      [
+        "codex:tests.test_owner_backup_streamed#0",
+        15.4
+      ],
+      [
+        "codex:tests.test_owner_backup_streamed#1",
+        6.7
+      ],
+      [
+        "codex:tests.test_backup_reply_private",
+        4.4
+      ]
+    ]
+  },
+  "vocabulary_import_caps": {
+    "elapsed_seconds": 15.0,
+    "job_seconds": 20.597,
+    "units": 4,
+    "tests": {
+      "codex": 84
+    },
+    "failed_units": [],
+    "metadata_errors": [
+      "codex:tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_old_record_without_reasons_keeps_hashes_and_known_read: S37-R5a does not list its check",
+      "codex:tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_status_and_close_client_show_plain_qa_reason: S37-R5a does not list its check",
+      "codex:tests.test_review_qa.OperationalQAReasonTests.test_S37_R5a_stored_vocabulary_never_shrinks: S37-R5a does not list its check"
+    ],
+    "requirement_failures": [],
+    "slowest_units": [
+      [
+        "codex:tests.test_s15_owner_caps",
+        15.0
+      ],
+      [
+        "codex:tests.test_project_host_start_cost",
+        5.1
+      ],
+      [
+        "codex:tests.test_review_qa",
+        0.3
+      ],
+      [
+        "codex:tests.test_reply_shape_compatibility",
+        0.2
+      ]
+    ]
+  },
+  "metadata_final": {
+    "elapsed_seconds": 0.5,
+    "job_seconds": 0.45,
+    "units": 2,
+    "tests": {
+      "codex": 25
+    },
+    "failed_units": [],
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "slowest_units": [
+      [
+        "codex:tests.test_review_qa",
+        0.3
+      ],
+      [
+        "codex:tests.test_reply_shape_compatibility",
+        0.2
+      ]
+    ]
+  },
+  "reason_final": {
+    "elapsed_seconds": 0.3,
+    "job_seconds": 0.28,
+    "units": 1,
+    "tests": {
+      "codex": 22
+    },
+    "failed_units": [],
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "slowest_units": [
+      [
+        "codex:tests.test_review_qa",
+        0.3
+      ]
+    ]
+  },
+  "upgrade": {
+    "elapsed_seconds": 1.3,
+    "job_seconds": 2.542,
+    "units": 3,
+    "tests": {
+      "codex": 70
+    },
+    "failed_units": [],
+    "metadata_errors": [],
+    "requirement_failures": [],
+    "slowest_units": [
+      [
+        "codex:tests.test_project_history",
+        1.2
+      ],
+      [
+        "codex:tests.test_history_service_upgrade",
+        0.9
+      ],
+      [
+        "codex:tests.test_learning_chunk_upgrade",
+        0.4
+      ]
+    ]
+  }
+}

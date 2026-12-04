@@ -28,6 +28,20 @@ def assert_dropped(test, client):
         pass
 
 
+def assert_refused(test, client, reason):
+    """R7b: the service sent its fixed refusal line, then closed. Linux may reset the connection instead
+    when unread input remains, which loses the line; that is the documented best effort."""
+    try:
+        received = client.recv(64)
+    except ConnectionResetError:
+        return
+    test.assertIn(received, (b'{"refused":"' + reason.encode() + b'"}\n', b""))
+    try:
+        test.assertEqual(b"", client.recv(1))
+    except ConnectionResetError:
+        pass
+
+
 # Operational QA runs checks inside macOS Seatbelt (sandbox-exec); other platforms fail closed.
 MACOS_SANDBOX_ONLY = unittest.skipUnless(
     sys.platform == "darwin", "operational-check sandbox (sandbox-exec) is macOS-only"
@@ -76,3 +90,53 @@ def trusted_hook_interpreter() -> Path | None:
         if real.is_file() and interpreter_problem(real, Path("/nonexistent-project")) is None:
             return real
     return None
+
+
+def settle(thread, seconds: float = 60.0) -> None:
+    """Wait for a thread without blocking (the unit-layer worker refuses join/wait calls that would block: a short join
+    failed on busy CI runners, CI run 4). Spins on is_alive until it ends or `seconds` pass; then joins an ended thread."""
+    import time
+    end = time.monotonic() + seconds
+    while thread.is_alive() and time.monotonic() < end:
+        pass
+    if not thread.is_alive():
+        thread.join()
+
+
+def wait_set(event, seconds: float = 60.0) -> bool:
+    """Whether `event` is set, waiting for it without blocking (see `settle`)."""
+    import time
+    end = time.monotonic() + seconds
+    while not event.is_set() and time.monotonic() < end:
+        pass
+    return event.is_set()
+
+
+def stop_state_hosts(state_root, seconds: float = 15.0) -> None:
+    """Stop and wait for every collector and project host process started under `state_root` (by the test or by a CLI
+    command it ran) before the test's temporary directory is removed: a host still writing there made the cleanup fail with
+    'Directory not empty' (CI runs 4 and 6). SIGTERM first, SIGKILL after `seconds`. Used by every fixture whose CLI calls
+    can start a host."""
+    import re
+    import signal
+    import subprocess
+    import time
+    pattern = re.compile(r'(?:collector_host|project_host)\.py --state-root ' + re.escape(str(state_root)) + r'(?: |$)')
+
+    def hosts():
+        listing = subprocess.run(['ps', '-axo', 'pid=,command='], stdout=subprocess.PIPE, text=True, check=False).stdout
+        return [int(line.split(None, 1)[0]) for line in listing.splitlines() if pattern.search(line)]
+
+    for stage in (signal.SIGTERM, signal.SIGKILL):
+        end = time.monotonic() + seconds
+        found = hosts()
+        while found and time.monotonic() < end:
+            for pid in found:
+                try:
+                    os.kill(pid, stage)
+                except ProcessLookupError:
+                    pass
+            time.sleep(0.05)
+            found = hosts()
+        if not found:
+            return

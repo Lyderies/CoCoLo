@@ -1,0 +1,23 @@
+FE
+======================================================================
+ERROR: test_no_selected_reviewer_with_no_other_provider_is_held (tests.test_review_binding.ReviewBindingTests.test_no_selected_reviewer_with_no_other_provider_is_held)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_review_binding.py", line 193, in test_no_selected_reviewer_with_no_other_provider_is_held
+    self.assertEqual('held', answer.state)
+                             ^^^^^^^^^^^^
+AttributeError: 'Refusal' object has no attribute 'state'
+
+======================================================================
+FAIL: test_type_confusion_and_malformed_inputs_refuse (tests.test_review_binding.ReviewBindingTests.test_type_confusion_and_malformed_inputs_refuse)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s25/packages/codex-agents/tests/test_review_binding.py", line 183, in test_type_confusion_and_malformed_inputs_refuse
+    self.assertFalse(api().validate_review(review, self.review()['binding']).ok)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.027s
+
+FAILED (failures=1, errors=1)

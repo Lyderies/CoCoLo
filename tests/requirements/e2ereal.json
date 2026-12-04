@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/e2ereal.md",
+ "requirements": [
+  {
+   "id": "E2EREAL-1",
+   "statement": "an e2e World that updates a project while a child runs starts the earlier build's project service exactly as the installer's starter does (the trusted interpreter, `-I -B -S -X pycache_prefix=/dev/null`, the recorded launch copy's `project_host.py`, `--state-root`, `--project-root`, no stand-in `boot.py`), so the product's takeover launch proof (A1 I3, `takeover_process._trusted`) pins the predecessor and the update goes ahead (G6 `running_child`, L12.3).",
+   "source": "tests/requirements/e2ereal.json#E2EREAL-1"
+  },
+  {
+   "id": "E2EREAL-2",
+   "statement": "every judge of an update that ends a running child (L12.3 and G6 `running_child`) reads its step window the same way: exactly one `setup_update`, and the only other step allowed is the scene's own background dispatch (one `dispatch` step recorded with refuses=True, exit code equal to the run's recorded code, its thread finished). Any other command in the window fails.",
+   "source": "tests/requirements/e2ereal.json#E2EREAL-2"
+  },
+  {
+   "id": "E2EREAL-3",
+   "statement": "a lifecycle scene that stops its World's processes in the middle (the L12.6a scene edits the earlier release's ledger while none of its processes runs) can start World processes again afterwards: `World.stop_processes(reopen=True)` reopens registration, while the plain call (teardown) keeps the World closed against a late spawn (E2ELEAK-3).",
+   "source": "tests/requirements/e2ereal.json#E2EREAL-3"
+  }
+ ]
+}

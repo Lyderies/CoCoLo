@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import usage_fields
+
 from dataclasses import asdict, dataclass
 
 from .contracts import ContractError, result_axes, validate_assignment_shape, validate_result
@@ -41,10 +43,9 @@ class CodexUsageObservation:
         self.as_data()
 
     def as_data(self):
-        if (type(self.requested_model) is not str or self.requested_model not in SUPPORTED_MODELS
-                or not self.requested_model.startswith(("gpt-", "claude-"))):
+        if (type(self.requested_model) is not str or self.requested_model not in SUPPORTED_MODELS):
             raise HistoryError("history_invalid_input")
-        fields = CLAUDE_USAGE_FIELDS if self.requested_model.startswith("claude-") else CODEX_USAGE_FIELDS
+        fields = usage_fields(self.requested_model)
         if self.usage is not None and (type(self.usage) is not dict or self.usage.keys() != set(fields)
                                       or any(v is not None and not valid_integer(v) for v in self.usage.values())):
             raise HistoryError("history_invalid_input")
@@ -86,7 +87,7 @@ class ResultLeaseBinding:
 
     def as_data(self):
         self.__post_init__()
-        return asdict(self)
+        return dict(vars(self))  # same as asdict: every field is a plain str or int, no slots
 
     def matches_attempt(self, binding):
         self.__post_init__()
@@ -239,8 +240,10 @@ class ResultReservation:
         ):
             raise HistoryError("history_invalid_input")
         self.binding.as_data()
+        # D2 (SH-4): the lease deadline no longer bounds when a result is prepared or committed. A row prepared or
+        # committed past it is valid (the attempt's obligation was still held); retention starts at preparation.
         prepared = (
-            valid_integer(self.prepared_at_ms, minimum=self.created_at_ms, maximum=self.reserved_until_ms - 1)
+            valid_integer(self.prepared_at_ms, minimum=self.created_at_ms)
             and valid_integer(self.retained_until_ms, minimum=self.prepared_at_ms + 1)
             and self.retained_until_ms - self.prepared_at_ms <= MAX_RESULT_RETENTION_MS
         )
@@ -248,15 +251,15 @@ class ResultReservation:
         empty = (self.committed_at_ms is None and self.body_size is None
                  and self.result_digest is None and self.terminal_record_id is None)
         full = (
-            prepared and valid_integer(self.committed_at_ms, minimum=self.prepared_at_ms,
-                                       maximum=min(self.reserved_until_ms, self.retained_until_ms) - 1)
+            prepared and valid_integer(self.committed_at_ms, minimum=self.prepared_at_ms)
             and valid_integer(self.body_size, minimum=1, maximum=MAX_RESULT_BODY_BYTES)
             and matches(self.result_digest, _DIGEST) and matches(self.terminal_record_id, _ID)
         )
         expiry_valid = (
             self.expires_at_ms == self.reserved_until_ms if unprepared else
-            prepared and self.expires_at_ms == (min(self.reserved_until_ms, self.retained_until_ms)
-                                                if empty else self.retained_until_ms)
+            prepared and (self.expires_at_ms in (min(self.reserved_until_ms, self.retained_until_ms),
+                                                 self.reserved_until_ms)  # D2: a lease-born row keeps its deadline
+                          if empty else self.expires_at_ms == self.retained_until_ms)
         )
         if ((self.state == "reserved" and not empty) or (self.state == "committed" and not full)
                 or not (empty or full) or not (prepared or unprepared) or not expiry_valid):
@@ -284,8 +287,11 @@ def assignment_bytes(assignment: object, binding: AttemptBinding) -> bytes:
     return encoded
 
 
-def checked_result_body(body: object, assignment: dict, terminal: dict) -> bytes:
+def checked_result_body(body: object, assignment: dict, terminal: dict, *, stored: bool = False) -> bytes:
     """Check supplied canonical bytes without repair or durable rejected text.
+
+    `stored=True` re-checks bytes this project already retained (see contracts.validate_result);
+    a new body being written keeps the default and the strict usage rule.
 
     A trusted service must separately prove the original assignment and actual
     bridge/fence/terminal facts. Validation does not create that authority.
@@ -295,17 +301,71 @@ def checked_result_body(body: object, assignment: dict, terminal: dict) -> bytes
         if type(body) is not bytes or not 0 < len(body) <= MAX_RESULT_BODY_BYTES:
             raise HistoryError("history_invalid_input")
         result = parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
-        validate_result(result, assignment=assignment)
+        validate_result(result, assignment=assignment, stored=stored)
         axes = result_axes(result, attempt=assignment.get("attempt", 1),
                            retry_of_assignment_id=assignment.get("retry_of_assignment_id"))
         invalid = (
             canonical_json(result) != body or axes["admission_state"] != "unverified"
             or len(result["evidence"]) + 2 > MAX_OUTCOME_EVIDENCE_DIGESTS
             or (terminal["fenced"] and axes["execution_state"] != terminal["terminal_state"])
-            or (not terminal["fenced"] and axes["execution_state"] == "timed_out")
+            or (not terminal["fenced"] and axes["execution_state"] in {"timed_out", "usage_exhausted"})
         )
     except (HistoryError, ContractError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
         invalid = True
     if invalid:
         raise HistoryError("history_invalid_input")
     return body
+
+
+_REGISTERED_CAPTURE_FIELDS = {'observed_model', 'usage', 'activity', 'raw_result', 'final_result', 'terminal_state'}
+_REGISTERED_PIN_FIELDS = {'provider', 'requested_model', 'adapter_version', 'registry_revision', 'catalogue_revision'}
+_REGISTERED_USAGE_FIELDS = {'input_tokens', 'output_tokens', 'limit', 'reset_at_ms'}
+
+
+def _registered_record_error(detail):
+    from .provider_registry import ConfigurationError
+    raise ConfigurationError('record_invalid', f'registered result: {detail}')
+
+
+def read_registered_record(record, *, registry, catalogue):
+    """Read retained envelopes without interpreting historical ids using today's installation."""
+    from copy import deepcopy
+    if not isinstance(record, dict) or record.keys() != (
+            _REGISTERED_CAPTURE_FIELDS | _REGISTERED_PIN_FIELDS | {'schema_version'}):
+        _registered_record_error('closed envelope fields')
+    if type(record['schema_version']) is not int or record['schema_version'] != 1:
+        _registered_record_error('schema_version')
+    for field in _REGISTERED_PIN_FIELDS:
+        if not isinstance(record[field], str) or not record[field]:
+            _registered_record_error(field)
+    # An unobserved model and an unverified terminal state are retained as null, never invented.
+    if record['observed_model'] is not None and (
+            not isinstance(record['observed_model'], str) or not record['observed_model']):
+        _registered_record_error('observed_model')
+    if record['terminal_state'] is not None and record['terminal_state'] not in {
+            'completed', 'cancelled', 'failed', 'timed_out', 'interrupted', 'usage_exhausted'}:
+        _registered_record_error('terminal_state')
+    usage = record['usage']
+    if not isinstance(usage, dict) or usage.keys() != _REGISTERED_USAGE_FIELDS:
+        _registered_record_error('usage fields')
+    if any(value is not None and (type(value) is not int or value < 0) for value in usage.values()):
+        _registered_record_error('usage values')
+    if not isinstance(record['activity'], list) or any(not isinstance(item, str) for item in record['activity']):
+        _registered_record_error('activity')
+    # Ensure the envelope is serializable, independent of adapter objects and snapshots.
+    import json
+    try:
+        json.dumps(record, allow_nan=False)
+    except (TypeError, ValueError, RecursionError) as exc:
+        _registered_record_error(str(exc))
+    return deepcopy(record)
+
+
+def capture_registered_result(route, raw_result, *, registry, catalogue):
+    captured = registry.pinned_adapter(route).capture(raw_result)
+    if not isinstance(captured, dict) or captured.keys() != _REGISTERED_CAPTURE_FIELDS:
+        _registered_record_error('adapter capture fields')
+    record = {'schema_version': 1, 'provider': route['provider'], 'requested_model': route['model'],
+              **{field: route[field] for field in ('adapter_version', 'registry_revision', 'catalogue_revision')},
+              **captured}
+    return read_registered_record(record, registry=registry, catalogue=catalogue)

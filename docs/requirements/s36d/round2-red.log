@@ -1,0 +1,168 @@
+FEEEFEFEFFFFF
+======================================================================
+ERROR: test_done_outbox_survives_outage_refusal_and_postcommit_crash (tests.test_s36d_goal_engine.RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash) (failure='ConnectionError')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 324, in test_done_outbox_survives_outage_refusal_and_postcommit_crash
+    self.engine.iterate()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal_engine.py", line 381, in iterate
+    self.ledger.write(record)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+ConnectionError: down
+
+======================================================================
+ERROR: test_done_outbox_survives_outage_refusal_and_postcommit_crash (tests.test_s36d_goal_engine.RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash) (failure='GoalRefused')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 324, in test_done_outbox_survives_outage_refusal_and_postcommit_crash
+    self.engine.iterate()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal_engine.py", line 381, in iterate
+    self.ledger.write(record)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+codex_agents.orch_goal.GoalRefused: collector old
+
+======================================================================
+ERROR: test_done_outbox_survives_outage_refusal_and_postcommit_crash (tests.test_s36d_goal_engine.RoundTwo.test_done_outbox_survives_outage_refusal_and_postcommit_crash) (failure='SystemExit')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 327, in test_done_outbox_survives_outage_refusal_and_postcommit_crash
+    self.assertIn('goal_evidence', outbox.read_text())
+                                   ~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 787, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/T/goaltest-ra5ln58e/ConnectionError/GoalRefused/SystemExit/records/goal/ledger-outbox.jsonl'
+
+======================================================================
+ERROR: test_failure_report_is_in_result_commit_even_if_postcommit_crashes (tests.test_s36d_goal_engine.RoundTwo.test_failure_report_is_in_result_commit_even_if_postcommit_crashes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 350, in test_failure_report_is_in_result_commit_even_if_postcommit_crashes
+    self.assertEqual(1, self.data()['failures']['failed_check']['count'])
+                        ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+KeyError: 'failed_check'
+
+======================================================================
+ERROR: test_pending_outbox_survives_backup_restore_upgrade (tests.test_s36d_goal_engine.RoundTwo.test_pending_outbox_survives_backup_restore_upgrade)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 363, in test_pending_outbox_survives_backup_restore_upgrade
+    self.engine.iterate()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal_engine.py", line 381, in iterate
+    self.ledger.write(record)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/goal_support.py", line 225, in write
+    raise ConnectionError("ledger refused")
+ConnectionError: ledger refused
+
+======================================================================
+FAIL: test_check_runs_once_per_evidence_even_across_restart_and_fix (tests.test_s36d_goal_engine.RoundTwo.test_check_runs_once_per_evidence_even_across_restart_and_fix)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 297, in test_check_runs_once_per_evidence_even_across_restart_and_fix
+    self.assertEqual([('cmd', 300)], self.checker.calls)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('cmd', 300)] != [('cmd', 300), ('cmd', 300), ('cmd', 300), ('cmd', 300), ('cmd', 300)]
+
+Second list contains 4 additional elements.
+First extra element 1:
+('cmd', 300)
+
+- [('cmd', 300)]
++ [('cmd', 300), ('cmd', 300), ('cmd', 300), ('cmd', 300), ('cmd', 300)]
+
+======================================================================
+FAIL: test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence (tests.test_s36d_goal_engine.RoundTwo.test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 270, in test_failed_recurring_analysis_releases_other_steps_and_retries_on_cadence
+    self.assertEqual('running', self.unit(other)['state'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'running' != 'queued'
+- running
++ queued
+
+
+======================================================================
+FAIL: test_heavy_proposal_waits_until_review_finishes (tests.test_s36d_goal_engine.RoundTwo.test_heavy_proposal_waits_until_review_finishes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 404, in test_heavy_proposal_waits_until_review_finishes
+    self.assertEqual('queued', self.unit(heavy)['state'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'queued' != 'running'
+- queued
++ running
+
+
+======================================================================
+FAIL: test_reserve_alert_resets_after_window_recovery_without_a_launch (tests.test_s36d_goal_engine.RoundTwo.test_reserve_alert_resets_after_window_recovery_without_a_launch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 393, in test_reserve_alert_resets_after_window_recovery_without_a_launch
+    self.assertEqual(2, len(self.alerts))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_silent_review_dead_ends_alert_once_and_request_judgement (tests.test_s36d_goal_engine.RoundTwo.test_silent_review_dead_ends_alert_once_and_request_judgement) (result={'ok': False})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 424, in test_silent_review_dead_ends_alert_once_and_request_judgement
+    self.assertTrue(outcome['messaged'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_silent_review_dead_ends_alert_once_and_request_judgement (tests.test_s36d_goal_engine.RoundTwo.test_silent_review_dead_ends_alert_once_and_request_judgement) (result={'verdict': None, 'commit': 'c1'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 424, in test_silent_review_dead_ends_alert_once_and_request_judgement
+    self.assertTrue(outcome['messaged'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_silent_review_dead_ends_alert_once_and_request_judgement (tests.test_s36d_goal_engine.RoundTwo.test_silent_review_dead_ends_alert_once_and_request_judgement) (result={'verdict': 'ready', 'commit': 'other'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 424, in test_silent_review_dead_ends_alert_once_and_request_judgement
+    self.assertTrue(outcome['messaged'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_same_message_at_a_different_line_is_rejected (tests.test_s36a_pending.PendingLocationTests.test_same_message_at_a_different_line_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36a_pending.py", line 40, in test_same_message_at_a_different_line_is_rejected
+    self.assertFalse(result.rows[0]['verified'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.166s
+
+FAILED (failures=8, errors=5)

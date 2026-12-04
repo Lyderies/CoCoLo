@@ -1,0 +1,32 @@
+FF.F
+======================================================================
+FAIL: test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations (tests.test_s36d_goal_engine.RoundThree.test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 467, in test_cross_provider_reserve_wait_alerts_and_logs_once_in_four_iterations
+    self.assertEqual(1, len(self.alerts))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 4
+
+======================================================================
+FAIL: test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore (tests.test_s36d_goal_engine.RoundThree.test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 508, in test_pending_alerts_past_500_summarise_oldest_and_drain_after_restore
+    self.assertEqual(500, len(pending))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+AssertionError: 500 != 1500
+
+======================================================================
+FAIL: test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does (tests.test_s36d_goal_engine.RoundThree.test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36d/packages/codex-agents/tests/test_s36d_goal_engine.py", line 478, in test_unrelated_launch_does_not_reset_review_wait_and_wait_launch_does
+    self.assertEqual(1, len(self.alerts))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 3
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.104s
+
+FAILED (failures=3)

@@ -1,0 +1,2 @@
+Command: rg -n -i -- 'codex|claude' packages/codex-agents/native-package/.codex/orchestration/codex_agents/orch_goal_engine.py
+Exit status: 1 (1 = no matches)

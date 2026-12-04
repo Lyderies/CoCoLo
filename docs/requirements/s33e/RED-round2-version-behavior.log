@@ -1,0 +1,70 @@
+FFFFFFF
+======================================================================
+FAIL: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.0', reviewed='0.4.0')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 225, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    self.assertEqual(2, terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.1', reviewed='0.4.0')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 225, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    self.assertEqual(2, terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='', reviewed='0.4.1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 225, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    self.assertEqual(2, terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.0', reviewed='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 225, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    self.assertEqual(2, terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='bad', reviewed='0.4.1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 225, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    self.assertEqual(2, terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.0', reviewed='0.4.0+newdigest')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 225, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    self.assertEqual(2, terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_newer_version_and_gate_are_both_required (tests.test_s33e_wizard.Round2Tests.test_newer_version_and_gate_are_both_required)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 240, in test_newer_version_and_gate_are_both_required
+    self.assertEqual(130 if gate is True else 2,
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        terminal_actions.reviewed_install('/control', inspect=lambda: report, install=install))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 130
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=7)

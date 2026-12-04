@@ -4,6 +4,7 @@ import hashlib
 import sqlite3
 import tempfile
 import threading
+from tests.support import settle  # noqa: E402
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -101,7 +102,7 @@ class LearningOutcomePageTests(unittest.TestCase):
                     errors.append(error.reason_code)
         thread = threading.Thread(target=foreign)
         thread.start()
-        thread.join(2)
+        settle(thread)
         self.assertEqual(['history_wrong_owner'] * 2, errors)
         with self.store._transaction():
             with self.assertRaisesRegex(HistoryError, '^history_result_unavailable$'):
@@ -164,7 +165,7 @@ class LearningOutcomePageUpgradeTests(unittest.TestCase):
             connection.close()
             store = ProjectHistory(directory, PROJECT, allow_schema_upgrade=True)
             try:
-                self.assertEqual(16, store._connection.execute('PRAGMA user_version').fetchone()[0])
+                self.assertEqual(23, store._connection.execute('PRAGMA user_version').fetchone()[0])  # (requirement) B6: schema 21 (decision 131)
                 self.assertEqual(original, tuple(store._connection.execute('SELECT * FROM records').fetchone()))
                 self.assertEqual(1, store.learning_outcome_revision())
                 self.assertEqual(raw, store.learning_outcome_page(1)[0][3])

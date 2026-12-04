@@ -1,0 +1,32 @@
+[
+  {
+    "type": "system",
+    "subtype": "init",
+    "apiKeySource": "none",
+    "plugins": [],
+    "mcp_servers": [],
+    "tools": [
+      "Read",
+      "Glob",
+      "Grep",
+      "StructuredOutput"
+    ],
+    "claude_code_version": "2.1.311"
+  },
+  {
+    "type": "rate_limit_event",
+    "rate_limit_info": {
+      "status": "allowed",
+      "isUsingOverage": false,
+      "overageStatus": "rejected",
+      "overageDisabledReason": "org_level_disabled",
+      "rateLimitType": "five_hour",
+      "utilization": 0.12
+    }
+  },
+  {
+    "type": "result",
+    "subtype": "success",
+    "is_error": false
+  }
+]

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Observational Codex hook: normalize metadata, enqueue it, and never steer.
 
 Codex runs it outside the sandbox through the checkout's rendered `.codex/hooks.json`
@@ -15,6 +16,20 @@ other event is a silent no-op that imports nothing and starts nothing.
 """
 
 from __future__ import annotations
+
+# S13H-2: source-only bootstrap; ordinary bytecode lookup stays disabled.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.dirname(__file__)
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import json

@@ -1,0 +1,2 @@
+# S22 status (SW-15, decision 447): DONE
+New deferred IDs in tests/e2e/requirements.json (no check; each reason names the plan step that adds it): L6.3 (L6.1 for write children, S21/S28), L17.1-L17.4 (write child, GA-19 chain, exact undo; S21/S24/S25/S28), L18.1 (owner edit kept; S28), L19.1-L19.3 (candidate pipeline; S39a-c), L20.1 (conformance C3; S40). New flows L17-L20. Plan's L16-L19 renumbered L17-L20 because L16 is the owner-load flow. No assertion changed or removed.

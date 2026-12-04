@@ -1,0 +1,631 @@
+EE.EEEEEEF.EEFE....FFFFFF.....EFEE.EEEEEEF.EEFE....FFFFFF.....EF
+======================================================================
+ERROR: test_R8b_10_restore_retained_history_and_before_copy (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_10_restore_retained_history_and_before_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 265, in test_R8b_10_restore_retained_history_and_before_copy
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_11_missing_pre_B4t_link (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_11_missing_pre_B4t_link)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 271, in test_R8b_11_missing_pre_B4t_link
+    self.assertEqual([B], project_takeover.earlier_runtime_chain(self.store))
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_takeover' has no attribute 'earlier_runtime_chain'
+
+======================================================================
+ERROR: test_R8b_13_serialized_close_and_dispatch (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_13_serialized_close_and_dispatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 299, in test_R8b_13_serialized_close_and_dispatch
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_14_usage_and_limits (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_14_usage_and_limits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 309, in test_R8b_14_usage_and_limits
+    result = self.cli()
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_15_status_and_rollover (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_15_status_and_rollover)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 322, in test_R8b_15_status_and_rollover
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_1_close_after_update_active (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_1_close_after_update_active)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 143, in test_R8b_1_close_after_update_active
+    result = self.cli()
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_1_close_after_update_paused (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_1_close_after_update_paused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 155, in test_R8b_1_close_after_update_paused
+    self.test_R8b_1_close_after_update_active()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 143, in test_R8b_1_close_after_update_active
+    result = self.cli()
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_1_close_after_update_two_updates (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_1_close_after_update_two_updates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 162, in test_R8b_1_close_after_update_two_updates
+    self.assertTrue(self.cli()['opened_before_update'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_4_only_close_retries (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_4_only_close_retries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 205, in test_R8b_4_only_close_retries
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_5_exact_replay_after_another_update (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_5_exact_replay_after_another_update)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 212, in test_R8b_5_exact_replay_after_another_update
+    first = self.cli(expected_sequence=1)
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_6_adopted_matrix_checkpoint_replay (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_checkpoint_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 343, in test
+    self.call(operation, payload, 'matrix')
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 100, in call
+    request = OrchestrationRequest(1, 'orchestration.' + op, identity, scope or self.scope, payload)
+  File "<string>", line 8, in __init__
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orchestration_api.py", line 74, in __post_init__
+    raw = encode_orchestration_request(self)
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orchestration_api.py", line 148, in encode_orchestration_request
+    raise HistoryError('history_invalid_request')
+codex_agents.history_contracts.HistoryError: history_invalid_request
+
+======================================================================
+ERROR: test_R8b_8_hint_chain (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_8_hint_chain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 239, in test_R8b_8_hint_chain
+    self.assertEqual([B, A], project_takeover.earlier_runtime_chain(self.store))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_takeover' has no attribute 'earlier_runtime_chain'
+
+======================================================================
+ERROR: test_R8b_10_restore_retained_history_and_before_copy (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_10_restore_retained_history_and_before_copy)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 265, in test_R8b_10_restore_retained_history_and_before_copy
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_11_missing_pre_B4t_link (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_11_missing_pre_B4t_link)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 271, in test_R8b_11_missing_pre_B4t_link
+    self.assertEqual([B], project_takeover.earlier_runtime_chain(self.store))
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_takeover' has no attribute 'earlier_runtime_chain'
+
+======================================================================
+ERROR: test_R8b_13_serialized_close_and_dispatch (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_13_serialized_close_and_dispatch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 299, in test_R8b_13_serialized_close_and_dispatch
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_14_usage_and_limits (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_14_usage_and_limits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 309, in test_R8b_14_usage_and_limits
+    result = self.cli()
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_15_status_and_rollover (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_15_status_and_rollover)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 322, in test_R8b_15_status_and_rollover
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_1_close_after_update_active (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_1_close_after_update_active)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 143, in test_R8b_1_close_after_update_active
+    result = self.cli()
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_1_close_after_update_paused (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_1_close_after_update_paused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 155, in test_R8b_1_close_after_update_paused
+    self.test_R8b_1_close_after_update_active()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 143, in test_R8b_1_close_after_update_active
+    result = self.cli()
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_1_close_after_update_two_updates (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_1_close_after_update_two_updates)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 162, in test_R8b_1_close_after_update_two_updates
+    self.assertTrue(self.cli()['opened_before_update'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_4_only_close_retries (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_4_only_close_retries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 205, in test_R8b_4_only_close_retries
+    self.assertTrue(self.cli()['ready'])
+                    ~~~~~~~~^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_5_exact_replay_after_another_update (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_5_exact_replay_after_another_update)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 212, in test_R8b_5_exact_replay_after_another_update
+    first = self.cli(expected_sequence=1)
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 134, in cli
+    return client_runtime.orchestration_client('/unused', '/unused', 'orchestration.' + op,
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        host_client=self.host_class, orchestration_handle=self.handle, request_id='cli-close',
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        **({'status': 'completed'} if op == 'close' else {}), **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/client_runtime.py", line 1516, in orchestration_client
+    raise RuntimeOrchestrationError(error.reason_code, request_id=identity,
+                                   expected_sequence=captured_sequence) from None
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+======================================================================
+ERROR: test_R8b_6_adopted_matrix_checkpoint_replay (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_checkpoint_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 343, in test
+    self.call(operation, payload, 'matrix')
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 100, in call
+    request = OrchestrationRequest(1, 'orchestration.' + op, identity, scope or self.scope, payload)
+  File "<string>", line 8, in __init__
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orchestration_api.py", line 74, in __post_init__
+    raw = encode_orchestration_request(self)
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/native-package/.codex/orchestration/codex_agents/orchestration_api.py", line 148, in encode_orchestration_request
+    raise HistoryError('history_invalid_request')
+codex_agents.history_contracts.HistoryError: history_invalid_request
+
+======================================================================
+ERROR: test_R8b_8_hint_chain (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_8_hint_chain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 239, in test_R8b_8_hint_chain
+    self.assertEqual([B, A], project_takeover.earlier_runtime_chain(self.store))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_takeover' has no attribute 'earlier_runtime_chain'
+
+======================================================================
+FAIL: test_R8b_2_unfinished_reserved_and_claim_pending (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_2_unfinished_reserved_and_claim_pending)
+----------------------------------------------------------------------
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 175, in test_R8b_2_unfinished_reserved_and_claim_pending
+    with self.assertRaisesRegex(client_runtime.RuntimeOrchestrationError, 'history_orchestration_pending'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "history_orchestration_pending" does not match "history_orchestration_other_scope"
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_checkpoint_fresh (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_checkpoint_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 113, in refused
+    self.assertEqual(code, caught.exception.reason_code)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'history_orchestration_other_scope' != 'history_invalid_request'
+- history_orchestration_other_scope
++ history_invalid_request
+
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_packet_fresh (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_packet_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_packet_replay (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_packet_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_pause_fresh (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_pause_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_pause_replay (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_pause_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_resume_fresh (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_resume_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_resume_replay (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_6_adopted_matrix_resume_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_9_plain_words (tests.test_s37_r8b_close_after_update.ClaudeCloseAfterUpdateTests.test_R8b_9_plain_words)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 248, in test_R8b_9_plain_words
+    self.assertIn('24 idle hours', EXACT['history_orchestration_other_scope'])
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '24 idle hours' not found in 'This orchestration belongs to an earlier service or version: open a new orchestration (learning-open-orchestration).'
+
+======================================================================
+FAIL: test_R8b_2_unfinished_reserved_and_claim_pending (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_2_unfinished_reserved_and_claim_pending)
+----------------------------------------------------------------------
+codex_agents.client_runtime.RuntimeOrchestrationError: history_orchestration_other_scope
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 175, in test_R8b_2_unfinished_reserved_and_claim_pending
+    with self.assertRaisesRegex(client_runtime.RuntimeOrchestrationError, 'history_orchestration_pending'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "history_orchestration_pending" does not match "history_orchestration_other_scope"
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_checkpoint_fresh (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_checkpoint_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 113, in refused
+    self.assertEqual(code, caught.exception.reason_code)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'history_orchestration_other_scope' != 'history_invalid_request'
+- history_orchestration_other_scope
++ history_invalid_request
+
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_packet_fresh (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_packet_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_packet_replay (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_packet_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_pause_fresh (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_pause_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_pause_replay (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_pause_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_resume_fresh (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_resume_fresh)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_6_adopted_matrix_resume_replay (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_6_adopted_matrix_resume_replay)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 347, in test
+    self.refused(code, lambda: self.call(operation, payload, 'matrix'))
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 111, in refused
+    with self.assertRaises(HistoryError) as caught:
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_R8b_9_plain_words (tests.test_s37_r8b_close_after_update.CloseAfterUpdateTests.test_R8b_9_plain_words)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37_r8b_close_after_update.py", line 248, in test_R8b_9_plain_words
+    self.assertIn('24 idle hours', EXACT['history_orchestration_other_scope'])
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '24 idle hours' not found in 'This orchestration belongs to an earlier service or version: open a new orchestration (learning-open-orchestration).'
+
+----------------------------------------------------------------------
+Ran 64 tests in 0.725s
+
+FAILED (failures=18, errors=24)

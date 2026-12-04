@@ -1,0 +1,64 @@
+..EEEE..
+======================================================================
+ERROR: test_drift_reads_indexed_evidence_past_lifetime_cap_and_fails_back (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_drift_reads_indexed_evidence_past_lifetime_cap_and_fails_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 152, in test_drift_reads_indexed_evidence_past_lifetime_cap_and_fails_back
+    answer = self.call('drift', now_ms=1000, comparison_digest=content_digest(drift), observed_at_ms=1000)
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 35, in call
+    return project_learning_owner.project_lifecycle(
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        self.store, action, {'candidate_digest': self.candidate['candidate_digest'], **arguments},
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        authority=self.authority, now_ms=now_ms)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/project_learning_owner.py", line 505, in project_lifecycle
+    raise HistoryError('history_conflict') from None
+codex_agents.history_contracts.HistoryError: history_conflict
+
+======================================================================
+ERROR: test_migration_rollback_protects_each_p2_type (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_migration_rollback_protects_each_p2_type) (kind='canary_report', imported=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 182, in test_migration_rollback_protects_each_p2_type
+    learning_migration.migrate_project(source.ledger, target, source.project_a_id, now_ms=100)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_migration.py", line 90, in migrate_project
+    ledger.create_sanitized_backup(project_id, file_id=name, expires_at_ms=now_ms + BACKUP_LIFETIME_MS)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 12134, in create_sanitized_backup
+    raise LedgerError("sanitized backup expiry must be in the future")
+codex_agents.contracts.LedgerError: sanitized backup expiry must be in the future
+
+======================================================================
+ERROR: test_migration_rollback_protects_each_p2_type (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_migration_rollback_protects_each_p2_type) (kind='owner_grant', imported=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 182, in test_migration_rollback_protects_each_p2_type
+    learning_migration.migrate_project(source.ledger, target, source.project_a_id, now_ms=100)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_migration.py", line 90, in migrate_project
+    ledger.create_sanitized_backup(project_id, file_id=name, expires_at_ms=now_ms + BACKUP_LIFETIME_MS)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 12134, in create_sanitized_backup
+    raise LedgerError("sanitized backup expiry must be in the future")
+codex_agents.contracts.LedgerError: sanitized backup expiry must be in the future
+
+======================================================================
+ERROR: test_migration_rollback_protects_each_p2_type (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_migration_rollback_protects_each_p2_type) (kind='promotion', imported=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 182, in test_migration_rollback_protects_each_p2_type
+    learning_migration.migrate_project(source.ledger, target, source.project_a_id, now_ms=100)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_migration.py", line 90, in migrate_project
+    ledger.create_sanitized_backup(project_id, file_id=name, expires_at_ms=now_ms + BACKUP_LIFETIME_MS)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 12134, in create_sanitized_backup
+    raise LedgerError("sanitized backup expiry must be in the future")
+codex_agents.contracts.LedgerError: sanitized backup expiry must be in the future
+
+----------------------------------------------------------------------
+Ran 6 tests in 10.029s
+
+FAILED (errors=4)

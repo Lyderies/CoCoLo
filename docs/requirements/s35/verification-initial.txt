@@ -1,0 +1,46 @@
+METADATA: codex:tests.test_s35_health_spiral: incompatible stage/layer unit/component
+RUN RECORD: <tmp>/T/cocolo-test-record-nnrlvzm6/run.json
+{
+ "schema": 1,
+ "run_id": "0b0d417366424a488f2417216ae34586",
+ "invocation_id": "34e079be3b3e4e3da1d7113c6848c855",
+ "python": "3.14.7",
+ "platform": "Darwin",
+ "jobs": 16,
+ "elapsed_seconds": 12.282285583904013,
+ "unchecked_requirement_ids": [],
+ "unchecked_requirement_count": 0,
+ "job_seconds": 0,
+ "workers": [],
+ "modules": {},
+ "budget_failures": [],
+ "budget_warnings": [],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "origin": "ci",
+ "discovery_seconds": 2.7799842919921502,
+ "preflight_seconds": 9.502301291911863,
+ "over_budget": [],
+ "partial": false,
+ "shard": [
+  1,
+  1
+ ],
+ "plan": {
+  "expected_fragments": {},
+  "budget_debt": {},
+  "layers": {},
+  "stages": {},
+  "selection": [],
+  "profile": "ci",
+  "catalogue": {}
+ },
+ "plan_digest": "dfd4479bdf73a208bc82babb9f5dc2b86d15f99996402da8a60fb5596fd4e8a7",
+ "metadata_errors": [
+  "no such test module: root:tests.test_generate_test_metadata"
+ ],
+ "failed_units": [],
+ "tests": {},
+ "requirements": {},
+ "units": 0
+}

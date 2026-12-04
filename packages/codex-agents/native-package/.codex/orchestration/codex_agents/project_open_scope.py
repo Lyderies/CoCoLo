@@ -4,9 +4,11 @@ Reads only local original history and the optional private worker result. It
 creates no run, lease, account history, admission, clock window or execution.
 Native authentication and current permission remain independent adapter gates.
 """
+
+from .installed_catalogue import CatalogueSet, verifier_role
 from .contracts import validate_assignment, validate_task
 from .history_contracts import HistoryError
-from .learning_contracts import canonical_json, content_digest, keyed_digest, provider_for_model, validate_execution_configuration
+from .learning_contracts import canonical_json, content_digest, route_identity, keyed_digest, provider_for_model, validate_execution_configuration
 from .open_scope_contracts import OpenScopeContext, open_inputs_digest, seal_open_scope
 from .project_worker_result import current_input_reference
 from .result_contracts import checked_result_body
@@ -33,7 +35,7 @@ def current_open_scope(history, context):
         assignment = validate_assignment(captured['assignment'], task=task, route=route, parent_grant=captured['parent_grant'])
         configuration = validate_execution_configuration(route['execution_configuration'])
         if (assignment['task_id'] != task['id'] or route['task_id'] != task['id']
-                or route.get('provider', 'codex') not in {'codex', 'claude'} or route.get('dispatch') != 'bridge'
+                or route.get('provider', 'codex') not in CatalogueSet('providers') or route.get('dispatch') != 'bridge'
                 or provider_for_model(assignment['model']) != route.get('provider', 'codex')
                 or route.get('sandbox_mode') != 'read-only'
                 or any(not p.endswith(':read') for p in assignment['permissions']['filesystem'])
@@ -56,7 +58,7 @@ def current_open_scope(history, context):
             if (facts['worker_outcome_digest'] is not None or facts['task_family'] == 'verification'
                     or facts['task_family'] != task['verification_for_family']
                     or facts['provider'] != task['verification_for_provider']
-                    or assignment['role'] != route.get('provider', 'codex') + '_agents_verification_worker'
+                    or assignment['role'] != verifier_role(route.get('provider', 'codex'))
                     or assignment['assignment_id'] == original['assignment_id']
                     or assignment['context'] != [worker_digest]
                     or assignment['required_evidence'] != original['required_evidence']
@@ -74,7 +76,7 @@ def current_open_scope(history, context):
         'inputs_digest': open_inputs_digest(assignment, task, route, captured['parent_grant']),
         'assignment_id': assignment['assignment_id'], 'attempt': assignment['attempt'],
         **{n + '_digest': keyed_digest(key, canonical_json(v)) for n, v in
-           (('assignment', assignment), ('task', task), ('route', route), ('parent_grant', captured['parent_grant']))},
+           (('assignment', assignment), ('task', task), ('route', route_identity(route)), ('parent_grant', captured['parent_grant']))},
         'configuration_digest': content_digest(configuration), 'provider': route.get('provider', 'codex'), 'task_family': task['family'],
         'worker': worker, 'worker_context_digest': None if context.worker is None else keyed_digest(key,
             b'project-open-worker-input-v1\0'+canonical_json(captured['worker']))})
@@ -91,7 +93,8 @@ def original_open_scope(history, context, *, before_reply):
         body = history.read_result(context.worker.binding)
         terminal = history.record(worker['terminal_record_id'])
         from .learning_contracts import parse_bounded_json
-        checked_result_body(body, context.worker.assignment, parse_bounded_json(terminal.content))
+        checked_result_body(body, context.worker.assignment, parse_bounded_json(terminal.content),
+                            stored=True)  # retained bytes (decision 739)
     before_reply()
     if current_open_scope(history, context) != proof:
         raise HistoryError('history_conflict')

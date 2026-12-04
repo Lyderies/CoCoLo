@@ -1,0 +1,33 @@
+{
+ "authority": "docs/requirements/s39b/STATUS.md",
+ "requirements": [
+  {
+   "id": "S39B-1",
+   "statement": "Separate owner-authorized canary and promotion transitions run on project stores, consume durable project evidence and record their results there; the shared ledger still refuses moved learning."
+  },
+  {
+   "id": "S39B-2",
+   "statement": "Canary completion replays only bounded durable paired outcomes with checked QA and a verified original subscription admission; any paid, credits or unknown billing route is refused with a plain reason and no writes or provider launch."
+  },
+  {
+   "id": "S39B-3",
+   "statement": "Rollback records exact failback to the previous promoted configuration and refuses invalid lifecycle states."
+  },
+  {
+   "id": "S39B-4",
+   "statement": "Drift uses a bounded indexed slice of later durable rejecting comparison evidence, records detection in the project store, and fails back to the previous champion."
+  },
+  {
+   "id": "S39B-5",
+   "statement": "Migration rollback protects every P2 record type, including canary reports and owner grants, in empty and activated-import cutovers."
+  },
+  {
+   "id": "S39B-6",
+   "statement": "The owner CLI and existing project evaluation wire route all P2 actions to the project owner, fail closed on authorization/evidence/capacity failures, and perform no I/O at import."
+  },
+  {
+   "id": "S39B-7",
+   "statement": "S39B-7 interim pause is superseded by S39c / decision 728: moved projects route released candidates using project-store lifecycle, never frozen shared state, without the pause note; unchanged baselines and non-moved routing remain stable."
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "authority": "docs/requirements/s39a/STATUS.md",
+ "requirements": [
+  {
+   "id": "S39A-1",
+   "statement": "Evaluation assignments run against the project store, consume its activated import and live corpus, and record their result there while the shared ledger still refuses moved learning."
+  },
+  {
+   "id": "S39A-2",
+   "statement": "A trial derived from a durable project assignment and outcome records its result in that project store while the shared ledger still refuses moved learning."
+  },
+  {
+   "id": "S39A-3",
+   "statement": "A comparison over the complete assigned population and a subsequent durable evidence review records its result in the project store while the shared ledger still refuses moved learning."
+  },
+  {
+   "id": "S39A-4",
+   "statement": "The owner CLI routes moved-project evaluation, trial, evidence review and comparison to the enrolled project service and fails closed on missing or invalid evidence without launching providers or paid usage."
+  }
+ ]
+}

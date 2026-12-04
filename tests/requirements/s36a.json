@@ -1,0 +1,175 @@
+{
+ "authority": "docs/requirements/s36a/STATUS.md",
+ "convention": "Per-method unittest.expectedFailure. GL IDs have no executable coverage links while pending (TF-5); owner removes marker and pending row, then adds normal requirement metadata. Record-only G1 proofs use scoped GL-19.G1/GL-26.G1 IDs; full GL-19/26 remain unchecked until their pending engine tests graduate. Core API G4 proofs likewise use GL-xx.G4 whenever the whole GL ID has pending tests; whole IDs are used only after all parts graduate.",
+ "requirements": [
+  {
+   "id": "GL-1",
+   "statement": "Goal records. One active goal; atomic writes; restart reads the same state. Test: kill between writes at each point; reload equals the last complete write."
+  },
+  {
+   "id": "GL-2",
+   "statement": "Owner-only start (owner decision 2026-11-21, below). A goal created at the owner's request starts at once, with no extra confirm; an imported or drafted goal runs only after `goal.approve`, owner + confirm. Only the owner's request can start a goal. Test: agent and orchestrator tokens get forbidden on create and approve; owner create starts at once; a draft/import without confirm gets confirm_required and nothing runs before approval."
+  },
+  {
+   "id": "GL-3",
+   "statement": "Pick order. The first step not DONE and not BLOCKED; recurring steps first. Test: table-driven step sets."
+  },
+  {
+   "id": "GL-4",
+   "statement": "Blocks re-checked every iteration without an LLM turn. Test: answer Q-n, mark S-n DONE, pass an external check; each step returns to its place next iteration; the fake session receives no message for it."
+  },
+  {
+   "id": "GL-5",
+   "statement": "Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused; the step goes BLOCKED (owner) and the next step is picked in the same iteration."
+  },
+  {
+   "id": "GL-6",
+   "statement": "Recurring insertion. Second occurrence of a failure class in 14 days inserts step 0 and holds new launches from other steps until its analysis unit starts. Test: two failures with the same code; a third class once only."
+  },
+  {
+   "id": "GL-7",
+   "statement": "Ceiling 6. Never more than 6 CoCoLo children plus native agents. Test: 9 runnable units; 6 start; one finishes; one more starts; a ceiling over 6 in `goal.update` is refused."
+  },
+  {
+   "id": "GL-8",
+   "statement": "Routing only from setup. Every unit's route comes from routing.json by task kind; a proposed model is refused. Test: change the profile; new units follow it; running units keep theirs."
+  },
+  {
+   "id": "GL-9",
+   "statement": "80% reserve. Test: fake windows at 79/80/95%; at 80% the fallback is used; all at 80% -> wait + one alert; the orchestrator still gets turns."
+  },
+  {
+   "id": "GL-10",
+   "statement": "Review by another provider before merge. Test: a merge unit without a review of the exact commit by a different provider is refused; a review by the same provider does not count; findings create a fix unit."
+  },
+  {
+   "id": "GL-11",
+   "statement": "Evidence-only DONE. Test: a step with one check lacking evidence never shows DONE; a \"check\" kind is re-run by the runner and a failing re-run keeps it RUNNING; DONE writes a ledger `goal_evidence` record."
+  },
+  {
+   "id": "GL-12",
+   "statement": "Serial rules. One CoCoLo open at a time, one Claude child per account, no heavy test while a review runs. Test: concurrent launch requests are serialised in order."
+  },
+  {
+   "id": "GL-13",
+   "statement": "Hand-off at iteration boundaries. Test: fake context at 205k hands off at the next iteration end; 255k at the next safe point; the next session resumes with the goal digest; CoCoLo children keep running; the owner sees one plain line and no question."
+  },
+  {
+   "id": "GL-14",
+   "statement": "Event-driven, no idle turns. Test: 2 hours of fake time with nothing changing sends the session no message."
+  },
+  {
+   "id": "GL-15",
+   "statement": "Core read methods. Test: goal.get/steps/step/log/list equal the record files field for field; log pages are bounded."
+  },
+  {
+   "id": "GL-16",
+   "statement": "Scopes. Test: the scope matrix for every goal method (read, agent, orchestrator, confirm, owner)."
+  },
+  {
+   "id": "GL-17",
+   "statement": "Proposals. Test: unit proposals inside an approved step apply; step/check/goal changes become an owner question; ten refused proposals pause the goal."
+  },
+  {
+   "id": "GL-18",
+   "statement": "Events. Test: each new kind carries only its allow-listed fields; no transcript text or secret appears."
+  },
+  {
+   "id": "GL-19",
+   "statement": "Caps and retention. Test: write 3x every cap; every file stays bounded; ended goals beyond 5 are summaries; the log rolls to summaries; evidence is never dropped while the goal lives."
+  },
+  {
+   "id": "GL-20",
+   "statement": "Ledger copy without a schema change. Test: goal, goal_evidence, goal_decision ingest into `records` with links; schema stays 15; a ledger refusal goes to the outbox and drains later."
+  },
+  {
+   "id": "GL-21",
+   "statement": "Stale collector. Test: a fake collector digest older than the merged one blocks live checks, asks the install question once, and clears after the digest matches."
+  },
+  {
+   "id": "GL-22",
+   "statement": "Refusals. Test: a coded refusal waits and retries 3 times; a repeat triggers GL-6; a refusal without a code becomes `silent_refusal`."
+  },
+  {
+   "id": "GL-23",
+   "statement": "Crash recovery. Test: kill the runner mid-iteration and mid-launch; restart reattaches live children, re-queues a lost native unit once, and never double-starts a unit."
+  },
+  {
+   "id": "GL-24",
+   "statement": "Peers. Test: the same goal runs with the orchestrator on the Claude adapter and on the Codex adapter and gives the same step and unit records (fake sessions)."
+  },
+  {
+   "id": "GL-25",
+   "statement": "Terminal screens. Test: snapshot tests of Goal, Step and Decisions inbox in truecolour, 16 colours and no colour; green appears only on evidence-complete steps; no money or model choice on these screens."
+  },
+  {
+   "id": "GL-26",
+   "statement": "Import and export. Test: LOOP-0.4.0-run.md imports into a draft goal with 17 steps and their statuses; GOAL-<id>.md regenerates from records and is never read back as the source."
+  },
+  {
+   "id": "GL-27",
+   "statement": "Pause and stop. Test: pause starts nothing new and keeps the session quiet; running units finish and are recorded; stop writes a stop record (code, plain reason, who, when, next)."
+  },
+  {
+   "id": "S36A-REGISTRY",
+   "statement": "Every pending S36a test has one expectedFailure marker, GL IDs, an owning implementation step, and unchanged source assertions except the two documented schema pins."
+  },
+  {
+   "id": "GL-19.G1",
+   "statement": "G1 record-level bounds and retention proofs; engine-wide GL-19 remains pending S36d."
+  },
+  {
+   "id": "GL-26.G1",
+   "statement": "G1 draft import and generated export proofs; engine GL-26 adapters remain pending S36d."
+  },
+  {
+   "id": "GL-2.G4",
+   "statement": "G4 core API proofs for GL-2; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-7.G4",
+   "statement": "G4 core API proofs for GL-7; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-8.G4",
+   "statement": "G4 core API proofs for GL-8; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-17.G4",
+   "statement": "G4 core API proofs for GL-17; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-19.G4",
+   "statement": "G4 core API proofs for GL-19; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-26.G4",
+   "statement": "G4 core API proofs for GL-26; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-27.G4",
+   "statement": "G4 core API proofs for GL-27; the whole requirement remains unchecked while its S36a engine tests are pending."
+  },
+  {
+   "id": "GL-6.G2",
+   "statement": "G2 deterministic engine proof for GL-6; other parts graduate separately."
+  },
+  {
+   "id": "GL-22.G2",
+   "statement": "G2 deterministic engine proof for GL-22; other parts graduate separately."
+  },
+  {
+   "id": "GL-27.G2",
+   "statement": "G2 deterministic engine proof for GL-27; other parts graduate separately."
+  }
+ ],
+ "pending_tests": [],
+ "terminal_input": {
+  "commit": "c0c71fd",
+  "owner_step": "S36g",
+  "gl_ids": [
+   "GL-25"
+  ],
+  "scope": "excluded; terminal remains in its S33a fix round"
+ }
+}

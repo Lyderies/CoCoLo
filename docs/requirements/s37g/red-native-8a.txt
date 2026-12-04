@@ -1,0 +1,31 @@
+# S37-R8b-8a native red on 355fc0701a5f4250e17e136563243cd14bdd3790 (product unchanged; new test module only)
+test_R8b_8a_real_host_publishes_the_hint_and_the_real_cli_closes_after_an_update (tests.test_s37g_native_close_after_update.NativeCloseAfterUpdateTests.test_R8b_8a_real_host_publishes_the_hint_and_the_real_cli_closes_after_an_update) ... FAIL
+
+======================================================================
+FAIL: test_R8b_8a_real_host_publishes_the_hint_and_the_real_cli_closes_after_an_update (tests.test_s37g_native_close_after_update.NativeCloseAfterUpdateTests.test_R8b_8a_real_host_publishes_the_hint_and_the_real_cli_closes_after_an_update)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37g_native_close_after_update.py", line 66, in test_R8b_8a_real_host_publishes_the_hint_and_the_real_cli_closes_after_an_update
+    closed = self.cli(ORCHESTRATION_ROOT, 'learning-close-orchestration', *target, '--status', 'completed',
+                      '--request-id', 's37g-close-after-update')
+  File "~/Code/temp/cocolo-s37g/packages/codex-agents/tests/test_s37g_native_close_after_update.py", line 39, in cli
+    self.assertEqual(expected, done.returncode, (done.stdout + done.stderr).decode(errors='replace')[-3000:])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Opened before a CoCoLo update: try learning-close-orchestration with the same handle. Without update hand-over, it ends after 24 idle hours. Open a new one with learning-open-orchestration.",
+  "ready": false,
+  "reason_code": "history_orchestration_other_scope",
+  "request_id": "s37g-close-after-update"
+}
+
+
+----------------------------------------------------------------------
+Ran 1 test in 6.150s
+
+FAILED (failures=1)
+
+# The same test with the hint assertion before the close (first ordering, same product bytes) failed at:
+#   self.assertEqual([earlier], published.get('earlier_runtime_digests'))
+#   AssertionError: ['60569d309ef2688b93694926c6a1e3e8df6ed0537b5e65f815828aeba63ca7e3'] != None
+# i.e. the real host never published earlier_runtime_digests, so the real CLI close fell back to other_scope.

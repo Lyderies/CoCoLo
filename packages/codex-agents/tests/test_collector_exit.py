@@ -5,13 +5,10 @@ calls in flight got an empty reply, the client called it an invalid reply, and n
 recorded why the collector stopped.
 """
 from tests.support import ORCHESTRATION_ROOT, TEMP_ROOT  # noqa: F401  (bootstraps the import path)
-import contextlib
 import json
 import os
 import signal
 import socket
-import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -19,11 +16,10 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-import tests.test_account_host as host_tests
 
 from codex_agents import collector_exit
 from codex_agents.account_api import AccountClient, AccountError, AccountRequest, decode_account_response
-from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST, CollectorClient
+from codex_agents.collector_client import COLLECTOR_RUNTIME_DIGEST
 
 # A location in COCOLO or Python, or `<other>` for any other file (C10a).
 WHERE = r"(?:[A-Za-z0-9_.-]{1,64}\.py|<other>):[0-9]{1,6} [A-Za-z_<>][A-Za-z0-9_<>]{0,63}"
@@ -34,6 +30,35 @@ class ExitRecordTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+
+    def test_H1c_3_a_self_restart_is_recorded_with_its_fixed_cause_only(self):
+        collector_exit.write_exit(self.root, started_at_ms=5, cause='account_restart', error=None,
+                                  detail='ingress_cleanup_failed')
+        record = collector_exit.read_exit(self.root)
+        self.assertEqual(('account_restart', 'ingress_cleanup_failed', []),
+                         (record['cause'], record['error'], record['where']))
+        collector_exit.write_exit(self.root, started_at_ms=5, cause='account_restart', error=None,
+                                  detail='not a fixed cause /x')
+        self.assertIsNone(collector_exit.read_exit(self.root)['error'])
+
+    def test_SD1_each_shutdown_step_is_timed_in_the_record(self):
+        stop = {'account_close': 3, 'account_drain': 10_000, 'server_stop': 5_012}
+        collector_exit.write_exit(self.root, started_at_ms=5, cause='signal', error=None, stop_ms=stop)
+        self.assertEqual(stop, collector_exit.read_exit(self.root)['stop_ms'])
+        collector_exit.write_exit(self.root, started_at_ms=5, cause='signal', error=None)  # a step not reached
+        record = collector_exit.read_exit(self.root)
+        self.assertEqual('signal', record['cause'])
+        self.assertNotIn('stop_ms', record)
+
+    def test_SD1_a_malformed_stop_timing_is_not_written_and_not_read(self):
+        for stop in ({'account_close': -1, 'account_drain': 0, 'server_stop': 0}, {'account_close': 1.5},
+                     {'account_close': 0, 'account_drain': 0, 'server_stop': 0, 'other': 0}, ['x'], 'x'):
+            with self.subTest(stop=stop):
+                collector_exit.write_exit(self.root, started_at_ms=5, cause='signal', error=None, stop_ms=stop)
+                self.assertNotIn('stop_ms', collector_exit.read_exit(self.root))  # left out, record kept
+                record = {'schema_version': 1, 'stopped_at_ms': 1, 'started_at_ms': 1, 'cause': 'signal',
+                          'error': None, 'where': [], 'stop_ms': stop}
+                self.assertIsNone(collector_exit.checked(record))
 
     def test_C10_a_record_round_trips_owner_only(self):
         collector_exit.write_exit(self.root, started_at_ms=5, cause='error', error=RuntimeError('a secret value'))
@@ -204,147 +229,17 @@ class EmptyReplyTests(unittest.TestCase):
         self.assertEqual('account_closed_without_reply', refused.exception.reason_code)
 
 
-FALSE_WRAPPER = '''
-import sys
-sys.path.insert(0, sys.argv[1])
-from codex_agents import account_host
-class Falsy(SystemExit):
-    def __bool__(self):
-        raise RuntimeError("truth value of a secret")
-calls = []
-real = account_host.AccountServiceHost.serve_once
-def failing(self):
-    calls.append(1)
-    if len(calls) == 50:
-        raise Falsy(0)
-    return real(self)
-account_host.AccountServiceHost.serve_once = failing
-sys.argv = [sys.argv[1] + "/collector_host.py", "--state-root", sys.argv[2]]
-import runpy
-runpy.run_path(sys.argv[0], run_name="__main__")
-'''
+import tests.collector_exit_support as support  # noqa: E402
 
-THREAD_WRAPPER = '''
-import sys
-sys.path.insert(0, sys.argv[1])
-from codex_agents import learning_store
-def failing(self, connection):
-    raise RuntimeError("a secret value from the collector thread")
-learning_store.CollectorServer._handle = failing
-sys.argv = [sys.argv[1] + "/collector_host.py", "--state-root", sys.argv[2]]
-import runpy
-runpy.run_path(sys.argv[0], run_name="__main__")
-'''
-
-WRAPPER = '''
-import sys
-sys.path.insert(0, sys.argv[1])
-from codex_agents import account_host
-calls = []
-real = account_host.AccountServiceHost.serve_once
-def failing(self):
-    calls.append(1)
-    if len(calls) == 50:
-        raise RuntimeError("a secret value from the loop")
-    return real(self)
-account_host.AccountServiceHost.serve_once = failing
-sys.argv = [sys.argv[1] + "/collector_host.py", "--state-root", sys.argv[2]]
-import runpy
-runpy.run_path(sys.argv[0], run_name="__main__")
-'''
+PART_B = ('test_E1_the_last_self_restart_is_shown_from_start_up', 'test_H1c_3_a_stuck_account_with_nothing_running_stops_itself_and_records_why', 'test_C10a_a_removed_socket_is_recorded', 'test_SD3_1_a_signal_while_a_health_note_is_published_still_stops_the_collector', 'test_SD3_2_a_signal_whose_exception_is_swallowed_still_stops_the_collector', 'test_SD3_3_a_lost_signal_in_a_step_that_never_returns_is_ended_within_the_bound')
 
 
-class CollectorExitProcessTests(host_tests.AccountHostTests):
-    """The real collector process: each way it stops is recorded, and the next one reports it."""
-
-    def wait_gone(self):
-        end = time.monotonic() + 20
-        while self.processes('collector_host.py'):
-            self.assertLess(time.monotonic(), end, 'collector did not stop')
-            time.sleep(.05)
-
-    def ready_status(self):
-        """Start a collector through `learning-status` and wait until it is ready. Under load its
-        account service can still be starting when the first status answers (C13g)."""
-        end = time.monotonic() + 20
-        while True:
-            code, status = self.cli('learning-status', expected=None)
-            if (code, status.get('ready'), status.get('reason_code')) != (1, False, 'status_account_unavailable'):
-                self.assertEqual((0, True), (code, status.get('ready')), json.dumps(status))
-                return status
-            self.assertLess(time.monotonic(), end, json.dumps(status))  # Retries stop after 20 s.
-            time.sleep(.2)
-
-    def previous_exit(self):
-        status = self.ready_status()  # Starts a new collector.
-        return status.get('collector_previous_exit'), json.dumps(status)
-
-    def test_C10_a_signal_is_recorded(self):
-        self.ready_status()
-        for pid in self.processes('collector_host.py'):
-            os.kill(pid, signal.SIGTERM)
-        self.wait_gone()
-        record, _ = self.previous_exit()
-        self.assertEqual('signal', record['cause'])
-
-    def test_C10_a_shutdown_request_is_recorded(self):
-        self.ready_status()
-        CollectorClient(self.paths.socket, timeout=2).shutdown()
-        self.wait_gone()
-        record, _ = self.previous_exit()
-        self.assertEqual('requested', record['cause'])
-
-    def test_C10_an_error_in_the_account_loop_is_recorded_without_its_message(self):
-        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', WRAPPER, str(ORCHESTRATION_ROOT),
-                                    str(self.state.root)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(lambda: process.poll() is None and process.kill())
-        process.wait(timeout=30)
-        self.wait_gone()
-        record, text = self.previous_exit()
-        self.assertEqual(('error', 'RuntimeError'), (record['cause'], record['error']))
-        self.assertTrue(record['where'])
-        self.assertTrue(all(__import__('re').fullmatch(WHERE, item) for item in record['where']), record['where'])
-        self.assertNotIn('secret', text)
-
-    def run_wrapper(self, source):
-        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', source, str(ORCHESTRATION_ROOT),
-                                    str(self.state.root)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.addCleanup(lambda: process.poll() is None and process.kill())
-        return process
-
-    def test_C10a_an_error_in_the_collector_thread_is_recorded(self):
-        process = self.run_wrapper(THREAD_WRAPPER)
-        end = time.monotonic() + 20
-        while not self.paths.socket.exists():
-            self.assertLess(time.monotonic(), end)
-            time.sleep(.05)
-        with contextlib.suppress(Exception):
-            CollectorClient(self.paths.socket, timeout=2).health()  # The thread fails on this request.
-        process.wait(timeout=30)
-        record, text = self.previous_exit()
-        self.assertEqual(('error', 'RuntimeError'), (record['cause'], record['error']))
-        self.assertNotIn('secret', text)
-
-    def test_C10c_an_exception_that_is_false_is_still_recorded_and_the_ledger_released(self):
-        process = self.run_wrapper(FALSE_WRAPPER)
-        process.wait(timeout=30)
-        self.assertEqual(0, process.returncode)  # 0.8.27 swallows an owner-loop SystemExit the same way.
-        record, _ = self.previous_exit()
-        self.assertEqual(('error', 'Exception'), (record['cause'], record['error']))
-
-    def test_C10a_a_removed_socket_is_recorded(self):
-        self.ready_status()
-        self.paths.socket.unlink()
-        self.wait_gone()
-        record, _ = self.previous_exit()
-        self.assertEqual('state_removed', record['cause'])
-
-    # The inherited AccountHostTests tests run once in their own module.
-    for name in [n for n in dir(host_tests.AccountHostTests) if n.startswith('test_')]:
-        locals()[name] = None
-    del name
+class CollectorExitProcessTests(support.CollectorExitProcessBase):
+    """Part a: the real collector process, each way it stops is recorded (part b: test_collector_exit_b)."""
 
 
+for _name in PART_B:
+    setattr(CollectorExitProcessTests, _name, None)
 
 
 class CollectorMainTests(unittest.TestCase):
@@ -406,6 +301,9 @@ class CollectorMainTests(unittest.TestCase):
         self.enterContext(unittest.mock.patch('os.chdir'))
         self.enterContext(unittest.mock.patch('signal.signal', side_effect=lambda n, h: self.handlers.__setitem__(n, h)))
         self.enterContext(unittest.mock.patch('builtins.print'))
+        # The real main arms the shutdown watchdog's kernel alarm (SD2, and SD3 at the signal):
+        # without this the test process itself is ended by SIGALRM 18 s later (seen: exit 142).
+        self.enterContext(unittest.mock.patch('signal.alarm'))
 
     def test_C10d_a_requested_stop_and_a_thread_that_ended_by_itself_are_told_apart(self):
         self.assertEqual(0, self.host.main(['--state-root', str(self.root)]))
@@ -444,6 +342,66 @@ class CollectorMainTests(unittest.TestCase):
         self.assertEqual(['signal'], [r['cause'] for r in self.records])
         self.assertEqual([True], self.closed)
 
+
+    def test_M8_a_self_restart_waits_until_every_child_the_lanes_started_is_proven_gone(self):
+        """O0c M8-M10: the collector restarts the account only once its lanes' children are proven gone;
+        until then the decision is `wait`, naming the lane, and the check runs again."""
+        from codex_agents import account_restart
+        test, asked = self, []
+        (self.root / 'collector.sock').touch()
+
+        class Account:
+            def __init__(self, _ledger, _paths):
+                pass
+
+            def health_notes(self):
+                notes = {name: {'faulted': False, 'kept': 0, 'busy': 0, 'queued': 0, 'last_failure': None,
+                                'held_since_ms': None} for name in account_restart.LANES}
+                notes['signature'].update(faulted=True, kept=2, last_failure={
+                    'cause': 'signature_execution_unconfirmed', 'type': 'SignatureExecutionUnconfirmed', 'at_ms': 1})
+                return notes
+
+            def unended_children(self):
+                asked.append(dict(test.server.account_restart or {}))
+                return ['signature'] if len(asked) == 1 else []
+
+            def serve_once(self):
+                pass
+
+            def close(self):
+                pass
+
+            def drained(self):
+                return True
+
+        real_server = self.Server
+
+        class Server(real_server):
+            def __init__(self, ledger):
+                super().__init__(ledger)
+                test.server = self
+                self.account_restart = None
+
+            def wait(self, _timeout):
+                return False  # serving: only the self-restart ends this loop
+
+        self.enterContext(unittest.mock.patch.object(self.host, 'CollectorServer', Server))
+        self.enterContext(unittest.mock.patch.object(self.host, 'AccountServiceHost', Account))
+        self.enterContext(unittest.mock.patch.object(self.host.LearningLedger, 'machine_idle',
+                                                     lambda _self: {'run_slots': [], 'probes': []}, create=True))
+        self.enterContext(unittest.mock.patch.object(account_restart, 'CHECK_EVERY_SECONDS', 0))
+        self.enterContext(unittest.mock.patch.object(account_restart, 'last_restart', return_value=None))
+        recorded = []
+        self.enterContext(unittest.mock.patch.object(account_restart, 'record_restart',
+                                                     side_effect=lambda *_a, **k: recorded.append(k) or True))
+        self.assertEqual(0, self.host.main(['--state-root', str(self.root)]))
+        self.assertEqual(2, len(asked))
+        first = asked[1]  # the decision the first check made, seen by the second
+        self.assertEqual(('wait', ['signature']), (first.get('action'), first.get('held', {}).get('children')))
+        self.assertEqual([('signature', 'signature_execution_unconfirmed')],
+                         [(k['lane'], k['cause']) for k in recorded])
+        self.assertEqual('restart', self.server.account_restart['action'])
+        self.assertEqual(['requested'], [r['cause'] for r in self.records])
 
 if __name__ == '__main__':
     unittest.main()

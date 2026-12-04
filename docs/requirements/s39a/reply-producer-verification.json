@@ -1,0 +1,24 @@
+{
+ "elapsed_seconds": 240.4654183749808,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_reply_shape_live": 240.0761390000116
+ },
+ "budget_failures": [],
+ "workers": [
+  {
+   "names": [
+    "tests.test_reply_shape_live"
+   ],
+   "returncode": 1,
+   "seconds": 240.0761390000116,
+   "suite": "codex",
+   "summary": "",
+   "tests": 0,
+   "timed_out": true,
+   "unit": "tests.test_reply_shape_live",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_reply_shape_live.txt"
+  }
+ ]
+}

@@ -15,6 +15,10 @@ from unittest import mock
 
 import tests.support  # noqa: F401
 from tests.support import ORCHESTRATION_ROOT
+# The separate fixture writer child (QA_COMMIT_SERVER) imports this module with only the package
+# folder on its path; put scripts/ there first so test_framework is found (as in test_b7b_budgets).
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+from test_framework import requirements  # noqa: E402
 from tests import test_project_operational_qa as fixtures
 
 from codex_agents.history_contracts import HistoryError
@@ -62,6 +66,92 @@ class ProjectQACommitTests(unittest.TestCase):
 
     def count(self):
         return self.store._connection.execute('SELECT COUNT(*) FROM project_operational_qa').fetchone()[0]
+
+    @requirements('S37-R5a', why_not_scenario='Real project records, fixed receipts and original private bodies; native sockets are rerun by the primary.')
+    def test_S37_R5a_reasons_survive_commit_details_retry_status_and_close(self):
+        from codex_agents.project_orchestration_report import orchestration_report
+        self.report['security_checks'][0]['passed'] = False
+        self.receipt = self.issue(request_id='failed-security')['check_receipt']
+        summary = self.commit()
+        self.assertEqual(['security_checks'], self.details()['qa']['not_accepted_reasons'])
+        self.assertEqual({**summary, 'known': True}, self.commit())
+        orchestration_id = parse_bounded_json(self.store._connection.execute(
+            'SELECT content FROM project_orchestration_checkpoints ORDER BY sequence DESC LIMIT 1'
+        ).fetchone()[0])['snapshot']['orchestration_id']
+        report = orchestration_report(self.store, orchestration_id)
+        self.assertIn('Security checks did not pass.', ' '.join(report['qa']['lines']))
+        scope = OrchestrationScope(**{name: getattr(self.pair.binding, name) for name in SCOPE_FIELDS})
+        request = OrchestrationRequest(1, 'orchestration.close', 's37e-close', scope, {
+            'orchestration_handle': self.pair.binding.orchestration_handle, 'expected_sequence': 1,
+            'status': 'completed', 'goal_tokens_used': None, 'goal_time_used_seconds': None})
+        OrchestrationOwner(self.store).apply(request, client_version='codex-host-v1', before_commit=lambda: None)
+        closed = orchestration_report(self.store, orchestration_id)
+        self.assertEqual('completed', closed['status'])
+        self.assertEqual(report['qa']['lines'], closed['qa']['lines'])
+
+    @requirements('S37-R5a', why_not_scenario='An authentic sealed schema-1 row is read without private body access or hash mutation.')
+    def test_S37_R5a_old_record_without_reasons_keeps_hashes_and_known_read(self):
+        from codex_agents.project_qa_commit import QA_COLUMNS, _QA_DOMAIN
+        self.report['security_checks'][0]['passed'] = False
+        self.receipt = self.issue(request_id='legacy-security')['check_receipt']
+        summary = self.commit()
+        row = dict(self.store._connection.execute('SELECT * FROM project_operational_qa').fetchone())
+        qa = parse_bounded_json(row['qa'])
+        qa.pop('not_accepted_reasons')
+        qa['schema_version'] = 1
+        qa.pop('record_id')
+        qa['record_id'] = 'operational_qa:' + content_digest(qa)
+        old_digest = row['qa_digest']
+        row.update(qa=qa, qa_digest=content_digest(qa))
+        outcome = parse_bounded_json(self.store.record(summary['outcome_record_id']).content)
+        outcome['evidence_digests'] = sorted(row['qa_digest'] if d == old_digest else d for d in outcome['evidence_digests'])
+        row['outcome_digest'] = content_digest(outcome)
+        self.store._connection.execute('UPDATE records SET content=?,content_digest=? WHERE record_id=?',
+            (canonical_json(outcome), row['outcome_digest'], summary['outcome_record_id']))
+        fields = QA_COLUMNS['project_operational_qa']
+        row['record_seal'] = keyed_digest(self.pair.fixture.key, _QA_DOMAIN + canonical_json(
+            {n: row[n] for n in fields if n != 'record_seal'}))
+        self.store._connection.execute('UPDATE project_operational_qa SET ' + ','.join(n + '=?' for n in fields),
+            tuple(canonical_json(qa) if n == 'qa' else row[n] for n in fields))
+        before = self.store._connection.total_changes
+        with mock.patch.object(self.store, 'read_result', side_effect=AssertionError('historical private read')):
+            details = self.details()
+            self.assertEqual(qa, details['qa'])
+            self.assertEqual(row['qa_digest'], self.commit()['qa_digest'])
+            self.assertNotIn('not_accepted_reasons', details['qa'])
+        self.assertEqual(before, self.store._connection.total_changes)
+
+    @requirements('S37-R5a', why_not_scenario='Real QA, lifecycle owner and report behind in-process transport; native endpoints are rerun by the primary.')
+    def test_S37_R5a_status_and_close_client_show_plain_qa_reason(self):
+        from codex_agents import client_runtime
+        from codex_agents.project_orchestration_report import orchestration_report
+        self.report['security_checks'][0]['passed'] = False
+        self.receipt = self.issue(request_id='owner-security')['check_receipt']
+        self.commit()
+        scope = OrchestrationScope(**{n: getattr(self.pair.binding, n) for n in SCOPE_FIELDS})
+        owner = OrchestrationOwner(self.store)
+        client = mock.Mock()
+        client.call.side_effect = lambda op, payload, request_id: owner.apply(
+            OrchestrationRequest(1, op, request_id, scope, payload), client_version='codex-host-v1',
+            before_commit=lambda: None)
+        history = mock.Mock()
+        history.orchestration_report.side_effect = lambda identity: orchestration_report(self.store, identity)
+        with mock.patch.object(client_runtime, 'CollectorPaths'), \
+                mock.patch.object(client_runtime, 'read_runtime_hint', return_value=(scope, Path('/unused'), Path('/unused'))), \
+                mock.patch.object(client_runtime, 'enroll_clients'), \
+                mock.patch.object(client_runtime, 'OrchestrationClient', return_value=client), \
+                mock.patch.object(client_runtime, 'HistoryClient', return_value=history):
+            for operation in ('orchestration.status', 'orchestration.close'):
+                response = client_runtime.orchestration_client(None, None, operation, host_client='codex-host-v1',
+                    orchestration_handle=self.pair.binding.orchestration_handle, status='completed')
+                self.assertTrue(response['ready'])
+                self.assertIn('Security checks did not pass.', ' '.join(response['qa']['lines']))
+                self.assertNotIn(b'PRIVATE', canonical_json(response))
+            history.orchestration_report.side_effect = HistoryError('history_service_unavailable')
+            response = client_runtime.orchestration_client(None, None, 'orchestration.close', host_client='codex-host-v1',
+                orchestration_handle=self.pair.binding.orchestration_handle, status='completed',
+                request_id=response['request_id'], expected_sequence=response['expected_sequence'])
+            self.assertTrue(response['ready'])
 
     def test_actual_original_pair_consumes_receipt_and_appends_qa_outcome_atomically(self):
         value = self.commit()
@@ -291,7 +381,7 @@ class ProjectQACommitTests(unittest.TestCase):
             result_clock_ms=lambda:self.pair.fixture.base.stamp,
             orchestration_limits=OrchestrationLimits(1,8),allow_schema_upgrade=True)
         self.store=self.pair.fixture.store
-        self.assertEqual(16, self.store._connection.execute('PRAGMA user_version').fetchone()[0])
+        self.assertEqual(23, self.store._connection.execute('PRAGMA user_version').fetchone()[0])  # (requirement) B6: schema 21 (decision 131)
         for n,rows in before.items():
             assert_migrated_rows(self, self.store, n, rows)
         self.assertEqual(0,self.count())

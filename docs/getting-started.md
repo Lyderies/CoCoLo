@@ -7,16 +7,23 @@ the setup wizard and one request in Claude Code or Codex.
 
 - **System:** macOS, or Linux (WSL counts) without operational QA yet. Windows is not supported.
 - **Git:** from the Command Line Tools, Xcode or Homebrew (`/usr/bin/git` on Linux).
-- **Python:** 3.11 or later from a trusted install such as Homebrew or python.org, first on `PATH`. Not a
+- **Python:** 3.14 or later from a trusted install such as Homebrew or python.org, first on `PATH`. Not a
   virtual environment, and not macOS's `/usr/bin/python3` shim.
 - **Clients:** Claude Code 2.1.x, Codex CLI 0.164.0 to 0.169.x, or both, signed in with their
   subscriptions. Other versions are refused until they have been reviewed.
 - **No API keys:** `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` must not be set.
 
-## 2. Clone this repository
+## 2. Get CoCoLo
 
-Clone it somewhere outside every folder you open in Codex. You will only ever run `./setup.sh` from it;
-never open Codex on it.
+**The usual way: one download.** Download the one file for your computer, unpack it somewhere outside every
+folder you open in Codex, and run `./cocolo` from the unpacked folder. Never open Codex on that folder.
+`cocolo` starts setup for you the first time (steps 3 and 4 below happen inside it), opens your project's home
+screen when it is done, and on later starts opens the project straight away. If your project has an older
+CoCoLo than the download, the first screen says so and waits for your Enter before it updates anything.
+Skip to step 3.
+
+**Or from source.** Clone it somewhere outside every folder you open in Codex. You will only ever run
+`./setup.sh` from it; never open Codex on it.
 
 ```sh
 git clone https://github.com/Lyderies/cocolo.git
@@ -32,7 +39,8 @@ and their hashes. The recipe writes the file beside the project; the wizard asks
 
 ## 4. Run the wizard
 
-Close every Codex session in the project first. Then, from the root of this repository:
+Close every Codex session in the project first. If you used the download, `./cocolo` has already started this
+wizard for you and you can follow the steps below. From source, run this from the root of the repository:
 
 ```sh
 ./setup.sh /path/to/project

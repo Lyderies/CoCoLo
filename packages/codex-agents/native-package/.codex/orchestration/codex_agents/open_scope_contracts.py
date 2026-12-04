@@ -5,6 +5,8 @@ optional original worker to independently held prospective inputs. A MAC binds
 bytes, not freshness, native identity or current permission. Account admission
 must recapture current authority separately; this metadata cannot start work.
 """
+
+from .installed_catalogue import CatalogueSet
 from dataclasses import dataclass
 import hashlib
 import secrets
@@ -12,7 +14,7 @@ import secrets
 from .contracts import TASK_FAMILIES
 from .history_contracts import AttemptBinding, HistoryError, _DIGEST, _ID, _ORCHESTRATION, matches, valid_integer
 from .host_result_contracts import HostResultContext, MAX_HOST_RESULT_CONTEXT_BYTES
-from .learning_contracts import canonical_json, external_id, keyed_digest, parse_bounded_json
+from .learning_contracts import canonical_json, route_identity, external_id, keyed_digest, parse_bounded_json
 from .orchestration_api import HOST_CLIENT_VERSIONS, OrchestrationScope
 from .result_contracts import MAX_RESULT_BODY_BYTES
 
@@ -28,7 +30,7 @@ _WORKER_FIELDS = {'binding', 'host_outcome_digest', 'provider', 'task_family', '
 
 
 def open_inputs_digest(assignment, task, route, parent_grant):
-    return hashlib.sha256(canonical_json({'assignment': assignment, 'task': task, 'route': route,
+    return hashlib.sha256(canonical_json({'assignment': assignment, 'task': task, 'route': route_identity(route),
                                          'parent_grant': parent_grant})).hexdigest()
 
 
@@ -109,7 +111,7 @@ def checked_open_scope(value, scope, handle, inputs_digest):
                 or not valid_integer(f['sequence'], minimum=1, maximum=65_536)
                 or not valid_integer(f['attempt'], minimum=1)
                 or type(f['client_version']) is not str or f['client_version'] not in HOST_CLIENT_VERSIONS
-                or f['provider'] not in {'codex', 'claude'} or type(f['task_family']) is not str or f['task_family'] not in TASK_FAMILIES
+                or f['provider'] not in CatalogueSet('providers') or type(f['task_family']) is not str or f['task_family'] not in TASK_FAMILIES
                 or any(not matches(f[n], _DIGEST) for n in ('checkpoint_digest', 'assignment_digest', 'task_digest',
                     'route_digest', 'parent_grant_digest', 'configuration_digest'))):
             raise ValueError()
@@ -124,7 +126,7 @@ def checked_open_scope(value, scope, handle, inputs_digest):
                 raise ValueError()
             binding = AttemptBinding(**w['binding'])
             if (not scope.matches_attempt(binding) or binding.orchestration_handle != handle
-                    or w['provider'] not in {'codex', 'claude'} or type(w['task_family']) is not str
+                    or w['provider'] not in CatalogueSet('providers') or type(w['task_family']) is not str
                     or w['task_family'] not in TASK_FAMILIES - {'verification'}
                     or any(not matches(w[n], _DIGEST) for n in ('host_outcome_digest', 'host_open_content_digest', 'result_digest'))
                     or any(not matches(w[n], _ID) for n in ('host_open_record_id', 'terminal_record_id'))

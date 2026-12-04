@@ -1,0 +1,34 @@
+{
+ "compared_test_methods": {
+  "packages/codex-agents/tests/test_orch_16_goal.py": 48,
+  "packages/codex-agents/tests/test_s36b_goal_records.py": 24,
+  "tests/test_generate_test_metadata.py": 5
+ },
+ "assertion_changes": [
+  {
+   "file": "packages/codex-agents/tests/test_orch_16_goal.py",
+   "test": "GL9Reserve.test_GL9_windows_at_79_80_and_95",
+   "old": [
+    3,
+    "501226d70619484ccfef2f0af0e2795c7167f4d408203410035374dde00211ac"
+   ],
+   "new": [
+    4,
+    "56e13f7e69e3bdcadb2a411f573cbd5e950bfb1a9bf19886f88c7f5c85198161"
+   ]
+  },
+  {
+   "file": "tests/test_generate_test_metadata.py",
+   "test": "GeneratorTests.test_record_proofs_do_not_pass_requirements_with_pending_engine_tests",
+   "old": [
+    3,
+    "dcb6fa7a5615e83d8a3154ae597b32e7a7c4cfae0ebb896f297bad946294c0b1"
+   ],
+   "new": [
+    3,
+    "e8d169496ff254565e7103d0d156794a9cd1e875efff7a64fcc330ed8adb0be9"
+   ]
+  }
+ ],
+ "allowed": true
+}

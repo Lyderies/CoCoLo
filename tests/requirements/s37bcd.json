@@ -1,0 +1,8 @@
+{
+ "authority": "docs/requirements/s37bcd/requirements.md",
+ "requirements": [
+  {"id": "S37-R4a", "statement": "A route made before an install is refused as route_stale with plain route again guidance, never bare input validation failed."},
+  {"id": "S37-R4b", "statement": "Every drained decision uses LearningLedger._capacity_clock_reference, including source-image capture and revalidation."},
+  {"id": "S37-R4c", "statement": "One admission lock covers the drained check and stop, later claims refuse retryably, and foreign callers cannot drain-stop an active claim."}
+ ]
+}

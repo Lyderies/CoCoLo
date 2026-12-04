@@ -32,10 +32,33 @@ quality first, then whatever uses the least of your allowance. No AI gets to pic
 
 ## Getting started
 
-You'll need a Mac (or Linux), Git, Python 3.11 or newer, and Claude Code and/or the Codex CLI, signed
+You'll need a Mac (or Linux), Git, Python 3.14 or newer, and Claude Code and/or the Codex CLI, signed
 in with your subscription. COCOLO works with Claude Code 2.1 and Codex CLI 0.164 to 0.169.
 
-Clone this repository somewhere that isn't inside one of your projects, then:
+Download the one file for your computer (Mac or Linux, Intel or Apple/ARM), unpack it somewhere that isn't
+inside one of your projects, and run the program at the top of the folder:
+
+```sh
+./cocolo
+```
+
+That is all you type. What happens next depends on where you are:
+
+- **First time:** with nothing set up yet, `cocolo` runs setup in the same window (the wizard described
+  below), then opens your project's home screen already signed in. You never copy a token or a socket
+  path.
+- **A new CoCoLo download than your project has:** the first screen says which version the project has and
+  which version this download is, and waits. Nothing changes until you press Enter; then it updates the
+  project and opens it. A project with a *newer* CoCoLo than this download is never touched: it tells you
+  to use that download instead.
+- **Every other time:** `cocolo` opens your project straight to its home screen.
+
+If a project's install record is missing or damaged, `cocolo` says so in plain words and offers "Check this
+project", which runs setup's checks and changes nothing until you agree. If this `cocolo` program does not
+belong to the folder it sits in (a mixed-up download), it refuses and says to use the matching download.
+
+Everything `cocolo` does for setup is the same wizard as before. If you prefer it, or have no `cocolo`
+program for your computer, the wizard still runs on its own:
 
 ```sh
 ./setup.sh /path/to/your/project
@@ -138,3 +161,17 @@ changed in each release lives in the [CHANGELOG](CHANGELOG.md).
   independent security review.
 - [SECURITY.md](SECURITY.md): found a vulnerability? Please report it privately, not in an issue.
 - [Apache License 2.0](LICENSE), see [NOTICE](NOTICE).
+
+The terminal release needs Python for its stdlib entry and no Go toolchain. With the reviewed
+release's four binaries and `catalogue.json` in `terminal-release/`, run:
+
+```sh
+python3 -I -B -S scripts/cocolo-terminal.py --project /path/to/project
+python3 -I -B -S scripts/cocolo-terminal.py --plain --project /path/to/project
+```
+
+The entry checks the platform binary's digest before starting it. `--plain` prints a read-only
+installation snapshot even without a binary, catalogue or Go. To copy the verified binary to an
+explicit destination, add `--install-binary /path/to/cocolo-terminal`; a missing or changed digest
+refuses the copy before changing the destination. Release preparation is documented in
+[the S33d handoff](docs/requirements/s33d/STATUS.md).

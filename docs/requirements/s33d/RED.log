@@ -1,0 +1,31 @@
+EFE
+======================================================================
+ERROR: test_installer_refuses_unknown_and_changed_digest_without_writing (tests.test_s33d_terminal_release.TerminalReleaseTests.test_installer_refuses_unknown_and_changed_digest_without_writing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33d-pkg/tests/test_s33d_terminal_release.py", line 21, in test_installer_refuses_unknown_and_changed_digest_without_writing
+    from setup_wizard import terminal_release
+ImportError: cannot import name 'terminal_release' from 'setup_wizard' (~/Code/temp/cocolo-s33d-pkg/scripts/setup_wizard/__init__.py)
+
+======================================================================
+ERROR: test_release_catalogue_covers_all_four_static_targets (tests.test_s33d_terminal_release.TerminalReleaseTests.test_release_catalogue_covers_all_four_static_targets)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33d-pkg/tests/test_s33d_terminal_release.py", line 50, in test_release_catalogue_covers_all_four_static_targets
+    from setup_wizard import terminal_release
+ImportError: cannot import name 'terminal_release' from 'setup_wizard' (~/Code/temp/cocolo-s33d-pkg/scripts/setup_wizard/__init__.py)
+
+======================================================================
+FAIL: test_plain_runs_without_go_or_binary_or_catalogue (tests.test_s33d_terminal_release.TerminalReleaseTests.test_plain_runs_without_go_or_binary_or_catalogue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33d-pkg/tests/test_s33d_terminal_release.py", line 44, in test_plain_runs_without_go_or_binary_or_catalogue
+    self.assertEqual(result.returncode, 0, result.stderr)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0 : /opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python: can't open file '~/Code/temp/cocolo-s33d-pkg/scripts/cocolo-terminal.py': [Errno 2] No such file or directory
+
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.062s
+
+FAILED (failures=1, errors=2)

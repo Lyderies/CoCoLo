@@ -1,0 +1,20 @@
+DETECTED SEEDED-FAULT health_word -> STD-1
+DETECTED SEEDED-FAULT stop_flag -> STD-3
+DETECTED SEEDED-FAULT summary_count -> STD-5
+DETECTED SEEDED-FAULT extra_field -> STD-7
+DETECTED SEEDED-FAULT optimistic_bridge -> STD-9
+DETECTED SEEDED-FAULT no_handshake_gate -> STD-11
+DETECTED SEEDED-FAULT no_seq_at -> STD-13
+DETECTED SEEDED-FAULT open_wall -> STD-15
+DETECTED SEEDED-FAULT accept_v2 -> STD-17
+DETECTED SEEDED-FAULT unavailable_without_reason -> STD-19
+DETECTED SEEDED-FAULT chatty_refusal -> STD-21
+DETECTED SEEDED-FAULT version_ignored -> STD-23
+DETECTED SEEDED-FAULT resend_early -> STD-25
+DETECTED SEEDED-FAULT unlisted_command -> STD-27
+DETECTED SEEDED-FAULT edited_result_recorded -> STD-29
+DETECTED SEEDED-FAULT release_on_deadline -> STD-31
+DETECTED SEEDED-FAULT stored_strict -> STD-33
+DETECTED SEEDED-FAULT lenient_decoder -> STD-17
+
+Elapsed: 162 s; exit 0.

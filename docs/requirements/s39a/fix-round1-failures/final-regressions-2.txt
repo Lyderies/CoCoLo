@@ -1,0 +1,15 @@
+F......................................................
+======================================================================
+FAIL: test_operation_set_unchanged (tests.test_b2_service_outcome.AuthorityTests.test_operation_set_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_b2_service_outcome.py", line 430, in test_operation_set_unchanged
+    self.assertEqual(self.OPERATIONS, history_api.HISTORY_OPERATIONS)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'history.learning_evaluation'
+
+----------------------------------------------------------------------
+Ran 55 tests in 20.672s
+
+FAILED (failures=1)

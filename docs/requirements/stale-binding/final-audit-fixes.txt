@@ -1,0 +1,8 @@
+...........................................................................................~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py:96: ResourceWarning: unclosed database in <codex_agents.health_holds._Reader object at 0x108038370>
+  fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.............................
+----------------------------------------------------------------------
+Ran 120 tests in 5.791s
+
+OK

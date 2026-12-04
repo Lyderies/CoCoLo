@@ -1,0 +1,69 @@
+.........F.FF............................
+======================================================================
+FAIL: test_a_successful_18_to_19_registration_reports_the_schema_it_upgraded_from (tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_a_successful_18_to_19_registration_reports_the_schema_it_upgraded_from)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s17c_stored_records.py", line 694, in test_a_successful_18_to_19_registration_reports_the_schema_it_upgraded_from
+    report = self.cli._run("learning-register", "--upgrade-ledger")
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptzedwk9_i/1/tmpav_0u657/state/ledger-before-upgrade/learning-schema18-1795851155630.sqlite3",
+  "ledger_schema_version": 18,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_register_refuses_a_schema_18_ledger_until_the_owner_upgrades_it (tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_register_refuses_a_schema_18_ledger_until_the_owner_upgrades_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s17c_stored_records.py", line 618, in test_register_refuses_a_schema_18_ledger_until_the_owner_upgrades_it
+    self.cli._run("learning-register", "--upgrade-ledger")
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptzedwk9_i/1/tmpmg377fo6/state/ledger-before-upgrade/learning-schema18-1795851158916.sqlite3",
+  "ledger_schema_version": 18,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+======================================================================
+FAIL: test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step (tests.test_s17c_stored_records.InstallerPathUpgradeTests.test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/test_s17c_stored_records.py", line 641, in test_the_upgrade_takes_a_whole_ledger_copy_that_equals_the_ledger_before_the_step
+    report = self.cli._run("learning-register", "--upgrade-ledger")
+  File "~/Code/temp/cocolo-s18/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptzedwk9_i/1/tmpjve65_im/state/ledger-before-upgrade/learning-schema18-1795851160765.sqlite3",
+  "ledger_schema_version": 18,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+----------------------------------------------------------------------
+Ran 41 tests in 11.651s
+
+FAILED (failures=3)

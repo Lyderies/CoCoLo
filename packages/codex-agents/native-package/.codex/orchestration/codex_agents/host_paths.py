@@ -11,6 +11,7 @@ learning state and the rest of the home directory stay read-only to it.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import pwd
 import secrets
@@ -18,16 +19,12 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-# The flags every Python launched outside the sandbox gets: isolated mode (no
-# environment variables, user site-packages or script directory on the path), no
-# bytecode written, no site-packages at all, so no `.pth` or `sitecustomize`
-# runs, and no bytecode read: `-B` only stops writing, and CPython still loads a
-# planted timestamp `.pyc` from `__pycache__`, so the cache moves to a prefix
-# that can never hold one. The runtime needs only the standard library and its
-# own package.
+# S13H-2: bootstrap remains source-only, with no ordinary cache reads/writes.
+# Each direct entry activates bytecode_runtime's verified install-local loader;
+# -B remains mandatory even for a valid read-only cache. Deferred imports use
+# verified bytes, never CPython's cache pathname lookup.
 PYTHON_ISOLATION_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
 # Group members may write these on macOS by design (Homebrew, python.org); the group
 # is the administrators, who can already change anything on the machine.
@@ -80,12 +77,23 @@ def darwin_directory(name: str) -> str | None:
     return value if completed.returncode == 0 and os.path.isabs(value) else None
 
 
+def default_temp_root() -> str:
+    """The OS user-temp location, with no gettempdir write probe or child."""
+    if sys.platform == 'darwin':
+        try:
+            # Darwin SDK unistd.h defines _CS_DARWIN_USER_TEMP_DIR as 65537;
+            # Python does not expose its name on every supported interpreter.
+            value = os.confstr(os.confstr_names.get('CS_DARWIN_USER_TEMP_DIR', 65537))
+            if value and os.path.isabs(value):
+                return value
+        except (ValueError, OSError):
+            pass
+    return '/tmp'
+
+
 def temp_roots() -> set[Path]:
     """Every temporary directory a sandboxed session may write, resolved."""
-
-    candidates = ["/tmp", "/var/tmp", tempfile.gettempdir(), os.environ.get("TMPDIR") or ""]
-    if sys.platform == "darwin":
-        candidates.append(darwin_directory("DARWIN_USER_TEMP_DIR") or "")
+    candidates = ['/tmp', '/var/tmp', default_temp_root(), os.environ.get('TMPDIR') or '']
     return {Path(os.path.realpath(item)) for item in candidates if os.path.isabs(item)}
 
 
@@ -150,6 +158,28 @@ STATE_FOLDER = "codex-agents"
 # (scripts/attest.py SCRATCH_CONTAINER), both under host_scratch_base().
 BRIDGE_SCRATCH_CONTAINER = "codex-agents-scratch"
 OWNER_SCRATCH_CONTAINER = "agent-orchestration-owner"
+# HM-2a: a preparation folder's owner marker, written when the folder is made. It names the learning
+# state and the launch-journal instance of the service that made it, so a later cleanup can prove that
+# service gone (the instance's lock is free) before it removes the folder (health_workspaces).
+PREPARATION_OWNER_MARKER = "cocolo-owner.json"
+PREPARATION_OWNER_KIND = "cocolo_preparation"
+_OWNER_PROJECT_ID = "prj_"
+_HEX = frozenset("0123456789abcdef")
+
+
+def preparation_owner_marker(state_root, project_id, instance) -> bytes:
+    """The owner marker's bytes (canonical JSON); ValueError for anything that is not a valid owner."""
+
+    def hexadecimal(text, length):
+        return type(text) is str and len(text) == length and set(text) <= _HEX
+
+    if (not isinstance(state_root, (str, Path)) or not os.path.isabs(state_root) or type(project_id) is not str
+            or not project_id.startswith(_OWNER_PROJECT_ID)
+            or not hexadecimal(project_id[len(_OWNER_PROJECT_ID):], 32) or not hexadecimal(instance, 32)):
+        raise ValueError("not a preparation owner")
+    value = {"instance": instance, "kind": PREPARATION_OWNER_KIND, "project_id": project_id,
+             "state_root": os.path.realpath(state_root), "version": 1}
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
 XDG_STATE_REFUSED = (

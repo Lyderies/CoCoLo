@@ -9,6 +9,7 @@ import hmac
 import os
 from pathlib import Path
 
+from .account_observation_schema import insert_observation_request
 from .admission_metadata import api_keys_present
 from .history_contracts import _DIGEST, _ID, _PROJECT, matches, valid_integer
 from .learning_contracts import canonical_json, content_digest, keyed_digest, parse_bounded_json, parse_bounded_json_value
@@ -69,12 +70,17 @@ class _Reservation:
     capture: _CapturedProbe
 
 
-def run_observation_probe(capture):
-    """Fixed worker entry. Normalized metadata only; no database or model work."""
+_PROGRAMMING_ERRORS = (TypeError, AttributeError, NameError, LookupError, AssertionError)
+
+
+def run_observation_probe(capture, popen=None):
+    """Fixed worker entry. Normalized metadata only; no database or model work. O0c review M4: every
+    provider CLI it starts goes through `popen` (the worker's recording factory), so the worker can
+    prove each one gone."""
     if type(capture) is not _CapturedProbe:
         raise ObservationError('observation_invalid_request')
     from .host_paths import private_directory, remove_private_directory
-    from . import providers
+    from .installed_catalogue import provider_adapter
 
     temporary = None
     try:
@@ -84,12 +90,19 @@ def run_observation_probe(capture):
         options = dict(digest_key=capture.key, observed_at_ms=capture.observed_at_ms,
                        tmpdir=temporary, environ={'LANG': capture.language},
                        untrusted=tuple(Path(root) for root in capture.untrusted))
-        records = (providers.observe_codex(Path(capture.root), run_id=capture.run_id, phase=capture.phase, **options)
-                   if capture.provider == 'codex' else providers.observe_claude(**options))
+        if popen is not None:
+            options['popen'] = popen
+        records = provider_adapter(capture.provider).observe_snapshot(
+            project_root=Path(capture.root), run_id=capture.run_id, phase=capture.phase, **options)
         raw = canonical_json(records)
         if len(raw) > MAX_OBSERVATION_REPLY_BYTES:
             raise ObservationError('observation_invalid_response')
         return ProbeCompletion(capture, raw, None)
+    except _PROGRAMMING_ERRORS:
+        # S17c PP-8.14: a defect in our own code is not "the provider was unavailable". It leaves the worker, which
+        # publishes it through the lane's worker-fault path (cause observation_worker_failed, with the error type), so
+        # it is recorded and visible instead of being read as an ordinary unavailable observation.
+        raise
     except Exception:
         return ProbeCompletion(capture, None, 'observation_unavailable')
     finally:
@@ -289,8 +302,7 @@ class AccountObservationOwner:
             self._ledger._connection.execute('INSERT INTO account_observation_origins VALUES(?,?,?,?,?)',
                 (project, key, parameters, now, self._origin_seal(row)))
             current()
-            self._ledger._connection.execute('INSERT INTO account_observation_requests VALUES(' + ','.join('?' for _ in range(14)) + ')',
-                                               (*row.values(), self._seal(row)))
+            insert_observation_request(self._ledger._connection, (*row.values(), self._seal(row)))
             if request.phase == 'before':
                 self._ledger._connection.execute('INSERT INTO launch_observations VALUES(?,?,?,?) '
                     'ON CONFLICT(project_id,handle_digest) DO UPDATE SET identity_digest=excluded.identity_digest,'

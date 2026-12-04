@@ -1,0 +1,11 @@
+--- a/packages/codex-agents/tests/test_b2_service_outcome.py
++++ b/packages/codex-agents/tests/test_b2_service_outcome.py
+@@ -415,6 +415,8 @@
+         'history.qa_scope', 'history.issue_qa_checks', 'history.commit_qa', 'history.qa_details',
+         'history.open_scope', 'history.worker_input', 'history.learning_cycle', 'history.learning_report',
+         'history.routing_evidence', 'history.learning_feedback', 'history.learning_review_case',
++        # S39a evaluations and S39c project lifecycle routing.
++        'history.learning_evaluation', 'history.learning_routing',
+         'history.orchestration_report', 'history.capacity_report', 'history.result_reference',
+         'history.holds_report',
+         # T7 S2 (L14.1): learning-status reads this project's orchestrations from its store (s2fix, assertions.md).

@@ -1,0 +1,166 @@
+{
+ "requirements_first": true,
+ "findings": {
+  "MED-1": [
+   "S13H-S1"
+  ],
+  "LOW-1": [
+   "S13H-S2"
+  ],
+  "LOW-2": [
+   "S13H-S3"
+  ],
+  "LOW-3": [
+   "S13H-S4"
+  ],
+  "LOW-4": [
+   "S13H-S5"
+  ]
+ },
+ "runs": [
+  {
+   "label": "s13h-security-red",
+   "seconds": 7.158,
+   "modules": [
+    "codex:tests.test_verified_bytecode"
+   ],
+   "outcomes": {
+    "passed": 15,
+    "failed": 4,
+    "error": 1
+   },
+   "metadata_errors": [],
+   "S13H_security_requirements": {
+    "S13H-S1": "failed",
+    "S13H-S2": "failed",
+    "S13H-S3": "failed",
+    "S13H-S4": "failed",
+    "S13H-S5": "failed"
+   }
+  },
+  {
+   "label": "s13h-security-final",
+   "seconds": 59.432,
+   "modules": [
+    "codex:tests.test_bytecode_update",
+    "codex:tests.test_host_commands",
+    "codex:tests.test_host_paths",
+    "codex:tests.test_verified_bytecode"
+   ],
+   "outcomes": {
+    "passed": 104,
+    "error": 1,
+    "skipped": 10,
+    "failed": 1
+   },
+   "metadata_errors": [],
+   "S13H_security_requirements": {
+    "S13H-S1": "not_run",
+    "S13H-S2": "not_run",
+    "S13H-S3": "passed",
+    "S13H-S4": "passed",
+    "S13H-S5": "passed"
+   }
+  },
+  {
+   "label": "s13h-security-lifecycle",
+   "seconds": 53.063,
+   "modules": [
+    "codex:tests.test_backup_installed_project",
+    "codex:tests.test_installer",
+    "codex:tests.test_owner_backup_streamed"
+   ],
+   "outcomes": {
+    "passed": 67,
+    "failed": 4,
+    "error": 1
+   },
+   "metadata_errors": [],
+   "S13H_security_requirements": {
+    "S13H-S1": "not_run",
+    "S13H-S2": "not_run",
+    "S13H-S3": "not_run",
+    "S13H-S4": "not_run",
+    "S13H-S5": "not_run"
+   }
+  },
+  {
+   "label": "s13h-security-last",
+   "seconds": 54.032,
+   "modules": [
+    "codex:tests.test_bytecode_update",
+    "codex:tests.test_git_plumbing",
+    "codex:tests.test_installer",
+    "codex:tests.test_session_guard",
+    "codex:tests.test_verified_bytecode"
+   ],
+   "outcomes": {
+    "passed": 106,
+    "failed": 4
+   },
+   "metadata_errors": [],
+   "S13H_security_requirements": {
+    "S13H-S1": "not_run",
+    "S13H-S2": "not_run",
+    "S13H-S3": "passed",
+    "S13H-S4": "not_run",
+    "S13H-S5": "passed"
+   }
+  },
+  {
+   "label": "s13h-security-green2",
+   "seconds": 68.134,
+   "modules": [
+    "codex:tests.test_bytecode_update",
+    "codex:tests.test_e2a_launch_record",
+    "codex:tests.test_installer",
+    "codex:tests.test_session_guard",
+    "codex:tests.test_verified_bytecode"
+   ],
+   "outcomes": {
+    "passed": 107,
+    "failed": 5,
+    "error": 7
+   },
+   "metadata_errors": [],
+   "S13H_security_requirements": {
+    "S13H-S1": "not_run",
+    "S13H-S2": "not_run",
+    "S13H-S3": "passed",
+    "S13H-S4": "not_run",
+    "S13H-S5": "passed"
+   }
+  }
+ ],
+ "native_attempt": {
+  "tests": 2,
+  "seconds": 4.293,
+  "socket": "bind refused with EPERM",
+  "Seatbelt": "sandbox_apply refused with EPERM"
+ },
+ "assertion_audit": "docs/requirements/s13h/assertions.md",
+ "unchanged": [
+  "VERSION",
+  "release digest catalogues"
+ ],
+ "final_direct_copy_checks": {
+  "restored_complete_name_compile_external_binding_assertion_and_both_interpreter_upgrades": {
+   "tests": 3,
+   "seconds": 25.212,
+   "passed": true
+  },
+  "counterfeit_copy_and_unknown_inventory_real_import": {
+   "tests": 1,
+   "seconds": 5.649,
+   "passed": true
+  }
+ },
+ "committed_fixture_verify": {
+  "package_ready": true,
+  "package_errors": [],
+  "project_ready": false,
+  "project_errors": [
+   "operational check sandbox preflight failed; validate from an owner shell or approved unsandboxed command boundary"
+  ]
+ }
+}

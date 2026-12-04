@@ -1,0 +1,45 @@
+...........EE.
+======================================================================
+ERROR: test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill (tests.test_learning_chunk_membership.LearningChunkMembershipTests.test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill) (sql='UPDATE project_learning_records SET content=?')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_chunk_membership.py", line 299, in test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill
+    self.write(sql, args)
+    ~~~~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_chunk_membership.py", line 45, in write
+    self.store._connection.execute(sql, args).close()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 278, in _fenced
+    result = operation()
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: malformed JSON
+
+======================================================================
+ERROR: test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill (tests.test_learning_chunk_membership.LearningChunkMembershipTests.test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill) (sql='UPDATE project_learning_records SET content=zeroblob(65537)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_chunk_membership.py", line 299, in test_record_signature_metadata_and_body_corruption_refuse_read_replay_backfill
+    self.write(sql, args)
+    ~~~~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_chunk_membership.py", line 45, in write
+    self.store._connection.execute(sql, args).close()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 278, in _fenced
+    result = operation()
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: malformed JSON
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.357s
+
+FAILED (errors=2)

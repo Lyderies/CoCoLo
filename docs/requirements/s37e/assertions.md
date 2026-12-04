@@ -1,0 +1,4 @@
+No pre-existing test assertions changed or removed.
+New test refinements during implementation: reasons expected in commit summary -> reasons expected in QA details/record. Reason: existing RS-B-B4m-2 freezes history.commit_qa fields; the requirement is satisfied by the stored QA body and nested owner report, preserving the original wire operation. New criteria coverage fixture: an invalid completed result with empty evidence -> a valid failed result with empty evidence, so it reaches assessment rather than result validation. No expectation about rejection or reason names was weakened.
+
+Existing S15 byte-cap operation: checked_operational_qa(value) -> checked_operational_qa(value, allow_legacy=True). Its unchanged fixture is an authentic schema-1 QA record; this explicitly exercises the required legacy reader while strict default schema-2 rejection is covered by S37-R5a. All byte-cap success/refusal assertions stay identical.

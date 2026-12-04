@@ -1,0 +1,1 @@
+PASS: promotion survives reopen; rollback restores previous champion in reopened project store 1.73 s

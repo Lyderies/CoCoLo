@@ -1,0 +1,679 @@
+FAILED root:test_setup_wizard_direct#1 (exit 1) -> /private/tmp/ptq8zmtwss/1.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-8d7lqv7l'
+
+======================================================================
+ERROR: test_summary_says_commit_failed_when_git_refuses (test_setup_wizard_direct.WizardDirectTests.test_summary_says_commit_failed_when_git_refuses)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-bcb3tovc'
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.009s
+
+FAILED (errors=2, skipped=11)
+
+FAILED root:test_setup_wizard_direct#0 (exit 1) -> /private/tmp/ptq8zmtwss/2.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-gi5262to'
+
+======================================================================
+ERROR: test_sessions_able_to_write_the_records_or_a_set_up_project_are_warned_about (test_setup_wizard_direct.WizardDirectTests.test_sessions_able_to_write_the_records_or_a_set_up_project_are_warned_about)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-7000hlpn'
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.021s
+
+FAILED (errors=5, skipped=7)
+
+FAILED root:test_setup_wizard_direct_c (exit 1) -> /private/tmp/ptq8zmtwss/3.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-033ypt4r'
+
+======================================================================
+ERROR: test_summary_defaults_to_the_home_folder (test_setup_wizard_direct_c.WizardDirectTests.test_summary_defaults_to_the_home_folder)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-qkpkh58h'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+FAILED (errors=3)
+
+FAILED root:test_setup_wizard_direct_d (exit 1) -> /private/tmp/ptq8zmtwss/4.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-py1gqnra'
+
+======================================================================
+ERROR: test_path_starting_with_a_dash_is_resolved (test_setup_wizard_direct_d.WizardDirectTests.test_path_starting_with_a_dash_is_resolved)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-w_hlyl9y'
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.016s
+
+FAILED (errors=4)
+
+FAILED root:test_setup_wizard_direct_j (exit 1) -> /private/tmp/ptq8zmtwss/5.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-ausoird1'
+
+======================================================================
+ERROR: test_verify_retry_back_and_the_summary_return_to_the_menu (test_setup_wizard_direct_j.WizardDirectTests.test_verify_retry_back_and_the_summary_return_to_the_menu)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-wxoxhyue'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.014s
+
+FAILED (errors=3)
+
+FAILED root:test_setup_wizard_direct_e#1 (exit 1) -> /private/tmp/ptq8zmtwss/6.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-8i379n9x'
+
+======================================================================
+ERROR: test_a_failed_path_helper_stages_and_commits_nothing (test_setup_wizard_direct_e.WizardDirectTests.test_a_failed_path_helper_stages_and_commits_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-zqt89ro_'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_g#1 (exit 1) -> /private/tmp/ptq8zmtwss/7.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-6l4u_omk'
+
+======================================================================
+ERROR: test_an_upgrade_whose_outcome_cannot_be_read_tells_the_owner_to_keep_everything (test_setup_wizard_direct_g.WizardDirectTests.test_an_upgrade_whose_outcome_cannot_be_read_tells_the_owner_to_keep_everything)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-dctp1p79'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.010s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_f#1 (exit 1) -> /private/tmp/ptq8zmtwss/8.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-dmotkg2l'
+
+======================================================================
+ERROR: test_going_back_does_not_leak_the_last_attempts_choices_into_the_next (test_setup_wizard_direct_f.WizardDirectTests.test_going_back_does_not_leak_the_last_attempts_choices_into_the_next)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-qmwqeeg5'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.010s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_i (exit 1) -> /private/tmp/ptq8zmtwss/9.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-10txwem0'
+
+======================================================================
+ERROR: test_the_commit_never_runs_project_hooks (test_setup_wizard_direct_i.WizardDirectTests.test_the_commit_never_runs_project_hooks)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-hfjykl3a'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_m (exit 1) -> /private/tmp/ptq8zmtwss/10.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-r9yaecq9'
+
+======================================================================
+ERROR: test_verify_reports_the_codex_commands_rule_without_writing_it (test_setup_wizard_direct_m.WizardDirectTests.test_verify_reports_the_codex_commands_rule_without_writing_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-ecs_8ifn'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_b#1 (exit 1) -> /private/tmp/ptq8zmtwss/11.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-9tsql26i'
+
+======================================================================
+ERROR: test_declining_the_move_registers_nothing (test_setup_wizard_direct_b.WizardDirectTests.test_declining_the_move_registers_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-ditbr93g'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_b#0 (exit 1) -> /private/tmp/ptq8zmtwss/12.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-vbo8pigi'
+
+======================================================================
+ERROR: test_no_move_no_records_sentence (test_setup_wizard_direct_b.WizardDirectTests.test_no_move_no_records_sentence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-q5r1ip6i'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.009s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_l (exit 1) -> /private/tmp/ptq8zmtwss/13.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-ahlz1c79'
+
+======================================================================
+ERROR: test_the_hooks_are_offered_for_trust_only_after_the_runtime_check (test_setup_wizard_direct_l.WizardDirectTests.test_the_hooks_are_offered_for_trust_only_after_the_runtime_check)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-zxqnzwl9'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.010s
+
+FAILED (errors=2)
+
+FAILED root:test_setup_wizard_direct_h (exit 1) -> /private/tmp/ptq8zmtwss/14.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-pk82cogz'
+
+======================================================================
+ERROR: test_the_wizard_only_ends_on_quit_after_failures (test_setup_wizard_direct_h.WizardDirectTests.test_the_wizard_only_ends_on_quit_after_failures)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-5sxrsr7u'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+FAILED (errors=3)
+
+FAILED root:test_setup_wizard_direct_k (exit 1) -> /private/tmp/ptq8zmtwss/15.log
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-nzi7nsss'
+
+======================================================================
+ERROR: test_summary_inside_a_git_working_tree_asks_first (test_setup_wizard_direct_k.WizardDirectTests.test_summary_inside_a_git_working_tree_asks_first)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-qpft__rt'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.013s
+
+FAILED (errors=3)
+
+FAILED root:test_setup_wizard_direct_e#0 (exit 1) -> /private/tmp/ptq8zmtwss/16.log
+E
+======================================================================
+ERROR: test_a_failure_after_the_upgrade_is_never_described_as_records_left_unchanged (test_setup_wizard_direct_e.WizardDirectTests.test_a_failure_after_the_upgrade_is_never_described_as_records_left_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-uurb__es'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (errors=1)
+
+FAILED root:test_setup_wizard_direct_g#0 (exit 1) -> /private/tmp/ptq8zmtwss/17.log
+E
+======================================================================
+ERROR: test_an_upgrade_that_failed_before_changing_anything_says_so (test_setup_wizard_direct_g.WizardDirectTests.test_an_upgrade_that_failed_before_changing_anything_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-if1ycjwr'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (errors=1)
+
+FAILED root:test_setup_wizard_direct_f#0 (exit 1) -> /private/tmp/ptq8zmtwss/18.log
+E
+======================================================================
+ERROR: test_an_untrusted_python_is_explained_and_nothing_is_written (test_setup_wizard_direct_f.WizardDirectTests.test_an_untrusted_python_is_explained_and_nothing_is_written)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/tests/wizard_direct_driver.py", line 145, in setUp
+    super().setUp()
+    ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 963, in setUp
+    self.fakes = account_home_folder(self) / "bin"
+                 ~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/tests/test_setup_sh.py", line 183, in account_home_folder
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+                  ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '~/.cache/agent-orch-tests/run-m0tiycxt'
+
+----------------------------------------------------------------------
+Ran 1 test in 0.005s
+
+FAILED (errors=1)
+
+FAILED root:test_s33g_setup (exit 1) -> /private/tmp/ptq8zmtwss/20.log
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1039, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1858, in _execute_child
+    sys.audit("subprocess.Popen", executable, args, cwd, env)
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/scripts/test_worker.py", line 40, in audit
+    self.deny('start a process (' + event + ')')
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s33g-pkg/scripts/test_worker.py", line 28, in deny
+    raise RuntimeError(message)
+RuntimeError: unit test root:test_s33g_setup test_s33g_setup.SetupClientRangeTests.test_both_wizard_harnesses_intercept_ranges_and_guard_resolution must not start a process (subprocess.Popen)
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.016s
+
+FAILED (errors=1)
+unit test root:test_s33g_setup: prohibited start a process (subprocess.Popen)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+RUN RECORD: <tmp>/T/cocolo-test-record-6kpc6plp/run.json
+{
+ "elapsed_seconds": 10.1,
+ "jobs": 2,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 14.097,
+ "over_budget": [],
+ "budget_failures": [],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 2.86610504204873,
+ "preflight_seconds": 9.619197082938626,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "S13H-2",
+  "S33G-M4"
+ ],
+ "units": 21,
+ "tests": {
+  "codex": 21,
+  "root": 68
+ },
+ "failed_units": [
+  "root:test_setup_wizard_direct#1",
+  "root:test_setup_wizard_direct#0",
+  "root:test_setup_wizard_direct_c",
+  "root:test_setup_wizard_direct_d",
+  "root:test_setup_wizard_direct_j",
+  "root:test_setup_wizard_direct_e#1",
+  "root:test_setup_wizard_direct_g#1",
+  "root:test_setup_wizard_direct_f#1",
+  "root:test_setup_wizard_direct_i",
+  "root:test_setup_wizard_direct_m",
+  "root:test_setup_wizard_direct_b#1",
+  "root:test_setup_wizard_direct_b#0",
+  "root:test_setup_wizard_direct_l",
+  "root:test_setup_wizard_direct_h",
+  "root:test_setup_wizard_direct_k",
+  "root:test_setup_wizard_direct_e#0",
+  "root:test_setup_wizard_direct_g#0",
+  "root:test_setup_wizard_direct_f#0",
+  "root:test_s33g_setup"
+ ],
+ "slowest_units": [
+  [
+   "root:test_generate_test_metadata",
+   6.7
+  ],
+  [
+   "codex:tests.test_s33g_check_client",
+   0.6
+  ],
+  [
+   "root:test_setup_wizard_direct_g#1",
+   0.4
+  ],
+  [
+   "root:test_setup_wizard_direct_h",
+   0.4
+  ],
+  [
+   "root:test_setup_wizard_direct_f#1",
+   0.4
+  ],
+  [
+   "root:test_setup_wizard_direct#1",
+   0.4
+  ],
+  [
+   "root:test_setup_wizard_direct#0",
+   0.4
+  ],
+  [
+   "root:test_setup_wizard_direct_c",
+   0.4
+  ]
+ ],
+ "logs": "/private/tmp/ptq8zmtwss"
+}
+Unchecked requirements (121): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-10, GL-11, GL-12, GL-13, GL-14, GL-17, GL-19, GL-2, GL-20, GL-21, GL-22, GL-23, GL-24, GL-25, GL-26, GL-27, GL-3, GL-4, GL-5, GL-6, GL-7, GL-8, GL-9, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L19.1, L19.2, L19.3, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, S36B-LOW4, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

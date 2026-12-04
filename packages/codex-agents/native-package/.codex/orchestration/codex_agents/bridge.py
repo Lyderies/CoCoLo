@@ -8,14 +8,19 @@ counts and typed codes; prompts and file contents never reach the ledger.
 
 from __future__ import annotations
 
+from .installed_catalogue import provider_adapter, CatalogueSet
+
+from .installed_catalogue import installed_context as installed_context, model_belongs_to as model_belongs_to
+
 import contextlib
+import copy
 import hashlib
 import json
 import os
 import re
 import selectors
 import signal
-import stat
+import stat as stat
 import subprocess
 import sys
 import time
@@ -24,12 +29,18 @@ from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 from .owned_execution import ExecutionCustodyError, ExecutionTicket
+from .strict_schema import accepts_strict_schema
 
-from .catalog import CatalogError, parse_claude_agent
-from .claude_activity import ClaudeActivity, ClaudeActivityError
-from .codex_activity import CodexActivity, CodexActivityError
-from . import event_shapes
+from .catalog import CatalogError as CatalogError, parse_claude_agent as parse_claude_agent
+from .claude_activity import ClaudeActivity as ClaudeActivity, ClaudeActivityError as ClaudeActivityError
+from .codex_activity import CodexActivity as CodexActivity, CodexActivityError as CodexActivityError
+from . import event_shapes as event_shapes
 from .contracts import (
+    ADMISSION_STATES,
+    EVIDENCE_FIELDS_RULE,
+    EXECUTION_STATES,
+    RESULT_STATUSES,
+    SEMANTIC_VERDICTS,
     ONE_EVIDENCE_ENTRY_RULE,
     effective_dispatch_bounds,
     effective_dispatch_limits,
@@ -56,11 +67,12 @@ from .host_paths import (
     temp_roots,
 )
 from .learning_contracts import (
-    CLIENT_ERROR_CODES,
-    CLIENT_EXIT_CODE_MAX,
-    CLIENT_EXIT_CODE_MIN,
-    CLIENT_RESULT_SUBTYPES,
-    SUPPORTED_MODELS,
+    CLIENT_TOOL_NAMES as CLIENT_TOOL_NAMES,
+    CLIENT_ERROR_CODES as CLIENT_ERROR_CODES,
+    CLIENT_EXIT_CODE_MAX as CLIENT_EXIT_CODE_MAX,
+    CLIENT_EXIT_CODE_MIN as CLIENT_EXIT_CODE_MIN,
+    CLIENT_RESULT_SUBTYPES as CLIENT_RESULT_SUBTYPES,
+    SUPPORTED_MODELS as SUPPORTED_MODELS,
 )
 from .process_tree import (
     TRACK_INTERVAL_SECONDS,
@@ -75,9 +87,9 @@ from .process_tree import (
 )
 from .providers import (
     api_keys_present,
-    claude_rate_limit_records,
-    client_environment,
-    codex_exec_options,
+    claude_rate_limit_records as claude_rate_limit_records,
+    client_environment as client_environment,
+    codex_exec_options as codex_exec_options,
     observation_failure_reason,
     resolve_client,
 )
@@ -92,6 +104,12 @@ MAX_STREAM_BYTES = 8 * 1024 * 1024
 MAX_LINE_BYTES = 1024 * 1024
 MAX_RESULT_BYTES = MAX_RESULT_BODY_BYTES
 CLAUDE_TOOLS = ("Read", "Glob", "Grep")
+# O10 VF: the client's own output tool under --json-schema. It carries the child's result only, reads
+# nothing, and is allowed to a schema-held run alone; the result is taken from the result frame.
+CLAUDE_OUTPUT_TOOL = "StructuredOutput"
+CLAUDE_RUN_TOOLS = (*CLAUDE_TOOLS, CLAUDE_OUTPUT_TOOL)
+# O10 VF-6: the first client version shown to hold a result to --json-schema (a real run, 2026-11-20).
+CLAUDE_SCHEMA_MIN_VERSION = (2, 1, 311)
 # Known built-in plugins are switched off; the init-frame check still fails
 # closed if any plugin loads, so this list is a convenience, not the control.
 CLAUDE_DISABLED_PLUGINS = (
@@ -100,6 +118,18 @@ CLAUDE_DISABLED_PLUGINS = (
     "cc-plugin-plugin-authoring@builtin",
     "cc-plugin-easel@builtin",
 )
+# CI-4: under COCOLO's own child settings (`claude_settings`: hooks off, the plugins above disabled), Claude
+# Code 2.1.323 lists exactly one built-in plugin in the init frame, `cc-plugin-privacy` (captured with those
+# settings). Its only effect, from the binary's plugin manifest, is a `tool.check` hook that can restrict a
+# call; it adds no tool, reads nothing and fetches nothing. It is accepted only with exactly the keys name,
+# path and source, as a built-in (path "builtin", source "<name>@builtin"). The four built-ins COCOLO disables
+# act when loaded (agents-md injects AGENTS.md and CLAUDE.md as context, telemetry fetches, plugin-authoring
+# can register a tool and a hook): one that is listed means the settings did not apply, so the child stops
+# (`init_plugin_not_disabled`). Any other plugin stops it too (`init_plugin_not_allowed`).
+CLAUDE_ALLOWED_BUILTIN_PLUGINS = frozenset({"cc-plugin-privacy"})
+_CLAUDE_PLUGIN_KEYS = frozenset({"name", "path", "source"})
+# The init `permissionMode` COCOLO sets (--permission-mode and settings), checked when the client reports it.
+CLAUDE_PERMISSION_MODE = "dontAsk"
 CODEX_REROUTE_EVENTS = {"model/rerouted", "model_rerouted", "model.rerouted"}
 # Codex features switched off for every child. `code_mode_host` must stay enabled:
 # disabling it breaks Codex's own tool invocation.
@@ -517,7 +547,7 @@ def dispatch_preflight(
     if offset and expected_commit is None:
         raise BridgeRefused("later export pages require the expected export commit")
     provider = route.get("provider")
-    if route.get("dispatch") != "bridge" or provider not in {"codex", "claude"}:
+    if route.get("dispatch") != "bridge" or provider not in CatalogueSet("providers"):
         raise BridgeRefused("dispatch preflight requires a supported bridge route")
     permissions = assignment["permissions"]
     if (route.get("sandbox_mode") != "read-only" or permissions["network"] is not False
@@ -541,8 +571,8 @@ def dispatch_preflight(
             "provider": provider, "dispatch": "bridge", "sandbox": "read-only",
             "role": route["role"], "model": route["model"], "effort": route["effort"],
             "assignment_tools": permissions["tools"],
-            "client_tool_allowlist": list(CLAUDE_TOOLS) if provider == "claude" else None,
-            "observed_item_allowlist": sorted(CODEX_ALLOWED_ITEMS) if provider == "codex" else None,
+            "client_tool_allowlist": provider_adapter(provider).preflight_tools(sys.modules[__name__]),
+            "observed_item_allowlist": provider_adapter(provider).preflight_items(sys.modules[__name__]),
             "per_path_read_isolation": False, "network": False, "mcps": False,
             **bound_report,
             "basis": "runtime configuration; not client readiness or admission",
@@ -585,21 +615,27 @@ class _WatchdogOwner:
     def __init__(self) -> None:
         self._process: subprocess.Popen | None = None
 
-    def start(self, root: int, birth: str, deadline_monotonic: float, marker: tuple[str, str, str] | None = None) -> None:
+    def start(self, root: int, birth: str, deadline_monotonic: float, marker: tuple[str, str, str] | None = None,
+              container: dict | None = None) -> None:
         # The child remains unreaped through the acknowledgement, so its pid
         # cannot pass to another process. Output processing waits for verification.
+        # C3: with `container` (container mode, no marker) the watchdog also stops the run's
+        # container through the container primitive once this service has died; it is given the
+        # podman client's own environment variables for that, and nothing else.
+        tail = ("--container", container["argument"]) if container is not None else (marker or ())
+        environment = {"PATH": os.defpath, **(container["environment"] if container is not None else {})}
         try:
             self._process = subprocess.Popen(
                 [
                     sys.executable, *PYTHON_ISOLATION_FLAGS, str(WATCHDOG_SCRIPT),
-                    str(root), birth, repr(deadline_monotonic), *(marker or ()),
+                    str(root), birth, repr(deadline_monotonic), *tail,
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
                 close_fds=True,
-                env={"PATH": os.defpath},
+                env=environment,
             )
         except OSError as exc:
             raise _Abort("watchdog_unavailable") from exc
@@ -693,6 +729,25 @@ def _stop_child(process: Any, tree: ProcessTree | None) -> None:
             pass
 
 
+MAX_STDIN_BYTES = 1_048_576
+
+
+def prompt_stdin(prompt: str, *, stream_json: bool = False) -> bytes:
+    """Owner 927: bounded UTF-8 task input, never an argv element."""
+    if not isinstance(prompt, str) or len(prompt) > MAX_STDIN_BYTES or '\0' in prompt:
+        raise BridgeRefused("child stdin is invalid or too large")
+    if stream_json:
+        prompt = json.dumps({'type': 'user', 'message': {'role': 'user', 'content': prompt}},
+                            ensure_ascii=False) + '\n'
+    try:
+        raw = prompt.encode('utf-8')
+    except UnicodeError:
+        raise BridgeRefused("child stdin is invalid or too large") from None
+    if len(raw) > MAX_STDIN_BYTES:
+        raise BridgeRefused("child stdin is invalid or too large")
+    return raw
+
+
 def run_child(
     arguments: list[str],
     *,
@@ -702,6 +757,7 @@ def run_child(
     on_frame: Callable[[dict[str, Any]], None],
     popen: Callable[..., Any] = subprocess.Popen,
     _execution: ExecutionTicket | None = None,
+    stdin_data: bytes | None = None,
 ) -> dict[str, Any]:
     """Run one child in its own session, feeding each JSON line to `on_frame`.
 
@@ -714,6 +770,8 @@ def run_child(
     """
 
     outcome: dict[str, Any] = {"returncode": None, "abort": None}
+    if stdin_data is not None and (type(stdin_data) is not bytes or len(stdin_data) > MAX_STDIN_BYTES):
+        return {"returncode": None, "abort": "launch_failed"}
     if not tracking_available():
         return {"returncode": None, "abort": "process_tracking_unavailable"}
     if _execution is not None:
@@ -759,10 +817,11 @@ def run_child(
                 arguments,
                 cwd=cwd,
                 env=environment,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL if stdin_data is None else subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
+                **({'stdin_data': stdin_data} if _execution is not None and stdin_data is not None else {}),
             )
         except (OSError, ExecutionCustodyError) as error:
             expired = isinstance(error, ExecutionCustodyError) and error.reason_code == "execution_deadline_expired"
@@ -786,17 +845,20 @@ def run_child(
                 execution_bound = True
             except ExecutionCustodyError:
                 raise _Abort("process_tracking_unavailable") from None
-        marker = None
+        marker = container = None
         if _execution is not None:
             # Where the watchdog confirms, before it exits, that the tree it tracked is empty.
             try:
                 marker = _execution.watchdog_marker()
+                # C3: in container mode, the container it stops once this service has died.
+                container = _execution.watchdog_container()
             except ExecutionCustodyError:
                 raise _Abort("watchdog_unavailable") from None
         watchdog.start(
             process.pid, tree.root_birth,
             deadline + WATCHDOG_GRACE_SECONDS,
             *(() if marker is None else ((*marker, run_tag),)),
+            **({} if container is None else {"container": container}),
         )
         if _execution is not None:
             # The project service records the acknowledged watchdog durably, so a
@@ -808,6 +870,24 @@ def run_child(
         next_track = time.monotonic() + TRACK_INTERVAL_SECONDS
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
+            # An owned container receives its input before its gate opens; its local
+            # log follower has DEVNULL stdin. Direct provider children use the pipe.
+            stdin_in_pipe = stdin_data is not None and process.stdin is not None
+            pending = memoryview(stdin_data if stdin_in_pipe else b"")
+            if stdin_in_pipe:
+                os.set_blocking(process.stdin.fileno(), False)
+                if pending:
+                    selector.register(process.stdin, selectors.EVENT_WRITE)
+                else:
+                    process.stdin.close()
+
+            def stop_input():
+                nonlocal pending
+                selector.unregister(process.stdin)
+                with contextlib.suppress(OSError):
+                    process.stdin.close()
+                pending = memoryview(b"")
+
             while True:
                 check_running()
                 remaining = deadline - time.monotonic()
@@ -819,8 +899,35 @@ def run_child(
                     next_track = time.monotonic() + TRACK_INTERVAL_SECONDS
                 if not ready:
                     continue
+                # Drain stdout while feeding stdin: a child may fill its output pipe before
+                # reading a large task. Nonblocking writes keep cancellation/deadlines live.
+                output_ready = False
+                for key, _ in ready:
+                    if key.fileobj is process.stdout:
+                        output_ready = True
+                        continue
+                    try:
+                        written = os.write(process.stdin.fileno(), pending[:65_536])
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        # A started child can reject its arguments or close stdin before
+                        # consuming the task. Its frames and exit status still decide the
+                        # outcome; failure to deliver input is not failure to launch it.
+                        stop_input()
+                        continue
+                    if written <= 0:
+                        stop_input()
+                        continue
+                    pending = pending[written:]
+                    if not pending:
+                        stop_input()
+                if not output_ready:
+                    continue
                 chunk = os.read(process.stdout.fileno(), 65_536)
                 if not chunk:
+                    if pending:
+                        stop_input()
                     break
                 received += len(chunk)
                 if received > MAX_STREAM_BYTES:
@@ -871,17 +978,25 @@ def run_child(
         # the first nonlocal exit, and never infer custody from a failed step.
         if process is not None:
             if _execution is not None:
-                cleanup_entered, _ = cleanup_step(_execution.begin_cleanup)
+                # C3: why the run is stopped, for its container's one stop action (a stop the
+                # liveness clock asked for keeps its own reason).
+                reason = {"timed_out": "absolute_deadline", "cancelled": "cancel_requested"}.get(
+                    outcome["abort"], "run_ended")
+                cleanup_entered, _ = cleanup_step(lambda: _execution.begin_cleanup(reason))
             cleanup_step(lambda: _stop_child(process, tree))
         elif _execution is not None:
             cleanup_step(_execution.abort_handoff, ignored=(ExecutionCustodyError,))
         if process is not None:
             _ACTIVE_CHILDREN.pop(process.pid, None)
+            if stdin_data is not None and process.stdin is not None:
+                cleanup_step(process.stdin.close, ignored=(OSError,))
             cleanup_step(process.stdout.close)
         _, watchdog_reaped = cleanup_step(watchdog.reap)
         if not watchdog_reaped and outcome["abort"] is None:
             outcome["abort"] = "watchdog_unavailable"
-        if watchdog_reaped and execution_bound and cleanup_entered:
+        # O0c M1: a child stopped before its bind is confirmed too once its tree was identified.
+        if watchdog_reaped and cleanup_entered and _execution is not None and (
+                execution_bound or (tree is not None and tree.identified)):
             cleanup_step(lambda: _execution.finish(process, tree), ignored=(ExecutionCustodyError,))
         if cleanup_error is not None:
             if original_error is not None and not isinstance(original_error, Exception):
@@ -901,7 +1016,7 @@ def _track(tree: ProcessTree) -> Table | None:
     if table is not None:
         tree.update(table)
     else:
-        tree._cleanup_incomplete = True
+        tree.snapshot_failed()
     return table
 
 
@@ -1003,6 +1118,8 @@ def strict_output_schema(schema: dict[str, Any]) -> dict[str, Any]:
     strict = convert(schema)
     strict.pop("$schema", None)
     strict.pop("$id", None)
+    if not accepts_strict_schema(strict):
+        raise ValueError('unsupported Codex strict output schema')
     return strict
 
 
@@ -1059,6 +1176,142 @@ def place_worker_result(export: Path, worker_result: dict[str, Any]) -> str:
     return VERIFIER_WORKER_RESULT_PATH
 
 
+def _is_verification_assignment(assignment: Any) -> bool:
+    """A verifier's assignment: the only role whose host-owned fields the host sets (decision 26)."""
+
+    role = assignment.get("role") if isinstance(assignment, dict) else None
+    return isinstance(role, str) and role.endswith("_verification_worker")
+
+
+def narrow_verifier_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """The result schema a verifier is held to: only what the host would accept (VF-INV-c).
+
+    The admission is the host's (`unverified` only) and a child cannot attest a timeout. Cross-field
+    rules (status against verdict) are not stated here: a strict client accepts no root-level
+    `anyOf`, and the host sets the status itself from the two axes (VF-INV-d). Returns a copy.
+    """
+
+    narrowed = copy.deepcopy(schema)
+    properties = narrowed.get("properties")
+    if isinstance(properties, dict):
+        if isinstance(properties.get("admission_state"), dict):
+            properties["admission_state"]["enum"] = ["unverified"]
+        execution = properties.get("execution_state")
+        if isinstance(execution, dict) and isinstance(execution.get("enum"), list):
+            execution["enum"] = [state for state in execution["enum"] if state not in {"timed_out", "usage_exhausted"}]
+    return narrowed
+
+
+def result_schema_for(schema: bytes, assignment: Any) -> bytes:
+    """The schema bytes a child of this assignment receives: narrowed for a verifier, else unchanged."""
+
+    if not _is_verification_assignment(assignment):
+        return schema
+    try:
+        parsed = json.loads(schema)
+    except (ValueError, RecursionError):
+        return schema  # the ordinary schema parse refuses it
+    if not isinstance(parsed, dict):
+        return schema
+    return json.dumps(narrow_verifier_schema(parsed), sort_keys=True).encode()
+
+
+def _host_set_verifier_fields(
+    assignment: Any, result: Any
+) -> tuple[Any, list[dict[str, str]]]:
+    """Owner decision 26: the host sets a verifier's admission and overall status.
+
+    A verifier reports its verdict and findings only. Its admission is always `unverified`; its
+    status follows from its execution state and verdict. Only a recognised value is replaced, and
+    each change is returned as fixed words (the child's original stays in the kept raw answer).
+    A verdict is never filled in and a child's timeout claim is never repaired: the validator
+    still refuses both. Any other role's result is returned untouched.
+    """
+
+    if not _is_verification_assignment(assignment) or type(result) is not dict:
+        return result, []
+    changes: list[dict[str, str]] = []
+    repaired = dict(result)
+    admission = result.get("admission_state")
+    if type(admission) is str and admission in ADMISSION_STATES and admission != "unverified":
+        repaired["admission_state"] = "unverified"
+        changes.append({"field": "admission_state", "was": admission, "now": "unverified"})
+    status, execution, verdict = (result.get(name) for name in ("status", "execution_state", "semantic_verdict"))
+    if (type(status) is str and status in RESULT_STATUSES and type(execution) is str
+            and execution in EXECUTION_STATES and type(verdict) is str and verdict in SEMANTIC_VERDICTS):
+        derived = legacy_result_status(execution, verdict)
+        if status != derived:
+            repaired["status"] = derived
+            changes.append({"field": "status", "was": status, "now": derived})
+    return (repaired, changes) if changes else (result, changes)
+
+
+# VF-INV-a: what a kept raw answer must never hold. The runtime had no scrubber, so this is the
+# host's own: credential-shaped text, private-key blocks and the values of the caller's secret
+# variables are replaced before the answer is written.
+_REMOVED = "[removed]"
+_SECRET_PATTERNS = tuple(re.compile(pattern, re.DOTALL) for pattern in (
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
+    r"\bsk-[A-Za-z0-9_-]{16,}",
+    r"\bgh[pousr]_[A-Za-z0-9]{20,}",
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}",
+    r"\bAKIA[0-9A-Z]{16}\b",
+    r"\bAIza[0-9A-Za-z_-]{30,}",
+    r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
+    r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
+    r"\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{16,}",
+))
+_SECRET_ASSIGNMENT = re.compile(
+    r"""((?:api[_-]?key|secret|token|password|passwd|credential)s?(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)[^\s"',}\]\\]{6,}""",
+    re.IGNORECASE,
+)
+_SCRUB_MARGIN_BYTES = 4096
+_SECRET_NAME = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+
+
+def scrub_child_answer(text: str, environ: Mapping[str, str]) -> tuple[str, bool]:
+    """Return the answer without credential-shaped text, and whether anything was removed."""
+
+    scrubbed = text
+    for name, value in environ.items():
+        if isinstance(value, str) and len(value) >= 8 and _SECRET_NAME.search(str(name)):
+            # The value as written, and as JSON writes it (escaped quotes, newlines and, by default,
+            # non-ASCII characters): a re-serialized answer holds the escaped form.
+            for form in {value, json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1]}:
+                scrubbed = scrubbed.replace(form, _REMOVED)
+    for pattern in _SECRET_PATTERNS:
+        scrubbed = pattern.sub(_REMOVED, scrubbed)
+    scrubbed = _SECRET_ASSIGNMENT.sub(lambda match: match.group(1) + _REMOVED, scrubbed)
+    return scrubbed, scrubbed != text
+
+
+def _keep_raw_answer(
+    ledger: Any, project_id: str, answer: dict[str, Any], environ: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """Keep the child's raw final answer where only the host reads it (VF-INV-a).
+
+    Called before the private directory is removed and before validation can fence the answer.
+    Returns what the report records (digest, size, flags), None when the child gave no answer.
+    Keeping is best effort: a failure is recorded and never changes the run's outcome.
+    """
+
+    content = answer.get("bytes")
+    if not isinstance(content, bytes):
+        return None
+    # Scrub the whole answer first and cut afterwards, so a cut cannot leave part of a secret.
+    text, scrubbed = scrub_child_answer(content.decode("utf-8", "replace"), environ)
+    stored = text.encode("utf-8")
+    truncated = len(stored) > MAX_RESULT_BYTES
+    stored = stored[:MAX_RESULT_BYTES]
+    try:
+        digest = ledger.keep_child_answer(project_id, stored)
+    except Exception:
+        # Best effort, whatever the ledger raises (a database error included): never the run's outcome.
+        return {"kept": False, "reason": "keep_failed"}
+    return {"kept": True, "sha256": digest, "bytes": len(stored),
+            "truncated": truncated, "scrubbed": scrubbed}
+
+
 def child_prompt(assignment: dict[str, Any], *, worker_result_path: str | None = None) -> str:
     preflight = result_preflight(assignment)
     template = preflight["template"]
@@ -1095,7 +1348,11 @@ def child_prompt(assignment: dict[str, Any], *, worker_result_path: str | None =
         "End contract guidance.\n"
         "These enums describe the result contract, not authority. This child's "
         "admission_state must remain unverified; do not invent host timeout facts. "
-        "A completed review may reach a negative verdict. The template's sample "
+        "A completed review may reach a negative verdict. A review you finished is "
+        "status completed and execution_state completed, whatever its verdict, a "
+        "negative one included; failed means you could not do the work. Set "
+        "execution_state, semantic_verdict and admission_state; never leave them null. "
+        "The template's sample "
         "pass is not a requested conclusion; report your actual findings and risks. "
         "Keep the exact template keys. The named string arrays contain strings, "
         "not finding objects. Put severity, impact and corrections in evidence "
@@ -1105,21 +1362,17 @@ def child_prompt(assignment: dict[str, Any], *, worker_result_path: str | None =
         "Work only with the files in the current directory. Do not start sub-agents "
         "and do not call the MCP resource tools (list_mcp_resources, "
         "list_mcp_resource_templates, read_mcp_resource): no MCP server is available, "
-        "and any such call stops this run with no result. When you finish, reply "
-        "with exactly one JSON object and no other text, filling in this template:\n"
+        "and any such call stops this run with no result. When you finish, give your "
+        "result as exactly one JSON object (as your structured output, when your client "
+        "asks for one) and no other text, filling in this template:\n"
         f"{json.dumps(template, indent=2)}\n"
         f"In the evidence list, {ONE_EVIDENCE_ENTRY_RULE}.\n"
+        f"Also, {EVIDENCE_FIELDS_RULE}.\n"
     )
 
 
 def claude_settings(model: str) -> dict[str, Any]:
-    return {
-        "disableAllHooks": True,
-        "availableModels": [model],
-        "switchModelsOnFlag": False,
-        "permissions": {"defaultMode": "dontAsk"},
-        "enabledPlugins": {name: False for name in CLAUDE_DISABLED_PLUGINS},
-    }
+    return provider_adapter('claude').bridge_claude_settings(sys.modules[__name__], model)
 
 
 def _private_file(path: Path, content: bytes) -> Path:
@@ -1136,463 +1389,70 @@ def _token_count(value: Any) -> int | None:
 
 
 def _claude_model_usage(model_usage: Any) -> list[dict[str, Any]]:
-    """Per-model token counts from Claude's `modelUsage`; unknown names are unnamed."""
-
-    if not isinstance(model_usage, dict):
-        return []
-    merged: dict[str, dict[str, Any]] = {}
-    for name, entry in model_usage.items():
-        if not isinstance(entry, dict):
-            continue
-        model = name if name in SUPPORTED_MODELS and name.startswith("claude-") else None
-        counts = {
-            "input_tokens": _token_count(entry.get("inputTokens")),
-            "cached_input_tokens": _token_count(entry.get("cacheReadInputTokens")),
-            "cache_creation_input_tokens": _token_count(entry.get("cacheCreationInputTokens")),
-            "output_tokens": _token_count(entry.get("outputTokens")),
-            "reasoning_output_tokens": None,
-        }
-        key = model or ""
-        if key in merged:
-            # Unnamed models are summed; a missing count makes the sum unknown.
-            for field, value in counts.items():
-                previous = merged[key][field]
-                merged[key][field] = (
-                    None if previous is None or value is None else previous + value
-                )
-        else:
-            merged[key] = {"model": model, **counts}
-    return [merged[key] for key in sorted(merged)]
+    return provider_adapter('claude').bridge__claude_model_usage(sys.modules[__name__], model_usage)
 
 
-def _check_claude_init(frame: dict[str, Any], model: str) -> str | None:
-    """Return the first init-frame violation, or None when the frame is clean."""
+def _plugin_violation(plugin: Any) -> str | None:
+    return provider_adapter('claude').bridge__plugin_violation(sys.modules[__name__], plugin)
 
-    if frame.get("apiKeySource") != "none":
-        return "api_key_source"
-    if frame.get("model") != model:
-        return "model_mismatch"
-    if frame.get("plugins") != []:
-        return "plugin_loaded"
-    if frame.get("mcp_servers") != []:
-        return "mcp_server_loaded"
-    tools = frame.get("tools")
-    if not isinstance(tools, list) or any(
-        not isinstance(tool, str) or tool not in CLAUDE_TOOLS for tool in tools
-    ):
-        return "tool_not_allowed"
-    return None
+
+def _init_client_version(frame: dict[str, Any]) -> str | None:
+    return provider_adapter('claude').bridge__init_client_version(sys.modules[__name__], frame)
+
+
+def _check_claude_init(frame: dict[str, Any], model: str, allowed: tuple[str, ...]=CLAUDE_TOOLS, *, schema_held: bool=False) -> str | None:
+    return provider_adapter('claude').bridge__check_claude_init(sys.modules[__name__], frame, model, allowed, schema_held=schema_held)
 
 
 def _client_observation_code(value: Any, allowed: frozenset[str], fallback: str) -> str:
-    return value if isinstance(value, str) and value in allowed else fallback
+    return provider_adapter('claude').bridge__client_observation_code(sys.modules[__name__], value, allowed, fallback)
 
 
 def _client_diagnostics(outcome: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    code = outcome.get("returncode")
-    return {
-        "exit_code": code if type(code) is int and CLIENT_EXIT_CODE_MIN <= code <= CLIENT_EXIT_CODE_MAX else None,
-        "result_frame_seen": state["result_frame_seen"],
-        "result_subtype": state["result_subtype"],
-        "error_code": state["client_error_code"],
-    }
+    return provider_adapter('claude').bridge__client_diagnostics(sys.modules[__name__], outcome, state)
 
 
-def run_claude(
-    *,
-    ledger: Any,
-    project_id: str,
-    run_handle: str,
-    route: dict[str, Any],
-    assignment: dict[str, Any],
-    role_prompt: str,
-    export: Path,
-    control: Path,
-    environ: Mapping[str, str],
-    deadline_seconds: float,
-    max_turns: int,
-    executable: str,
-    worker_result_path: str | None = None,
-    _execution: ExecutionTicket | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    model = route["model"]
-    settings = _private_file(
-        control / "settings.json", json.dumps(claude_settings(model)).encode()
-    )
-    system_prompt = _private_file(control / "role-prompt.md", role_prompt.encode())
-    arguments = [
-        executable, "-p",
-        "--model", model,
-        "--effort", route["effort"],
-        "--tools", ",".join(CLAUDE_TOOLS),
-        "--permission-mode", "dontAsk",
-        "--setting-sources", "project",
-        "--settings", str(settings),
-        "--strict-mcp-config",
-        "--no-session-persistence",
-        "--output-format", "stream-json",
-        "--verbose",
-        # Partial messages give a long message liveness; fences below apply to them too.
-        "--include-partial-messages",
-        "--max-turns", str(max_turns),
-        "--append-system-prompt-file", str(system_prompt),
-        # The prompt starts with the assignment's objective; after `--` neither
-        # client can read it as an option (`-c...`, `--settings=...`).
-        "--",
-        child_prompt(assignment, worker_result_path=worker_result_path),
-    ]
-    state: dict[str, Any] = {
-        "init": None, "result": None, "rate_limit_events": 0, "rate_limit_kept": 0,
-        "result_frame_seen": False, "result_subtype": None, "client_error_code": None,
-        "rate_limit_failed": False, "frames": 0,
-        "models": set(),
-        "helper_models": set(),
-    }
-    activity = (ClaudeActivity(model, CLAUDE_TOOLS) if type(_execution) is ExecutionTicket
-                and _execution.activity_enabled() else None)
+def run_claude(*, ledger: Any, project_id: str, run_handle: str, route: dict[str, Any], assignment: dict[str, Any], role_prompt: str, export: Path, control: Path, environ: Mapping[str, str], deadline_seconds: float, max_turns: int, executable: str, schema: bytes, worker_result_path: str | None=None, _execution: ExecutionTicket | None=None, raw_answer: dict[str, Any] | None=None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    return provider_adapter('claude').bridge_run_claude(sys.modules[__name__], ledger=ledger, project_id=project_id, run_handle=run_handle, route=route, assignment=assignment, role_prompt=role_prompt, export=export, control=control, environ=environ, deadline_seconds=deadline_seconds, max_turns=max_turns, executable=executable, schema=schema, worker_result_path=worker_result_path, _execution=_execution, raw_answer=raw_answer)
 
-    def publish(category: str | None) -> None:
-        if category is not None:
-            try:
-                _execution.publish_activity(category)
-            except ExecutionCustodyError:
-                raise _Abort("monitor_unavailable") from None
 
-    def on_frame(frame: dict[str, Any]) -> None:
-        state["frames"] += 1
-        kind = frame.get("type")
-        # These are observed protocol facts, not failure causes or admission
-        # evidence. Observe them even if the first frame fails the init check.
-        if kind == "assistant" and frame.get("error") is not None:
-            state["client_error_code"] = _client_observation_code(
-                frame["error"], CLIENT_ERROR_CODES, "unrecognized_error"
-            )
-        if kind == "result":
-            state["result_frame_seen"] = True
-            state["result_subtype"] = _client_observation_code(
-                frame.get("subtype"), CLIENT_RESULT_SUBTYPES, "unrecognized_result"
-            )
-        if state["init"] is None:
-            if kind != "system" or frame.get("subtype") != "init":
-                raise _Abort("missing_init_frame")
-            violation = _check_claude_init(frame, model)
-            if violation is not None:
-                raise _Abort(f"init_{violation}")
-            state["init"] = frame
-            if activity is not None:
-                publish(activity.startup())
-            return
-        if kind == "rate_limit_event":
-            # Every event goes to the ledger, which keeps each one that is more
-            # restrictive than the run's earlier events.
-            state["rate_limit_events"] += 1
-            try:
-                kept = ledger.record_claude_rate_limit_event(
-                    project_id,
-                    run_handle=run_handle,
-                    rate_limit_info=frame.get("rate_limit_info"),
-                )
-            except (ContractError, LedgerError) as exc:
-                # The reading is lost, so say so in the ledger before stopping.
-                state["rate_limit_failed"] = True
-                with contextlib.suppress(ContractError, LedgerError):
-                    ledger.record_observation_unavailable(
-                        project_id, run_handle=run_handle, provider="claude",
-                        phase="during", reason_code="observation_failed",
-                    )
-                raise _Abort("rate_limit_event_invalid") from exc
-            state["rate_limit_kept"] += len(kept)
-            # Paid usage or a rejection seen mid-run stops the child at once.
-            if any(
-                record["record_type"] == "provider_billing"
-                and (record["paid_usage_usable"] is True or record["is_using_overage"] is True)
-                for record in kept
-            ):
-                raise _Abort("paid_usage_observed")
-            if any(
-                record["record_type"] == "provider_headroom" and record["status"] == "rejected"
-                for record in kept
-            ):
-                raise _Abort("provider_rejected")
-        elif kind == "result":
-            state["result"] = frame
-            usage = frame.get("modelUsage")
-            if isinstance(usage, dict):
-                for name in usage:
-                    name = str(name)
-                    if name == model:
-                        continue
-                    if name in CLAUDE_HELPER_MODELS:
-                        state["helper_models"].add(name)
-                    else:
-                        state["models"].add(name)
-        if kind == "stream_event":
-            event = frame.get("event")
-            event = event if isinstance(event, dict) else {}
-            started = event.get("message") if event.get("type") == "message_start" else None
-            if isinstance(started, dict) and started.get("model") is not None:
-                state["models"].add(str(started["model"]))
-            block = event.get("content_block") if event.get("type") == "content_block_start" else None
-            # A prohibited tool stops the child as soon as its call starts streaming.
-            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") not in CLAUDE_TOOLS:
-                raise _Abort("claude_tool_not_allowed")
-        if kind == "assistant":
-            message = frame.get("message")
-            served = message.get("model") if isinstance(message, dict) else None
-            if served is not None:
-                state["models"].add(str(served))
-            content = message.get("content") if isinstance(message, dict) else None
-            # The init check proved the advertised tools; a later call outside
-            # them stops the child at once, like a prohibited Codex item.
-            if isinstance(content, list) and any(
-                isinstance(block, dict) and block.get("type") == "tool_use"
-                and block.get("name") not in CLAUDE_TOOLS
-                for block in content
-            ):
-                raise _Abort("claude_tool_not_allowed")
-        # Work from another model is not this run's activity (the run is
-        # marked rerouted); classify only after every fence above has passed.
-        if activity is not None and not (state["models"] - {model}):
-            try:
-                category = activity.observe(frame)
-            except ClaudeActivityError as error:
-                _execution.fail_activity()
-                raise _Abort(error.reason_code) from None
-            publish(category)
+def _offer_raw_answer(sink: dict[str, Any], content: bytes) -> None:
+    """Hand the child's raw final answer to the dispatch that keeps it (VF-INV-a).
 
-    # Off unless the owner asked for frame shapes; then every frame is noted before any fence.
-    shapes = event_shapes.recorder("claude", requested=model, effort=route["effort"], tools=CLAUDE_TOOLS)
-    started = time.monotonic()
-    try:
-        outcome = run_child(
-            arguments,
-            environment=client_environment(environ, control.parent / "tmp"),
-            cwd=export,
-            deadline_seconds=deadline_seconds,
-            on_frame=event_shapes.recorded(shapes, on_frame),
-            **({"_execution": _execution} if _execution is not None else {}),
-        )
-    except BaseException:
-        event_shapes.finished(shapes)
-        raise
-    event_shapes.finished(shapes, outcome)
-    report: dict[str, Any] = {
-        "provider": "claude",
-        "requested_model": model,
-        "observed_model": (state["init"] or {}).get("model"),
-        "effort": route["effort"],
-        "wall_seconds": round(time.monotonic() - started, 3),
-        "read_containment": "enforced",
-        # A fallback after a clean init serves another model; any working model
-        # other than the requested one leaves the result unreviewed.
-        "rerouted": bool(state["models"] - {model}),
-        "helper_models": sorted(state["helper_models"]),
-        "rate_limit_event_recorded": state["rate_limit_kept"] > 0,
-        "rate_limit_events": state["rate_limit_events"],
-        "rate_limit_records_kept": state["rate_limit_kept"],
-        "rate_limit_record_failed": state["rate_limit_failed"],
-        "usage": None,
-        "permission_denials": None,
-        "client_diagnostics": _client_diagnostics(outcome, state),
-    }
-    result_frame = state["result"]
-    if isinstance(result_frame, dict):
-        usage = result_frame.get("usage") if isinstance(result_frame.get("usage"), dict) else {}
-        report["usage"] = {
-            "input_tokens": usage.get("input_tokens"),
-            "output_tokens": usage.get("output_tokens"),
-            "cache_read_input_tokens": usage.get("cache_read_input_tokens"),
-            "cache_creation_input_tokens": usage.get("cache_creation_input_tokens"),
-            # An API-list-price estimate reported by the client; never a charge.
-            "api_equivalent_cost_usd_estimate": result_frame.get("total_cost_usd"),
-        }
-        report["model_usage"] = _claude_model_usage(result_frame.get("modelUsage"))
-        denials = result_frame.get("permission_denials")
-        if isinstance(denials, list):
-            report["permission_denials"] = {
-                "count": len(denials),
-                "tools": sorted({
-                    str(item.get("tool_name")) for item in denials
-                    if isinstance(item, dict) and isinstance(item.get("tool_name"), str)
-                }),
-            }
-    if outcome["abort"] is not None:
-        return None, {**report, "outcome": outcome["abort"]}
-    if outcome["returncode"] != 0 or not isinstance(result_frame, dict):
-        return None, {**report, "outcome": "missing_result"}
-    if result_frame.get("is_error") is not False or result_frame.get("subtype") != "success":
-        return None, {**report, "outcome": "child_reported_error"}
-    result = _result_object(result_frame.get("result"))
-    if result is None:
-        return None, {**report, "outcome": "unparseable_result"}
-    return result, {**report, "outcome": "result"}
+    Not cut here: `_keep_raw_answer` scrubs the whole answer and then caps it, so a cut can never
+    leave part of a secret. What is offered is already in memory (a Codex read is bounded).
+    """
+
+    sink["bytes"] = content
+
+
+def _command_limit(route: dict[str, Any], assignment: dict[str, Any]) -> int | None:
+    return provider_adapter('codex').bridge__command_limit(sys.modules[__name__], route, assignment)
+
+
+def _count_command(state: dict[str, Any], kind: str, identifier: Any) -> None:
+    return provider_adapter('codex').bridge__count_command(sys.modules[__name__], state, kind, identifier)
 
 
 def _event_label(value: Any) -> str:
-    """A fixed protocol label, never arbitrary child-authored event text."""
-
-    if type(value) is not str or len(value) > 64:
-        return "unknown"
-    return value if value in CODEX_DENIED_ITEM_LABELS else "unknown"
+    return provider_adapter('codex').bridge__event_label(sys.modules[__name__], value)
 
 
 def codex_schemas(schema: bytes) -> tuple[dict[str, Any], bytes]:
     """Use the same schema parse/conversion before readiness and execution."""
     try:
         original_schema = json.loads(schema)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise BridgeRefused("result schema is invalid") from exc
-    return original_schema, json.dumps(strict_output_schema(original_schema), sort_keys=True).encode()
-
-
-def run_codex(
-    *,
-    ledger: Any,
-    project_id: str,
-    route: dict[str, Any],
-    assignment: dict[str, Any],
-    export: Path,
-    control: Path,
-    schema: bytes,
-    environ: Mapping[str, str],
-    deadline_seconds: float,
-    executable: str,
-    worker_result_path: str | None = None,
-    role_prompt: str,
-    _execution: ExecutionTicket | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    model = route["model"]
-    original_schema, strict_schema = codex_schemas(schema)
-    schema_path = _private_file(
-        control / "result.schema.json",
-        strict_schema,
-    )
-    last_message = control / "last-message.json"
-    arguments = [
-        executable, "exec",
-        "-m", model,
-        "-c", f"model_reasoning_effort={route['effort']}",
-        "-s", "read-only",
-        "--ephemeral",
-        "--ignore-user-config",
-        "--ignore-rules",
-        *(
-            part
-            for feature in CODEX_DISABLED_FEATURES
-            for part in ("--disable", feature)
-        ),
-        "-c", CODEX_SUBAGENT_TOOLS_SETTING,
-        "-c", CODEX_WEB_SEARCH_SETTING,
-        "-c", CODEX_APPROVAL_SETTING,
-        # The verified instructions of the routed role, as a native child would get.
-        "-c", f"{CODEX_DEVELOPER_INSTRUCTIONS_KEY}={_toml_string(role_prompt)}",
-        "--skip-git-repo-check",
-        "-C", str(export),
-        "--json",
-        "--output-schema", str(schema_path),
-        "-o", str(last_message),
-        "--",
-        child_prompt(assignment, worker_result_path=worker_result_path),
-    ]
-    state: dict[str, Any] = {
-        "usage": None, "rerouted": False, "observed_model": None, "failed": False,
-    }
-    activity = (CodexActivity() if type(_execution) is ExecutionTicket
-                and _execution.activity_enabled() else None)
-
-    def on_frame(frame: dict[str, Any]) -> None:
-        kind = frame.get("type")
-        if not isinstance(kind, str):
-            raise _Abort("codex_tool_not_allowed:unknown")
-        if kind in CODEX_REROUTE_EVENTS:
-            state["rerouted"] = True
-        elif kind not in CODEX_ALLOWED_EVENTS:
-            raise _Abort(f"codex_tool_not_allowed:{_event_label(kind)}")
-        elif kind in CODEX_ITEM_EVENTS:
-            item = frame.get("item")
-            item_type = item.get("type") if isinstance(item, dict) else None
-            if not isinstance(item_type, str) or item_type not in CODEX_ALLOWED_ITEMS:
-                raise _Abort(f"codex_tool_not_allowed:{_event_label(item_type)}")
-        for key in ("model", "to_model"):
-            value = frame.get(key)
-            if isinstance(value, str):
-                state["observed_model"] = value
-                if value != model:
-                    state["rerouted"] = True
-        if kind == "turn.completed" and isinstance(frame.get("usage"), dict):
-            usage = frame["usage"]
-            state["usage"] = {
-                name: usage.get(name)
-                for name in (
-                    "input_tokens", "cached_input_tokens", "output_tokens",
-                    "reasoning_output_tokens",
-                )
-            }
-        if kind in {"turn.failed", "error"}:
-            state["failed"] = True
-        if activity is not None and not state["rerouted"] and not state["failed"]:
-            try:
-                category = activity.observe(frame)
-            except CodexActivityError as error:
-                _execution.fail_activity()
-                raise _Abort(error.reason_code) from None
-            if category is not None:
-                try:
-                    _execution.publish_activity(category)
-                except ExecutionCustodyError:
-                    raise _Abort("monitor_unavailable") from None
-
-    shapes = event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
-    started = time.monotonic()
     try:
-        outcome = run_child(
-            arguments,
-            environment=client_environment(environ, control.parent / "tmp"),
-            cwd=export,
-            deadline_seconds=deadline_seconds,
-            on_frame=event_shapes.recorded(shapes, on_frame),
-            **({"_execution": _execution} if _execution is not None else {}),
-        )
-    except BaseException:
-        event_shapes.finished(shapes)
-        raise
-    event_shapes.finished(shapes, outcome)
-    report = {
-        "provider": "codex",
-        "requested_model": model,
-        "observed_model": state["observed_model"] or model,
-        "effort": route["effort"],
-        "wall_seconds": round(time.monotonic() - started, 3),
-        "read_containment": "advisory",
-        "rerouted": state["rerouted"],
-        "usage": state["usage"],
-    }
-    if outcome["abort"] is not None:
-        return None, {**report, "outcome": outcome["abort"]}
-    if outcome["returncode"] != 0 or state["failed"]:
-        return None, {**report, "outcome": "child_reported_error"}
-    try:
-        descriptor = os.open(last_message, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError:
-        return None, {**report, "outcome": "missing_result"}
-    with os.fdopen(descriptor, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            return None, {**report, "outcome": "missing_result"}
-        raw = handle.read(MAX_RESULT_BYTES + 1)
-    if len(raw) > MAX_RESULT_BYTES:
-        return None, {**report, "outcome": "unparseable_result"}
-    result = _result_object(raw.decode("utf-8", "replace"))
-    if result is None:
-        return None, {**report, "outcome": "unparseable_result"}
-    # The strict schema makes Codex fill optional keys with null; remove those
-    # so the result goes through the ordinary validation unchanged.
-    try:
-        normalized = remove_optional_nulls(result, original_schema)
-    except RecursionError:
-        # Some supported JSON parsers accept deeper values than this schema
-        # projection can traverse. Preserve the ordinary failed-result fence.
-        return None, {**report, "outcome": "unparseable_result"}
-    return normalized, {**report, "outcome": "result"}
+        strict = strict_output_schema(original_schema)
+    except (ValueError, TypeError, AttributeError, RecursionError) as exc:
+        raise BridgeRefused("result schema is not accepted by provider strict mode") from exc
+    return original_schema, json.dumps(strict, sort_keys=True).encode()
+
+
+def run_codex(*, ledger: Any, project_id: str, route: dict[str, Any], assignment: dict[str, Any], export: Path, control: Path, schema: bytes, environ: Mapping[str, str], deadline_seconds: float, executable: str, worker_result_path: str | None=None, role_prompt: str, _execution: ExecutionTicket | None=None, raw_answer: dict[str, Any] | None=None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    return provider_adapter('codex').bridge_run_codex(sys.modules[__name__], ledger=ledger, project_id=project_id, route=route, assignment=assignment, export=export, control=control, schema=schema, environ=environ, deadline_seconds=deadline_seconds, executable=executable, worker_result_path=worker_result_path, role_prompt=role_prompt, _execution=_execution, raw_answer=raw_answer)
 
 
 def _toml_string(value: str) -> str:
@@ -1604,48 +1464,19 @@ def _toml_string(value: str) -> str:
 
 
 def managed_settings_paths() -> tuple[str, ...]:
-    platform = "darwin" if sys.platform == "darwin" else "linux"
-    return MANAGED_SETTINGS_PATHS[platform]
+    return provider_adapter('claude').bridge_managed_settings_paths(sys.modules[__name__])
 
 
 def managed_preference_paths() -> tuple[str, ...]:
-    import pwd
-
-    platform = "darwin" if sys.platform == "darwin" else "linux"
-    user = pwd.getpwuid(os.getuid()).pw_name
-    return tuple(
-        path.format(user=user) for path in MANAGED_PREFERENCE_PATHS[platform]
-    )
+    return provider_adapter('claude').bridge_managed_preference_paths(sys.modules[__name__])
 
 
 def managed_configuration_present() -> bool:
-    """Whether enterprise managed settings or MDM preferences exist for Claude Code."""
-
-    return any(
-        os.path.lexists(path)
-        for path in (*managed_settings_paths(), *managed_preference_paths())
-    )
+    return provider_adapter('claude').bridge_managed_configuration_present(sys.modules[__name__])
 
 
 def codex_managed_configuration_present() -> bool:
-    """Whether Codex system or managed configuration, or MDM preferences, exist."""
-
-    import pwd
-
-    account = pwd.getpwuid(os.getuid())
-    platform = "darwin" if sys.platform == "darwin" else "linux"
-    if any(
-        os.path.lexists(path.format(home=account.pw_dir, user=account.pw_name))
-        for path in CODEX_MANAGED_PATHS[platform]
-    ):
-        return True
-    try:
-        names = os.listdir(CODEX_SYSTEM_DIRECTORY)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return any(name.endswith(".toml") for name in names)
+    return provider_adapter('codex').bridge_codex_managed_configuration_present(sys.modules[__name__])
 
 
 def scratch_base() -> Path:
@@ -1657,6 +1488,11 @@ def scratch_base() -> Path:
     if value is None:
         raise BridgeRefused("host_scratch_unavailable")
     return Path(value)
+
+
+def private_client_workspace(prefix: str, *, context_guard: bool, project_root: Path | None) -> Path:
+    """Provider-neutral facade for the existing production scratch boundary."""
+    return private_workspace(prefix, claude=context_guard, project_root=project_root)
 
 
 def private_workspace(prefix: str, *, claude: bool, project_root: Path | None) -> Path:
@@ -1689,22 +1525,7 @@ def private_workspace(prefix: str, *, claude: bool, project_root: Path | None) -
 
 
 def check_context_boundary(workspace: Path) -> None:
-    """Refuse when Claude would load context from a directory above the export.
-
-    The rule: no directory from the workspace up to `/` may hold CLAUDE.md,
-    CLAUDE.local.md or a .claude directory. There is no exception for the
-    user's own ~/.claude; workspaces live outside home, so one under home (an
-    unusual scratch base) is refused rather than trusted.
-    """
-
-    current = workspace.resolve()
-    while True:
-        for name in ("CLAUDE.md", "CLAUDE.local.md", ".claude"):
-            if os.path.lexists(current / name):
-                raise BridgeRefused("context_boundary_violation")
-        if current.parent == current:
-            return
-        current = current.parent
+    return provider_adapter('claude').bridge_check_context_boundary(sys.modules[__name__], workspace)
 
 
 PROBE_MODEL = "claude-haiku-5-5"
@@ -1714,125 +1535,12 @@ PROBE_DEADLINE_SECONDS = 120
 MAX_PROBE_EVENTS = 64
 
 
-def _run_claude_billing_probe(arguments, *, environment, cwd, deadline_seconds, execution=None):
-    """Fixed probe protocol; retain partial restrictions without claiming success."""
-    state: dict[str, Any] = {"init": False, "infos": [], "result": False}
-
-    def on_frame(frame: dict[str, Any]) -> None:
-        if not state["init"]:
-            if frame.get("type") != "system" or frame.get("subtype") != "init":
-                raise _Abort("missing_init_frame")
-            violation = _check_claude_init(frame, PROBE_MODEL)
-            if violation is not None or frame.get("tools") != []:
-                raise _Abort(f"init_{violation or 'tool_not_allowed'}")
-            state["init"] = True
-        elif frame.get("type") == "system" and frame.get("subtype") == "init":
-            raise _Abort("probe_init_duplicate")
-        elif frame.get("type") in {"tool_use", "tool_result", "server_tool_use", "tool_progress"}:
-            raise _Abort("probe_tool_not_allowed")
-        elif frame.get("type") == "rate_limit_event":
-            state["infos"].append(frame.get("rate_limit_info"))
-            if len(state["infos"]) >= MAX_PROBE_EVENTS:
-                raise _Abort("too_many_rate_limit_events")
-            if state["result"]:
-                raise _Abort("probe_event_after_result")
-            # Classify only; the worker later normalizes with the original
-            # account/time and retains the event even when stopping here.
-            try:
-                headroom, billing = claude_rate_limit_records(frame.get("rate_limit_info"),
-                    account_fingerprint="0"*64, observed_at_ms=0)
-            except ContractError:
-                pass  # Preserve malformed metadata for incomplete normalization.
-            else:
-                if billing["paid_usage_usable"] is True or billing["is_using_overage"] is True:
-                    raise _Abort("paid_usage_observed")
-                if headroom["status"] == "rejected":
-                    raise _Abort("provider_rejected")
-        elif frame.get("type") == "result":
-            if state["result"]:
-                raise _Abort("probe_result_duplicate")
-            state["result"] = True
-            if frame.get("is_error") is not False or frame.get("subtype") != "success":
-                raise _Abort("probe_result_invalid")
-        elif frame.get("type") in {"assistant", "user"}:
-            message = frame.get("message")
-            content = message.get("content") if isinstance(message, dict) else None
-            if isinstance(content, list) and any(isinstance(item, dict) and item.get("type") in {
-                    "tool_use", "tool_result", "server_tool_use"} for item in content):
-                raise _Abort("probe_tool_not_allowed")
-
-    try:
-        outcome = run_child(arguments, environment=environment, cwd=cwd,
-            deadline_seconds=deadline_seconds, on_frame=on_frame, _execution=execution)
-    except BaseException:
-        # run_child still owns actual cleanup. Retaining an observed restriction
-        # grants neither a successful probe nor confirmed execution release.
-        return state["infos"], "probe_process_failed"
-    reason = outcome["abort"]
-    if reason is None:
-        if outcome["returncode"] != 0:
-            reason = "probe_process_failed"
-        elif not state["result"]:
-            reason = "probe_result_missing"
-    return state["infos"], reason
+def _run_claude_billing_probe(arguments, *, environment, cwd, deadline_seconds, execution=None, observed=None):
+    return provider_adapter('claude').bridge__run_claude_billing_probe(sys.modules[__name__], arguments, environment=environment, cwd=cwd, deadline_seconds=deadline_seconds, execution=execution, observed=observed)
 
 
-def claude_billing_probe(
-    environ: Mapping[str, str],
-    *,
-    project_root: Path | None = None,
-    untrusted: tuple[Path, ...] = (),
-) -> tuple[list[Any], str | None]:
-    """Run one minimal locked Claude turn; return every rate_limit_info it reported
-    and why it failed, if it did.
-
-    The events seen are returned even when the probe aborts or times out, so
-    the ledger never loses a restriction the probe already received.
-
-    It uses a little subscription allowance but is never metered: it refuses an
-    API-key or alternate-backend environment, runs Haiku at low effort with no
-    tools in an empty private directory, and keeps only the rate-limit events.
-    """
-
-    from .claude_host import check_backend
-
-    if api_keys_present(environ):
-        raise BridgeRefused("a provider API key is set")
-    workspace = private_workspace("probe-", claude=True, project_root=project_root)
-    try:
-        if managed_configuration_present():
-            raise BridgeRefused("managed_settings_present")
-        empty = workspace / "export"
-        control = workspace / "control"
-        check_backend(environ, empty)
-        executable, _ = resolve_client("claude", untrusted=untrusted)
-        settings = _private_file(
-            control / "settings.json", json.dumps(claude_settings(PROBE_MODEL)).encode()
-        )
-        arguments = [
-            executable, "-p",
-            "--model", PROBE_MODEL,
-            "--effort", PROBE_EFFORT,
-            "--tools", "",
-            "--permission-mode", "dontAsk",
-            "--setting-sources", "project",
-            "--settings", str(settings),
-            "--strict-mcp-config",
-            "--no-session-persistence",
-            "--output-format", "stream-json",
-            "--verbose",
-            "--max-turns", "1",
-            "--",
-            PROBE_PROMPT,
-        ]
-        return _run_claude_billing_probe(
-            arguments,
-            environment=client_environment(environ, workspace / "tmp"),
-            cwd=empty,
-            deadline_seconds=PROBE_DEADLINE_SECONDS,
-        )
-    finally:
-        remove_private_directory(workspace)
+def claude_billing_probe(environ: Mapping[str, str], *, project_root: Path | None=None, untrusted: tuple[Path, ...]=()) -> tuple[list[Any], str | None]:
+    return provider_adapter('claude').bridge_claude_billing_probe(sys.modules[__name__], environ, project_root=project_root, untrusted=untrusted)
 
 
 def dispatch(
@@ -1861,8 +1569,10 @@ def dispatch(
     if route.get("dispatch") != "bridge":
         raise BridgeRefused("route is not a bridge dispatch")
     provider = route.get("provider")
-    if provider not in {"codex", "claude"}:
-        raise BridgeRefused("route provider is invalid")
+    try:
+        adapter = provider_adapter(provider)
+    except ValueError as exc:
+        raise BridgeRefused("route provider is invalid") from exc
     permissions = assignment.get("permissions", {}) if isinstance(assignment, dict) else {}
     if (
         route.get("sandbox_mode") != "read-only"
@@ -1871,6 +1581,8 @@ def dispatch(
     ):
         raise BridgeRefused("bridged children are read-only")
     validate_assignment(assignment, task=task, route=route, parent_grant=parent_grant)
+    # VF-INV-c: a verifier's child is held to the schema the host would accept.
+    result_schema = result_schema_for(result_schema, assignment)
     admission = ledger.host_run_admission(project_id, run_handle)
     if admission["provider"] != provider:
         raise BridgeRefused("host run admission differs from the route provider")
@@ -1889,19 +1601,14 @@ def dispatch(
     if api_keys_present(environ):
         raise BridgeRefused("a provider API key is set")
     paths = assignment_read_paths(assignment, worker_outcome_digest=worker_outcome_digest)
-    role_prompt = (
-        _claude_role_prompt(bundle_root, route) if provider == "claude"
-        else _codex_role_prompt(bundle_root, route)
-    )
+    role_prompt = adapter.role_prompt(sys.modules[__name__], bundle_root, route)
     # The tighter of the route's and the assignment's bounds applies.
     deadline_seconds, max_turns = effective_dispatch_limits(route, assignment)
-    if provider == "claude":
-        if managed_configuration_present():
-            raise BridgeRefused("managed_settings_present")
-    elif codex_managed_configuration_present():
-        raise BridgeRefused("codex_managed_config_present")
+    refusal = adapter.managed_configuration_refusal(sys.modules[__name__])
+    if refusal is not None:
+        raise BridgeRefused(refusal)
     workspace = private_workspace(
-        "dispatch-", claude=provider == "claude", project_root=project_root
+        "dispatch-", claude=adapter.workspace_needs_context_guard(), project_root=project_root
     )
     try:
         export = workspace / "export"
@@ -1943,12 +1650,7 @@ def dispatch(
         executable, digest = resolve_client(provider, untrusted=[project_root])
         if (executable, digest) != (identity["client_path"], identity["client_sha256"]):
             raise BridgeRefused("provider client changed during the launch re-check")
-        if provider == "codex":
-            # A Codex child must load no execpolicy rules: a client that cannot be
-            # told so is refused, never launched without the option.
-            options = codex_exec_options(executable, environ=environ, tmpdir=workspace / "tmp")
-            if not set(CODEX_REQUIRED_EXEC_OPTIONS) <= options:
-                raise BridgeRefused("codex_exec_options_unavailable")
+        adapter.validate_launch_client(sys.modules[__name__], identity, executable, environ, workspace)
         # Billing, headroom and plan are re-read too, account-wide and including
         # the fresh reading above; the run cap is not counted again.
         denied = ledger.launch_recheck(project_id, run_handle=run_handle, identity=identity)
@@ -1964,52 +1666,36 @@ def dispatch(
             project_id, run_handle=run_handle, agent_id=intent["bridge_run_id"]
         )
         execution = ledger._new_owned_execution(project_id, run_handle, intent["bridge_run_id"])
-        if provider == "claude":
-            result, report = run_claude(
-                ledger=ledger, project_id=project_id, run_handle=run_handle,
-                route=route, assignment=assignment, role_prompt=role_prompt,
-                export=export, control=control, environ=environ,
-                deadline_seconds=deadline_seconds, max_turns=max_turns,
-                executable=executable, worker_result_path=worker_result_path,
-                _execution=execution,
-            )
-            if report["rate_limit_record_failed"]:
-                report.setdefault("observations_unavailable", []).append(
-                    {"phase": "during", "reason_code": "observation_failed"}
-                )
-            elif report["rate_limit_events"] == 0:
-                # Without an event the run left no headroom or billing reading.
-                _record_unavailable(
-                    ledger, project_id, run_handle, provider, "during",
-                    "no_rate_limit_event", report,
-                )
-        else:
-            result, report = run_codex(
-                ledger=ledger, project_id=project_id, route=route,
-                assignment=assignment, export=export, control=control,
-                schema=result_schema, environ=environ,
-                deadline_seconds=deadline_seconds, executable=executable,
-                worker_result_path=worker_result_path, role_prompt=role_prompt,
-                _execution=execution,
-            )
-            try:
-                ledger.observe_provider(
-                    project_id, "codex", project_root=export, environ=environ,
-                    run_handle=run_handle, phase="after",
-                )
-                report["observation_after"] = "recorded"
-            except ContractError as exc:
-                report["observation_after"] = "unavailable"
-                _record_unavailable(
-                    ledger, project_id, run_handle, provider, "after",
-                    observation_failure_reason(exc), report,
-                )
+        raw_answer: dict[str, Any] = {}
+        from .installed_catalogue import installed_context
+        from .providers import launch_registered
+        registry, catalogue = installed_context()
+        requested = {'provider': provider, 'model': route['model'], 'effort': route['effort'],
+                     'mode': _registered_launch_mode(route['sandbox_mode']),
+                     'client_version': identity['client_version']}
+        launched = launch_registered(requested, registry=registry, catalogue=catalogue, dispatch_context=dict(
+            ledger=ledger, project_id=project_id, run_handle=run_handle,
+            route=route, assignment=assignment, role_prompt=role_prompt,
+            export=export, control=control, environ=environ,
+            deadline_seconds=deadline_seconds, max_turns=max_turns,
+            executable=executable, schema=result_schema, worker_result_path=worker_result_path,
+            _execution=execution, raw_answer=raw_answer,
+        ))
+        if isinstance(launched, dict) and launched.get('decision') == 'deny':
+            raise BridgeRefused(launched['message'])
+        result, report = launched
+        # VF-INV-a: the child's raw answer outlives this private directory, and is kept
+        # before validation can fence it.
+        report["raw_answer"] = _keep_raw_answer(ledger, project_id, raw_answer, environ)
         _record_usage(ledger, project_id, run_handle, provider, route["model"], report)
     finally:
         remove_private_directory(workspace)
     result, report, fenced, reviewed, terminal_state, result_validation_reason_code = prepare_dispatch_result(
         assignment, result, report,
     )
+    from .result_contracts import capture_registered_result
+    registered_route, registered_raw = _registered_capture_input(requested, report, terminal_state)
+    capture_registered_result(registered_route, registered_raw, registry=registry, catalogue=catalogue)
     # The ledger binds a keyed digest of this result and these flags to the run;
     # recording the run later requires the same result and terminal state.
     ledger.record_dispatch_result(
@@ -2032,6 +1718,39 @@ def dispatch(
     return {"result": result, "bridge_report": report}
 
 
+def _registered_launch_mode(sandbox_mode):
+    """The registry mode of a route's sandbox for adapter dispatch; an unknown sandbox is a refusal, never a guess."""
+    from .contracts import ContractError
+    from .routing import _registered_mode
+    try:
+        return _registered_mode(sandbox_mode)
+    except ContractError as error:
+        raise BridgeRefused(str(error)) from None
+
+
+def _registered_capture_input(requested, report, terminal_state):
+    """Route and raw input for the registered capture envelope (in memory only, nothing stored).
+
+    An unobserved model and an unverified terminal state stay None; none is invented.
+    """
+    from .installed_catalogue import installed_context
+    from .routing import route_registered
+    registry, catalogue = installed_context()
+    route = route_registered(requested, registry=registry, catalogue=catalogue)
+    usage = report.get("usage") if isinstance(report.get("usage"), dict) else {}
+
+    def count(value):
+        return value if type(value) is int and value >= 0 else None
+
+    observed = report.get("observed_model")
+    return route, {
+        "observed_model": observed if isinstance(observed, str) and observed else None,
+        "usage": {"input_tokens": count(usage.get("input_tokens")),
+                  "output_tokens": count(usage.get("output_tokens"))},
+        "activity": [], "raw_result": None, "final_result": None, "terminal_state": terminal_state,
+    }
+
+
 def prepare_dispatch_result(assignment, result, report):
     """Pure existing validation/fencing, shared by legacy and fixed workers.
 
@@ -2039,7 +1758,19 @@ def prepare_dispatch_result(assignment, result, report):
     caller, process-cleanup or account-release authority.
     """
     reviewed = True
-    result_validation_reason_code = None
+    # S38: a usage cutoff retains no partial child work. The host's fixed
+    # terminal is the only result that can reach persistence or a verifier.
+    if report.get('outcome') in {'provider_rejected', 'usage_exhausted'}:
+        result = None
+        report.pop('result_validation_reason_code', None)
+    # Owner decision 26 (VF-INV-d): a verifier's admission and status are the host's to set.
+    result, host_set = _host_set_verifier_fields(assignment, result)
+    if host_set:
+        report["host_set_fields"] = host_set
+    # O10 VF-2: a run that ended with no result may already carry its fixed reason.
+    result_validation_reason_code = (report.get("result_validation_reason_code") if result is None
+                                     and report.get("result_validation_reason_code") in RESULT_VALIDATION_REASON_CODES
+                                     else None)
     if result is not None and report.get("rerouted"):
         # A reroute means the work was not done by the routed model: its verdict
         # is unknown, and the result stays unreviewed. Validate before annotating:
@@ -2071,6 +1802,7 @@ def prepare_dispatch_result(assignment, result, report):
         report["result_validation_reason_code"] = result_validation_reason_code
     if result is None:
         state = {"timed_out": "timed_out", "startup_silence": "timed_out",
+                 "provider_rejected": "usage_exhausted", "usage_exhausted": "usage_exhausted",
                  "work_silence": "timed_out", "cancelled": "cancelled"}.get(report["outcome"], "failed")
         result = _fenced_result(assignment, state, report["outcome"])
     fenced = report["outcome"] != "result"
@@ -2098,8 +1830,13 @@ def _unrecordable(
     # Raw child results cannot grant their own admission or attest a timeout.
     # Match host commitment before binding an immutable child-result digest;
     # real bridge timeouts get their authoritative fence later in dispatch.
-    if axes["admission_state"] != "unverified" or axes["execution_state"] == "timed_out":
-        return "invalid_result", "inconsistent_axes"
+    # (VF-INV-b: one fixed reason per branch.)
+    if axes["admission_state"] != "unverified":
+        return "invalid_result", "child_set_admission"
+    if axes["execution_state"] == "timed_out":
+        return "invalid_result", "child_set_timeout"
+    if axes['execution_state'] == 'usage_exhausted':
+        return 'invalid_result', 'contract_validation_failed'
     # Host outcomes keep one digest per criterion plus the assignment/result
     # bindings. Fence before binding if that existing durable limit cannot fit.
     if len(result["evidence"]) + 2 > MAX_OUTCOME_EVIDENCE_DIGESTS:
@@ -2156,17 +1893,12 @@ def _record_usage(
         "output_tokens": _token_count(usage.get("output_tokens")),
         "reasoning_output_tokens": _token_count(usage.get("reasoning_output_tokens")),
     }
-    claude = provider == "claude"
     try:
         ledger.record_provider_usage(
             project_id, run_handle=run_handle, provider=provider,
             usage={
                 "requested_model": model,
-                "models": report.get("model_usage", []) if claude else [],
-                "helper_models": sorted(
-                    name for name in report.get("helper_models", [])
-                    if name in SUPPORTED_MODELS
-                ) if claude else [],
+                **provider_adapter(provider).usage_details(sys.modules[__name__], report),
                 **totals,
             },
         )
@@ -2176,60 +1908,15 @@ def _record_usage(
 
 
 def _claude_role_prompt(bundle_root: Path, route: dict[str, Any]) -> str:
-    from .learning_engine import _claude_agent_artifacts
-
-    agent_type = route.get("agent_type", route.get("role"))
-    if not isinstance(agent_type, str):
-        raise BridgeRefused("route agent is invalid")
-    agent_bytes, prompt, _ = _claude_agent_artifacts(bundle_root, route, agent_type)
-    expected = route.get("execution_configuration", {}).get("agent_digest")
-    if hashlib.sha256(agent_bytes).hexdigest() != expected:
-        raise BridgeRefused("installed Claude agent differs from the routed configuration")
-    try:
-        parse_claude_agent(agent_bytes)
-    except CatalogError as exc:
-        raise BridgeRefused("installed Claude agent is invalid") from exc
-    return prompt
+    return provider_adapter('claude').bridge__claude_role_prompt(sys.modules[__name__], bundle_root, route)
 
 
 def _codex_role_prompt(bundle_root: Path, route: dict[str, Any]) -> str:
-    """The routed Codex role's developer instructions, verified against the run.
+    return provider_adapter('codex').bridge__codex_role_prompt(sys.modules[__name__], bundle_root, route)
 
-    They come from the role's agent file in the project (the packaged role or
-    the mapped project agent), and both the file and the instructions must
-    hash to what the route's execution configuration recorded, so the child
-    runs the configuration the ledger binds.
-    """
 
-    import tomllib
-
-    from .learning_engine import _read_managed_bytes
-
-    agent_type = route.get("agent_type", route.get("role"))
-    if not isinstance(agent_type, str):
-        raise BridgeRefused("route agent is invalid")
-    relative = route.get("agent_path") or f".codex/agents/{agent_type}.toml"
-    configuration = route.get("execution_configuration", {})
-    if (
-        not isinstance(relative, str)
-        or PurePosixPath(relative).parent != PurePosixPath(".codex/agents")
-        or PurePosixPath(relative).suffix != ".toml"
-    ):
-        raise BridgeRefused("route agent is invalid")
-    try:
-        agent_bytes = _read_managed_bytes(bundle_root, relative, max_bytes=1_048_576)
-        agent = tomllib.loads(agent_bytes.decode("utf-8"))
-    except (ContractError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        raise BridgeRefused("installed Codex agent is unavailable") from exc
-    if hashlib.sha256(agent_bytes).hexdigest() != configuration.get("agent_digest"):
-        raise BridgeRefused("installed Codex agent differs from the routed configuration")
-    prompt = agent.get("developer_instructions")
-    if (
-        agent.get("name") != agent_type
-        or not isinstance(prompt, str)
-        or not prompt
-        or hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-        != configuration.get("prompt_digest")
-    ):
-        raise BridgeRefused("installed Codex agent differs from the routed configuration")
-    return prompt
+def _client_version(text: Any) -> tuple[int, ...]:
+    """A client's version as numbers, (0,) when it cannot be read (so it is refused as too old)."""
+    import re
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)", text) if isinstance(text, str) else None
+    return tuple(int(part) for part in match.groups()) if match else (0,)

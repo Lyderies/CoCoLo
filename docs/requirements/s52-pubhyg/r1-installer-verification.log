@@ -1,0 +1,45 @@
+.F....FF..........F..............
+======================================================================
+FAIL: test_clean_project_installs_with_explicit_empty_mapping (tests.test_installer.InstallerTests.test_clean_project_installs_with_explicit_empty_mapping)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/packages/codex-agents/tests/test_installer.py", line 371, in test_clean_project_installs_with_explicit_empty_mapping
+    self.assertTrue(installer.verify(target)["ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_install_verify_and_remove (tests.test_installer.InstallerTests.test_install_verify_and_remove)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/packages/codex-agents/tests/test_installer.py", line 257, in test_install_verify_and_remove
+    self.assertTrue(installer.verify(target)["ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_installed_runtime_creates_registered_project_partition_backup (tests.test_installer.InstallerTests.test_installed_runtime_creates_registered_project_partition_backup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/packages/codex-agents/tests/test_installer.py", line 396, in test_installed_runtime_creates_registered_project_partition_backup
+    self.assertEqual(0, registered.returncode, registered.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "collector did not become healthy",
+  "ready": false
+}
+
+
+======================================================================
+FAIL: test_clean_project_mapping_can_select_packaged_agent (tests.test_installer_2.InstallerTests.test_clean_project_mapping_can_select_packaged_agent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/packages/codex-agents/tests/test_installer_2.py", line 240, in test_clean_project_mapping_can_select_packaged_agent
+    self.assertTrue(installer.verify(target)["ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 33 tests in 35.034s
+
+FAILED (failures=4)

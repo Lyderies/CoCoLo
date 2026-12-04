@@ -1,0 +1,87 @@
+Compatibility comparison: original 86013a85 runtime reconstructed read-only from HEAD into a scratch package; same five original test methods.
+FFFFF
+======================================================================
+FAIL: test_provider_observation_and_billing_attestation_commands (tests.test_learning_cli_records.LearningCliTests.test_provider_observation_and_billing_attestation_commands)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_cli_records.py", line 204, in test_provider_observation_and_billing_attestation_commands
+    with self._account_services():
+         ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py", line 141, in __enter__
+    return next(self.gen)
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 511, in _account_services
+    self.assertEqual([], failures)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != ["CollectorError('collector endpoint could not be created')"]
+
+Second list contains 1 additional elements.
+First extra element 0:
+"CollectorError('collector endpoint could not be created')"
+
+- []
++ ["CollectorError('collector endpoint could not be created')"]
+
+======================================================================
+FAIL: test_trusted_host_lifecycle_opens_and_records_exact_assignment (tests.test_learning_cli_records.LearningCliTests.test_trusted_host_lifecycle_opens_and_records_exact_assignment)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_cli_records.py", line 233, in test_trusted_host_lifecycle_opens_and_records_exact_assignment
+    orchestration = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-6906a024800978d9d4f52be0bba6f0d5"
+}
+
+
+======================================================================
+FAIL: test_installed_host_result_derives_provenance_and_runs_learning_cycle (tests.test_learning_cli_host.LearningCliTests.test_installed_host_result_derives_provenance_and_runs_learning_cycle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_cli_host.py", line 114, in test_installed_host_result_derives_provenance_and_runs_learning_cycle
+    self.assertTrue(rejection["learning_ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_migration.py", line 315, in test_command_moves_reports_refuses_and_rolls_back
+    store_cycle = self._run("learning-run-cycle")
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "project learning has moved to its project store",
+  "ready": false
+}
+
+
+======================================================================
+FAIL: test_first_start_of_the_project_service_moves_the_history_by_itself (tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_migration.py", line 330, in test_first_start_of_the_project_service_moves_the_history_by_itself
+    opened = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-123584c71e4b57af4986a7a9aaab15b2"
+}
+
+
+----------------------------------------------------------------------
+Ran 5 tests in 23.596s
+
+FAILED (failures=5)

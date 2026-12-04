@@ -1,0 +1,64 @@
+{
+ "base": "4de7c129",
+ "committed": false,
+ "decision": 463,
+ "red": {
+  "tests": 57,
+  "failures": 47,
+  "errors": 3,
+  "seconds": 11.191,
+  "log": "round2-red.txt",
+  "note": "New correction tests fail on baseline; S23-3a real swapped FIFO already passes."
+ },
+ "latest_workers": [
+  {
+   "unit": "tests.test_lifetime_cap_guard",
+   "tests": 7,
+   "seconds": 0.7953384160064161,
+   "returncode": 0
+  },
+  {
+   "unit": "tests.test_hardened_git",
+   "tests": 18,
+   "seconds": 5.8559954590164125,
+   "returncode": 0
+  },
+  {
+   "unit": "tests.test_workspace",
+   "tests": 29,
+   "seconds": 8.561280625057407,
+   "returncode": 0
+  },
+  {
+   "unit": "tests.test_git_plumbing",
+   "tests": 11,
+   "seconds": 9.702717458945699,
+   "returncode": 0
+  },
+  {
+   "unit": "tests.test_patch_out",
+   "tests": 28,
+   "seconds": 10.827568457927555,
+   "returncode": 0
+  }
+ ],
+ "five_module_worker_elapsed_seconds": 10.832216500071809,
+ "guard_metadata_rerun_elapsed_seconds": 0.8000246669398621,
+ "metadata_errors": [],
+ "budget_failures": [],
+ "assertions_changed": [],
+ "metadata_catalogue_twice_identical": true,
+ "lint": "ruff 0.16.3 check . passed; git diff --check passed",
+ "memory": {
+  "measured_peak_rss": null,
+  "runner_exit": 4,
+  "reason": "sandbox denies mandatory ps process-table read",
+  "rerun": "COCOLO_SKIP_REAL_PODMAN=1 ~/Code/temp/cocolo-tfvenv/bin/python -B scripts/run_measurement.py docs/requirements/s23/measure_peak.py"
+ },
+ "primary_reruns": [
+  "Capped memory profile with process-table access; record peak RSS before MED-1 acceptance.",
+  "Linux five-module equivalents and real FIFO/socket coverage.",
+  "Shared gate_policy and import/integrity coverage via primary affected/full checks; no builder full-suite run.",
+  "After merge regenerate catalogue twice, root:test_generate_test_metadata, primary full checks and release integrity refresh as appropriate."
+ ]
+}

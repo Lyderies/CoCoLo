@@ -1,0 +1,50 @@
+FFFFF
+======================================================================
+FAIL: test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa (tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa) (rejected=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 445, in test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa
+    with self.subTest(rejected=True), self.assertRaises(HistoryError):
+                                      ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa (tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa) (column='qa_digest')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 454, in test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa
+    with self.subTest(column=column), self.assertRaises(HistoryError):
+                                      ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa (tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa) (column='record_seal')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 454, in test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa
+    with self.subTest(column=column), self.assertRaises(HistoryError):
+                                      ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+======================================================================
+FAIL: test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa (tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 458, in test_review_rejects_rejected_bad_digest_and_bad_seal_operational_qa
+    self.assertTrue(self.call('review', subject_digests=[content_digest(outcome)])['stored'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_review_requires_exactly_one_checked_source (tests.test_s39a_project_evaluation.ProjectEvaluationTests.test_review_requires_exactly_one_checked_source)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_s39a_project_evaluation.py", line 551, in test_review_requires_exactly_one_checked_source
+    with self.assertRaises(HistoryError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.161s
+
+FAILED (failures=5)

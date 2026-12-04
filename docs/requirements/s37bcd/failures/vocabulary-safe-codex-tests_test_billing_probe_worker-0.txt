@@ -1,0 +1,114 @@
+F.FFFFF...F..FFFF..
+======================================================================
+FAIL: test_CI_1_a_2_1_323_probe_completes (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_CI_1_a_2_1_323_probe_completes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 84, in test_CI_1_a_2_1_323_probe_completes
+    self.assertEqual((1, None), (len(infos), reason))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: (1, None) != (0, 'process_tracking_unavailable')
+
+First differing element 0:
+1
+0
+
+- (1, None)
++ (0, 'process_tracking_unavailable')
+
+======================================================================
+FAIL: test_complete_minimal_turn_retains_every_rate_limit_event (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_complete_minimal_turn_retains_every_rate_limit_event)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 70, in test_complete_minimal_turn_retains_every_rate_limit_event
+    self.assertEqual(2, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+======================================================================
+FAIL: test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing) (terminal=[])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 56, in test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing) (terminal=[{'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'result': 'OK', 'usage': {'input_tokens': 120, 'output_tokens': 30, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}, 'total_cost_usd': 0.42, 'permission_denials': []}])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 56, in test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing) (terminal=[{'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'OK', 'usage': {'input_tokens': 120, 'output_tokens': 30, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}, 'total_cost_usd': 0.42, 'permission_denials': []}, {'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'OK', 'usage': {'input_tokens': 120, 'output_tokens': 30, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}, 'total_cost_usd': 0.42, 'permission_denials': []}])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 56, in test_missing_error_or_duplicate_terminal_result_cannot_refresh_clean_billing
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_tool_use_refuses_and_keeps_prior_restrictions (tests.test_billing_probe_worker.BillingProbeProtocolTests.test_tool_use_refuses_and_keeps_prior_restrictions)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 62, in test_tool_use_refuses_and_keeps_prior_restrictions
+    self.assertEqual(1, len(infos))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_CI_4_the_client_version_from_init_is_recorded_with_the_probe_evidence (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_CI_4_the_client_version_from_init_is_recorded_with_the_probe_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 185, in test_CI_4_the_client_version_from_init_is_recorded_with_the_probe_evidence
+    self.assertIsNone(packet.reason_code)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'probe_incomplete' is not None
+
+======================================================================
+FAIL: test_cancel_during_held_process_is_prompt_and_keeps_reservation_until_return (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_cancel_during_held_process_is_prompt_and_keeps_reservation_until_return)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 221, in test_cancel_during_held_process_is_prompt_and_keeps_reservation_until_return
+    self.until(lambda: supervisor.snapshot()['state'] == 'active')
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 144, in until
+    self.fail('inert probe operation did not finish')
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: inert probe operation did not finish
+
+======================================================================
+FAIL: test_paid_usage_stops_before_another_frame_and_preserves_its_restriction (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_paid_usage_stops_before_another_frame_and_preserves_its_restriction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 301, in test_paid_usage_stops_before_another_frame_and_preserves_its_restriction
+    self.assertTrue(supervisor.snapshot()['cleanup_confirmed'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_provider_rejection_stops_before_another_frame_and_preserves_its_restriction (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_provider_rejection_stops_before_another_frame_and_preserves_its_restriction)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 314, in test_provider_rejection_stops_before_another_frame_and_preserves_its_restriction
+    self.assertTrue(supervisor.snapshot()['cleanup_confirmed'])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+======================================================================
+FAIL: test_real_process_return_requires_original_cleanup_before_local_retirement (tests.test_billing_probe_worker.BillingProbeWorkerTests.test_real_process_return_requires_original_cleanup_before_local_retirement)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s37bcd/packages/codex-agents/tests/test_billing_probe_worker.py", line 199, in test_real_process_return_requires_original_cleanup_before_local_retirement
+    self.assertIsNone(packet.reason_code)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'probe_incomplete' is not None
+
+----------------------------------------------------------------------
+Ran 17 tests in 11.802s
+
+FAILED (failures=11)

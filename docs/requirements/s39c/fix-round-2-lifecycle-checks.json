@@ -1,0 +1,23 @@
+{
+  "scope": "Relocated native-package copy in scratch; real owner-store tests and import-origin pins. Full installed lifecycle scene requires primary native run.",
+  "checks": [
+    {
+      "check": "l19_1_pipeline_accepts_within_bounds_and_refuses_beyond",
+      "passed": true,
+      "expectations": 1,
+      "seconds": 0.795
+    },
+    {
+      "check": "l19_2_pipeline_records_steps_in_order",
+      "passed": true,
+      "expectations": 1,
+      "seconds": 0.848
+    },
+    {
+      "check": "l19_3_project_pipeline_records_and_routes_end_state",
+      "passed": true,
+      "expectations": 1,
+      "seconds": 0.816
+    }
+  ]
+}

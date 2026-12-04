@@ -47,7 +47,8 @@ _FIELDS = ACTIVATION_COLUMNS["project_learning_activation"]
 _SEAL_DOMAIN = b"project-learning-activation-v1\0"
 # Record types only the learning owner derives or the owner signs; any of them
 # written after the cutover may depend on the imported corpus.
-DERIVED_TYPES = ("evaluation_case", "candidate", "feedback")
+DERIVED_TYPES = ("evaluation_case", "candidate", "feedback", "evaluation_assignment",
+                 "evaluation_trial", "evidence_review", "comparison", "promotion", "canary_report", "owner_grant", "grader_calibration")
 
 
 def _key(history):

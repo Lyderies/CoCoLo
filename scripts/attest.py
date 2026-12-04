@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Guided owner billing attestation for an orchestrated project.
 
 Usage: ``python3 -I -B -S -X pycache_prefix=/dev/null scripts/attest.py --target <project>
@@ -24,6 +25,28 @@ only the statement the owner approved is signed.
 """
 
 from __future__ import annotations
+
+# PY-MIN: the plain minimum-version refusal comes before the bootstrap loads anything newer than this file's syntax.
+if __name__ == '__main__':
+    import sys as _v_sys
+    if _v_sys.version_info < (3, 14):
+        _v_sys.stderr.write("CoCoLo needs Python 3.14 or newer; this computer has %d.%d.%d. "
+                            "Install Python 3.14, then run setup again.\n" % tuple(_v_sys.version_info[:3]))
+        raise SystemExit(1)
+
+# S13H-2: entry-only activation; importing an owner tool performs no cache I/O.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.realpath(_bc_os.path.join(_bc_os.path.dirname(_bc_os.path.dirname(__file__)), 'packages/codex-agents/native-package/.codex/orchestration'))
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import base64
@@ -83,6 +106,10 @@ MACOS_ADMIN_GROUP = 80
 # NATIVE_PACKAGE at a stand-in bundle; the code owner tools import never moves with it).
 CLONE_ORCHESTRATION = (Path(__file__).resolve().parents[1] / "packages" / "codex-agents" / "native-package"
                        / ".codex" / "orchestration")
+_PACKAGE_SPEC = importlib.util.spec_from_file_location(
+    "cocolo_package_files", CLONE_ORCHESTRATION.parents[2] / "scripts" / "package_files.py")
+package_files = importlib.util.module_from_spec(_PACKAGE_SPEC)
+_PACKAGE_SPEC.loader.exec_module(package_files)
 
 
 class AttestError(RuntimeError):
@@ -359,24 +386,19 @@ def cli_command(project: Path, args: list[str]) -> list[str]:
 
 # The project's own configuration files the installer and setup write beside the runtime
 # (runtime_files.PROJECT_FILES; a test keeps them equal).
-PROJECT_FILES = ("install-manifest.json", "local-install.json", "operational-checks.json",
+PROJECT_FILES = ("install-manifest.json", "install-pending.json", "local-install.json", "operational-checks.json",
                  "project-agent-routing.json", "provider-routing.json")
 
 
 def _runtime_bundle() -> dict[str, bytes]:
     """This repository's copy of every package file under .codex/orchestration."""
 
-    source = NATIVE_PACKAGE / RUNTIME_RELATIVE
-    files: dict[str, bytes] = {}
-    for path in sorted(source.rglob("*")):
-        if "__pycache__" in path.parts or path.name == ".DS_Store":
-            continue
-        if path.is_symlink():
-            raise AttestError("this setup's own package copy contains a symbolic link")
-        if path.is_file():
-            relative = path.relative_to(NATIVE_PACKAGE).as_posix()
-            if relative != MANIFEST_RELATIVE.as_posix():
-                files[relative] = path.read_bytes()
+    try:
+        files = {relative: path.read_bytes()
+                 for relative, path in package_files.bundle_files(NATIVE_PACKAGE).items()
+                 if relative.startswith(RUNTIME_RELATIVE.as_posix() + "/")}
+    except package_files.BundleError as exc:
+        raise AttestError(str(exc)) from exc
     if not files:
         raise AttestError("this setup's own package copy is missing")
     return files
@@ -397,6 +419,8 @@ def _read_below(root_fd: int, relative: str, limit: int = 8 * 1024 * 1024) -> by
             return b""  # never equal to a real file's bytes; a symlink or other type refuses
         handle = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=descriptor)
         try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                return b""  # Swapped after the check (review 040-s5-wizard-4 a): refused like any non-file.
             chunks, size = [], 0
             while size <= limit:
                 chunk = os.read(handle, 65536)
@@ -413,12 +437,22 @@ def _read_below(root_fd: int, relative: str, limit: int = 8 * 1024 * 1024) -> by
         os.close(descriptor)
 
 
+CORE_SOCKET = "core.sock"
+
+
+def _is_cores_socket(info: os.stat_result) -> bool:
+    """A socket (never a file, link or other type) owned by this user and closed to every other account."""
+
+    return stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077
+
+
 def _unexpected_entry(root_fd: int, folder: str, allowed: set[str]) -> bool:
     """Whether `folder` under root_fd holds anything but `allowed` files and their folders.
 
     Any symlink (with or without an extension, to a file or a folder), any folder that
     holds no allowed file (a package, __pycache__) and any other file counts. Finder's
-    .DS_Store, a regular file nothing imports, is ignored.
+    .DS_Store, a regular file nothing imports, is ignored; so is the core service's own
+    `core.sock` when it is a socket this user owns that no other account can open.
     """
 
     folders = {"/".join(item.split("/")[:index]) for item in allowed for index in range(1, item.count("/") + 1)}
@@ -437,7 +471,13 @@ def _unexpected_entry(root_fd: int, folder: str, allowed: set[str]) -> bool:
                     if relative not in folders:
                         return True
                     pending.append(relative)
-                elif relative not in allowed and not (name == ".DS_Store" and stat.S_ISREG(info.st_mode)):
+                elif relative in allowed:
+                    continue
+                elif name == ".DS_Store" and stat.S_ISREG(info.st_mode):
+                    continue
+                elif not here and name == CORE_SOCKET and _is_cores_socket(info):
+                    continue  # the project's own running core service (ONE-13a): exactly this socket, nothing else
+                else:
                     return True
         finally:
             os.close(fd)
@@ -486,6 +526,7 @@ def check_project_runtime(project: Path) -> None:
                 raise AttestError(f"{lead}: {relative} differs from this setup's copy, {RUNTIME_ADVICE}")
         prefix = RUNTIME_RELATIVE.as_posix() + "/"
         allowed = {relative.removeprefix(prefix) for relative in bundle} | set(PROJECT_FILES)
+        allowed.update(clone_module('host_commands').installed_bytecode_files(project))
         if _unexpected_entry(root_fd, RUNTIME_RELATIVE.as_posix(), allowed):
             raise AttestError(f"{lead}: {RUNTIME_RELATIVE.as_posix()} holds a file, folder or link the "
                               f"package does not install (such as bytecode or an extra module), "
@@ -525,9 +566,20 @@ def copy_input(source: Path, destination: Path, limit: int = 1024 * 1024) -> Non
     except OSError as exc:
         raise AttestError("the private copy could not be created") from exc
     try:
-        os.write(out, data)
-    finally:
+        view = memoryview(data)
+        while view:  # os.write may write fewer bytes than it was given (review 040-s5-wizard-2 c)
+            written = os.write(out, view)
+            if written <= 0:
+                raise AttestError("the private copy could not be written")
+            view = view[written:]
+    except BaseException:
         os.close(out)
+        out = -1
+        Path(destination).unlink(missing_ok=True)
+        raise
+    finally:
+        if out >= 0:
+            os.close(out)
 
 
 # --- provider sign-in checks ------------------------------------------------------------
@@ -559,23 +611,37 @@ def client_status(name: str, project: Path | None = None) -> tuple[int, bytes]:
         return CLIENT_UNTRUSTED, b""
     scratch = make_scratch("client-")
     try:
+        # Termination signals wait while the client starts, so it is never running unprotected: from
+        # the first step after Popen, any exit stops its group (review 040-s5-wizard-3 a).
+        held = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+        previous = signal.pthread_sigmask(signal.SIG_BLOCK, held)
         try:
             process = subprocess.Popen(
                 [executable, *CLIENT_COMMANDS[name]], cwd=scratch,
                 env=providers.client_environment(os.environ, scratch),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                start_new_session=True)
+                start_new_session=True,
+                # The client starts with the mask this check had, never with its signals held
+                # (review 040-s5-wizard-5 a); attest starts no thread, so a preexec function is safe.
+                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous))
         except OSError:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
             return CLIENT_FAILED, b""
-        # Read as it arrives, never more than the cap: a client that keeps writing is stopped
-        # (its whole process group) the moment it passes the cap or the deadline.
-        deadline = time.monotonic() + CLIENT_TIMEOUT_SECONDS
         try:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+            # Read as it arrives, never more than the cap: a client that keeps writing is stopped
+            # (its whole process group) the moment it passes the cap or the deadline.
+            deadline = time.monotonic() + CLIENT_TIMEOUT_SECONDS
             output = providers.read_bounded(process.stdout, limit=CLIENT_OUTPUT_LIMIT, deadline=deadline)
             process.wait(timeout=max(deadline - time.monotonic(), 0.1))
         except (providers.BoundedReadError, subprocess.TimeoutExpired, OSError):
             providers.stop_process_group(process)
             return CLIENT_FAILED, b""
+        except BaseException:
+            # Stopped from outside (a signal turned into SystemExit): the client runs in a session of
+            # its own, so its group is stopped here too (review 040-s5-wizard-2 a).
+            providers.stop_process_group(process)
+            raise
         finally:
             process.stdout.close()
     finally:
@@ -703,8 +769,15 @@ def owner_tool(argv: list[str]) -> int:
             except (store.StateError, OSError) as exc:
                 raise AttestError("the owner key record could not be read") from exc
             return 0
+        if argv == ["client-ranges"]:
+            print(json.dumps(clone_module("client_check").client_ranges(), sort_keys=True))
+            return 0
         if len(argv) in (2, 3) and argv[0] == "client-status" and argv[1] in CLIENT_COMMANDS:
-            code, output = client_status(argv[1], Path(argv[2]) if len(argv) == 3 else None)
+            previous = _install_handlers()  # SIGTERM or SIGHUP unwinds, stopping the client's group.
+            try:
+                code, output = client_status(argv[1], Path(argv[2]) if len(argv) == 3 else None)
+            finally:
+                _restore_handlers(previous)
             if argv[1] == "claude":
                 sys.stdout.buffer.write(output)
                 sys.stdout.flush()
@@ -840,6 +913,13 @@ def _pipe_with(data: bytes) -> int:
     return read_end
 
 
+# ONE-3/ONE-4: set by the setup engine for the length of an in-process hand-off. CLI_RUNNER(args, stdin_text) runs this
+# repository's CLI inside the engine's own process and returns (status, stdout bytes, stderr bytes); None = a process.
+CLI_RUNNER = None
+# ONE-9b: set by the engine with the running scope's end-to-end deadline; DEADLINE_CHECK() is true once it has passed.
+DEADLINE_CHECK = None
+
+
 def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: str | None = None,
             files: dict[str, bytes] | None = None) -> dict:
     """Run this repository's CLI for the project, isolated.
@@ -849,6 +929,8 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
     """
 
     command = cli_command(target, args)
+    if DEADLINE_CHECK is not None and DEADLINE_CHECK():  # ONE-9b: no further CLI call starts after the deadline
+        raise AttestError("the time limit for this step passed before " + args[0] + " started; nothing was changed by it")
     descriptors: list[int] = []
     try:
         for option, data in (files or {}).items():
@@ -857,8 +939,13 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
             command += [option, f"/dev/fd/{descriptor}"]
         if state_root is not None:
             command += ["--state-root", str(state_root)]
-        result = subprocess.run(command, capture_output=True, text=True, pass_fds=tuple(descriptors),
-                                input=stdin if stdin is not None else "")
+        if CLI_RUNNER is not None:  # the trust checks of cli_command ran above; the CLI runs in this process
+            status, out, err = CLI_RUNNER(command[1 + len(PYTHON_FLAGS) + 1:], stdin if stdin is not None else "")
+            result = subprocess.CompletedProcess(command, status, out.decode("utf-8", "replace"),
+                                                 err.decode("utf-8", "replace"))
+        else:
+            result = subprocess.run(command, capture_output=True, text=True, pass_fds=tuple(descriptors),
+                                    input=stdin if stdin is not None else "")
     finally:
         for descriptor in descriptors:
             os.close(descriptor)
@@ -880,8 +967,8 @@ def run_cli(target: Path, args: list[str], state_root: Path | None, *, stdin: st
 # Reason codes are fixed identifiers, so one that matches this is safe to show.
 REASON_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 REASON_HELP = {
-    None: "Run ./setup.sh again. If it happens again, choose Update the install and walk through "
-          "every step, and keep the reason shown above for a report.",
+    None: "Run ./setup.sh again. If it happens again, choose Configure, then Update the install and walk "
+          "through every step, and keep the reason shown above for a report.",
     "account_invalid_response": "The orchestrator's account service did not accept this request. Run "
                                 "./setup.sh again; if it repeats, update the install from ./setup.sh.",
     "account_unavailable": "The orchestrator's account service is not running. Run ./setup.sh again; it "
@@ -900,12 +987,31 @@ REASON_HELP = {
 }
 
 
+ROUTING_READ_LIMIT = 1024 * 1024  # A routing file is read whole up to this; a larger one is refused.
+
+
 def enabled_providers(target: Path) -> list[str]:
-    path = target / ROUTING_RELATIVE
-    if not path.is_file():
-        return ["codex"]
+    """The providers the project's routing enables: only Codex without a routing file. The file is read
+    without following a symlink anywhere on the way (_read_below), only as a regular file and whole up
+    to ROUTING_READ_LIMIT; anything else is refused (reviews 040-s5-wizard-2 c, 040-s5-wizard-3 a)."""
     try:
-        providers = json.loads(path.read_text())["providers"]
+        root = os.open(os.path.realpath(target), os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as exc:
+        raise AttestError("provider-routing.json is unreadable") from exc
+    try:
+        data = _read_below(root, ROUTING_RELATIVE.as_posix(), limit=ROUTING_READ_LIMIT)
+    except OSError as exc:
+        raise AttestError("provider-routing.json is unreadable") from exc
+    finally:
+        os.close(root)
+    if data is None:
+        return ["codex"]
+    if data == b"":
+        raise AttestError("provider-routing.json is unreadable")
+    if len(data) > ROUTING_READ_LIMIT:
+        raise AttestError("provider-routing.json is larger than 1 MiB")
+    try:
+        providers = json.loads(data)["providers"]
         return [name for name in ("codex", "claude") if providers.get(name, {}).get("enabled") is True]
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise AttestError("provider-routing.json is unreadable") from exc
@@ -1182,7 +1288,7 @@ def offer_retry() -> bool:
     """After a wrong passphrase: True to try again (the default), False to give up."""
 
     print("That passphrase did not unlock the key.")
-    print("If it is lost, exit and choose Replace a lost owner key in ./setup.sh.")
+    print("If it is lost, exit and choose Configure, then Replace a lost owner key in ./setup.sh.")
     while True:
         answer = input("Try again or Exit? [T/e] ").strip().lower()
         if answer in ("", "t", "try", "try again"):
@@ -1291,7 +1397,7 @@ SIGNER_LINE = re.compile(
 EXTRA_SIGNERS = (
     "the owner key record does not hold exactly one owner key, so nothing will be signed. Do "
     "not attest until you know why. If you did not change it, a program may have: run ./setup.sh "
-    "and choose Replace a lost owner key"
+    "and choose Configure, then Replace a lost owner key"
 )
 
 
@@ -1362,12 +1468,12 @@ def ensure_owner_key(target: Path, state_root: Path, cli_state: Path | None) -> 
 ENROLLED_MISMATCH = (
     "the owner key now configured is not the key shown above, so nothing was signed. Do not "
     "attest until you know why. If you did not change it, a program may have: run ./setup.sh "
-    "and choose Replace a lost owner key"
+    "and choose Configure, then Replace a lost owner key"
 )
 
 NOT_A_PATH = (
     "That is not a file location. If you typed your passphrase here, it was not shown, but "
-    "you can change it from ./setup.sh (Change the owner key passphrase) if you are unsure."
+    "you can change it from ./setup.sh (Configure, then Change the owner key passphrase) if you are unsure."
 )
 
 
@@ -1517,7 +1623,7 @@ def replace_owner_key(target: Path, state_root: Path, cli_state: Path | None) ->
     else:
         if configured is None and not _owner_key_on_record(state_root):
             raise AttestError("no owner key is configured yet, so there is nothing to replace. "
-                              "Choose Re-run the billing attestation only")
+                              "Choose Configure, then Re-run the billing attestation only")
     print(REPLACE_ADVICE)
     print(f"Owner key now: {shown}")
     if input("Type REPLACE to continue: ").strip() != "REPLACE":
@@ -1782,6 +1888,10 @@ def sign_in_memory(key: Path, payload: bytes, snapshot: Path | None = None) -> b
         raise AttestError("signing did not finish")
 
 
+# End of input (Ctrl-D) at any prompt (O10 A1): a plain stop, never a traceback.
+NO_ANSWER = "no answer was given (end of input)."
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--target", type=Path, help="project with the packages installed")
@@ -1812,6 +1922,9 @@ def main(argv: list[str] | None = None) -> int:
         except AttestError as exc:
             print(f"Stopped: {exc}", file=sys.stderr)
             return 1
+        except EOFError:
+            print(f"Stopped: {NO_ANSWER}", file=sys.stderr)
+            return 1
         finally:
             _restore_handlers(previous)
         return 1 if _CLEANUP_FAILURES else 0
@@ -1832,6 +1945,9 @@ def main(argv: list[str] | None = None) -> int:
         done = [p for p in providers if attest_provider(target, key, p, cli_state)]
     except AttestError as exc:
         print(f"Stopped: {exc}", file=sys.stderr)
+        return 1
+    except EOFError:
+        print(f"Stopped: {NO_ANSWER}", file=sys.stderr)
         return 1
     finally:
         _restore_handlers(previous)

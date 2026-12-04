@@ -1,0 +1,14 @@
+E.....
+======================================================================
+ERROR: test_native_windows_can_share_lease_and_launcher_pins_wizard (tests.test_s33e_wizard.LaunchCleanupTests.test_native_windows_can_share_lease_and_launcher_pins_wizard)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 133, in test_native_windows_can_share_lease_and_launcher_pins_wizard
+    fcntl.flock(child, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BlockingIOError: [Errno 35] Resource temporarily unavailable
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.007s
+
+FAILED (errors=1)

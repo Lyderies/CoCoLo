@@ -1,0 +1,85 @@
+{
+ "authority": "docs/requirements/s37g/requirements.md",
+ "requirements": [
+  {
+   "id": "S37-R8b-1",
+   "source": "tests/requirements/s37g.json#S37-R8b-1",
+   "statement": "Close active or paused same-session orchestrations after one or more verified runtime updates."
+  },
+  {
+   "id": "S37-R8b-2",
+   "source": "tests/requirements/s37g.json#S37-R8b-2",
+   "statement": "Judge all unfinished work under the sealed original scope inside the close transaction."
+  },
+  {
+   "id": "S37-R8b-3",
+   "source": "tests/requirements/s37g.json#S37-R8b-3",
+   "statement": "Require verified store-local takeover provenance and sealed checkpoints, with commit-time revocation."
+  },
+  {
+   "id": "S37-R8b-4",
+   "source": "tests/requirements/s37g.json#S37-R8b-4",
+   "statement": "Retry predecessor scopes only for close after other_scope, in hint order with fresh enrollment and at most 16 candidates."
+  },
+  {
+   "id": "S37-R8b-5",
+   "source": "tests/requirements/s37g.json#S37-R8b-5",
+   "statement": "Preserve exact close replay through further updates and refuse changed payloads, terminal mutations and broken or overlong lineage."
+  },
+  {
+   "id": "S37-R8b-6",
+   "source": "tests/requirements/s37g.json#S37-R8b-6",
+   "statement": "Enforce adopted operations close/status/rollover in both service authorizers, refusing other mutations including replays."
+  },
+  {
+   "id": "S37-R8b-7",
+   "source": "tests/requirements/s37g.json#S37-R8b-7",
+   "statement": "Keep strict decoder scope matching for original-scope close and status replies."
+  },
+  {
+   "id": "S37-R8b-8",
+   "source": "tests/requirements/s37g.json#S37-R8b-8",
+   "statement": "Publish and validate bounded verified predecessor hints, keeping ambiguous successors and excluding cycles."
+  },
+  {
+   "id": "S37-R8b-8a",
+   "source": "tests/requirements/s37g.json#S37-R8b-8a",
+   "statement": "A real host computes the earlier-runtime chain on its store's writer thread, also when its owner thread publishes the hint, bounded in time; a real CLI closes an orchestration opened before a real update."
+  },
+  {
+   "id": "S37-R8b-9",
+   "source": "tests/requirements/s37g.json#S37-R8b-9",
+   "statement": "Print plain close-after-update success and fixed state/other-scope guidance."
+  },
+  {
+   "id": "S37-R8b-10",
+   "source": "tests/requirements/s37g.json#S37-R8b-10",
+   "statement": "Portable backups never import takeover authority or sealed lifecycle rows; retained history needs local takeover and remains subject to B6."
+  },
+  {
+   "id": "S37-R8b-11",
+   "source": "tests/requirements/s37g.json#S37-R8b-11",
+   "statement": "Real pre-B4t archived updates never acquire missing takeover authority."
+  },
+  {
+   "id": "S37-R8b-12",
+   "source": "tests/requirements/s37g.json#S37-R8b-12",
+   "statement": "Refuse forged hints, foreign handles/projects and unenrolled or non-host identities."
+  },
+  {
+   "id": "S37-R8b-13",
+   "source": "tests/requirements/s37g.json#S37-R8b-13",
+   "statement": "Serialize admission and close on the existing writer transaction with no interleaving write or subsequent dispatch grant."
+  },
+  {
+   "id": "S37-R8b-14",
+   "source": "tests/requirements/s37g.json#S37-R8b-14",
+   "statement": "Keep event/usage/open-count limits and bound unsuccessful candidate exchanges."
+  },
+  {
+   "id": "S37-R8b-15",
+   "source": "tests/requirements/s37g.json#S37-R8b-15",
+   "statement": "Preserve metadata-only status, old-scope rollover successors and host-class isolation."
+  }
+ ]
+}

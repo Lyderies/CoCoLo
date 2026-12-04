@@ -1,0 +1,33 @@
+{
+ "review": "reviews/040-0875-merge/RESULT-codex.md (Codex merge review of merge/batch-0875 @cc683cda, NOT-READY, 3 MED)",
+ "decision": 494,
+ "base": "cc683cda",
+ "red_on_base": {
+  "S13H-S9i": {
+   "codex:tests.test_host_commands_cli.HostCommandCliTests.test_a_copy_whose_cache_a_failed_proof_removed_still_serves_from_source": "1 != 2: the project's installed runtime differs from its protected copy (protected command refused)",
+   "codex:tests.test_setup_bytecode_exit_proof.WizardExitProofTests.test_update_rebuilds_a_copy_cache_a_failed_proof_removed_and_the_next_proof_clears_the_record": "runtime_copy_problem: bytecode verification failed: [Errno 2] No such file or directory: .../.cocolo-bytecode"
+  },
+  "S13H-S9j": {
+   "codex:tests.test_host_commands_cli.HostCommandCliTests.test_a_protected_command_verifies_the_copy_without_compiling": "799 fresh compilations during one protected command (validate)"
+  },
+  "SUW-3a": {
+   "test_SUW_3a_a_hand_over_that_fails_without_its_own_words_prints_the_quoted_project": "'The hand-over did not finish. Run ./setup.sh --update to finish.'",
+   "test_SUW_3a_an_update_stopped_by_an_unfinished_hand_over_prints_the_quoted_project": "'The update hand-over did not finish. Run ./setup.sh --update to finish.'",
+   "test_SUW_3a_an_install_failure_after_the_hand_over_prints_the_quoted_project": "'... Run the update again to finish: ./setup.sh --update.'"
+  },
+  "SUW-3b": {
+   "test_SUW_3b_cli_replies_for_a_project_carry_the_quoted_project": "report and LedgerError refusal both printed the bare ./setup.sh --update"
+  },
+  "SUW-3c": {
+   "test_SUW_3c_the_status_bytecode_line_quotes_the_project": "shlex: No closing quotation (unquoted path with a space and an apostrophe)"
+  }
+ },
+ "measurement_S13H_S9j": {
+  "how": "scripts/run_measurement.py <scratch>/measure_protected_command.py: real copy (install_rule), its cli.py `validate --root PROJECT` as a subprocess with the product flags; stops at the session guard right after the protected-runtime gate; 5 samples per tree; base tree = git archive cc683cda",
+  "before_cc683cda_s": [1.579, 1.593, 1.595, 1.588, 1.588],
+  "after_s": [0.573, 0.564, 0.568, 0.565, 0.571],
+  "median_before_s": 1.588,
+  "median_after_s": 0.568,
+  "pycache_after": []
+ }
+}

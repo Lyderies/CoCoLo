@@ -1,0 +1,488 @@
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocol": 1, "release": "x"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 1, "result": {"protocol": 1, "release": "0.8.78", "engine_pid": 80175}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 10, "method": "setup.run", "params": {"project": "/private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Welcome to COCOLO\nClaude Orchestrator, Codex Orchestrator, Local Orchestrator"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This wizard sets up delegation between Codex and Claude children in one of your Git projects. It uses only your existing subscription logins and never any metered API billing. First, a quick look at this machine."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Keep this setup folder outside every folder you open in Codex, so no Codex session can change the code that runs with your authority."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Operating system: Darwin"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "bash: 3.2.57"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "python3: 3.14.7"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "git: 2.54.0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool client-ranges client-ranges: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool client-ranges client-ranges: exit 0 (0.124s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "warn", "text": "Codex: Client version is not a supported version; a COCOLO patch is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "warn", "text": "Claude: Client version is not a supported version; a COCOLO patch is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool client-status client-status codex /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool client-status client-status codex /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.075s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "codex: installed, signed in"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool client-status client-status claude /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool client-status client-status claude /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.065s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "claude: signed in (plan: max, login: x)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "No ANTHROPIC_API_KEY or OPENAI_API_KEY set"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  cli codex-session-scan codex-session-scan --clone-root /HOME/Code/temp/cocolo-one-u2: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  cli codex-session-scan codex-session-scan --clone-root /HOME/Code/temp/cocolo-one-u2: exit 0 (0.025s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Everything looks good."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:1", "method": "ui.menu", "params": {"title": "Checks", "items": ["Continue", "Quit"], "default": 0, "qid": "r1:1"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:1", "result": {"index": 0}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool scratch scratch setup-: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:12  tool scratch scratch setup-: exit 0 (0.027s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Choose the project to set up. It must be the top folder of a Git working tree. Nothing is changed in this step; it only previews."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Choose the project to set up. It must be the top folder of a Git working tree. Nothing is changed in this step; it only previews."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:2", "method": "ui.ask_text", "params": {"prompt": "Project path", "default": "/private/tmp/claude-501/u2/tmp1uj975pb/project", "qid": "r1:2"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:2", "result": {"text": "/private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This project has no operational checks file yet. The installer needs one: it names the exact test and security commands, with their hashes, that operational QA may run. It cannot be guessed. docs/manual-setup.md, section 'Operational checks', has a short recipe to build it (two wrapper scripts and their hashes). A future wizard step will generate it; for now it is a manual preparation step."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Enter the path to your prepared operational-checks.json (it is copied into the project), or type q to quit."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:3", "method": "ui.ask_text", "params": {"prompt": "Path to operational-checks.json", "default": "", "qid": "r1:3"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:3", "result": {"text": "/private/tmp/claude-501/u2/tmp1uj975pb/operational-checks.json"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Previewing the install for: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Previewing the install", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 2, "name": "Project", "status": {"1": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:13  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operational-checks /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/operational: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:13  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operat"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operat"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.037s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operational-checks /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/operational: exit 0 (1.623s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  Previewing the install: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Previewing the install", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Project: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "A fresh install is possible. Continue to choose providers."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:4", "method": "ui.menu", "params": {"title": "Project", "items": ["Set up (recommended)", "Configure step by step", "Quit"], "default": 0, "qid": "r1:4"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:4", "result": {"index": 0}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 2, "name": "Project", "status": {"1": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Choose which providers may run child agents in this project. Use Space to toggle, Enter to accept. The Claude model rows only matter while Claude children are on."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "'Let Codex sessions orchestrate Claude children' lets a Codex primary start Claude children. Codex runs commands without network by default, so this needs the Codex orchestrator profile, which step 7 offers to create."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:5", "method": "ui.toggles", "params": {"state": "111110", "items": ["Codex children", "Claude children", "    claude-opus-5-5", "    claude-sonnet-5-5", "    claude-haiku-5-5", "Let Codex sessions orchestrate Claude children"], "qid": "r1:5"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:5", "result": {"state": "011110"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This will be written to .codex/orchestration/provider-routing.json in step 4:"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "{\n  \"version\": 1,\n  \"providers\": {\n    \"codex\": {\"enabled\": false},\n    \"claude\": {\"enabled\": true, \"models\": [\"claude-opus-5-5\", \"claude-sonnet-5-5\", \"claude-haiku-5-5\"]}\n  },\n  \"codex_primary_may_bridge_to_claude\": false\n}"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:6", "method": "ui.menu", "params": {"title": "Providers", "items": ["Looks right, continue", "Choose again", "Quit"], "default": 0, "qid": "r1:6"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:6", "result": {"index": 0}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Close every Codex session in this project first."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Install into: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Files to add: 609"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "ADD .agents/skills/implement-change/SKILL.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "ADD .agents/skills/implement-change/agents/openai.yaml"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "ADD .agents/skills/orchestrate-agents/SKILL.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "ADD .agents/skills/orchestrate-agents/agents/openai.yaml"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "ADD .agents/skills/orchestrate-agents/references/contracts.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "ADD .agents/skills/orchestrate-agents/references/routing.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "... and 603 more"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Files to update (content differs): 0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Obsolete files to remove: 0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Files unchanged: 0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Learning hooks: written for this checkout only, never committed (2 files)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Project config: .codex/orchestration/operational-checks.json -> create"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Project config: .codex/orchestration/project-agent-routing.json -> create"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This adds or updates files under .codex, .agents and .claude, then writes .codex/orchestration/provider-routing.json. Nothing outside the project is touched."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:7:4f8ef53b682a", "method": "ui.menu", "params": {"title": "Install", "items": ["Install now", "Show the full list of files", "Skip the install", "Quit"], "default": 0, "qid": "r1:7:4f8ef53b682a"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "old:1", "result": {"index": 0}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:7:zz", "result": {"index": 0}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:7:4f8ef53b682a", "result": {"index": 99}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.rejected", "params": {"qid": "old:1", "reason": "unknown"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.rejected", "params": {"qid": "r1:7:zz", "reason": "stale"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.rejected", "params": {"qid": "r1:7:4f8ef53b682a", "reason": "invalid"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:7:4f8ef53b682a", "result": {"index": 0}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:7:4f8ef53b682a", "result": {"index": 0}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.rejected", "params": {"qid": "r1:7:4f8ef53b682a", "reason": "duplicate"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Installing", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operational-checks /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/operational --apply: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": true, "scope": "installer", "event": "enter"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:14  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operat"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:15  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operat"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:15  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:15  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.013s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:15  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operat"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:16  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operat"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:16  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:16  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: exit 0 (0.066s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false, "scope": "installer", "event": "exit", "outcome": "completed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:16  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --project-agent-routing /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/project-age --operational-checks /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/inputs/operational --apply: exit 0 (2.24"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:16  Installing: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Installing", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Packages installed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "In Codex, open /hooks and trust the orchestrator's learning hooks (main checkout only)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Wrote .codex/orchestration/provider-routing.json"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:17  helper paths paths /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/apply.json /private/tmp/claude-501/u2/tmp1uj975pb/project /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/plan-paths.nul /Library/Developer/CommandLineTools/usr/bin/git: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:17  helper paths paths /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/apply.json /private/tmp/claude-501/u2/tmp1uj975pb/project /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-653d6d413961/plan-paths.nul /Library/Developer/CommandLineTools/usr/bin/git: exit 0 (0.14s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Next: commit the installed files in the project. Only these 344 paths are committed, nothing is pushed. Setup commits with Git's plumbing commands only (hash-object, update-index, write-tree, commit-tree, update-ref), which start no hook, filter, signing program, pager or maintenance whatever the project's Git settings say, and with every network transport off. To commit them yourself instead, these are the commands; choose 'Show every path' for the full list."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "cmd", "text": "git -C /private/tmp/claude-501/u2/tmp1uj975pb/project --literal-pathspecs add -A -- <the 344 paths below>"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "cmd", "text": "git -C /private/tmp/claude-501/u2/tmp1uj975pb/project --literal-pathspecs commit -m \"Install COCOLO\" -m \"Adds the managed Codex and Claude agent packages and the provider routing configuration.\" -- <the same paths>"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/implement-change/SKILL.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/implement-change/agents/openai.yaml"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/orchestrate-agents/SKILL.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/orchestrate-agents/agents/openai.yaml"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/orchestrate-agents/references/contracts.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/orchestrate-agents/references/routing.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/orchestrate-agents/references/supervision.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/plan-change/SKILL.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/plan-change/agents/openai.yaml"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": ".agents/skills/research-evidence/SKILL.md"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "... and 334 more"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:8", "method": "ui.menu", "params": {"title": "Install", "items": ["Commit now (recommended)", "I will commit myself", "Show every path"], "default": 0, "qid": "r1:8"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:8", "result": {"index": 0}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Packages installed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "In Codex, open /hooks and trust the orchestrator's learning hooks (main checkout only)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Committing", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:17  git commit commit /private/tmp/claude-501/u2/tmp1uj975pb/project Install COCOLO Adds the managed Codex and Claude agent packages and the provider routing configuration. .agents/skills/implement-change/SKILL.md .agents/skills/implement-change/agents/openai.yaml .agents/skills/orchestrate-agents/SKILL.md .agents/skills/orchestrate-agents/agents/openai.yaml .agents/skills/orchestrate-agents"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": true, "scope": "git", "event": "enter"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false, "scope": "git", "event": "exit", "outcome": "completed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:18  git commit commit /private/tmp/claude-501/u2/tmp1uj975pb/project Install COCOLO Adds the managed Codex and Claude agent packages and the provider routing configuration. .agents/skills/implement-change/SKILL.md .agents/skills/implement-change/agents/openai.yaml .agents/skills/orchestrate-agents/SKILL.md .agents/skills/orchestrate-agents/agents/openai.yaml .agents/skills/orchestrate-agents"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:18  Committing: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Committing", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Committed the installed files (not pushed)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Verifying the install", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:18  installer verify verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:18  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.88s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.017s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  installer verify verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (1.079s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  Verifying the install: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Verifying the install", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Verification passed: the install is ready"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "The learning collector is a small local service that records run outcomes on this machine only. One collector is shared by every project on this machine. This step registers this project with it and starts it."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Command: this setup's own orchestrator, learning-register --project-root <project>, then learning-status."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Registering the collector", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli learning-register learning-register --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli learning-register learning-register --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  Registering the collector: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Registering the collector", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Collector registered"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Checking collector status", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli learning-status learning-status --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli learning-status learning-status --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  Checking collector status: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Checking collector status", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Collector status: ready (runtime 0.0.0)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Starting this project's service", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli learning-start-project-service learning-start-project-service --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli learning-start-project-service learning-start-project-service --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  Starting this project's service: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Starting this project's service", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "This project's service: running"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "The CoCoLo collector is the small local service that records run outcomes on this machine. If it stops (a crash, or you log out or restart), nothing records until something starts it again. Login start makes your computer start it when you log in, and restart it after a crash, waiting between restarts."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:9", "method": "ui.menu", "params": {"title": "Collector", "items": ["Yes, start the collector when I log in", "Not now", "Show details"], "default": 0, "qid": "r1:9"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:9", "result": {"index": 1}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "Login start: not now. Choose Configure -> Configure step by step to turn it on."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Observing claude", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli provider-observe provider-observe --provider claude --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  cli provider-observe provider-observe --provider claude --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 2 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:19  Observing claude: stopped, exit 2 - (provider_unavailable)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Observing claude", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "No child agent runs until you confirm that each account cannot be charged beyond its subscription. This is a statement about your own billing settings, which only you can check."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Only you can sign it: attest.py asks for your owner key's passphrase, and a passphrase is what stops a program, including an AI agent, from signing in your name. The next screens belong to attest.py; this wizard will not touch them."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 6, "name": "Billing", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r1:10", "method": "tty.handover", "params": {"why": "attest", "qid": "r1:10"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r1:10", "result": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "handover", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:20  handoff --target --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:20  handoff --target --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.0s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "tty.done", "params": {"why": "attest"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "attest.py ran. Check its summary for which providers it listed as attested."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "Not chosen in step 3, so no profile is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Proving the installed bytecode", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 8, "name": "Commands", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip", "8": "skip"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  Proving the installed bytecode: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Proving the installed bytecode", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "1. Checks: all checks passed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "2. Project: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "3. Providers: codex=off claude=on bridge=off"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "4. Install: installed and verified; committed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "5. Collector: registered, ready"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "6. Billing: attestation ran; check which providers were attested"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "7. Profile: not chosen"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "8. Commands: Codex sessions do not orchestrate this project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "9. Done: finished"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": ""}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "heading", "text": "How to use it"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": " - In Claude Code, open the project and use the agent-orchestration skill."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": " - In Codex, start a session in the project's root folder with: codex"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "Codex-to-Claude bridging was not chosen, so no profile is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": " - To remove everything, including the Codex commands rule, run:"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "cmd", "text": "python3 -I -B -S -X pycache_prefix=/dev/null /HOME/Code/temp/cocolo-one-u2/scripts/install.py remove --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 9, "name": "Done", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip", "8": "skip", "9": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 10, "result": {"status": "done", "changed": "some", "project": "/private/tmp/claude-501/u2/tmp1uj975pb/project", "providers": {"codex": "off", "claude": "on", "bridge": "off"}, "protected": [{"scope": "installer", "outcome": "completed", "cancelled": false}, {"scope": "git", "outcome": "completed", "cancelled": false}], "summary": ["Checks: all checks passed", "Project: /private/tmp/claude-501/u2/tmp1uj975pb/project", "Providers: codex=off claude=on bridge=off", "Install: installed and verified; committed", "Collector: registered, ready", "Billing: attestation ran; check which providers were attested", "Profile: not chosen", "Commands: Codex sessions do not orchestrate this project", "Done: finished"]}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 11, "method": "update.run", "params": {"project": "/private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "ready", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Welcome to COCOLO\nClaude Orchestrator, Codex Orchestrator, Local Orchestrator"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This wizard sets up delegation between Codex and Claude children in one of your Git projects. It uses only your existing subscription logins and never any metered API billing. First, a quick look at this machine."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Keep this setup folder outside every folder you open in Codex, so no Codex session can change the code that runs with your authority."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Operating system: Darwin"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "bash: 3.2.57"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "python3: 3.14.7"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "git: 2.54.0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool client-ranges client-ranges: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool client-ranges client-ranges: exit 0 (0.046s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "warn", "text": "Codex: Client version is not a supported version; a COCOLO patch is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "warn", "text": "Claude: Client version is not a supported version; a COCOLO patch is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool client-status client-status codex /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool client-status client-status codex /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.045s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "codex: installed, signed in"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool client-status client-status claude /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool client-status client-status claude /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.052s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "claude: signed in (plan: max, login: x)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "No ANTHROPIC_API_KEY or OPENAI_API_KEY set"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  cli codex-session-scan codex-session-scan --clone-root /HOME/Code/temp/cocolo-one-u2: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  cli codex-session-scan codex-session-scan --clone-root /HOME/Code/temp/cocolo-one-u2: exit 0 (0.019s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Everything looks good."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 1, "name": "Checks", "status": {}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 1, "name": "Checks", "status": {"1": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool scratch scratch setup-: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:22  tool scratch scratch setup-: exit 0 (0.024s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Choose the project to set up. It must be the top folder of a Git working tree. Nothing is changed in this step; it only previews."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Project: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  cli learning-update-check learning-update-check --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  cli learning-update-check learning-update-check --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.047s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Previewing the install for: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Previewing the install", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 2, "name": "Project", "status": {"1": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.436s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.026s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.753s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  Previewing the install: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Previewing the install", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Project: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "The install can be updated. Continue to choose providers."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 2, "name": "Project", "status": {"1": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 2, "name": "Project", "status": {"1": "ok", "2": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This project already has a provider configuration (.codex/orchestration/provider-routing.json). Keep it, or choose providers again and replace it."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Keeping the existing provider configuration"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 3, "name": "Providers", "status": {"1": "ok", "2": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 3, "name": "Providers", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Close every Codex session in this project first."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Install into: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Files to add: 0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Files to update (content differs): 269"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/01a15110c64162b7de8225c46f832cd9e1521cbd4d6a3bd9d02f716ce08bcd6e.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/025238baf278034f3fc1fb77f7ee303f972b5d7f41e89072234f003a6d79c89e.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0484f5ec352c47dc96f32569ec5afc5d7dc4eb3836038796003acd7b45e87947.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/04c73b8f075eed0a70838655bb3f33932abe819e0e4e88800924220a00666b7c.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0560eb49e088552f06dbcb02df6aab16e7f52e5bf3c1b48117ffb8eced2409a6.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/062bd1cc60a918f3abcca40632c017b4fd6e297774aee5a0cbe1afacc3e476ed.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/06a7bc35f02d6edcdc7f32ce00d176fbf7f39b4b267cf36c5f8674f880455d67.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0890b9769b2848469f9560951701ca5de2672ed0a0ac69c4fb578435b0c2f701.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/08bd9cb5588a9719b9f688c3a788a93f9bd603ab2d3638cb531d23a374b98a8d.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/09a95653673315fd660035de18db6148332cddf5ac868e90a12a579f5af8feeb.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/09b564faa317dba8b15863e6b26b8ed730576659cc34291383b4b540582aad5d.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0ac1d3b50570f2ea0541e9fe0d0b80ad3951c0c0e8e7fe9e86739e6fbac0a047.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0bdf19900c312c14ff36100888107689469cb1e6dbe8050f386811e227167a67.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0cde300c3c89c308ab5f7410001a565435ad518f27e808fda152dddc4d444384.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "UPDATE .codex/orchestration/.cocolo-bytecode/e7d28560020c1c8a7ba7403608bbf79cdad63325a669e153e7e2dd5481f8a2f0/6b563e10e971ece743bb5af86d1855b6880df563f00e6b8133fca4b8f202a5f2/0d8dce7135a37aa90d5d467d83fda7949074d4a2e6654d3055772ecf3d345413.pyc"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "... and 254 more"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Obsolete files to remove: 0"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Files unchanged: 329"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Learning hooks: written for this checkout only, never committed (2 files)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Project config: .codex/orchestration/operational-checks.json -> preserve"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "Project config: .codex/orchestration/project-agent-routing.json -> preserve"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This adds or updates files under .codex, .agents and .claude, then writes .codex/orchestration/provider-routing.json. Nothing outside the project is touched."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r2:1:fe9826a1e1d3", "method": "ui.menu", "params": {"title": "Install", "items": ["Install now", "Show the full list of files", "Skip the install", "Quit"], "default": 0, "qid": "r2:1:fe9826a1e1d3"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r2:1:fe9826a1e1d3", "result": {"index": 0}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  cli learning-update-check learning-update-check --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  cli learning-update-check learning-update-check --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.022s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Preparing the new runtime bytecode", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:23  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py prepare-bytecode --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": true, "scope": "installer", "event": "enter"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false, "scope": "installer", "event": "exit", "outcome": "completed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:24  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py prepare-bytecode --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: exit 0 (0.603s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:24  Preparing the new runtime bytecode: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Preparing the new runtime bytecode", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Installing", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:24  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": true, "scope": "installer", "event": "enter"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:24  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:25  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.391s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:25  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:25  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.019s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:25  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:27  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: exit 0 (2.063s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:27  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:27  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py update --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: exit 0 (0.021s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false, "scope": "installer", "event": "exit", "outcome": "completed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:28  installer install install --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply: exit 0 (3.485s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:28  Installing: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Installing", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Packages installed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "info", "text": "In Codex, open /hooks and trust the orchestrator's learning hooks (main checkout only)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Kept the existing provider-routing.json"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:28  helper paths paths /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-e3b7f7d85990/apply.json /private/tmp/claude-501/u2/tmp1uj975pb/project /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-e3b7f7d85990/plan-paths.nul /Library/Developer/CommandLineTools/usr/bin/git: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:28  helper paths paths /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-e3b7f7d85990/apply.json /private/tmp/claude-501/u2/tmp1uj975pb/project /private/tmp/cocolo-fixture/C/agent-orchestration-owner/setup-e3b7f7d85990/plan-paths.nul /Library/Developer/CommandLineTools/usr/bin/git: exit 0 (0.192s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Nothing to commit: the project already has these files committed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Verifying the install", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:29  installer verify verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:29  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  nested /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py /HOME/Code/temp/cocolo-one-u2/packages/codex-agents/scripts/install.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (1.024s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  nested /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py /HOME/Code/temp/cocolo-one-u2/packages/claude-agents/scripts/package.py verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.018s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  installer verify verify --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (1.274s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  Verifying the install: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Verifying the install", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Verification passed: the install is ready"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 4, "name": "Install", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "The learning collector is a small local service that records run outcomes on this machine only. One collector is shared by every project on this machine. This step registers this project with it and starts it."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Command: this setup's own orchestrator, learning-register --project-root <project>, then learning-status."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Registering the collector", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli learning-register learning-register --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli learning-register learning-register --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  Registering the collector: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Registering the collector", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Collector registered"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Checking collector status", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli learning-status learning-status --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli learning-status learning-status --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  Checking collector status: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Checking collector status", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Collector status: ready (runtime 0.0.0)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Starting this project's service", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli learning-start-project-service learning-start-project-service --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli learning-start-project-service learning-start-project-service --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.0s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  Starting this project's service: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Starting this project's service", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "This project's service: running"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "Login start: off."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 5, "name": "Collector", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Observing claude", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli provider-observe provider-observe --provider claude --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  cli provider-observe provider-observe --provider claude --project-root /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 2 (0.0s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:30  Observing claude: stopped, exit 2 - (provider_unavailable)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Observing claude", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "No child agent runs until you confirm that each account cannot be charged beyond its subscription. This is a statement about your own billing settings, which only you can check."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Only you can sign it: attest.py asks for your owner key's passphrase, and a passphrase is what stops a program, including an AI agent, from signing in your name. The next screens belong to attest.py; this wizard will not touch them."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 6, "name": "Billing", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": "r2:2", "method": "tty.handover", "params": {"why": "attest", "qid": "r2:2"}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": "r2:2", "result": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "handover", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:31  handoff --target --target /private/tmp/claude-501/u2/tmp1uj975pb/project: started"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:31  handoff --target --target /private/tmp/claude-501/u2/tmp1uj975pb/project: exit 0 (0.001s)"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "tty.done", "params": {"why": "attest"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "attest.py ran. Check its summary for which providers it listed as attested."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 6, "name": "Billing", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "Not chosen in step 3, so no profile is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 7, "name": "Profile", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 8, "name": "Commands", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip", "8": "skip"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Proving the installed bytecode", "state": "start"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 8, "name": "Commands", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip", "8": "skip"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "log.line", "params": {"text": "20:31:33  Proving the installed bytecode: done"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.progress", "params": {"label": "Proving the installed bytecode", "state": "end"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 9, "name": "Done", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip", "8": "skip", "9": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "1. Checks: all checks passed"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "2. Project: /private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "3. Providers: kept existing configuration"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "4. Install: installed and verified; nothing to commit"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "5. Collector: registered, ready"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "6. Billing: attestation ran; check which providers were attested"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "7. Profile: not chosen"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "skip", "text": "8. Commands: Codex sessions do not orchestrate this project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "9. Done: finished"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": ""}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "heading", "text": "How to use it"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": " - In Claude Code, open the project and use the agent-orchestration skill."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": " - In Codex, start a session in the project's root folder with: codex"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "sub", "text": "Codex-to-Claude bridging was not chosen, so no profile is needed."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "plain", "text": " - To remove everything, including the Codex commands rule, run:"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "cmd", "text": "python3 -I -B -S -X pycache_prefix=/dev/null /HOME/Code/temp/cocolo-one-u2/scripts/install.py remove --target /private/tmp/claude-501/u2/tmp1uj975pb/project --apply"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.step", "params": {"step": 9, "name": "Done", "status": {"1": "ok", "2": "ok", "3": "ok", "4": "ok", "5": "ok", "6": "ok", "7": "skip", "8": "skip", "9": "ok"}}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 11, "result": {"status": "done", "changed": "some", "project": "/private/tmp/claude-501/u2/tmp1uj975pb/project", "providers": {}, "protected": [{"scope": "installer", "outcome": "completed", "cancelled": false}, {"scope": "installer", "outcome": "completed", "cancelled": false}], "summary": ["Checks: all checks passed", "Project: /private/tmp/claude-501/u2/tmp1uj975pb/project", "Providers: kept existing configuration", "Install: installed and verified; nothing to commit", "Collector: registered, ready", "Billing: attestation ran; check which providers were attested", "Profile: not chosen", "Commands: Codex sessions do not orchestrate this project", "Done: finished"]}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 12, "method": "update.run", "params": {"project": "/private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "ready", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Welcome to COCOLO\nClaude Orchestrator, Codex Orchestrator, Local Orchestrator"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This wizard sets up delegation between Codex and Claude children in one of your Git projects. It uses only your existing subscription logins and never any metered API billing. First, a quick look at this machine."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Keep this setup folder outside every folder you open in Codex, so no Codex session can change the code that runs with your authority."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Operating system: Darwin"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "bash: 3.2.57"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "python3: 3.14.7"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 12, "result": {"status": "stopped", "changed": "none", "project": "", "providers": {}, "protected": [], "summary": []}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 14, "method": "setup.run", "params": {"project": "/private/tmp/claude-501/u2/tmp1uj975pb/project"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "ready", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "running", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.reset", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Welcome to COCOLO\nClaude Orchestrator, Codex Orchestrator, Local Orchestrator"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "This wizard sets up delegation between Codex and Claude children in one of your Git projects. It uses only your existing subscription logins and never any metered API billing. First, a quick look at this machine."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.body", "params": {"text": "Keep this setup folder outside every folder you open in Codex, so no Codex session can change the code that runs with your authority."}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "Operating system: Darwin"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "bash: 3.2.57"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "ui.list", "params": {"kind": "ok", "text": "python3: 3.14.7"}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 14, "result": {"status": "stopped", "changed": "none", "project": "", "providers": {}, "protected": [], "summary": []}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 13, "method": "initialize", "params": {}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "method": "run.state", "params": {"state": "ready", "protected": false}}}
+{"dir": "in", "msg": {"jsonrpc": "2.0", "id": 13, "error": {"code": -32600, "message": "initialize only once, first", "data": {"code": "invalid_request"}}}}
+{"dir": "out", "msg": {"jsonrpc": "2.0", "id": 15, "method": "shutdown"}}

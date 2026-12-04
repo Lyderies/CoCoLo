@@ -1,0 +1,14 @@
+{
+ "packages/codex-agents/tests/test_s36b_goal_records.py": {
+  "existing_methods": 17,
+  "changed_or_removed_assertions": []
+ },
+ "packages/codex-agents/tests/test_orch_16_goal.py": {
+  "existing_methods": 55,
+  "changed_or_removed_assertions": []
+ },
+ "tests/test_generate_test_metadata.py": {
+  "existing_methods": 6,
+  "changed_or_removed_assertions": []
+ }
+}

@@ -1,0 +1,33 @@
+"""S4 straight set-up tests, part setup_straight_billing_signature_3 (split from test_setup_straight by test class, decision 423 precedent; split again by test in 0.8.75, decision 490).
+
+See setup_straight_support.py for the shared helpers; this module runs only the tests defined here.
+"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from setup_straight_support import SetupStraightSupport  # noqa: E402
+
+
+class SetupStraightTests(SetupStraightSupport):
+
+
+
+    def test_S4_3_an_answers_rerun_signs_for_every_signature_that_is_not_current_part_3(self):
+        # Review 040-screens-r1 MED-1 (owner decisions 36 and 37), cases 5 and 6 of six (decision 751).
+        self.check_signature_cases(('unavailable', 'observation not ready'))
+
+
+def load_tests(loader, tests, pattern):
+    """Only this module's own tests: the inherited tests run in their own modules."""
+    suite = unittest.TestSuite()
+    for name in loader.getTestCaseNames(SetupStraightTests):
+        if name in SetupStraightTests.__dict__:
+            suite.addTest(SetupStraightTests(name))
+    return suite
+
+
+if __name__ == "__main__":
+    unittest.main()

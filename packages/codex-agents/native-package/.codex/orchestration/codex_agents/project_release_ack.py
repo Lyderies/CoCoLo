@@ -67,19 +67,41 @@ def read_account_release(store, binding):
     return raw
 
 
+def _release_obligation(store, lease, ack_digest):
+    """B1 (RS-B draft 3 §6): the reservation's obligation is released `completed` in the transaction that records
+    the account's verified release, once its result is past `reserved` (a terminal exists). A row some other release
+    already ended (a later slice's settlement) is left as it is."""
+    from . import project_holds_schema
+    row = store._connection.execute(
+        "SELECT s.state,h.state AS held FROM result_reservations s JOIN project_holds h ON h.project_id=s.project_id "
+        "AND h.kind='reservation' AND h.identity=s.claim_id WHERE s.project_id=? AND s.claim_id=?",
+        (lease.binding.project_id, lease.claim_id)).fetchone()
+    if row is None:
+        raise HistoryError('history_incompatible')
+    if row['state'] != 'reserved' and row['held'] != 'released':
+        project_holds_schema.release_hold(store._connection, lease.binding.project_id, 'reservation', lease.claim_id,
+                                          'completed', now_ms=store._hold_now(), receipt=ack_digest)
+
+
 def record_account_release(store, binding, raw, *, registry, custody):
     """Persist after actual account settlement; original live custody stays held.
 
     The trusted frontend must separately authenticate its original account
     peer/current authority. A shared-key receipt is only a binding check.
     """
-    from .project_cleanup import _current_cleanup, _state_seal
+    from .project_cleanup import _current_cleanup
+    return _record_account_release(store, binding, raw, check=lambda evidence: _current_cleanup(registry, custody, evidence))
+
+
+def _record_account_release(store, binding, raw, *, check):
+    """Shared journal write: live custody, or the offline update's verified existing account release."""
+    from .project_cleanup import _state_seal
     if type(raw) is not bytes or not 0 < len(raw) <= MAX_ACCOUNT_RELEASE_ACK_BYTES:
         raise HistoryError('history_invalid_input')
     with store._transaction():
         lease = store._lease_row(binding)
         evidence, receipt = _verified_ack(store, binding, raw)
-        _current_cleanup(registry, custody, evidence)
+        check(evidence)
         reservation = store._connection.execute('SELECT * FROM project_cleanup_reservations '
             'WHERE project_id=? AND run_handle=? AND attempt=?',
             (binding.project_id, binding.run_handle, binding.attempt)).fetchone()
@@ -96,14 +118,15 @@ def record_account_release(store, binding, raw, *, registry, custody):
             store._connection.execute('INSERT INTO project_cleanup_acknowledgements VALUES(?,?,?,?,?,?)',
                 (binding.project_id, binding.run_handle, binding.attempt, raw, digest,
                  _journal_seal(store, lease, cleanup_digest, digest)))
-            _current_cleanup(registry, custody, evidence)
+            check(evidence)
             store._connection.execute('UPDATE project_cleanup_reservations SET account_release_digest=?,state_digest=? '
                 'WHERE project_id=? AND run_handle=? AND attempt=? AND account_release_digest IS NULL',
                 (digest, _state_seal(store, lease.cleanup_reservation_digest, cleanup_digest, account_release_digest=digest),
                  binding.project_id, binding.run_handle, binding.attempt))
-            _current_cleanup(registry, custody, evidence)
+            check(evidence)
             if read_account_release(store, binding) != raw:
                 raise HistoryError('history_incompatible')
-        _current_cleanup(registry, custody, evidence)
-    _current_cleanup(registry, custody, evidence)
+        _release_obligation(store, lease, keyed_digest(store._result_key, raw))
+        check(evidence)
+    check(evidence)
     return raw

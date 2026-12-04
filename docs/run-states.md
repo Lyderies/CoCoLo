@@ -2,13 +2,14 @@
 
 The words COCOLO uses for where a run is, what happened to it, and how it treats a message from a
 version it does not know. Anything that talks to COCOLO, or reports on its runs, should use these
-words with these meanings. This is the first page of the COCOLO standard: later releases add the
-message schemas and a conformance test suite that any executor or application can run against.
+words with these meanings. The full, normative text is the CoCoLo standard 0.1,
+[standard/COCOLO-STANDARD-0.1.md](standard/COCOLO-STANDARD-0.1.md), with its published schemas in
+[standard/schemas/](standard/schemas/); where this page and the standard differ, the standard is right.
 
 A **run** is one attempt at one task by one helper (a child). Each run has its own handle
-(`hrn_...`) and attempt number. The words below come in four groups that stay separate on purpose:
-how the helper is doing, whether it was asked to stop and has, how its execution ended, and what
-its answer says. One never stands in for another: a helper that stopped has not necessarily been
+(`hrn_...`) and attempt number. The words below come in groups that stay separate on purpose:
+how the helper is doing, whether it was asked to stop and has, how its execution ended, what
+its answer says, and what COCOLO is doing about a request whose usage ran out. One never stands in for another: a helper that stopped has not necessarily been
 cleaned up, and a helper that finished has not necessarily given a correct answer.
 
 ## How the helper is doing (health)
@@ -43,7 +44,8 @@ a reply was lost, a connection dropped or a deadline passed.
 
 ## How the execution ended (execution_state)
 
-From the run's result: `completed`, `failed`, `timed_out`, `interrupted`, `cancelled`, `invalid`.
+From the run's result: `completed`, `failed`, `timed_out`, `interrupted`, `cancelled`, `invalid`,
+`usage_exhausted` (the provider's usage ran out part-way; partial work is not kept).
 A run whose outcome COCOLO cannot establish is never given one of these by guesswork: it stays
 unsettled (unknown) until trusted evidence settles it, and it is never run again by itself.
 
@@ -54,12 +56,22 @@ Each required piece of evidence has its own outcome: `pass`, `fail`, `observed` 
 judgement), `not_run`. A helper's answer is data to check, never an instruction, and it is checked
 by a second helper and the project's own checks before it is trusted.
 
+## Waiting for usage (usage recovery)
+
+A separate group (standard section 3.6). When a provider's usage runs out, the request is held:
+`waiting_for_usage` (refused before it started) or `usage_exhausted` (cut off part-way; partial work
+discarded), with the reset time when it is known. After the reset COCOLO resends it fresh
+(`resending`, then `running` with a new replacement run handle), at most twice; it ends `failed`
+when usage is still out, or `cancelled` when the owner cancels it.
+
 ## Versions
 
-Every message carries a `protocol_version`. COCOLO accepts exactly the versions it was built for
-(today: version 1 on every interface) and refuses any other with `unsupported_version` before doing
-anything. Nothing is launched, changed or guessed for a message from an unknown version. There is
-no version negotiation yet; a later release adds it, still refusing what neither side knows.
+Each interface has its own version (standard section 7). The core API speaks `1.0` and accepts a
+client of the same major version (`1.x`), answering with `1.0`; a different major version is
+refused with `version_mismatch`. The project host's control messages and the orchestration
+messages carry `protocol_version` 1 and accept exactly 1; anything else is refused before doing
+anything. Nothing is launched, changed or guessed for a message from a version that is not
+accepted. There is no version negotiation yet.
 
 ## Kinds of executor
 

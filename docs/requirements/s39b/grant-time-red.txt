@@ -1,0 +1,14 @@
+F
+======================================================================
+FAIL: test_grant_must_postdate_durable_evidence_not_just_its_claimed_time (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 199, in test_grant_must_postdate_durable_evidence_not_just_its_claimed_time
+    with self.assertRaises(HistoryError):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+AssertionError: HistoryError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.734s
+
+FAILED (failures=1)

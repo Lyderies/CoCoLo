@@ -1,0 +1,218 @@
+[
+ {
+  "path": "packages/codex-agents/tests/test_s13_budgets.py",
+  "added": [
+   {
+    "scope": "WorkerCIPolicyTests.test_ci_factor_uses_only_worker_flag",
+    "line": 58,
+    "text": "self.assertEqual(factor, ci_factor())"
+   },
+   {
+    "scope": "WorkerCIPolicyTests.test_ci_factor_uses_only_worker_flag",
+    "line": 60,
+    "text": "self.assertEqual(1., ci_factor())"
+   }
+  ],
+  "removed": [],
+  "changed": [],
+  "deleted_test_methods": []
+ },
+ {
+  "path": "tests/test_test_framework_affected.py",
+  "added": [],
+  "removed": [],
+  "changed": [],
+  "deleted_test_methods": []
+ },
+ {
+  "path": "tests/test_test_framework_guards.py",
+  "added": [
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_ci_flag_reaches_discovery_and_worker",
+    "line": 895,
+    "text": "self.assertEqual(0, code, output)"
+   },
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_ci_flag_reaches_discovery_and_worker",
+    "line": 896,
+    "text": "self.assertEqual(1, report['workers'][0]['tests'])"
+   },
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_runner_reaps_detached_child_after_unit",
+    "line": 916,
+    "text": "self.assertEqual(0, code, output)"
+   },
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_runner_reaps_detached_child_after_unit",
+    "line": 917,
+    "text": "self.assertTrue(report['fixture_child_stopped'], output)"
+   },
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_runner_reaps_detached_child_after_unit",
+    "line": 918,
+    "text": "self.assertEqual(1, len(report['process_leaks']))"
+   },
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_worker_records_measured_peak_rss",
+    "line": 901,
+    "text": "self.assertEqual(0, code, output)"
+   },
+   {
+    "scope": "RunnerIntegrationTests.test_phase_a1_worker_records_measured_peak_rss",
+    "line": 902,
+    "text": "self.assertGreater(report['workers'][0].get('peak_rss_bytes', 0), 0)"
+   }
+  ],
+  "removed": [],
+  "changed": [],
+  "deleted_test_methods": []
+ },
+ {
+  "path": "tests/test_test_framework_integration.py",
+  "added": [
+   {
+    "scope": "PhaseA1RunnerDefects.test_ci_flag_survives_filter_and_local_flag_is_explicit",
+    "line": 81,
+    "text": "self.assertEqual(expected, runner.worker_environment().get('COCOLO_TEST_CI'))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_ci_flag_survives_filter_and_local_flag_is_explicit",
+    "line": 82,
+    "text": "self.assertNotIn('GITHUB_ACTIONS', runner.worker_environment())"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override",
+    "line": 154,
+    "text": "self.assertEqual(1, runner.main(['--jobs', '4', '--affected', '601207c0']))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override",
+    "line": 155,
+    "text": "run.assert_not_called()"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override",
+    "line": 156,
+    "text": "self.assertIn('swap is over half used', error.getvalue())"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override",
+    "line": 157,
+    "text": "self.assertEqual(0, runner.main(['--jobs', '4', '--ignore-swap', '--affected', '601207c0']))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override",
+    "line": 158,
+    "text": "run.assert_called_once()"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_debt_has_one_authority_and_strict_ceilings",
+    "line": 113,
+    "text": "self.assertFalse((ROOT / 'scripts/test-budget-debt.json').exists())"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_debt_has_one_authority_and_strict_ceilings",
+    "line": 118,
+    "text": "self.assertEqual(ceiling, debt[module], module)"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_detached_children_are_reaped_and_unrelated_child_survives",
+    "line": 219,
+    "text": "self.assertIn(pid, [row['pid'] for row in leaks])"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_detached_children_are_reaped_and_unrelated_child_survives",
+    "line": 220,
+    "text": "self.assertIsNone(custody.identity(pid))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_detached_children_are_reaped_and_unrelated_child_survives",
+    "line": 221,
+    "text": "self.assertIsNone(unrelated.poll())"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_environment_guard_detects_aliases_and_ignores_writes",
+    "line": 107,
+    "text": "self.assertEqual([(3, 'CI'), (4, 'TOKEN'), (5, 'OTHER')],\n                         dropped_environment_reads(source, runner.WORKER_ENVIRONMENT))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_full_ci_rerun_can_still_start",
+    "line": 177,
+    "text": "self.assertEqual(0, runner.main(['--jobs', '1', '--module', 'root:test_test_framework']))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_full_ci_rerun_can_still_start",
+    "line": 178,
+    "text": "run.assert_called_once()"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_inventory_and_discovery_timeout_a_hanging_import",
+    "line": 133,
+    "text": "with self.assertRaisesRegex(ValueError, 'root: test discovery timed out'):"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_inventory_and_discovery_timeout_a_hanging_import",
+    "line": 135,
+    "text": "self.assertLess(time.monotonic() - started, 3)"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_marker_custody_checks_birth_identity_and_leaves_unrelated_pid",
+    "line": 190,
+    "text": "self.assertEqual([101], [row['pid'] for row in leaks])"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_marker_custody_checks_birth_identity_and_leaves_unrelated_pid",
+    "line": 191,
+    "text": "stop.assert_called_once_with(101, 'birth-a')"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_memory_caps_jobs_and_swap_blocks_only_heavy_runs",
+    "line": 140,
+    "text": "self.assertEqual(2, default_jobs(10, 2500, 1000))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_memory_caps_jobs_and_swap_blocks_only_heavy_runs",
+    "line": 141,
+    "text": "self.assertEqual(8, default_jobs(10, 50000, 1000))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_memory_caps_jobs_and_swap_blocks_only_heavy_runs",
+    "line": 142,
+    "text": "self.assertEqual(1, default_jobs(1, 100, 1000))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_memory_caps_jobs_and_swap_blocks_only_heavy_runs",
+    "line": 143,
+    "text": "with self.assertRaisesRegex(ValueError, 'swap.*half'):"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_partial_ci_rerun_fails_before_discovery",
+    "line": 168,
+    "text": "self.assertEqual(1, runner.main(['--requirement-gate', *map(str, paths)]))"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_partial_ci_rerun_fails_before_discovery",
+    "line": 169,
+    "text": "run.assert_not_called()"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_partial_ci_rerun_fails_before_discovery",
+    "line": 170,
+    "text": "budget.assert_not_called()"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_partial_ci_rerun_fails_before_discovery",
+    "line": 171,
+    "text": "self.assertIn('rerun the whole workflow', error.getvalue())"
+   },
+   {
+    "scope": "PhaseA1RunnerDefects.test_test_environment_reads_have_no_dropped_dependencies",
+    "line": 99,
+    "text": "self.assertEqual([], failures)"
+   }
+  ],
+  "removed": [],
+  "changed": [],
+  "deleted_test_methods": []
+ }
+]

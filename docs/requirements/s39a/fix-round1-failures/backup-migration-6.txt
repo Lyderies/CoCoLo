@@ -1,0 +1,23 @@
+.....F
+======================================================================
+FAIL: test_first_start_of_the_project_service_moves_the_history_by_itself (tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/test_learning_migration.py", line 330, in test_first_start_of_the_project_service_moves_the_history_by_itself
+    opened = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-s39a/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-b905582300ee43ef0e4203ab1e7312bd"
+}
+
+
+----------------------------------------------------------------------
+Ran 6 tests in 6.941s
+
+FAILED (failures=1)

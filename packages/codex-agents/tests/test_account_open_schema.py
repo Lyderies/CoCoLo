@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import tests.support  # noqa: F401
+from test_framework import requirements
 from codex_agents import learning_store
 from codex_agents.account_open_contracts import AccountOpenInput, OpenError, checked_account_open_reply, decode_account_open_input
 from codex_agents.learning_contracts import canonical_json
@@ -61,13 +62,41 @@ class AccountOpenSchemaTests(unittest.TestCase):
 
     def test_fresh_layout_has_explicit_origin_and_independent_original_journals(self):
         db = self.ledger._connection
-        self.assertEqual(14, db.execute('PRAGMA user_version').fetchone()[0])
+        self.assertEqual(19, db.execute('PRAGMA user_version').fetchone()[0])
         db.execute('INSERT INTO host_run_bindings(project_id,handle_digest,run_id,assignment_digest,task_digest,'
             'route_digest,configuration_digest,client_version,created_at_ms,expires_at_ms) VALUES(?,?,?,?,?,?,?,?,?,?)',
             (self.project, 'a'*64, 'run:'+'b'*64, 'c'*64, 'd'*64, 'e'*64, 'f'*64, 'bridge-v1', 1, 2))
         self.assertEqual('legacy', db.execute('SELECT history_owner FROM host_run_bindings').fetchone()[0])
         for table in ('account_open_receipts', 'account_open_requests'):
             self.assertEqual(0, db.execute('SELECT COUNT(*) FROM '+table).fetchone()[0])
+
+    @requirements('STALE-BINDING-908', why_not_scenario='Real schema creation, same-version reopen and backed-up schema-9 migration require direct SQLite query-plan inspection.')
+    def test_pending_binding_cursor_index_is_additive_on_fresh_current_and_old_upgrade(self):
+        def assert_index():
+            db = self.ledger._connection
+            row = db.execute("SELECT sql FROM sqlite_master WHERE name='host_run_bindings_pending_cursor'").fetchone()
+            self.assertIsNotNone(row)
+            self.assertIn("(project_id, handle_digest) WHERE binding_state='pending'", row[0])
+            from codex_agents import pending_binding_reconcile
+            from tests.test_s14g_hold_queries import query, plan
+            sql = query(pending_binding_reconcile, 'SELECT h.handle_digest,h.run_id,a.bridge_run_id')
+            steps = plan(db, sql, (self.project, '', 64))
+            self.assertTrue(any('host_run_bindings_pending_cursor (project_id=? AND handle_digest>?)' in s
+                                for s in steps), steps)
+            self.assertFalse(any('TEMP B-TREE' in s or s.startswith('SCAN h') for s in steps), steps)
+        assert_index()
+        # Same-schema reopen takes the existing additive-index path, with no version bump or record rewrite.
+        self.ledger._connection.execute('DROP INDEX host_run_bindings_pending_cursor')
+        self.close()
+        self.ledger = LearningLedger(self.state)
+        assert_index()
+        self.ledger._connection.execute('DROP INDEX host_run_bindings_pending_cursor')
+        self.old_nine()
+        self.ledger = LearningLedger(self.state, allow_schema_upgrade=True)
+        assert_index()
+        self.close()
+        self.ledger = LearningLedger(self.state)
+        assert_index()
 
     def test_ordinary_old_open_refuses_before_database_writes_even_with_valid_backup(self):
         self.old_nine()
@@ -89,7 +118,7 @@ class AccountOpenSchemaTests(unittest.TestCase):
     def test_explicit_old_upgrade_preserves_original_partition_and_never_invents_opens(self):
         self.old_nine()
         self.ledger = LearningLedger(self.state, allow_schema_upgrade=True)
-        self.assertEqual(14, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])
+        self.assertEqual(19, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])
         self.assertTrue(self.ledger.verify_sanitized_backup(self.project, file_id='old_nine')['verified'])
         for table in ('account_open_receipts', 'account_open_requests'):
             self.assertEqual(0, self.ledger._connection.execute('SELECT COUNT(*) FROM '+table).fetchone()[0])
@@ -108,7 +137,7 @@ class AccountOpenSchemaTests(unittest.TestCase):
         self.assertEqual([], self.offline("SELECT name FROM sqlite_master WHERE name LIKE 'account_open_%'"))
         self.assertNotIn('history_owner', {row[1] for row in self.offline('PRAGMA table_info(host_run_bindings)')})
         self.ledger = LearningLedger(self.state, allow_schema_upgrade=True)
-        self.assertEqual(14, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])
+        self.assertEqual(19, self.ledger._connection.execute('PRAGMA user_version').fetchone()[0])
 
     def test_missing_or_changed_current_journal_schema_is_never_reconstructed(self):
         self.ledger._connection.execute('DROP TABLE account_open_requests')
@@ -120,7 +149,7 @@ class AccountOpenSchemaTests(unittest.TestCase):
     def test_latest_backup_preserves_new_manifests_and_original_origin(self):
         self.ledger.create_sanitized_backup(self.project, file_id='latest', expires_at_ms=time.time_ns()//1_000_000+60_000)
         checked = self.ledger.verify_sanitized_backup(self.project, file_id='latest')
-        self.assertEqual(14, checked['ledger_schema_version'])
+        self.assertEqual(19, checked['ledger_schema_version'])  # O0b RS-A (requirement)
         self.assertEqual(0, checked['counts']['account_open_receipts'])
         self.assertEqual(0, checked['counts']['account_open_requests'])
 

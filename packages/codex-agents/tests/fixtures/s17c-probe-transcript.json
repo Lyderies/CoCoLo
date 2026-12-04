@@ -1,0 +1,18 @@
+{
+  "infos": [
+    {
+      "isUsingOverage": false,
+      "overageDisabledReason": "org_level_disabled",
+      "overageStatus": "rejected",
+      "rateLimitType": "five_hour",
+      "status": "allowed",
+      "utilization": 0.2
+    }
+  ],
+  "normalized_reason": null,
+  "observed": {
+    "client_version": "2.1.311"
+  },
+  "reason": null,
+  "record_bytes": "{\"client_version\":\"2.1.311\",\"observed_at_ms\":100,\"reason_code\":null,\"records\":[{\"account_fingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"observed_at_ms\":100,\"phase\":null,\"probe_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"provider\":\"claude\",\"record_id\":\"provider_headroom:7f0ec6d4b56ae69b12d6f97e4cc590819f107d627ec0fa3309820b964f098327\",\"record_type\":\"provider_headroom\",\"restriction_provenance\":[{\"observed_at_ms\":100,\"status\":\"allowed\",\"windows\":[{\"resets_at\":null,\"scope\":\"five_hour\",\"used_percent\":20.0,\"window_minutes\":300}]}],\"run_id\":null,\"schema_version\":1,\"status\":\"allowed\",\"windows\":[{\"resets_at\":18000101,\"scope\":\"five_hour\",\"used_percent\":20.0,\"window_minutes\":300}]},{\"account_fingerprint\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"has_credits\":null,\"is_using_overage\":false,\"observed_at_ms\":100,\"ordinary_usage_allowed\":null,\"overage_disabled_reason\":\"org_level_disabled\",\"overage_status\":\"rejected\",\"paid_usage_usable\":false,\"phase\":null,\"probe_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"provider\":\"claude\",\"record_id\":\"provider_billing:e620cb7529fde8c02058d4fa3d0878d3a51f22ffe102a78222e83de8072e8ce9\",\"record_type\":\"provider_billing\",\"run_id\":null,\"schema_version\":1,\"spend_control_reached\":null,\"unlimited\":null}]}"
+}

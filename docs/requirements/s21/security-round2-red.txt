@@ -1,0 +1,215 @@
+Regression tests against runtime modules loaded verbatim with git show 9ce498f0 (no tracked runtime edits/reverts).
+test_S21_5a_completed_build_cannot_exceed_project_bytes (tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes) ... FAIL
+test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity (tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity) ... FAIL
+test_S21_5a_staging_count_and_bytes_recover_past_limit (tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit) ... FAIL
+test_S21_5b_git_add_never_stages_staging (tests.test_workspace.WorkspaceTests.test_S21_5b_git_add_never_stages_staging) ... FAIL
+test_S21_5b_owner_add_ignores_staging_and_marker_hides_root (tests.test_workspace.WorkspaceTests.test_S21_5b_owner_add_ignores_staging_and_marker_hides_root) ... FAIL
+test_S21_6a_held_driver_lock_removal (tests.test_workspace.WorkspaceTests.test_S21_6a_held_driver_lock_removal) ... ERROR
+test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers (tests.test_workspace.WorkspaceTests.test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers) ... ERROR
+test_S21_6b_parent_identity_swap_refused (tests.test_workspace.WorkspaceTests.test_S21_6b_parent_identity_swap_refused) ... FAIL
+test_S21_6c_deadline_retry_alone (tests.test_workspace.WorkspaceTests.test_S21_6c_deadline_retry_alone) ... FAIL
+test_S21_6c_marker_failure_and_deadline_retry (tests.test_workspace.WorkspaceTests.test_S21_6c_marker_failure_and_deadline_retry) ... FAIL
+test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable (tests.test_workspace.WorkspaceTests.test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable) ... FAIL
+test_S21_6c_retry_finishes_deferred_failed_build_cleanup (tests.test_workspace.WorkspaceTests.test_S21_6c_retry_finishes_deferred_failed_build_cleanup) ... FAIL
+test_S21_8a_bounded_history_serialization_and_full_commit_ids (tests.test_workspace.WorkspaceTests.test_S21_8a_bounded_history_serialization_and_full_commit_ids) ... FAIL
+test_S21_8a_serialization_stops_at_first_over_limit_chunk (tests.test_workspace.WorkspaceTests.test_S21_8a_serialization_stops_at_first_over_limit_chunk) ... FAIL
+test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) ... 
+  test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=False, top=False) ... FAIL
+  test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=True, top=False) ... FAIL
+  test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=False, top=True) ... FAIL
+  test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=True, top=True) ... FAIL
+
+======================================================================
+ERROR: test_S21_6a_held_driver_lock_removal (tests.test_workspace.WorkspaceTests.test_S21_6a_held_driver_lock_removal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 82, in test_S21_6a_held_driver_lock_removal
+    removed = module.remove_workspace(result, stopped=True, owner_journal=journal)
+TypeError: remove_workspace() got an unexpected keyword argument 'owner_journal'
+
+======================================================================
+ERROR: test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers (tests.test_workspace.WorkspaceTests.test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 159, in test_S21_6a_lock_proof_rejects_wrong_released_forked_and_changed_markers
+    self.assertFalse(module.remove_workspace(result, stopped=True, owner_journal=other).ok)
+                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: remove_workspace() got an unexpected keyword argument 'owner_journal'
+
+======================================================================
+FAIL: test_S21_5a_completed_build_cannot_exceed_project_bytes (tests.test_workspace.WorkspaceTests.test_S21_5a_completed_build_cannot_exceed_project_bytes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 144, in test_S21_5a_completed_build_cannot_exceed_project_bytes
+    self.assertFalse(reply.ok)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity (tests.test_workspace.WorkspaceTests.test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 114, in test_S21_5a_retained_bytes_and_unproven_wrappers_consume_capacity
+    self.assertFalse(reply.ok)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_5a_staging_count_and_bytes_recover_past_limit (tests.test_workspace.WorkspaceTests.test_S21_5a_staging_count_and_bytes_recover_past_limit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 94, in test_S21_5a_staging_count_and_bytes_recover_past_limit
+    self.assertFalse(over.ok)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_5b_git_add_never_stages_staging (tests.test_workspace.WorkspaceTests.test_S21_5b_git_add_never_stages_staging)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 276, in test_S21_5b_git_add_never_stages_staging
+    self.assertEqual([], [p for p in staged.split(b'\0') if p.startswith(b'.cocolo/staging/')])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [] != [b'.cocolo/staging/child-1/cocolo-owner.js[74 chars]epo']
+
+Second list contains 3 additional elements.
+First extra element 0:
+b'.cocolo/staging/child-1/cocolo-owner.json'
+
+- []
++ [b'.cocolo/staging/child-1/cocolo-owner.json',
++  b'.cocolo/staging/child-1/manifest.json',
++  b'.cocolo/staging/child-1/repo']
+
+======================================================================
+FAIL: test_S21_5b_owner_add_ignores_staging_and_marker_hides_root (tests.test_workspace.WorkspaceTests.test_S21_5b_owner_add_ignores_staging_and_marker_hides_root)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 229, in test_S21_5b_owner_add_ignores_staging_and_marker_hides_root
+    self.assertNotIn(str(self.state).encode(), marker)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: b'<tmp>/T/tmpenmahqy8/state' unexpectedly found in b'{"instance":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","kind":"cocolo_write_workspace","project_id":"prj_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state_root":"<tmp>/T/tmpenmahqy8/state","version":1}'
+
+======================================================================
+FAIL: test_S21_6b_parent_identity_swap_refused (tests.test_workspace.WorkspaceTests.test_S21_6b_parent_identity_swap_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 222, in test_S21_6b_parent_identity_swap_refused
+    self.assertFalse(reply.ok)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_6c_deadline_retry_alone (tests.test_workspace.WorkspaceTests.test_S21_6c_deadline_retry_alone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 309, in test_S21_6c_deadline_retry_alone
+    self.assertFalse((self.project / '.cocolo/staging/child-1').exists())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_6c_marker_failure_and_deadline_retry (tests.test_workspace.WorkspaceTests.test_S21_6c_marker_failure_and_deadline_retry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 257, in test_S21_6c_marker_failure_and_deadline_retry
+    self.assertFalse(path.exists())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable (tests.test_workspace.WorkspaceTests.test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 190, in test_S21_6c_mid_build_deadline_and_partial_marker_are_retryable
+    self.assertFalse(path.exists())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_S21_6c_retry_finishes_deferred_failed_build_cleanup (tests.test_workspace.WorkspaceTests.test_S21_6c_retry_finishes_deferred_failed_build_cleanup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 293, in test_S21_6c_retry_finishes_deferred_failed_build_cleanup
+    result = self.good(self.prepare())
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 63, in good
+    self.assertTrue(result.ok, getattr(result, 'message', repr(result)))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : The workspace could not be prepared safely; any recorded leftover was kept for cleanup.
+
+======================================================================
+FAIL: test_S21_8a_bounded_history_serialization_and_full_commit_ids (tests.test_workspace.WorkspaceTests.test_S21_8a_bounded_history_serialization_and_full_commit_ids)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 337, in test_S21_8a_bounded_history_serialization_and_full_commit_ids
+    reply = module.history_context(rows, approved=True, record=lambda _: self.fail('recorded oversize'))
+  File "packages/codex-agents/native-package/.codex/orchestration/codex_agents/workspace.py", line 111, in history_context
+  File "packages/codex-agents/native-package/.codex/orchestration/codex_agents/workspace.py", line 93, in _json
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+AssertionError: unbounded dumps
+
+======================================================================
+FAIL: test_S21_8a_serialization_stops_at_first_over_limit_chunk (tests.test_workspace.WorkspaceTests.test_S21_8a_serialization_stops_at_first_over_limit_chunk)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 324, in test_S21_8a_serialization_stops_at_first_over_limit_chunk
+    reply = module.history_context(rows, approved=True, record=lambda _: self.fail('recorded excess'),
+                                   max_input_bytes=edge - 1)
+  File "packages/codex-agents/native-package/.codex/orchestration/codex_agents/workspace.py", line 111, in history_context
+  File "packages/codex-agents/native-package/.codex/orchestration/codex_agents/workspace.py", line 93, in _json
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/__init__.py", line 242, in dumps
+    **kw).encode(obj)
+          ~~~~~~^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/encoder.py", line 204, in encode
+    chunks = list(chunks)
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_workspace.py", line 321, in chunks
+    raise AssertionError('serialization continued beyond the input byte limit')
+AssertionError: serialization continued beyond the input byte limit
+
+======================================================================
+FAIL: test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=False, top=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_health_workspaces.py", line 295, in test_S21_10a_mount_device_refused_and_reported
+    self.assertIn('orphan_removal_failed', self.reasons(found))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'orphan_removal_failed' not found in ['orphan_removed']
+
+======================================================================
+FAIL: test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=True, top=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_health_workspaces.py", line 295, in test_S21_10a_mount_device_refused_and_reported
+    self.assertIn('orphan_removal_failed', self.reasons(found))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'orphan_removal_failed' not found in ['orphan_removed']
+
+======================================================================
+FAIL: test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=False, top=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_health_workspaces.py", line 295, in test_S21_10a_mount_device_refused_and_reported
+    self.assertIn('orphan_removal_failed', self.reasons(found))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'orphan_removal_failed' not found in ['orphan_removed']
+
+======================================================================
+FAIL: test_S21_10a_mount_device_refused_and_reported (tests.test_health_workspaces.MountBoundaryTests.test_S21_10a_mount_device_refused_and_reported) (write=True, top=True)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s21/packages/codex-agents/tests/test_health_workspaces.py", line 295, in test_S21_10a_mount_device_refused_and_reported
+    self.assertIn('orphan_removal_failed', self.reasons(found))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'orphan_removal_failed' not found in ['orphan_removed']
+
+----------------------------------------------------------------------
+Ran 15 tests in 1.878s
+
+FAILED (failures=16, errors=2)

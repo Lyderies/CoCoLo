@@ -1,0 +1,52 @@
+Mutation guard: remove only the moved canary branch IN MEMORY; no source edits. Both ledger and CLI subtests must fail.
+FFFE
+======================================================================
+ERROR: test_ledger_canary_reads_current_project_then_refuses_completed_state (tests.test_s39c_project_routing.CanaryAndGrantTests.test_ledger_canary_reads_current_project_then_refuses_completed_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 497, in test_ledger_canary_reads_current_project_then_refuses_completed_state
+    self.assertEqual((self.p2.case, self.p2.candidate), ledger.canary_routing_candidate(
+                                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        self.store.project_id, self.p2.case['record_id']))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<removed-moved-canary-branch>", line 40, in canary_routing_candidate
+codex_agents.contracts.LedgerError: canary case was not found
+
+======================================================================
+FAIL: test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback (tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback) (reader='ledger')
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: canary case was not found
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 304, in test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback
+    with self.assertRaisesRegex(LedgerError, 'canary case does not resolve to exactly one candidate'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "canary case does not resolve to exactly one candidate" does not match "canary case was not found"
+
+======================================================================
+FAIL: test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback (tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback) (reader='cli')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 309, in test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback
+    self.assertEqual('canary case does not resolve to exactly one candidate', report['error'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'canary case does not resolve to exactly one candidate' != 'canary case was not found'
+- canary case does not resolve to exactly one candidate
++ canary case was not found
+
+
+======================================================================
+FAIL: test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback (tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 312, in test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback
+    self.assertEqual(2, reader.call_count)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 2 != 0
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.515s
+
+FAILED (failures=3, errors=1)

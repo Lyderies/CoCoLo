@@ -1,0 +1,256 @@
+{
+ "elapsed_seconds": 143.7,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 875.207,
+ "over_budget": [
+  {
+   "module": "codex:tests.test_learning_cli_keys_upgrade",
+   "seconds": 93.39019566704519,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_learning_cli_records",
+   "seconds": 113.20686983293854,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_learning_migration",
+   "seconds": 141.99304225004744,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_learning_store",
+   "seconds": 90.5951234990498,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_owner_backup_streamed",
+   "seconds": 158.68031454097945,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_owner_backup_streamed_b",
+   "seconds": 114.19928033300675,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_project_host_result",
+   "seconds": 85.08303037600126,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  }
+ ],
+ "budget_failures": [
+  {
+   "module": "codex:tests.test_learning_cli_keys_upgrade",
+   "seconds": 93.39019566704519,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_learning_cli_records",
+   "seconds": 113.20686983293854,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_learning_migration",
+   "seconds": 141.99304225004744,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_learning_store",
+   "seconds": 90.5951234990498,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_owner_backup_streamed",
+   "seconds": 158.68031454097945,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_owner_backup_streamed_b",
+   "seconds": 114.19928033300675,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_project_host_result",
+   "seconds": 85.08303037600126,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  }
+ ],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 20.237735250033438,
+ "preflight_seconds": 80.91767766699195,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [],
+ "units": 28,
+ "tests": {
+  "codex": 581
+ },
+ "failed_units": [
+  "codex:tests.test_project_host_result#1",
+  "codex:tests.test_learning_store#1",
+  "codex:tests.test_learning_migration#0",
+  "codex:tests.test_learning_store#0",
+  "codex:tests.test_learning_cli_keys_upgrade",
+  "codex:tests.test_learning_migration#1",
+  "codex:tests.test_learning_cli_records"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_owner_backup_streamed_b",
+   114.2
+  ],
+  [
+   "codex:tests.test_learning_cli_records",
+   113.2
+  ],
+  [
+   "codex:tests.test_owner_backup_streamed#0",
+   109.5
+  ],
+  [
+   "codex:tests.test_learning_migration#1",
+   93.5
+  ],
+  [
+   "codex:tests.test_learning_cli_keys_upgrade",
+   93.4
+  ],
+  [
+   "codex:tests.test_owner_backup_streamed#1",
+   49.2
+  ],
+  [
+   "codex:tests.test_learning_store#0",
+   49.0
+  ],
+  [
+   "codex:tests.test_learning_migration#0",
+   48.4
+  ]
+ ],
+ "logs": "/private/tmp/pt7vp5gxst"
+}

@@ -1,0 +1,50 @@
+.FEFF.E.
+======================================================================
+ERROR: test_capacity_failure_has_plain_content_free_reason (tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_failure_has_plain_content_free_reason)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 102, in test_capacity_failure_has_plain_content_free_reason
+    self.assertIn('project service', reply['capacity_reason'])
+                                     ~~~~~^^^^^^^^^^^^^^^^^^^
+KeyError: 'capacity_reason'
+
+======================================================================
+ERROR: test_stopped_runner_projections_are_saved_with_when_and_scope (tests.test_s33c_core_reads.CapacityReadsTests.test_stopped_runner_projections_are_saved_with_when_and_scope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 185, in test_stopped_runner_projections_are_saved_with_when_and_scope
+    report['projection'])
+    ~~~~~~^^^^^^^^^^^^^^
+KeyError: 'projection'
+
+======================================================================
+FAIL: test_capacity_cache_shared_bounded_and_failures_cached (tests.test_s33c_core_reads.CapacityReadsTests.test_capacity_cache_shared_bounded_and_failures_cached)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 116, in test_capacity_cache_shared_bounded_and_failures_cached
+    self.assertEqual(1, read.call_count)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+AssertionError: 1 != 30
+
+======================================================================
+FAIL: test_core_reuses_enrollment_across_refreshes_and_releases_on_stop (tests.test_s33c_core_reads.CapacityReadsTests.test_core_reuses_enrollment_across_refreshes_and_releases_on_stop)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 165, in test_core_reuses_enrollment_across_refreshes_and_releases_on_stop
+    self.assertEqual(1, len(proofs))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+AssertionError: 1 != 5
+
+======================================================================
+FAIL: test_main_real_argv_reaches_checked_project_and_real_capacity (tests.test_s33c_core_reads.CapacityReadsTests.test_main_real_argv_reaches_checked_project_and_real_capacity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33c-pkg/packages/codex-agents/tests/test_s33c_core_reads.py", line 93, in test_main_real_argv_reaches_checked_project_and_real_capacity
+    self.assertEqual(expected, replies[0]['capacity'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'results': {'live': 0, 'limit': 8}, 'res[228 chars]384}} != 'unknown'
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.226s
+
+FAILED (failures=3, errors=2)

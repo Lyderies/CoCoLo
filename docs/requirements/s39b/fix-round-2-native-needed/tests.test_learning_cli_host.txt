@@ -1,0 +1,14 @@
+..F..
+======================================================================
+FAIL: test_installed_host_result_derives_provenance_and_runs_learning_cycle (tests.test_learning_cli_host.LearningCliTests.test_installed_host_result_derives_provenance_and_runs_learning_cycle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_learning_cli_host.py", line 114, in test_installed_host_result_derives_provenance_and_runs_learning_cycle
+    self.assertTrue(rejection["learning_ready"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true
+
+----------------------------------------------------------------------
+Ran 5 tests in 8.122s
+
+FAILED (failures=1)

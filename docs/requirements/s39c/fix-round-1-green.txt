@@ -1,0 +1,518 @@
+FAILED codex:tests.test_learning_migration#0 (exit 1) -> /private/tmp/ptpkhzp06z/13.log
+.....F
+======================================================================
+FAIL: test_first_start_of_the_project_service_moves_the_history_by_itself (tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_migration.py", line 330, in test_first_start_of_the_project_service_moves_the_history_by_itself
+    opened = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-7a7eb12b586d9930d89a2492436a2684"
+}
+
+
+----------------------------------------------------------------------
+Ran 6 tests in 7.690s
+
+FAILED (failures=1)
+
+FAILED codex:tests.test_learning_store#1 (exit 1) -> /private/tmp/ptpkhzp06z/15.log
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_spoofed_project_manifest_cannot_replace_active_collector (tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14359, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_store.py", line 3879, in test_spoofed_project_manifest_cannot_replace_active_collector
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14351, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+----------------------------------------------------------------------
+Ran 50 tests in 8.719s
+
+FAILED (errors=3)
+
+FAILED codex:tests.test_bridge#8 (exit 1) -> /private/tmp/ptpkhzp06z/7.log
+        "result", self.dispatch(route, assigned, handle)["bridge_report"]["outcome"]
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: 'result' != 'process_tracking_unavailable'
+- result
++ process_tracking_unavailable
+
+
+======================================================================
+FAIL: test_a_verifier_that_sets_its_own_admission_and_status_is_repaired_and_recorded (tests.test_bridge.VerifierHostSetFieldsDispatchTests.test_a_verifier_that_sets_its_own_admission_and_status_is_repaired_and_recorded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 4770, in test_a_verifier_that_sets_its_own_admission_and_status_is_repaired_and_recorded
+    self.assertEqual("result", report["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'result' != 'process_tracking_unavailable'
+- result
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 10.018s
+
+FAILED (failures=13, errors=3)
+
+FAILED codex:tests.test_learning_store#0 (exit 1) -> /private/tmp/ptpkhzp06z/14.log
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_second_collector_cannot_replace_the_active_socket (tests.test_learning_store.LearningStoreTests.test_second_collector_cannot_replace_the_active_socket)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14359, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_store.py", line 4188, in test_second_collector_cannot_replace_the_active_socket
+    first.start()
+    ~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14351, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+----------------------------------------------------------------------
+Ran 50 tests in 10.624s
+
+FAILED (errors=2)
+
+FAILED codex:tests.test_bridge#3 (exit 1) -> /private/tmp/ptpkhzp06z/3.log
++ process_tracking_unavailable
+
+
+======================================================================
+FAIL: test_in_run_overage_stops_the_child (tests.test_bridge.SecurityReviewFixTests.test_in_run_overage_stops_the_child)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 871, in test_in_run_overage_stops_the_child
+    self.assertEqual(("paid_usage_observed", "failed"),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     (report["outcome"], report["terminal_state"]))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Tuples differ: ('paid_usage_observed', 'failed') != ('process_tracking_unavailable', 'failed')
+
+First differing element 0:
+'paid_usage_observed'
+'process_tracking_unavailable'
+
+- ('paid_usage_observed', 'failed')
++ ('process_tracking_unavailable', 'failed')
+
+----------------------------------------------------------------------
+Ran 19 tests in 12.327s
+
+FAILED (failures=17, errors=3)
+
+FAILED codex:tests.test_bridge#7 (exit 1) -> /private/tmp/ptpkhzp06z/4.log
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+======================================================================
+FAIL: test_explicit_limit_is_bound_at_open_and_refusal_does_not_consume_launch (tests.test_bridge.ReviewHardeningTests.test_explicit_limit_is_bound_at_open_and_refusal_does_not_consume_launch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1259, in test_explicit_limit_is_bound_at_open_and_refusal_does_not_consume_launch
+    self.assertEqual("result", self.dispatch(route, assigned, handle)["bridge_report"]["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'result' != 'process_tracking_unavailable'
+- result
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 19 tests in 12.687s
+
+FAILED (failures=21, errors=2)
+
+FAILED codex:tests.test_bridge#6 (exit 1) -> /private/tmp/ptpkhzp06z/5.log
+- (False, True)
++ (True, False)
+
+======================================================================
+FAIL: test_model_fallback_after_init_is_unreviewed (tests.test_bridge.ReviewHardeningTests.test_model_fallback_after_init_is_unreviewed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1439, in patched
+    return func(*newargs, **newkeywargs)
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1196, in test_model_fallback_after_init_is_unreviewed
+    self.assertEqual(["claude-haiku-5-5"], report["helper_models"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['claude-haiku-5-5'] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+'claude-haiku-5-5'
+
+- ['claude-haiku-5-5']
++ []
+
+----------------------------------------------------------------------
+Ran 19 tests in 13.680s
+
+FAILED (failures=22, errors=2)
+
+FAILED codex:tests.test_bridge#5 (exit 1) -> /private/tmp/ptpkhzp06z/2.log
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/service_harness.py", line 179, in start_services
+    self.wait_for(lambda: capability_path(self.paths, None, 'account').exists())
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/service_harness.py", line 195, in wait_for
+    self.fail(self.failures[0])
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^
+AssertionError: CollectorError('collector endpoint could not be created')
+
+======================================================================
+FAIL: test_the_installed_schema_is_never_passed_unmodified (tests.test_bridge.CodexBridgeTests.test_the_installed_schema_is_never_passed_unmodified)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 2270, in test_the_installed_schema_is_never_passed_unmodified
+    self.assertEqual("result", output["bridge_report"]["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'result' != 'process_tracking_unavailable'
+- result
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 19 tests in 15.867s
+
+FAILED (failures=32, errors=3)
+
+FAILED codex:tests.test_learning_migration#1 (exit 1) -> /private/tmp/ptpkhzp06z/11.log
+..........F
+======================================================================
+FAIL: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_learning_migration.py", line 315, in test_command_moves_reports_refuses_and_rolls_back
+    store_cycle = self._run("learning-run-cycle")
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "project learning has moved to its project store",
+  "ready": false
+}
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 19.425s
+
+FAILED (failures=1)
+
+FAILED codex:tests.test_bridge#2 (exit 1) -> /private/tmp/ptpkhzp06z/6.log
+======================================================================
+FAIL: test_line_cap_applies_to_complete_lines (tests.test_bridge.ReviewHardeningTests.test_line_cap_applies_to_complete_lines) (size=64)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1314, in test_line_cap_applies_to_complete_lines
+    self.assertEqual(expected, outcome["abort"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'process_tracking_unavailable'
+
+======================================================================
+FAIL: test_line_cap_applies_to_complete_lines (tests.test_bridge.ReviewHardeningTests.test_line_cap_applies_to_complete_lines) (size=65)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1314, in test_line_cap_applies_to_complete_lines
+    self.assertEqual(expected, outcome["abort"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'stream_too_large' != 'process_tracking_unavailable'
+- stream_too_large
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 19 tests in 31.277s
+
+FAILED (failures=25, errors=1)
+
+FAILED codex:tests.test_bridge#4 (exit 1) -> /private/tmp/ptpkhzp06z/8.log
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1292, in test_explicit_turn_limit_keeps_fenced_result_and_safe_diagnostics
+    self.assertEqual("child_reported_error", report["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'child_reported_error' != 'process_tracking_unavailable'
+- child_reported_error
++ process_tracking_unavailable
+
+
+======================================================================
+FAIL: test_an_invalid_in_run_event_keeps_the_restrictions_before_it (tests.test_bridge.SecurityReviewFixTests.test_an_invalid_in_run_event_keeps_the_restrictions_before_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 890, in test_an_invalid_in_run_event_keeps_the_restrictions_before_it
+    self.assertEqual("rate_limit_event_invalid", output["bridge_report"]["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'rate_limit_event_invalid' != 'process_tracking_unavailable'
+- rate_limit_event_invalid
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 38.087s
+
+FAILED (failures=21, errors=2)
+
+FAILED codex:tests.test_bridge#0 (exit 1) -> /private/tmp/ptpkhzp06z/1.log
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 4546, in test_a_claude_structured_output_is_kept
+    self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_result' != 'process_tracking_unavailable'
+- invalid_result
++ process_tracking_unavailable
+
+
+======================================================================
+FAIL: test_an_over_cap_answer_is_truncated_with_a_flag_not_skipped (tests.test_bridge.RawAnswerKeptTests.test_an_over_cap_answer_is_truncated_with_a_flag_not_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 4527, in test_an_over_cap_answer_is_truncated_with_a_flag_not_skipped
+    self.assertEqual("unparseable_result", output["bridge_report"]["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'unparseable_result' != 'process_tracking_unavailable'
+- unparseable_result
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 19 tests in 52.614s
+
+FAILED (failures=11, errors=2)
+
+FAILED codex:tests.test_bridge#1 (exit 1) -> /private/tmp/ptpkhzp06z/9.log
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1648, in test_the_watchdog_kills_the_tree_after_the_bridge_is_sigkilled
+    self.wait_for("bridge-reading")
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 1558, in wait_for
+    self.fail(f"{names} did not appear")
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('bridge-reading',) did not appear
+
+======================================================================
+FAIL: test_an_invalid_codex_answer_is_kept_owner_only_with_its_digest (tests.test_bridge.RawAnswerKeptTests.test_an_invalid_codex_answer_is_kept_owner_only_with_its_digest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_bridge.py", line 4493, in test_an_invalid_codex_answer_is_kept_owner_only_with_its_digest
+    self.assertEqual("invalid_result", output["bridge_report"]["outcome"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'invalid_result' != 'process_tracking_unavailable'
+- invalid_result
++ process_tracking_unavailable
+
+
+----------------------------------------------------------------------
+Ran 18 tests in 56.641s
+
+FAILED (failures=21)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s measured seconds=250.04952662391588
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+RUN RECORD: docs/requirements/s39c/fix-round-1-green.json.run.json
+{
+ "elapsed_seconds": 57.4,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 343.575,
+ "over_budget": [
+  {
+   "module": "codex:tests.test_bridge",
+   "seconds": 250.04952662391588,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 9
+  }
+ ],
+ "budget_failures": [],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": 250.04952662391588,
+   "status": "measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 2.8046939170453697,
+ "preflight_seconds": 9.751340665970929,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "B2-OUTCOME"
+ ],
+ "units": 19,
+ "tests": {
+  "codex": 422,
+  "root": 5
+ },
+ "failed_units": [
+  "codex:tests.test_learning_migration#0",
+  "codex:tests.test_learning_store#1",
+  "codex:tests.test_bridge#8",
+  "codex:tests.test_learning_store#0",
+  "codex:tests.test_bridge#3",
+  "codex:tests.test_bridge#7",
+  "codex:tests.test_bridge#6",
+  "codex:tests.test_bridge#5",
+  "codex:tests.test_learning_migration#1",
+  "codex:tests.test_bridge#2",
+  "codex:tests.test_bridge#4",
+  "codex:tests.test_bridge#0",
+  "codex:tests.test_bridge#1"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_bridge#1",
+   57.4
+  ],
+  [
+   "codex:tests.test_bridge#0",
+   53.4
+  ],
+  [
+   "codex:tests.test_bridge#4",
+   38.8
+  ],
+  [
+   "codex:tests.test_bridge#2",
+   32.0
+  ],
+  [
+   "codex:tests.test_learning_migration#1",
+   20.0
+  ],
+  [
+   "codex:tests.test_bridge#5",
+   16.6
+  ],
+  [
+   "codex:tests.test_s39b_project_lifecycle",
+   15.9
+  ],
+  [
+   "codex:tests.test_bridge#6",
+   14.4
+  ]
+ ],
+ "logs": "/private/tmp/ptpkhzp06z"
+}
+Unchecked requirements (95): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

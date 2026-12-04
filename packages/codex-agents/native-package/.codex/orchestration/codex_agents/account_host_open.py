@@ -3,6 +3,8 @@
 This creates no admission, registration, claim, clock window or execution.
 Pending-lease MAC possession is not native identity or current authority.
 """
+
+from .installed_catalogue import CatalogueSet
 import os
 import threading
 
@@ -32,7 +34,7 @@ def attest_open_provenance(ledger, project_id, *, runtime_digest, caller_scope, 
             or expected.run_handle != request.run_handle):
         raise ClaimError('claim_execution_invalid')
     try:
-        with ledger._lock:
+        with ledger._held():
             connection = ledger._connection
             if connection.in_transaction:
                 raise ClaimError('claim_execution_unavailable')
@@ -41,7 +43,9 @@ def attest_open_provenance(ledger, project_id, *, runtime_digest, caller_scope, 
                 return connection.transaction_read_call(limits, lambda: _snapshot(ledger, request, lease))
             finally:
                 connection.execute('ROLLBACK')
-    except SQLReadError:
+    except SQLReadError as error:
+        if passes_busy(error):
+            raise
         raise ClaimError('claim_execution_unavailable') from None
 
 
@@ -62,7 +66,7 @@ def _snapshot(ledger, request, lease):
         orchestration_digest = original_orchestration_digest(ledger, expected) if managed is None else managed['orchestration_digest']
     except OpenError as error:
         raise ClaimError('claim_execution_invalid' if error.reason_code == 'open_conflict' else 'claim_execution_unavailable') from None
-    if (row['project_status'] != 'active' or row['runtime_digest'] != expected.runtime_digest or row['provider'] not in {'codex', 'claude'}
+    if (row['project_status'] != 'active' or row['runtime_digest'] != expected.runtime_digest or row['provider'] not in CatalogueSet('providers')
             or row['client_version'] != 'bridge-v1' or row['run_id'] != expected.run_id
             or row['assignment_digest'] != lease.assignment_digest
             or orchestration_digest != keyed_digest(key, expected.orchestration_handle)):
@@ -80,7 +84,7 @@ def _snapshot(ledger, request, lease):
             records[kind] = value
             continue
         sql = ('SELECT record_id,content,content_digest,source FROM records WHERE project_id=? AND record_type=? '
-               "AND json_extract(CAST(content AS TEXT),'$.run_id')=?")
+               "AND CASE WHEN json_valid(CAST(content AS TEXT)) THEN json_extract(CAST(content AS TEXT),'$.run_id') END=?")
         parameters = (expected.project_id, kind, expected.run_id)
         if code is not None:
             sql += " AND source='host' AND json_extract(CAST(content AS TEXT),'$.event_code')=?"
@@ -120,3 +124,8 @@ def _snapshot(ledger, request, lease):
         'verification_record_id': None if verification is None else verification['record_id'],
         'verification_content_digest': None if verification is None else content_digest(verification),
     })
+
+
+def passes_busy(error) -> bool:
+    """M4b E1a-2: a busy ledger passes through to the reply as busy, not as claim_execution_unavailable."""
+    return isinstance(error, SQLReadError) and error.reason_code == 'sql_read_busy'

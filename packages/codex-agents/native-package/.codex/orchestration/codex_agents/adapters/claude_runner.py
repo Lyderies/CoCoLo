@@ -1,0 +1,112 @@
+"""RT-18 Claude session transport, ported from a92d479."""
+import json
+import queue
+import threading
+from .. import runner_proc as orch_proc
+from .runner_transport import Adapter
+SCRUBBED_ENV = ("CLAUDE_CODE_EFFORT_LEVEL",)
+class ClaudeTransport(Adapter):
+    """One long-lived `claude -p` stream-json process. One turn at a time: a message sent while a turn runs is
+    queued here and written when that turn's result is polled, so every send has exactly one result and the
+    adapter is never idle while a message waits (r4 F4)."""
+    provider = "claude"
+
+    def __init__(self, policy):
+        super().__init__(policy)
+        self._lock = threading.Lock()
+        self._queued = []       # accepted while a turn runs, not yet written
+        self._inflight = 0      # written to the process, result not yet polled
+
+    def argv_for(self, model, effort):
+        pol = self.policy
+        argv = list(pol.get("command") or ["claude"])
+        argv += ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                 "--model", model, "--effort", effort,
+                 "--permission-mode", pol.get("permission_mode", "auto"),
+                 "--autocompact", str(pol.get("autocompact_tokens", 320000))]
+        if pol.get("session_budget_usd"):
+            argv += ["--max-budget-usd", str(pol["session_budget_usd"])]
+        return argv
+
+    def start(self, model, effort, cwd, extra_env=None):
+        env = self.env()
+        env.update(extra_env or {})
+        for k in SCRUBBED_ENV:      # extra_env must not bring a scrubbed variable back
+            env.pop(k, None)
+        self.proc = orch_proc.ProcGroup(self.argv_for(model, effort), cwd=str(cwd), env=env,
+                                        linger=self.policy.get("exit_linger_s", 10))
+        threading.Thread(target=self._read, args=(self.proc, self.events), daemon=True).start()
+
+    @staticmethod
+    def _read(proc, q):
+        try:
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(ev, dict):
+                    q.put(ev)
+        except (OSError, ValueError):   # includes UnicodeDecodeError; the stream ends either way
+            pass
+        finally:
+            q.put({"type": "_eof"})
+
+    def _write(self, text):
+        msg = {"type": "user", "message": {"role": "user", "content": text}}
+        self.proc.write(json.dumps(msg) + "\n")
+
+    def send(self, text):
+        with self._lock:
+            if self.proc is None:
+                raise OSError("claude session is not running")
+            self._busy = True
+            if self._inflight or not self.may_dispatch():
+                self._queued.append(text)
+                return
+            self._write(text)
+            self._inflight = 1
+
+    def _next(self):
+        """Write the next queued message (the lock is held) when no turn runs and the gate is open."""
+        if self._queued and not self._inflight and self.may_dispatch():
+            try:
+                self._write(self._queued[0])
+                self._queued.pop(0)
+                self._inflight = 1
+            except (OSError, ValueError):
+                pass            # the process is gone: the message stays queued for unsent()
+
+    def pump(self):
+        with self._lock:
+            self._next()
+            self._busy = bool(self._inflight or self._queued)
+
+    def poll(self, timeout=0.2):
+        try:
+            ev = self.events.get(timeout=timeout)
+        except queue.Empty:
+            return None
+        t = ev.get("type")
+        with self._lock:
+            if t == "result":
+                self._inflight = max(0, self._inflight - 1)
+                self._next()
+            elif t == "_eof":
+                self._inflight = 0
+            self._busy = bool(self._inflight or self._queued) and t != "_eof"
+        return ev
+
+    def is_idle(self):
+        with self._lock:
+            return self.is_alive() and not self._inflight and not self._queued
+
+    def unsent(self):
+        with self._lock:
+            out, self._queued = self._queued, []
+            return out
+
+

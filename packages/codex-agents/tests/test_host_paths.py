@@ -268,6 +268,7 @@ class InstallRootTests(unittest.TestCase):
 class PythonLaunchTests(unittest.TestCase):
     """Every Python an allowlisted command starts outside the sandbox is isolated."""
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_the_collector_and_the_watchdog_start_without_site_packages(self) -> None:
         self.assertEqual(("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"), PYTHON_ISOLATION_FLAGS)
         launched: list[list[str]] = []
@@ -296,6 +297,7 @@ class PythonLaunchTests(unittest.TestCase):
             self.assertEqual([sys.executable, *PYTHON_ISOLATION_FLAGS], argv[:6])
 
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_a_planted_bytecode_file_never_loads(self) -> None:
         # -B only stops writing; the pycache prefix stops reading a planted .pyc.
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:

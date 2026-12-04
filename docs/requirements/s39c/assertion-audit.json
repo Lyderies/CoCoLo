@@ -1,0 +1,79 @@
+[
+  {
+    "file": "packages/codex-agents/tests/test_s39b_project_lifecycle.py",
+    "method": "MovedRoutingTests.test_pre_move_shared_promotion_rolled_back_in_project_is_not_routed",
+    "old": [
+      "self.assertEqual([self.candidate['candidate_digest']], self.route()['learning_candidate_digests'])",
+      "self.assertEqual('reverted', rolled_back['record']['action'])",
+      "self.assertEqual([], self.ledger.routing_candidates(self.project, self.selection_slice, released_candidate_digests=frozenset({self.candidate['candidate_digest']})))",
+      "self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])",
+      "self.assertEqual([], route['learning_candidate_digests'])",
+      "self.assertEqual(self.NOTE, route.get('learning_routing_note'))"
+    ],
+    "new": [
+      "self.assertEqual([self.candidate['candidate_digest']], self.route()['learning_candidate_digests'])",
+      "self.assertEqual('reverted', rolled_back['record']['action'])",
+      "self.assertEqual([], self.ledger.routing_candidates(self.project, self.selection_slice, released_candidate_digests=frozenset({self.candidate['candidate_digest']})))",
+      "self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])",
+      "self.assertEqual([], route['learning_candidate_digests'])",
+      "self.assertNotIn('learning_routing_note', route)"
+    ]
+  },
+  {
+    "file": "packages/codex-agents/tests/test_s39b_project_lifecycle.py",
+    "method": "MovedRoutingTests.test_moved_shared_promotion_routes_baseline_with_plain_note",
+    "old": [
+      "self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])",
+      "self.assertEqual(self.baseline['selection'], route['selection'])",
+      "self.assertEqual([], route['learning_candidate_digests'])",
+      "self.assertEqual(self.NOTE, route.get('learning_routing_note'))"
+    ],
+    "new": null
+  },
+  {
+    "file": "packages/codex-agents/tests/test_s39b_project_lifecycle.py",
+    "method": "MovedRoutingTests.test_moved_cli_route_reports_baseline_and_plain_note",
+    "old": [
+      "self.assertEqual(0, status)",
+      "self.assertEqual(self.baseline['execution_configuration'], report['execution_configuration'])",
+      "self.assertEqual([], report['learning_candidate_digests'])",
+      "self.assertEqual(self.NOTE, report.get('learning_routing_note'))"
+    ],
+    "new": null
+  },
+  {
+    "file": "packages/codex-agents/tests/test_s39b_project_lifecycle.py",
+    "method": "MovedRoutingTests.test_empty_release_fast_route_reports_pause_without_ledger",
+    "old": [
+      "self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])",
+      "self.assertEqual([], route['learning_candidate_digests'])",
+      "self.assertEqual(self.NOTE, route.get('learning_routing_note'))"
+    ],
+    "new": null
+  },
+  {
+    "file": "packages/codex-agents/tests/test_s39b_project_lifecycle.py",
+    "method": "MovedRoutingTests.test_moved_routing_does_not_consult_shared_release_authority",
+    "old": [
+      "self.assertEqual(self.baseline['execution_configuration'], route['execution_configuration'])",
+      "self.assertEqual(self.NOTE, route.get('learning_routing_note'))"
+    ],
+    "new": null
+  },
+  {
+    "file": "packages/codex-agents/tests/test_s39b_project_lifecycle.py",
+    "method": "MovedRoutingTests.baseline_routes_across_move",
+    "old": [
+      "self.assertNotIn('learning_routing_note', before)",
+      "self.assertEqual(self.NOTE, after.get('learning_routing_note'))",
+      "self.assertEqual(before['execution_configuration'], after['execution_configuration'])",
+      "self.assertEqual([], after['learning_candidate_digests'])"
+    ],
+    "new": [
+      "self.assertNotIn('learning_routing_note', before)",
+      "self.assertNotIn('learning_routing_note', after)",
+      "self.assertEqual(before['execution_configuration'], after['execution_configuration'])",
+      "self.assertEqual([], after['learning_candidate_digests'])"
+    ]
+  }
+]

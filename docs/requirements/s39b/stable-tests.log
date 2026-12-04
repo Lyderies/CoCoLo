@@ -1,0 +1,395 @@
+FAILED codex:tests.test_project_request_queue (exit 1) -> /private/tmp/ptk6req8q6/16.log
+======================================================================
+ERROR: test_real_history_client_reaches_existing_writer_from_separate_frontend (tests.test_project_request_queue.ProjectRequestLaneTests.test_real_history_client_reaches_existing_writer_from_separate_frontend)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_request_queue.py", line 92, in test_real_history_client_reaches_existing_writer_from_separate_frontend
+    listener.bind(str(endpoint))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+FAIL: test_full_api_queue_preserves_result_capacity_and_live_cancellation (tests.test_project_request_queue.ProjectRequestLaneTests.test_full_api_queue_preserves_result_capacity_and_live_cancellation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_request_queue.py", line 133, in test_full_api_queue_preserves_result_capacity_and_live_cancellation
+    self.worker.until(lambda: (prepared[0] / "launches").exists())
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_codex_worker.py", line 131, in until
+    self.fail("bounded fixture did not finish")
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: bounded fixture did not finish
+
+----------------------------------------------------------------------
+Ran 11 tests in 19.389s
+
+FAILED (failures=1, errors=1)
+
+FAILED codex:tests.test_service_host (exit 1) -> /private/tmp/ptk6req8q6/9.log
+                   ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 71, in read_server
+    self.assertIn(result['stage'], stages)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'refused' not found in ('ready',)
+
+======================================================================
+FAIL: test_unenrolled_control_connections_cannot_take_the_project_listeners_budget (tests.test_service_host.ServiceHostTests.test_unenrolled_control_connections_cannot_take_the_project_listeners_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 99, in stop_all
+    self.stop(server)
+    ~~~~~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 87, in stop
+    self.assertTrue(self.read_server(server, 'stopped')['threads_stopped'])
+                    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_service_host.py", line 69, in read_server
+    self.fail(server.stderr.read().decode(errors='replace'))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+----------------------------------------------------------------------
+Ran 17 tests in 22.494s
+
+FAILED (failures=19, errors=3)
+
+FAILED codex:tests.test_project_service (exit 1) -> /private/tmp/ptk6req8q6/24.log
+F..........
+======================================================================
+FAIL: test_actual_shared_socket_lost_read_reply_and_restart_keep_metadata_and_body (tests.test_project_service.ProjectServiceTests.test_actual_shared_socket_lost_read_reply_and_restart_keep_metadata_and_body)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_service.py", line 297, in test_actual_shared_socket_lost_read_reply_and_restart_keep_metadata_and_body
+    process, stop = start("drop")
+                    ~~~~~^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_service.py", line 292, in start
+    self.assertEqual("ready", process.stdout.readline().strip())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'ready' != ''
+- ready
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 2.038s
+
+FAILED (failures=1)
+
+FAILED codex:tests.test_validation_cli_client_boundary (exit 1) -> /private/tmp/ptk6req8q6/22.log
+E.
+======================================================================
+ERROR: test_rejection_metadata_reaches_actual_collector_without_client_database_access (tests.test_validation_cli_client_boundary.ValidationCliClientBoundaryTests.test_rejection_metadata_reaches_actual_collector_without_client_database_access)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14342, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_validation_cli_client_boundary.py", line 72, in test_rejection_metadata_reaches_actual_collector_without_client_database_access
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14334, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.112s
+
+FAILED (errors=1)
+
+FAILED codex:tests.test_project_qa_commit#0 (exit 1) -> /private/tmp/ptk6req8q6/6.log
+...............F
+======================================================================
+FAIL: test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa (tests.test_project_qa_commit.ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_project_qa_commit.py", line 591, in test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa
+    self.fail(server.stderr.read(3000))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Traceback (most recent call last):
+  File "<string>", line 8, in <module>
+    listener.settimeout(15);listener.bind(sys.argv[1]);listener.listen(2)
+                            ~~~~~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+
+----------------------------------------------------------------------
+Ran 16 tests in 52.512s
+
+FAILED (failures=1)
+
+[60s] 23/26 units done, 5 failed; running: codex:tests.test_run_holds#0 60s, codex:tests.test_run_holds#1 60s, codex:tests.test_s14b_upgrade_indexes 60s
+FAILED codex:tests.test_s14b_upgrade_indexes (exit 1) -> /private/tmp/ptk6req8q6/3.log
+FAIL: test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step (tests.test_s14b_upgrade_indexes.UpgradeCreatesRetentionIndexesTests.test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s14b_upgrade_indexes.py", line 62, in test_registration_with_a_running_collector_keeps_the_indexes_of_the_consented_step
+    self.cli._run('learning-register', '--upgrade-ledger')  # leaves the collector running
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_cli_support.py", line 301, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "cause": "collector did not become healthy",
+  "error": "the records were upgraded and this project is registered, but the collector did not start again; run setup again; keep the copy of the records as they were",
+  "ledger_copy": "/private/tmp/ptk6req8q6/3/tmpeeaff11d/state/ledger-before-upgrade/learning-schema6-1795913570403.sqlite3",
+  "ledger_schema_version": 6,
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "collector_not_started_after_registration",
+  "state_moved": null
+}
+
+
+----------------------------------------------------------------------
+Ran 10 tests in 68.559s
+
+FAILED (failures=4)
+
+BUDGET DEBT: codex:tests.test_b2_service_outcome_paths ceiling=69.160s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bridge ceiling=368.250s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native ceiling=71.180s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_bytecode_takeover_native_active ceiling=82.130s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_container_stop ceiling=73.360s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_project_driver ceiling=613.020s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_session_guard ceiling=7.230s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_trial_run_driver_bugs ceiling=103.340s not_measured seconds=None
+BUDGET DEBT: codex:tests.test_write_merge ceiling=247.710s not_measured seconds=None
+BUDGET DEBT: root:test_setup_sh ceiling=243.090s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing ceiling=81.500s not_measured seconds=None
+BUDGET DEBT: root:test_setup_straight_billing_signature ceiling=68.200s not_measured seconds=None
+OVER BUDGET: codex:tests.test_lifetime_cap_guard unit/unit 6.860s > 5.000s (1 fragments)
+OVER BUDGET: codex:tests.test_project_qa_commit integration/scenario 114.004s > 60.000s (2 fragments)
+OVER BUDGET: codex:tests.test_rsf_s2_regressions unit/unit 8.736s > 5.000s (1 fragments)
+OVER BUDGET: codex:tests.test_run_holds integration/scenario 136.483s > 60.000s (2 fragments)
+OVER BUDGET: codex:tests.test_s14b_upgrade_indexes integration/scenario 73.071s > 60.000s (1 fragments)
+RUN RECORD: docs/requirements/s39b/stable-timings.json.run.json
+{
+ "elapsed_seconds": 73.1,
+ "jobs": 16,
+ "stages": [
+  "e2e",
+  "integration",
+  "unit"
+ ],
+ "job_seconds": 697.184,
+ "over_budget": [
+  {
+   "module": "codex:tests.test_lifetime_cap_guard",
+   "seconds": 6.8603566250531,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_project_qa_commit",
+   "seconds": 114.00420899991877,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_rsf_s2_regressions",
+   "seconds": 8.73582408297807,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_run_holds",
+   "seconds": 136.48329266707879,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_s14b_upgrade_indexes",
+   "seconds": 73.07058825006243,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  }
+ ],
+ "budget_failures": [
+  {
+   "module": "codex:tests.test_lifetime_cap_guard",
+   "seconds": 6.8603566250531,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_project_qa_commit",
+   "seconds": 114.00420899991877,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_rsf_s2_regressions",
+   "seconds": 8.73582408297807,
+   "budget": 5.0,
+   "layer": "unit",
+   "stage": "unit",
+   "fragments": 1
+  },
+  {
+   "module": "codex:tests.test_run_holds",
+   "seconds": 136.48329266707879,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 2
+  },
+  {
+   "module": "codex:tests.test_s14b_upgrade_indexes",
+   "seconds": 73.07058825006243,
+   "budget": 60.0,
+   "layer": "scenario",
+   "stage": "integration",
+   "fragments": 1
+  }
+ ],
+ "budget_warnings": [
+  {
+   "module": "codex:tests.test_b2_service_outcome_paths",
+   "ceiling": 69.16,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bridge",
+   "ceiling": 368.25,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native",
+   "ceiling": 71.18,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_bytecode_takeover_native_active",
+   "ceiling": 82.13,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_container_stop",
+   "ceiling": 73.36,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_project_driver",
+   "ceiling": 613.02,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_session_guard",
+   "ceiling": 7.23,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_trial_run_driver_bugs",
+   "ceiling": 103.34,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "codex:tests.test_write_merge",
+   "ceiling": 247.71,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_sh",
+   "ceiling": 243.09,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing",
+   "ceiling": 81.5,
+   "seconds": null,
+   "status": "not_measured"
+  },
+  {
+   "module": "root:test_setup_straight_billing_signature",
+   "ceiling": 68.2,
+   "seconds": null,
+   "status": "not_measured"
+  }
+ ],
+ "debt_retirement_required": [],
+ "debt_retirable_local": [],
+ "discovery_seconds": 22.062869083951227,
+ "preflight_seconds": 72.55553879099898,
+ "metadata_errors": [],
+ "partial": false,
+ "profile": "ci",
+ "requirement_failures": [
+  "S14b-6"
+ ],
+ "units": 26,
+ "tests": {
+  "codex": 386,
+  "root": 5
+ },
+ "failed_units": [
+  "codex:tests.test_project_request_queue",
+  "codex:tests.test_service_host",
+  "codex:tests.test_project_service",
+  "codex:tests.test_validation_cli_client_boundary",
+  "codex:tests.test_project_qa_commit#0",
+  "codex:tests.test_s14b_upgrade_indexes"
+ ],
+ "slowest_units": [
+  [
+   "codex:tests.test_s14b_upgrade_indexes",
+   73.1
+  ],
+  [
+   "codex:tests.test_run_holds#0",
+   70.1
+  ],
+  [
+   "codex:tests.test_run_holds#1",
+   66.4
+  ],
+  [
+   "codex:tests.test_project_qa_commit#1",
+   57.1
+  ],
+  [
+   "codex:tests.test_project_qa_commit#0",
+   56.9
+  ],
+  [
+   "root:test_generate_test_metadata",
+   46.0
+  ],
+  [
+   "codex:tests.test_rsf_s6_classify",
+   39.6
+  ],
+  [
+   "codex:tests.test_project_worker_result",
+   38.9
+  ]
+ ],
+ "logs": "/private/tmp/ptk6req8q6"
+}
+Unchecked requirements (98): API-10, API-11, API-12, API-13, API-14, API-15, API-18, API-19, API-2, API-20, API-21, API-22, API-23, API-24, API-25, API-26, API-27, API-3, API-4, API-5, API-6, API-7, API-8, API-9, G1, G2, G3, G4, G5, G6, G7, G8, G9, GL-25, L1.1, L1.2, L10.1, L10.2, L10.3, L11.1, L11.2, L12.1, L12.2, L12.3, L12.4, L12.5, L12.6a, L12.6b, L12.7, L13.1, L13.2, L16.1, L16.2, L16.3, L17.1, L17.2, L17.3, L17.4, L18.1, L19.1, L19.2, L19.3, L2.1, L2.2, L20.1, L3.1, L3.2, L3.3, L4.1, L4.2, L5.1, L5.2, L5.3, L6.1, L6.2, L6.3, L7.1, L7.2, L7.3, L8.1, L8.2, L9.1, L9.2, L9.3, O0C-U4-3, P4-REPORT, PP-3.2, RS-B-B6-6, TERM-13, TERM-17, TERM-5, TF-20, TF-21, TF-22, TF-23, TF-25, TF-26, TF-27

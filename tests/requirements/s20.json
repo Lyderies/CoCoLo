@@ -1,0 +1,95 @@
+{
+ "authority": "docs/requirements/s20.md",
+ "requirements": [
+  {
+   "id": "S20-1",
+   "source": "tests/requirements/s20.json#S20-1",
+   "statement": "A child image must be an exact sha256 reference; tags and malformed or unpinned images refuse before create. The reviewed local recipe description has no invented output digest; owner build and trust review remain required."
+  },
+  {
+   "id": "S20-2",
+   "source": "tests/requirements/s20.json#S20-2",
+   "statement": "The seccomp profile is a bundled default-deny file with a trusted sha256; unreadable, symlinked or mismatching bytes refuse before create and are checked again before opening the gate."
+  },
+  {
+   "id": "S20-3",
+   "source": "tests/requirements/s20.json#S20-3",
+   "statement": "Every child uses --init; a fake process tree demonstrates orphan adoption and reaping by init."
+  },
+  {
+   "id": "S20-4",
+   "source": "tests/requirements/s20.json#S20-4",
+   "statement": "CoCoLo logins live under a dedicated owner-only logins/provider/login layout, never in or mounted from owner credential stores; unsafe paths and symlinks refuse. Login and child command construction use the installed provider adapter, Claude then Codex."
+  },
+  {
+   "id": "S20-5",
+   "source": "tests/requirements/s20.json#S20-5",
+   "statement": "Mount and environment builders accept only the workspace and the selected CoCoLo login. No owner credential/config path, inherited git config, credential helper, SSH agent, alternate HOME or provider credential override reaches the child; git uses an empty helper and file-only transport. Container settings stay off."
+  },
+  {
+   "id": "S20-6",
+   "source": "tests/requirements/s20.json#S20-6",
+   "statement": "A Codex login has at most one writer, including login refresh and child execution, enforced by a nonblocking OS file lock held until the container is proven gone; read-only users cannot bypass the writer lease by refreshing credentials."
+  },
+  {
+   "id": "S20-7",
+   "source": "tests/requirements/s20.json#S20-7",
+   "statement": "Before the start gate opens, /tmp and the home mount must each read back as tmpfs at exactly the configured capacity. Missing, malformed, unreadable, wrong type or wrong size refuses and removes the container without opening the gate."
+  },
+  {
+   "id": "S20-8",
+   "source": "tests/requirements/s20.json#S20-8",
+   "statement": "The offline reviewed image recipe description requires git >= 2.50.1, Python, sh, unshare, init support and pinned provider artifacts; an owner must supply reviewed base/input/output sha256 digests before building or enabling it."
+  },
+  {
+   "id": "S20-9",
+   "source": "tests/requirements/s20.json#S20-9",
+   "statement": "The test runner preserves COCOLO_SKIP_REAL_PODMAN=1 for discovery and workers while stripping provider credentials."
+  },
+  {
+   "id": "S20-4a",
+   "source": "tests/requirements/s20.json#S20-4a",
+   "statement": "Workspace mounts are allowed only inside the configured workspace_base, and login mounts only in the configured CoCoLo state layout. Both exclude owner home, Library, config/data, GnuPG, SSH, provider homes and agent-socket folders, including ancestors containing them."
+  },
+  {
+   "id": "S20-6a",
+   "source": "tests/requirements/s20.json#S20-6a",
+   "statement": "Workspace and configured CoCoLo state root never overlap in either direction, checked by realpath and device/inode ancestry, with or without a selected login; a mounted workspace cannot bypass the Codex writer lock."
+  },
+  {
+   "id": "S20-1a",
+   "source": "tests/requirements/s20.json#S20-1a",
+   "statement": "Every start requires the exact output_image of the bundled reviewed recipe. A null output_image refuses with image not reviewed yet before container effects; seccomp_sha256 must equal BUNDLED_SECCOMP_SHA256."
+  },
+  {
+   "id": "S20-2a",
+   "source": "tests/requirements/s20.json#S20-2a",
+   "statement": "Hash the exact private seccomp copy supplied to the engine, keep it owner-only through create/start checks, and never permit caller-selected trusted digests."
+  },
+  {
+   "id": "S20-3a",
+   "source": "tests/requirements/s20.json#S20-3a",
+   "statement": "Read back HostConfig.Init as true before releasing a child gate or accepting a proxy."
+  },
+  {
+   "id": "S20-5a",
+   "source": "tests/requirements/s20.json#S20-5a",
+   "statement": "Disable engine proxy inheritance with --http-proxy=false and compare effective Config.Env exactly with intended environment plus reviewed recipe image ENV, refusing duplicates, malformed entries and unexpected proxy/credential variables."
+  },
+  {
+   "id": "S20-5b",
+   "source": "tests/requirements/s20.json#S20-5b",
+   "statement": "Child and egress proxy creates share one reviewed-image/seccomp/init/proxy-inheritance builder, and both refuse an unreviewed image before effects."
+  },
+  {
+   "id": "S20-3b",
+   "source": "tests/requirements/s20.json#S20-3b",
+   "statement": "The bundled interim child seccomp profile (S20 Choice 6) allows exactly signalfd and signalfd4 beyond its earlier set, because podman --init (catatonit) needs signalfd and exits 1 without it; both are in the common default profiles. An --init real start passes under the bundled profile."
+  },
+  {
+   "id": "S20-4b",
+   "source": "tests/requirements/s20.json#S20-4b",
+   "statement": "Resolve owner home through pwd.getpwuid(os.getuid()).pw_dir; HOME environment overrides never redefine protected owner locations."
+  }
+ ]
+}

@@ -1,0 +1,369 @@
+setup.sh:19:# -I -B -S -X pycache_prefix=/dev/null so nothing from the working folder, the environment,
+setup.sh:58:PYF=(-I -B -S -X pycache_prefix=/dev/null)
+tests/test_e2e_process_cleanup.py:102:            process = subprocess.Popen([sys.executable, '-B', '-c', FLOW, str(ROOT / 'scripts'), folder, mode],
+tests/test_e2e_process_cleanup.py:258:            process = subprocess.Popen([sys.executable, '-B', '-c', driver, folder],
+tests/test_e2e_process_cleanup.py:320:            done = subprocess.run([sys.executable, '-B', str(boot), str(product)], capture_output=True, text=True)
+tests/test_e2e_process_cleanup.py:491:            done = subprocess.run([sys.executable, '-B', '-c', source, folder],
+tests/test_e2e_process_cleanup.py:517:            done = subprocess.run([sys.executable, '-B', '-c', source, folder],
+tests/test_e2e_process_cleanup.py:522:            done = subprocess.run([sys.executable, '-B', '-c', confined, folder],
+tests/test_e2e_process_cleanup.py:532:        return subprocess.run([sys.executable, '-B', '-c', source, folder, *extra], capture_output=True, text=True,
+tests/test_e2e_process_cleanup.py:542:                  "child=subprocess.Popen([sys.executable,'-B','-c',sys.argv[2],str(base)],stdout=subprocess.PIPE,text=True)\n"
+tests/test_e2e_process_cleanup.py:548:            process = subprocess.Popen([sys.executable, '-B', '-c', parent, folder, helper],
+tests/test_e2e_process_cleanup.py:572:                 "pid=os.posix_spawn(sys.executable,[sys.executable,'-B','-c',sys.argv[2],sys.argv[1]],os.environ)\n"
+tests/test_e2e_process_cleanup.py:576:                  "pid=os.posix_spawn(sys.executable,[sys.executable,'-B','-c',sys.argv[2],sys.argv[1]],"
+tests/test_e2e_process_cleanup.py:580:                              "subprocess.run([sys.executable,'-B','-c',sys.argv[4],sys.argv[1],sys.argv[2],sys.argv[3]],check=True)\n")
+packages/codex-agents/scripts/install.py:12:    _bc_sys.pycache_prefix = '/dev/null'
+tests/test_setup_sh.py:67:        [sys.executable, "-B", "-c",
+tests/test_setup_sh.py:129:        [python, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c",
+tests/test_setup_sh.py:1060:            [TRUSTED_PY, "-I", "-B", "-S", "-c", "import sys; sys.path.insert(0, sys.argv[1]);"
+tests/test_setup_sh.py:1098:            self.assertEqual(line, "-I -B -S -X pycache_prefix=/dev/null", line)
+packages/codex-agents/native-package/.codex/orchestration/bytecode_runtime.py:254:    sys.pycache_prefix = '/dev/null'
+scripts/attest.py:5:Usage: ``python3 -I -B -S -X pycache_prefix=/dev/null scripts/attest.py --target <project>
+scripts/attest.py:34:    _bc_sys.pycache_prefix = '/dev/null'
+scripts/attest.py:92:PYTHON_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
+packages/codex-agents/scripts/backup_installed_project.py:20:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/scripts/backup_installed_project.py:508:        argv = [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(SCRIPT), "--stream-child", str(ledger.state.database),
+packages/codex-agents/native-package/.codex/orchestration/project_host.py:17:    _bc_sys.pycache_prefix = '/dev/null'
+tests/test_install.py:58:                [real, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c", check, str(installer.ORCHESTRATION)],
+tests/test_install.py:369:            self.assertEqual(command[1:6], ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"])
+tests/test_install.py:939:        self.assertEqual(runs[0][1:6], ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"])
+tests/test_install.py:976:        [sys.executable, "-I", "-B", "-S", "-c",
+tests/test_install.py:1011:        completed = subprocess.run([os.path.realpath(sys.executable), "-I", "-B", "-S", "-X",
+tests/test_install.py:1012:                                    "pycache_prefix=/dev/null", str(cli), *args],
+scripts/install.py:21:isolated: ``python3 -I -B -S -X pycache_prefix=/dev/null scripts/install.py``.
+scripts/install.py:31:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/native-package/.codex/orchestration/cli.py:12:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/native-package/.codex/orchestration/cli.py:158:from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS  # noqa: E402
+packages/codex-agents/native-package/.codex/orchestration/cli.py:3011:            os.execv(sys.executable, [sys.executable, *PYTHON_ISOLATION_FLAGS,
+scripts/e2e_checks_shared.py:288:    status, out = step(view, "capacity-read", [str(view.shim), "-I", "-B", "-S", "-c", code], timeout=timeout,
+tests/test_measure_test_behaviour_probe.py:31:                        subprocess.run([sys.executable, "-I", "-B", {str(orchestration / "busy.py")!r}], check=True)
+scripts/measure_verified_bytecode.py:68:                    done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+packages/codex-agents/native-package/.codex/orchestration/collector_host.py:19:    _bc_sys.pycache_prefix = '/dev/null'
+tests/test_setup_wizard_git.py:172:        self.assertEqual(["/trusted/python3", "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c"], argv[:7])
+scripts/e1a_evidence_controls.py:47:        response = subprocess.run([sys.executable, '-I', '-B', '-S', '-c', prepare,
+packages/codex-agents/tests/test_project_host_result.py:559:        completed = subprocess.run([sys.executable, "-B", "-c", program, str(ORCHESTRATION_ROOT)], capture_output=True, text=True)
+scripts/measure_test_behaviour.py:162:    subprocess.run([sys.executable, "-B", "-c", probe_source(), module, str(out)], cwd=cwd,
+scripts/e2e_checks_owner_load.py:250:    process = subprocess.Popen([str(view.shim), "-I", "-B", "-S", "-c", code], stdin=subprocess.DEVNULL,
+tests/test_test_framework_affected.py:190:                self.assertEqual([sys.executable, '-B', '-m', 'coverage', 'run', '--rcfile'], command[:6])
+scripts/run_measurement.py:311:        process = subprocess.Popen([sys.executable, '-B', args.script, *script_args], env=env, start_new_session=True)
+packages/codex-agents/tests/test_account_store_recovery.py:222:        result = subprocess.run([sys.executable, "-B", "-c", script, str(root), marker],
+packages/codex-agents/tests/test_account_store_recovery.py:276:        result = subprocess.run([sys.executable, "-B", "-c", script, str(state.root)],
+scripts/e2e_checks_update_history.py:90:    return run_release_tool(world, [str(world.shim), "-I", "-B", "-S", str(release / "scripts" / script), *args])
+scripts/e2e_checks_update_history.py:119:    return world.terminal([str(world.shim), "-I", "-B", "-S", str(release / "scripts" / "attest.py"),
+scripts/e2e_checks_update_history.py:182:    done = subprocess.run([str(world.shim), "-I", "-B", "-S", str(world.installed_cli), "learning-status",
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/gate_policy.py:990:_PYTHON_X_WRITES = frozenset({"pycache_prefix", "perf", "perf_jit"})
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/gate_policy.py:2029:    "Grep": {"pattern", "path", "glob", "type", "output_mode", "-i", "-n", "-A", "-B", "-C",
+tests/test_entrypoint_inventory.py:47:                    command = [sys.executable, '-B', '-S']
+tests/test_entrypoint_inventory.py:59:            result = subprocess.run([sys.executable, '-I', '-S', '-B', str(script)], cwd=directory,
+packages/codex-agents/tests/test_project_driver.py:151:        flags = ['-I', '-B', '-S'] if self.dispatch_pycache is None else ['-I', '-S', '-X', 'pycache_prefix=' + self.dispatch_pycache]
+tests/test_run_measurement.py:91:        done = subprocess.run([sys.executable, '-B', str(RUNNER), *flags, str(script)], env=self.env,
+tests/test_run_measurement.py:364:        done = subprocess.run([sys.executable, '-B', '-c', code], env=self.env, capture_output=True, text=True, cwd=self.dir)
+tests/test_run_measurement.py:416:                     (scanner fixture strings naming a measure script, omitted so no doc line reads as a direct measure_*.py invocation: S14D-4)
+tests/test_run_measurement.py:425:                     'subprocess.run([sys.executable, "-B", "scripts/run_measurement.py", "scripts/measure_x.py"])'):
+packages/codex-agents/tests/test_container_recovery.py:808:            [sys.executable, '-B', '-c', EARLIER_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
+packages/codex-agents/tests/test_project_service_startup.py:75:        return [sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'cli.py'), command,
+packages/codex-agents/tests/test_learning_analysis.py:135:            [sys.executable, "-I", "-B", "-c", script,
+packages/codex-agents/tests/test_project_execution_processes.py:150:        process = subprocess.Popen([sys.executable, "-B", "-m", "tests.project_supervisor_fixture",
+packages/codex-agents/tests/test_providers.py:1114:                    child = subprocess.run([sys.executable, "-B", "-c", script, str(self.state.root), self.project_id, phase],
+packages/codex-agents/tests/test_providers.py:1727:                    child = subprocess.run([sys.executable, "-B", "-c", script, str(self.state.root), str(self.project), phase, str(self.clock + 1)],
+scripts/e2e_support.py:126:exec "%PYTHON%" -I -B -S -X pycache_prefix=/dev/null "%BOOT%" "$@"
+scripts/e2e_support.py:399:            [sys.executable, "-I", "-B", "-S", str(helper), str(self.base)],
+scripts/e2e_support.py:612:            done = subprocess.run([str(self.shim), "-I", "-B", "-S", str(program), *args,
+scripts/e2e_support.py:666:        done = subprocess.run([str(self.shim), "-I", "-B", "-S", str(self.installed_cli),
+scripts/e2e_support.py:899:        code, out, text = self._run_captured([str(self.shim), "-I", "-B", "-S", str(program), *args], "copy-" + label,
+tests/test_login_start.py:30:ARGV = [PYTHON, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", CLI, "learning-serve", "--state-root", STATE]
+tests/test_login_start.py:737:        return [PYTHON, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+tests/test_login_start.py:822:        return [PYTHON, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(cli), "learning-serve",
+tests/test_login_start.py:1090:        argv = [PYTHON, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", cli_file, "learning-serve",
+tests/test_login_start.py:1146:        argv = [python, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+packages/codex-agents/tests/test_b4t_native_p69.py:70:        made = subprocess.run([sys.executable, '-I', '-B', '-c', SETUP, str(self.older), str(self.state.root),
+packages/codex-agents/tests/test_b4t_native_p69.py:186:        done = subprocess.run([sys.executable, '-B', '-c', code, str(old_runtime), str(store.parent),
+packages/codex-agents/tests/test_lost_run_settlement.py:140:        self.host_process = subprocess.Popen([sys.executable, *(['-B'] if self.dispatch_pycache is None else ['-X', 'pycache_prefix=' + self.dispatch_pycache]), str(FIXTURE), json.dumps(config)],
+packages/codex-agents/tests/test_collector_first_response.py:28:from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_collector_first_response.py:64:            [sys.executable, *PYTHON_ISOLATION_FLAGS, str(ORCHESTRATION_ROOT / 'cli.py'), 'learning-serve',
+scripts/e2e_lifecycle.py:160:            [sys.executable, "-I", "-B", "-S", str(Path(e2e_support.e2e_processes.__file__)), str(owner)],
+scripts/e2e_lifecycle.py:175:            done = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()),
+tests/test_measure_test_behaviour.py:21:        argv = ["/usr/bin/python3", "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", f"{ORCHESTRATION}/cli.py",
+tests/test_measure_test_behaviour.py:30:        self.assertEqual("fixture", measure.start_kind([sys.executable, "-B", "-m", "tests.dispatch_cli_fixture"]))
+scripts/setup-wizard.py:3:`PY -I -B -S -X pycache_prefix=/dev/null scripts/setup-wizard.py [PROJECT_PATH | --print-... ARGS]`.
+scripts/setup-wizard.py:14:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/tests/merge_library_support.py:322:    result = subprocess.run([sys.executable, "-B", "-c", code, str(ORCHESTRATION_ROOT),
+packages/codex-agents/tests/test_rsf_s2_fence.py:302:        process = subprocess.Popen([sys.executable, '-B', '-c', source], stdin=subprocess.PIPE,
+packages/codex-agents/tests/test_rsf_s2_fence.py:344:        return [sys.executable, '-B', '-c',
+packages/codex-agents/tests/test_rsf_s2_fence.py:392:        authorize = subprocess.run([sys.executable, '-B', '-c',
+packages/codex-agents/tests/test_rsf_s2_fence.py:398:        result = subprocess.run([sys.executable, '-B', str(self.old_runtime / 'cli.py'),
+tests/test_setup_wizard_source.py:321:        self.assertEqual(["/trusted/python3", "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "a.py", "x"],
+tests/test_setup_wizard_source.py:336:        self.assertIn('PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]', SOURCES["flow.py"])
+tests/test_setup_wizard_source.py:338:        self.assertIn("PYF=(-I -B -S -X pycache_prefix=/dev/null)", LAUNCHER)
+tests/test_setup_wizard_source.py:341:                self.assertIn("python3 -I -B -S -X pycache_prefix=/dev/null", line)
+packages/codex-agents/tests/test_control_process.py:49:program="import subprocess,sys,time; child=subprocess.Popen([sys.executable,'-I','-B','-S','-c','import time;time.sleep(60)']);print('tree-ready',flush=True);time.sleep(60)"
+packages/codex-agents/tests/test_control_process.py:50:child=subprocess.Popen([sys.executable,'-I','-B','-S','-c',program],stdin=subprocess.DEVNULL,
+packages/codex-agents/tests/test_control_process.py:155:            [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_project_orchestration.py:666:            [sys.executable, '-I', '-B', '-S', '-c',
+packages/codex-agents/tests/test_service_harness.py:41:            return subprocess.run([sys.executable, '-B', '-c', code], cwd=PACKAGE_ROOT, capture_output=True,
+packages/codex-agents/tests/test_validation.py:40:            [sys.executable, "-I", "-B", "-c",
+packages/codex-agents/tests/test_validation.py:63:                "-B",
+packages/codex-agents/tests/test_dispatch_preflight.py:309:        command = [sys.executable, "-I", "-B", "-S", str(ORCHESTRATION_ROOT / "cli.py"),
+packages/codex-agents/tests/test_phase_report_exit.py:31:                [sys.executable, "-I", "-B", "-c", f"import sys; sys.path.insert(0, {str(ORCHESTRATION)!r}); {CODE}"],
+scripts/setup_wizard/flow.py:21:PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
+scripts/setup_wizard/flow.py:284:        return (f"python3 -I -B -S -X pycache_prefix=/dev/null {steps.shell_quote(str(INSTALLER))} {operation} "
+scripts/setup_wizard/flow.py:1977:            t.list_cmd(f"python3 -I -B -S -X pycache_prefix=/dev/null {steps.shell_quote(str(INSTALLER))} remove --target "
+packages/codex-agents/tests/test_rsf_s4_transport.py:40:        completed = subprocess.run([sys.executable, '-B', str(ORCHESTRATION_ROOT / 'cli.py'),
+packages/codex-agents/tests/test_b4t_native.py:47:        made=subprocess.run([sys.executable,'-I','-B','-c',code,str(self.older),str(self.state.root),str(self.project)],
+packages/codex-agents/tests/test_b4t_native.py:52:        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_b4t_native.py:53:        self.host=subprocess.Popen([sys.executable,*PYTHON_ISOLATION_FLAGS,str(self.older/'project_host.py'),
+packages/codex-agents/tests/test_b4t_native.py:151:        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_b4t_native.py:212:            host=subprocess.Popen([str(world.shim),*PYTHON_ISOLATION_FLAGS,'-c',code,str(entry),str(log),
+packages/codex-agents/tests/test_b4t_native.py:256:        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_b4t_native.py:316:        expected=[sys.executable,*PYTHON_ISOLATION_FLAGS,str(entry),'--state-root',str(self.state.root),
+packages/codex-agents/tests/test_b4t_native.py:321:        stub=subprocess.Popen([sys.executable,'-I','-B','-c','import os,sys;os.execv(sys.argv[1],sys.argv[2:])',
+packages/codex-agents/tests/test_account_host.py:117:        done = subprocess.run([sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'cli.py'), command,
+packages/codex-agents/tests/test_account_host.py:231:        configured = subprocess.run([sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'cli.py'),
+packages/codex-agents/tests/test_rsf_s6_classify.py:59:        made = subprocess.run([sys.executable, '-B', str(HERE / 'rsf_s6_fixture.py'), str(archive), str(cls.source)],
+packages/codex-agents/tests/test_rsf_s6_classify.py:216:        result = subprocess.run([sys.executable, '-B', '-c', code,
+packages/codex-agents/tests/test_rsf_s6_classify.py:293:            made = subprocess.run([sys.executable, '-B', str(HERE / 'rsf_s6_fixture.py'),
+packages/codex-agents/tests/test_rsf_s6_classify.py:324:                made = subprocess.run([sys.executable, '-B', str(HERE / 'rsf_s6_fixture.py'),
+packages/codex-agents/tests/test_rsf_s6_classify.py:395:                    child = subprocess.Popen([sys.executable, '-B', '-c', code, str(case), target, str(cursor), phase],
+scripts/parallel_tests.py:130:    output = subprocess.run([sys.executable, "-B", "-c", code], cwd=cwd, env=environment,
+scripts/parallel_tests.py:182:        result = subprocess.run([sys.executable, '-B', '-c', code], cwd=cwd,
+scripts/parallel_tests.py:460:                           [sys.executable, "-B", "-c", _RUNNER, *names])
+packages/codex-agents/tests/test_capacity_status_api.py:320:            [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_capacity_status_api.py:369:        result = subprocess.run([sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_installer.py:199:                    "-B",
+packages/codex-agents/tests/test_installer.py:751:        hooks.write_bytes(original.replace(b"-I -B", b"-B"))
+packages/codex-agents/tests/test_installer.py:802:        self.rewrite_hooks(self.hook_python, content=rendered.replace(b"-I -B", b"-B", 1))
+packages/codex-agents/tests/test_e2a_wake_wire.py:324:        done = subprocess.run([sys.executable, '-I', '-B', '-S', str(ORCHESTRATION_ROOT / 'cli.py'), command,
+packages/codex-agents/tests/test_e2a_wake_wire.py:534:                done = subprocess.run([sys.executable, '-I', '-B', '-c', KILLER, str(ORCHESTRATION_ROOT),
+scripts/setup_wizard/effects.py:191:PYF = ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"]
+scripts/test_affected.py:121:        return [sys.executable, '-B', '-m', 'coverage', 'run', '--rcfile', str(config),
+tests/test_test_framework_guards.py:27:            completed = subprocess.run([sys.executable, '-B', '-c', bootstrap + '\n' + parallel_tests._RUNNER, 'test_probe'],
+tests/test_test_framework_guards.py:192:                    result = subprocess.run([sys.executable, '-B', '-c', code], cwd=root, capture_output=True, text=True, timeout=10)
+tests/test_test_framework_guards.py:237:            result = subprocess.run([sys.executable, '-B', '-c', code], cwd=root, capture_output=True, text=True, timeout=10)
+tests/test_test_framework_guards.py:251:            duplicate = subprocess.run([sys.executable, '-B', '-c', code], cwd=root, capture_output=True, text=True, timeout=10)
+tests/test_test_framework_guards.py:348:            result = subprocess.run([sys.executable, '-B', '-c', driver], cwd=root,
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_execution.py:27:from .host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/signature_execution.py:249:    command = [str(Path(sys.executable).resolve()), *PYTHON_ISOLATION_FLAGS, '-c', _BOOTSTRAP, str(_HELPER_ROOT), *arguments]
+packages/codex-agents/tests/test_host_commands.py:246:        self.assertEqual(("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"), PYTHON_FLAGS)
+packages/codex-agents/tests/test_host_commands.py:255:            f'["{PYTHON}", "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", '
+packages/codex-agents/tests/test_host_commands.py:260:        self.assertIn(f'["{PYTHON}", "-I", "-B", "-S", "{cli_path}", "learning-status"',
+packages/codex-agents/tests/test_host_commands.py:272:            f'["{PYTHON}", "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", '
+packages/codex-agents/tests/test_host_commands.py:492:            [PYTHON, "-I", "-B", "-S", prefix[-1], "dispatch"],
+packages/codex-agents/tests/test_host_commands.py:522:            [sys.executable, "-I", "-B", "-c",
+packages/codex-agents/tests/test_host_commands.py:1204:            "/usr/bin/python3 -I -X pycache_prefix=/dev/null /a/cli.py learning-status",
+packages/codex-agents/tests/test_host_commands.py:1206:                ["/usr/bin/python3", "-I", "-X", "pycache_prefix=/dev/null", "/a/cli.py",
+scripts/e2e_checks_owner_key.py:38:        argv = [str(world.shim), "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(ATTEST),
+scripts/e2e_checks_owner_key.py:141:    argv = [str(world.shim), "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(ATTEST),
+packages/codex-agents/tests/test_b7b_terminal.py:55:        result = subprocess.run([sys.executable, '-I', '-B', '-S', '-c', program,
+packages/codex-agents/tests/test_project_host_start_cost.py:16:from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_project_host_start_cost.py:28:            [sys.executable, *PYTHON_ISOLATION_FLAGS, '-c', program, str(root)],
+packages/codex-agents/tests/test_project_host_start_cost.py:34:        self.assertEqual(('-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null'), PYTHON_ISOLATION_FLAGS)
+packages/codex-agents/tests/test_project_host_start_cost.py:76:                        [sys.executable, '-I', '-B', '-S', '-c',
+packages/codex-agents/tests/test_project_host_start_cost.py:86:                        [sys.executable, '-I', '-B', '-S', '-c',
+scripts/measure_project_host_imports.py:29:FLAGS = ('-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null')
+packages/codex-agents/tests/test_owner_backup_streamed.py:120:        self.assertEqual([sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(SCRIPT), "--stream-child"], argv[:8])
+tests/test_setup_straight.py:397:        check = (r"-I -B -S -X pycache_prefix=/dev/null \S+/cli\.py provider-observe "
+packages/codex-agents/tests/test_app_cli_client_boundary.py:75:            [sys.executable, "-I", "-B", "-S", "-c", GUARDED_CLI, *arguments],
+packages/codex-agents/tests/test_signature_process.py:105:        command = [sys.executable, "-I", "-B", "-S", "-c", BOOTSTRAP, str(ORCHESTRATION_ROOT), *arguments]
+packages/codex-agents/tests/test_signature_process.py:242:                [sys.executable, "-I", "-B", "-S", "-c", CONFINEMENT_PROBE, str(ORCHESTRATION_ROOT), outside],
+packages/codex-agents/tests/test_updfix.py:46:            [sys.executable, "-I", "-B", "-S", str(ORCHESTRATION_ROOT / "cli.py"), "learning-update-check",
+packages/codex-agents/tests/test_project_qa_commit.py:495:            server=subprocess.Popen([sys.executable,'-I','-B','-S','-c',program,str(endpoint)],
+packages/codex-agents/tests/test_project_qa_commit.py:503:                client=subprocess.run([sys.executable,'-I','-B','-S','-c',program],input=line,
+scripts/measure_idle_hosts.py:97:                [sys.executable, '-I', '-B', '-S', '-c', MONITORED_HOST,
+packages/codex-agents/tests/test_shutdown_watchdog.py:68:        process = subprocess.run([sys.executable, '-I', '-B', '-c', source, str(ORCHESTRATION_ROOT), str(self.root)],
+tests/test_generate_test_metadata.py:18:    subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/generate_test_metadata.py'), '--catalogue', '--output', str(out)],
+scripts/measure_project_host_start.py:55:            [sys.executable, '-B', 'scripts/parallel_tests.py', '--jobs', '16',
+scripts/measure_project_host_start.py:62:                child = subprocess.run([sys.executable, '-B', '-c', PROGRAM, str(repo)],
+packages/codex-agents/tests/test_container_stop.py:112:        return [sys.executable, '-I', '-B', '-c', WAIT_WHILE_RUNNING, test.podman.flag(started.name)]
+packages/codex-agents/tests/test_container_stop.py:1099:            [sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', process_tree.__file__,
+packages/codex-agents/tests/test_container_stop.py:1332:            [sys.executable, '-B', '-c', WATCHED_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
+packages/codex-agents/tests/test_project_host_open.py:321:        server = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', program],
+packages/codex-agents/tests/test_project_host_open.py:336:            response = subprocess.run([sys.executable, '-I', '-B', '-S', '-c', client_program],
+scripts/e2e_processes.py:249:        subprocess.run([sys.executable, '-I', '-B', '-S', '-c', code, str(runtime), str(socket)],
+packages/codex-agents/tests/test_history_api.py:622:            [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_history_api.py:700:            [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_holds_report_socket.py:39:        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', program,
+tests/test_attest.py:1517:            self.assertEqual(command[1:6], ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"])
+tests/test_attest.py:2146:        command = [sys.executable, "-I", "-B", "-S", "-c", RUNNER, str(_SCRIPT), str(bundle),
+tests/test_attest.py:2264:            os.execve(sys.executable, [sys.executable, "-I", "-B", "-S", "-c", RUNNER, str(_SCRIPT),
+packages/codex-agents/tests/test_b4t_native_p68.py:70:        made = subprocess.run([sys.executable, '-I', '-B', '-c', SETUP, str(self.older), str(self.state.root),
+packages/codex-agents/tests/test_b4t_native_p68.py:107:        self.assertEqual(['-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', str(entry), '--state-root',
+packages/codex-agents/tests/test_admission_metadata.py:166:            [sys.executable, '-I', '-B', '-S', '-c', program, str(ORCHESTRATION_ROOT), str(FIXTURE)],
+tests/test_test_stages.py:44:                [sys.executable, "-B", "-c", parallel_tests._RUNNER, "test_probe"], cwd=folder,
+packages/codex-agents/tests/test_bridge_liveness.py:85:                    [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_bridge_liveness.py:388:            if arguments[:5] == [sys.executable, "-I", "-B", "-S", "-c"]:
+packages/codex-agents/tests/test_bridge_liveness.py:451:                    return ticket.spawn([sys.executable, "-I", "-B", "-S", "-c", "import time; time.sleep(30)"],
+packages/codex-agents/tests/test_rsf_s3_resumable.py:256:        return subprocess.Popen([sys.executable, '-B', '-c', code, str(root), kind, phase, target, str(threshold)],
+packages/codex-agents/tests/test_verified_bytecode.py:137:        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+packages/codex-agents/tests/test_verified_bytecode.py:162:        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-c', program, str(self.root),
+packages/codex-agents/tests/test_verified_bytecode.py:215:        expected = ('-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null')
+packages/codex-agents/tests/test_verified_bytecode.py:217:        self.assertEqual(expected, signature_execution.PYTHON_ISOLATION_FLAGS)
+packages/codex-agents/tests/test_verified_bytecode.py:263:        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+packages/codex-agents/tests/test_verified_bytecode.py:305:                    done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+packages/codex-agents/tests/test_hook_config.py:42:            "-I -B -S -X pycache_prefix=/dev/null "
+packages/codex-agents/tests/test_hook_config.py:52:                "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+packages/codex-agents/tests/test_hook_config.py:187:                [str(interpreter), "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+packages/codex-agents/tests/test_hook_config.py:194:                [str(interpreter), "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import secrets",
+packages/codex-agents/tests/test_project_open_scope.py:302:                process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', code,
+packages/codex-agents/tests/test_project_history.py:530:            [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_project_history.py:599:                [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_project_history.py:639:                [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/native-package/.codex/orchestration/learning_hook.py:25:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/tests/test_bridge_deadline_delivery.py:31:            [sys.executable, "-I", "-B", "-S", "-c", code],
+packages/codex-agents/tests/test_learning_hook.py:300:            [sys.executable, "-I", "-B", "-c", IMPORT_PROBE, str(self.hook),
+packages/codex-agents/tests/test_learning_hook.py:376:                [sys.executable, "-I", "-B", str(self.hook), "--state-root", str(state.root),
+packages/codex-agents/tests/test_upgrade_handover.py:50:            [sys.executable, "-B", str(cli), "learning-register",
+packages/codex-agents/tests/test_signature_input_wire.py:272:            [sys.executable, "-I", "-B", "-S", "-c", script, str(ORCHESTRATION_ROOT)],
+packages/codex-agents/tests/test_control_api.py:564:        completed = subprocess.run([sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/takeover_process.py:195:    while index < len(argv) and argv[index] in ('-I', '-B', '-S', '-u'):
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/takeover_process.py:197:    if argv[index:index + 2] == ['-X', 'pycache_prefix=/dev/null']:
+packages/codex-agents/tests/test_watchdog_lifetime.py:107:            [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+packages/codex-agents/tests/test_b4t_takeover.py:490:        made = subprocess.run([sys.executable, '-B', str(here / 'b4t_fixture.py'), str(cls.archive),
+packages/codex-agents/tests/test_b4t_takeover.py:567:        done = subprocess.run([sys.executable, '-B', '-c', code, str(runtime), str(self.case),
+packages/codex-agents/tests/test_b4t_takeover.py:580:        made = subprocess.run([sys.executable,'-B',str(Path(__file__).with_name('b4t_fixture.py')),
+packages/codex-agents/tests/test_b4t_takeover.py:614:        done = subprocess.run([sys.executable,'-B','-c',code,str(runtime),str(self.case)],capture_output=True,text=True,timeout=15)
+packages/codex-agents/tests/test_b4t_takeover.py:782:        done = subprocess.run([sys.executable, '-B', '-c', code, str(old_runtime), str(self.case / 'history'),
+packages/codex-agents/tests/test_b4t_takeover.py:813:        p = subprocess.Popen([sys.executable, '-B', '-c', code, str(runtime), str(self.case / 'history'),
+packages/codex-agents/tests/test_b4t_takeover.py:1283:            argv=['python3', '-I', '-B', '-S', '/trusted/project_host.py',
+packages/codex-agents/tests/test_b4t_takeover.py:1323:        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_b4t_takeover.py:1326:        kernel.identity.return_value['argv'] = ['python3', *PYTHON_ISOLATION_FLAGS,
+packages/codex-agents/tests/test_b4t_takeover.py:1399:                child=subprocess.Popen([sys.executable,'-I','-B','-c',code,str(path)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+packages/codex-agents/tests/test_b4t_takeover.py:1426:        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_b4t_takeover.py:1445:            child = subprocess.Popen([sys.executable, *PYTHON_ISOLATION_FLAGS, str(entry), '--state-root', str(state),
+packages/codex-agents/tests/test_b4t_takeover.py:1483:        done = subprocess.run([sys.executable, '-B', str(Path(__file__).with_name('b4t_fixture.py')),
+packages/codex-agents/tests/test_b4t_takeover.py:1512:        child = subprocess.Popen([sys.executable, '-B', '-c', code, str(root), kind, target],
+packages/codex-agents/tests/test_b4t_takeover.py:1746:        made = subprocess.run([sys.executable, '-B', str(here / 'b4t_fixture.py'), str(cls.archive),
+packages/codex-agents/tests/test_b4t_takeover.py:1807:        child = subprocess.Popen([sys.executable,'-I','-B','-c',
+packages/codex-agents/tests/test_b4t_takeover.py:2089:                        done = subprocess.run([sys.executable, '-B', '-c', code, str(runtime), kind,
+packages/codex-agents/tests/test_b4t_takeover.py:2828:        child = subprocess.Popen([sys.executable, '-B', str(Path(__file__).with_name('b4t_fixture.py')),
+packages/codex-agents/tests/test_b4t_takeover.py:3279:            made=subprocess.run([sys.executable,'-B','-c',code,str(runtime),str(state),str(project)],capture_output=True,text=True,timeout=20)
+packages/codex-agents/tests/test_b4t_takeover.py:3460:        from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_b4t_takeover.py:3476:                    + 'os.execv(sys.executable,[sys.executable,"-I","-B","-S","-c",'+repr(replacement)+'])\n')
+packages/codex-agents/tests/test_b4t_takeover.py:3477:                child=subprocess.Popen([sys.executable,*PYTHON_ISOLATION_FLAGS,str(entry),'--state-root',str(state),
+packages/codex-agents/tests/test_health_resources.py:317:        result = subprocess.run([sys.executable, '-B', '-I', '-c', code], capture_output=True, text=True)
+packages/codex-agents/tests/test_host_paths.py:22:    PYTHON_ISOLATION_FLAGS,
+packages/codex-agents/tests/test_host_paths.py:273:        self.assertEqual(("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"), PYTHON_ISOLATION_FLAGS)
+packages/codex-agents/tests/test_host_paths.py:297:            self.assertEqual([sys.executable, *PYTHON_ISOLATION_FLAGS], argv[:6])
+packages/codex-agents/tests/test_host_paths.py:328:            self.assertEqual("PLANTED", run("-I", "-B", "-S"))
+packages/codex-agents/tests/test_host_paths.py:329:            self.assertEqual("source", run(*PYTHON_ISOLATION_FLAGS))
+packages/codex-agents/tests/test_container_runtime.py:997:        tool = subprocess.Popen([sys.executable, "-B", "-c", KILLABLE_STOP_TOOL, str(ORCHESTRATION_ROOT),
+packages/codex-agents/tests/test_container_runtime.py:1051:        caller = subprocess.Popen([sys.executable, "-B", "-c", HOLDING_CALLER, str(ORCHESTRATION_ROOT), self.podman,
+packages/codex-agents/tests/dispatch_cli_fixture.py:48:        return real_spawn(path, [path, '-I', '-S', '-B', '-c', 'pass'], env, **kwargs)
+packages/codex-agents/tests/test_learning_cycle_core.py:101:            [sys.executable, "-I", "-B", "-c", script, str(ORCHESTRATION_ROOT)],
+packages/codex-agents/tests/test_service_transport.py:303:                [sys.executable, "-I", "-B", "-S", "-c", probe, str(ORCHESTRATION_ROOT)],
+packages/codex-agents/tests/test_bridge_contract_boundary.py:59:            [sys.executable, "-I", "-B", "-c",
+packages/codex-agents/tests/test_usage_report.py:112:            [sys.executable, "-I", "-B", str(CLI), "learning-usage-report", "--state-root", str(self.state_root),
+packages/codex-agents/tests/test_usage_report.py:200:            [sys.executable, "-I", "-B", str(CLI), "learning-usage-report", "--state-root", str(self.state_root),
+packages/codex-agents/tests/test_usage_report.py:252:            [sys.executable, "-I", "-B", str(CLI), "learning-usage-report", "--state-root", str(self.state_root),
+tests/test_e2e_run_control.py:47:            done = subprocess.run([sys.executable, "-B", str(base / "boot.py"), str(script)], capture_output=True, text=True)
+tests/test_e2e_run_control.py:50:            done = subprocess.run([sys.executable, "-B", str(base / "boot.py"), str(script)], capture_output=True, text=True)
+packages/codex-agents/tests/test_hook_client_boundary.py:81:            [sys.executable, "-I", "-B", "-S", "-c", GUARDED_HOOK,
+packages/codex-agents/tests/test_cli_status_client_boundary.py:83:        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', guard,
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_runtime.py:121:# The command guard is started like the watchdog itself (host_paths.PYTHON_ISOLATION_FLAGS, repeated here: the
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/container_runtime.py:123:GUARD_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")
+packages/codex-agents/tests/test_synchronized_races.py:384:            [sys.executable, "-I", "-B", "-S", "-c",
+tests/wizard_direct_driver.py:111:    # `pycache_prefix=/dev/null`, which recompile the whole runtime tree in every start. Only the start that
+tests/wizard_direct_driver.py:127:        """`command` with its `-X pycache_prefix=/dev/null` pointing at `prefix` and its interpreter `-B` dropped
+tests/wizard_direct_driver.py:129:        if not isinstance(command, (list, tuple)) or "pycache_prefix=/dev/null" not in command:
+tests/wizard_direct_driver.py:132:        position = command.index("pycache_prefix=/dev/null")
+tests/wizard_direct_driver.py:133:        command[position] = f"pycache_prefix={prefix}"
+tests/wizard_direct_driver.py:134:        if "-B" in command[:position]:
+tests/wizard_direct_driver.py:135:            del command[command.index("-B")]
+tests/wizard_direct_driver.py:200:            return self._process([TRUSTED_PY, "-I", "-B", "-S", str(self.fakes / "fake_client_tool.py"), *args], env)
+tests/wizard_direct_driver.py:275:        assert args[:5] == ["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null"], args
+tests/wizard_direct_driver.py:370:        self._log_launch(["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", "-c",
+tests/wizard_direct_driver.py:372:        self._log_launch(["-I", "-B", "-S", "-X", "pycache_prefix=/dev/null",
+packages/codex-agents/tests/test_cli_observation_runtime.py:131:        process = subprocess.Popen([sys.executable, '-B', '-m', 'tests.dispatch_cli_fixture', 'provider-observe',
+packages/codex-agents/tests/test_project_start.py:43:from codex_agents.host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/tests/test_project_start.py:169:        subprocess.run([sys.executable, '-I', '-X', 'pycache_prefix=' + path, '-m', 'compileall', '-q',
+packages/codex-agents/tests/test_project_start.py:188:        return [*flags, '-X', 'pycache_prefix=' + cls.pycache]
+packages/codex-agents/tests/test_project_start.py:507:        self.assertEqual([sys.executable, *PYTHON_ISOLATION_FLAGS, str(entry), '--state-root', str(self.state.root),
+packages/codex-agents/tests/test_project_start.py:1080:        made = subprocess.run([sys.executable, '-I', '-B', '-c',
+packages/codex-agents/tests/test_project_start.py:1093:            [sys.executable, '-I', '-B', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); from pathlib import Path; '
+packages/codex-agents/tests/test_project_start.py:1101:            [sys.executable, '-I', '-B', str(older / 'project_host.py'), '--state-root', str(self.state.root),
+packages/codex-agents/tests/test_container_launch_journal.py:434:            [sys.executable, '-I', '-B', '-c', CRASHING_SERVICE, str(ORCHESTRATION_ROOT), str(directory), seccomp,
+packages/codex-agents/tests/test_container_launch_journal.py:599:        return [sys.executable, '-I', '-B', '-c', f'print({self.frames!r})']
+packages/codex-agents/tests/test_container_launch_journal.py:752:            [sys.executable, '-B', '-c', DEADLINE_SERVICE, str(ORCHESTRATION_ROOT), str(self.directory), self.project,
+packages/codex-agents/tests/test_project_service.py:278:                [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_idle_cpu_budget.py:32:            [sys.executable, '-B', str(TOOL), '--seconds', '10', '--collector-budget', str(COLLECTOR_BUDGET),
+packages/codex-agents/tests/test_project_monitor.py:583:        result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(ORCHESTRATION_ROOT)],
+packages/codex-agents/tests/test_project_monitor.py:601:            process = subprocess.Popen([sys.executable, "-I", "-B", "-c", worker, str(database)],
+packages/codex-agents/tests/test_bridge.py:1003:            [sys.executable, "-B", "-c", program], capture_output=True, text=True, timeout=5,
+packages/codex-agents/tests/test_result_leases.py:420:        process = subprocess.run([sys.executable, "-B", "-c", code, str(Path(__file__).parents[1]),
+packages/codex-agents/tests/test_result_leases.py:527:        process = subprocess.run([sys.executable, "-B", "-c", code, str(Path(__file__).parents[1]),
+packages/codex-agents/tests/test_lifecycle_cli_runtime.py:49:        self.server = subprocess.Popen([sys.executable, '-B', '-m', 'tests.project_runtime_fixture'],
+packages/codex-agents/tests/test_lifecycle_cli_runtime.py:90:        process = subprocess.Popen([sys.executable, '-B', '-m', 'tests.dispatch_cli_fixture', command,
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/host_commands.py:52:    PYTHON_ISOLATION_FLAGS,
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/host_commands.py:117:PYTHON_FLAGS = PYTHON_ISOLATION_FLAGS
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/host_commands.py:746:        [python, "-I", "-B", "-S", prefix[-1], "learning-status", "--project-root", str(root)],
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/bridge.py:56:    PYTHON_ISOLATION_FLAGS,
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/bridge.py:625:                    sys.executable, *PYTHON_ISOLATION_FLAGS, str(WATCHDOG_SCRIPT),
+packages/codex-agents/tests/test_result_publication.py:316:                    [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/hook_config.py:38:from .host_paths import PYTHON_ISOLATION_FLAGS, executable_location_problem, temp_roots
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/hook_config.py:69:    "python3 -I -B -S -X pycache_prefix=/dev/null "
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/hook_config.py:126:            *PYTHON_ISOLATION_FLAGS,
+packages/codex-agents/tests/test_write_merge.py:1105:            [sys.executable, "-I", "-B", str(script), json.dumps(spec), str(ORCHESTRATION_ROOT)],
+packages/codex-agents/tests/test_write_merge.py:1557:                    [sys.executable, "-I", "-B", str(script), str(self.project), str(stop), str(iteration),
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/process_tree.py:42:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/tests/test_ledger_owner_wiring.py:827:        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', source, str(self.orchestration),
+packages/codex-agents/tests/test_project_results.py:668:                    [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_project_results.py:791:                [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/project_host_client.py:18:from .host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/project_host_client.py:307:        [sys.executable, *PYTHON_ISOLATION_FLAGS, str(entry), '--state-root', str(state.root), '--project-root', str(root)],
+packages/codex-agents/tests/test_health_ledger_fix.py:169:        writer = subprocess.Popen([sys.executable, '-B', '-c', '''
+packages/codex-agents/tests/test_health_ledger_fix.py:213:            probe = subprocess.run([sys.executable, '-B', '-c', '''
+packages/codex-agents/tests/test_service_host.py:75:        server = subprocess.Popen([sys.executable, '-B', '-m', 'tests.service_host_fixture'],
+packages/codex-agents/tests/test_service_host.py:116:        process = subprocess.Popen([sys.executable, '-B', '-m', 'tests.dispatch_cli_fixture', command,
+packages/codex-agents/tests/test_project_operational_qa.py:375:            server = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', server_program, str(endpoint)],
+packages/codex-agents/tests/test_project_operational_qa.py:384:                client = subprocess.run([sys.executable, '-I', '-B', '-S', '-c', client_program],
+packages/codex-agents/tests/test_u1_orchestration_lifetime.py:202:        completed = subprocess.run([sys.executable, '-B', '-c', program, str(self.directory), self.scope.project_id,
+packages/codex-agents/tests/test_signature_worker_pool.py:371:            [sys.executable, '-I', '-B', '-S', str(PACKAGE_ROOT / 'tests/fixtures/signature_pool_blocked.py'),
+packages/codex-agents/tests/test_signature_worker_pool.py:394:                    [sys.executable, '-I', '-B', '-S', str(PACKAGE_ROOT / 'tests/fixtures/signature_pool_faults.py'),
+packages/codex-agents/tests/test_signature_worker_pool.py:415:            [sys.executable, "-I", "-B", "-S", str(PACKAGE_ROOT / "tests/fixtures/signature_pool_blocked.py"),
+packages/codex-agents/tests/test_cli_billing_runtime.py:93:        process = subprocess.Popen([sys.executable, '-X', 'pycache_prefix=' + self.bytecode, '-m', 'tests.dispatch_cli_fixture',
+packages/codex-agents/tests/test_owned_execution.py:608:        return ticket.spawn([sys.executable, "-I", "-B", "-c", "import time; time.sleep(30)"],
+packages/codex-agents/tests/test_owned_execution.py:692:            bridge.run_child([sys.executable, "-I", "-B", "-c", "import time; time.sleep(30)"],
+packages/codex-agents/tests/test_owned_execution.py:710:            bridge.run_child([sys.executable, "-I", "-B", "-c", "import time; print('{}', flush=True); time.sleep(30)"],
+packages/codex-agents/tests/test_owned_execution.py:732:                    bridge.run_child([sys.executable, "-I", "-B", "-c",
+packages/codex-agents/tests/test_owned_execution.py:756:            bridge.run_child([sys.executable, "-I", "-B", "-c",
+packages/codex-agents/tests/test_owned_execution.py:775:            bridge.run_child([sys.executable, "-I", "-B", "-c", "import time; time.sleep(30)"],
+packages/codex-agents/tests/test_owned_execution.py:810:            outcome = bridge.run_child([sys.executable, "-I", "-B", "-c", "print('{}')"],
+packages/codex-agents/tests/test_owned_execution.py:836:        with subprocess.Popen([sys.executable, "-I", "-B", "-c", "pass"], stdout=subprocess.DEVNULL,
+packages/codex-agents/tests/test_owned_execution.py:846:        process = ticket.spawn([sys.executable, "-I", "-B", "-c", "pass"], stdout=subprocess.DEVNULL,
+packages/codex-agents/tests/test_cli_open_client_runtime.py:123:        process = subprocess.Popen([sys.executable, '-X', 'pycache_prefix=' + self.bytecode, '-m', 'tests.dispatch_cli_fixture',
+packages/codex-agents/tests/test_cli_open_client_runtime.py:204:        process = subprocess.Popen([sys.executable, '-X', 'pycache_prefix=' + self.bytecode, '-m', 'tests.dispatch_cli_fixture',
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/project_start.py:25:from .host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/project_start.py:489:                [sys.executable, *PYTHON_ISOLATION_FLAGS, str(entry), '--state-root', str(self.state_root),
+packages/codex-agents/tests/test_gate_policy.py:1635:    """L2: python3 -X pycache_prefix=DIR writes bytecode where the gate does not check."""
+packages/codex-agents/tests/test_gate_policy.py:1639:            ("pycache_prefix as a separate word", bash("python3 -X pycache_prefix=docs src/a.py"), REFUSE,
+packages/codex-agents/tests/test_gate_policy.py:1641:            ("pycache_prefix attached", bash("python3 -Xpycache_prefix=src src/a.py"), REFUSE,
+packages/codex-agents/tests/test_gate_policy.py:1664:    ('P', 'python3 -X pycache_prefix outside scope', '{"tool": "Bash", "command": "python3 -X pycache_prefix=docs src/a.py"}'),
+packages/codex-agents/tests/test_gate_policy.py:1773:            ("pycache_prefix", bash("python3 -X pycache_prefix=docs src/a.py"), REFUSE, "command_write_option"),
+packages/codex-agents/tests/test_collector_exit.py:436:        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', WRAPPER, str(ORCHESTRATION_ROOT),
+packages/codex-agents/tests/test_collector_exit.py:448:        process = subprocess.Popen([sys.executable, '-I', '-B', '-S', '-c', source, str(ORCHESTRATION_ROOT),
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/egress_proxy.py:36:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/tests/test_account_api.py:279:                        [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_account_api.py:532:        completed = subprocess.run([sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_account_api.py:767:            [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/review_runner.py:55:        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+packages/codex-agents/tests/test_candidate_evidence_lookup.py:329:        result = subprocess.run([sys.executable, '-B', '-I', '-c', refuse,
+packages/codex-agents/tests/test_s44a_usage_install.py:69:            [sys.executable, "-I", "-B", "-S", "-X", "pycache_prefix=/dev/null", str(self.cli),
+packages/codex-agents/tests/test_s44a_usage_install.py:284:            [sys.executable, "-I", "-B", "-S", "-c", STATUS_PROGRAM, str(ORCHESTRATION_ROOT),
+packages/codex-agents/tests/test_service_ownership_audit.py:344:        result = subprocess.run([sys.executable, "-B", str(SCRIPT), "check", "--full", "--compact"],
+packages/codex-agents/tests/test_service_ownership_audit.py:371:            [sys.executable, "-B", str(SCRIPT), "inventory", "--source-root", str(self.root)],
+packages/codex-agents/tests/test_launch_journal.py:23:from codex_agents.bridge import PYTHON_ISOLATION_FLAGS, WATCHDOG_SCRIPT
+packages/codex-agents/tests/test_launch_journal.py:95:            [sys.executable, *PYTHON_ISOLATION_FLAGS, str(WATCHDOG_SCRIPT), str(root.pid), birth(root.pid),
+packages/codex-agents/tests/test_result_read_api.py:595:        completed = subprocess.run([sys.executable, "-B", "-c", script, str(self.base / "missing.sock"),
+packages/codex-agents/tests/test_result_read_api.py:607:                [sys.executable, "-I", "-B", "-S", "-c",
+packages/codex-agents/tests/test_validation_cli_client_boundary.py:63:            [sys.executable, "-I", "-B", "-S", "-c", GUARDED_VALIDATOR, startup, *arguments],
+packages/codex-agents/tests/test_s14e_custody.py:77:                    [sys.executable, '-B', str(ROOT / 'scripts/run_measurement.py'), str(ROOT / 'scripts/measure_s14c.py'),
+packages/codex-agents/tests/test_owner_record_payload.py:66:            [sys.executable, "-I", "-B", "-S", "-c", script, str(ORCHESTRATION_ROOT)],
+packages/codex-agents/tests/test_memory_holds_crash.py:22:        process = subprocess.Popen([sys.executable, '-B', '-m', 'tests.memory_holds_fixture', stage],
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/core_api.py:44:    _bc_sys.pycache_prefix = '/dev/null'
+packages/codex-agents/tests/test_b6_unattended_close.py:659:        completed = subprocess.run([sys.executable, '-I', '-B', '-c', script], capture_output=True, timeout=60)
+packages/codex-agents/tests/test_b6_unattended_close.py:974:    completed = subprocess.run([sys.executable, '-I', '-B', '-c', script], capture_output=True, timeout=60)
+packages/codex-agents/tests/test_b6_unattended_close.py:1209:        completed = subprocess.run([sys.executable, '-I', '-B', '-c', script], capture_output=True, timeout=60)
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py:453:    from .host_paths import PYTHON_ISOLATION_FLAGS
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_runtime.py:461:            *PYTHON_ISOLATION_FLAGS,
+packages/codex-agents/tests/test_dispatch_client_runtime.py:113:        process = subprocess.Popen([sys.executable, '-B', '-m', 'tests.dispatch_cli_fixture', 'dispatch',
+packages/codex-agents/tests/test_signature_payloads.py:281:            [sys.executable, "-I", "-B", "-S", "-c", script, str(ORCHESTRATION_ROOT)],
+packages/codex-agents/native-package/.codex/orchestration/codex_agents/host_paths.py:29:PYTHON_ISOLATION_FLAGS = ("-I", "-B", "-S", "-X", "pycache_prefix=/dev/null")

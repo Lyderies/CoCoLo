@@ -11,9 +11,10 @@ import tests.support  # noqa: F401
 from tests import test_account_claim_operation as fixtures
 
 from codex_agents.account_api import AccountError, account_request_digest, encode_account_request
-from codex_agents.account_claim_contracts import LaunchClaimInput
+from codex_agents.account_claim_contracts import ClaimError, LaunchClaimInput
 from codex_agents.account_claim_jobs import AccountClaimJobs
 from codex_agents.account_service import AccountAuthorization, AccountService
+from codex_agents.claim_denial import FenceClaimInput
 from codex_agents.claim_storage import MAX_STORAGE_EVIDENCE_BYTES, lease_state_seal
 from codex_agents.history_contracts import AttemptBinding, HistoryError
 from codex_agents.learning_contracts import canonical_json, content_digest, keyed_digest
@@ -23,9 +24,15 @@ from codex_agents.result_contracts import LEASE_SCOPE_FIELDS, MAX_RESULT_BODY_BY
 from codex_agents.signature_job_intake import SignatureIntakeLimits
 from codex_agents.signature_worker_pool import SignatureWorkerLimits
 from codex_agents.sql_read_budget import SQLReadLimits
+from test_framework import requirements
 
 
 class AccountClaimStorageTests(unittest.TestCase):
+    __why_not_scenario__ = (
+        "Checks the account fence boundary with real account/project stores and signed storage; "
+        "service restart scenarios remain in test_lost_run_settlement and test_container_recovery."
+    )
+
     def setUp(self):
         self.base = fixtures.AccountClaimOperationTests(methodName="runTest")
         self.base.setUp()
@@ -101,6 +108,65 @@ class AccountClaimStorageTests(unittest.TestCase):
 
     def signed(self, value, *, key=None):
         return canonical_json({"protocol_version": 1, "lease": asdict(value), "seal": lease_state_seal(key or self.key, value)})
+
+    def fence(self, lease, identity):
+        return self.ledger._fence_claim(
+            self.project, runtime_digest=COLLECTOR_RUNTIME_DIGEST, caller_scope="a" * 64,
+            fence=FenceClaimInput(self.scope.run_handle, identity, self.request.request_id, lease.lease_digest),
+            storage_binding=self.scope, storage_evidence=self.evidence,
+        )
+
+    def assert_unfenced(self):
+        self.no_consumption()
+        self.assertEqual("pending", self.ledger._connection.execute(
+            "SELECT binding_state FROM host_run_bindings WHERE run_id=?", (self.scope.run_id,)).fetchone()[0])
+        self.assertEqual(0, self.ledger._connection.execute(
+            "SELECT COUNT(*) FROM records WHERE record_type='claim_denial_settlement'").fetchone()[0])
+        self.assertEqual("claim_pending", self.store.result_lease(self.scope).state)
+
+    def reject_unobserved_fence(self, *, explicit_identity):
+        lease = self.arm()
+        self.assertNotEqual("e" * 64, self.base.launch.identity_digest)
+        self.ledger._connection.execute("UPDATE launch_observations SET identity_digest=?", ("e" * 64,))
+        identity = self.base.launch.identity_digest if explicit_identity else None
+        with self.assertRaisesRegex(ClaimError, "claim_denial_invalid"):
+            self.fence(lease, identity)
+        self.assert_unfenced()
+
+    @requirements("L12.7")
+    def test_C3_process_fence_rejects_a_mismatched_launch_observation(self):
+        self.reject_unobserved_fence(explicit_identity=False)
+
+    @requirements("L12.7")
+    def test_C3_container_fence_rejects_a_mismatched_launch_observation(self):
+        self.reject_unobserved_fence(explicit_identity=True)
+
+    @requirements("L12.7")
+    def test_C3_both_fence_routes_require_a_recorded_launch_observation(self):
+        lease = self.arm()
+        self.ledger._connection.execute("DELETE FROM launch_observations")
+        for route, identity in (("process", None), ("container", self.base.launch.identity_digest)):
+            with self.subTest(route=route):
+                with self.assertRaisesRegex(ClaimError, "claim_denial_unavailable"):
+                    self.fence(lease, identity)
+                self.assert_unfenced()
+
+    @requirements("L12.7")
+    def test_C3_matching_fence_routes_replay_the_same_stored_settlement(self):
+        lease = self.arm()
+        first = self.fence(lease, self.base.launch.identity_digest)
+        self.assertEqual("claim_not_open", first["receipt"]["reason_code"])
+        self.assertFalse(first["closure"]["known"])
+        stored = bytes(self.ledger._connection.execute(
+            "SELECT content FROM records WHERE record_type='claim_denial_settlement'").fetchone()[0])
+        # Replaying a stored settlement needs no live project evidence or new record format.
+        self.evidence = None
+        for route, identity in (("process", None), ("container", self.base.launch.identity_digest)):
+            with self.subTest(route=route):
+                self.assertEqual({**first, "closure": {**first["closure"], "known": True}}, self.fence(lease, identity))
+                records = self.ledger._connection.execute(
+                    "SELECT content FROM records WHERE record_type='claim_denial_settlement'").fetchall()
+                self.assertEqual([stored], [bytes(row[0]) for row in records])
 
     def test_default_service_requires_protected_storage_before_any_claim_consumption(self):
         self.rejection("claim_storage_required")

@@ -1,0 +1,65 @@
+F.F.FF................
+======================================================================
+FAIL: test_bad_field_shapes_and_sensitive_extras_never_escape (tests.test_s33h_settings.SettingsReadTests.test_bad_field_shapes_and_sensitive_extras_never_escape)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33h-pkg/packages/codex-agents/tests/test_s33h_settings.py", line 85, in test_bad_field_shapes_and_sensitive_extras_never_escape
+    self.assertEqual('unknown', self.settings()['limits']['reserve_pct'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'unknown' != 80
+
+======================================================================
+FAIL: test_empty_and_changed_records_are_not_cached_or_defaulted (tests.test_s33h_settings.SettingsReadTests.test_empty_and_changed_records_are_not_cached_or_defaulted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33h-pkg/packages/codex-agents/tests/test_s33h_settings.py", line 53, in test_empty_and_changed_records_are_not_cached_or_defaulted
+    self.assertEqual(72, self.settings()['limits']['reserve_pct'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 72 != 80
+
+======================================================================
+FAIL: test_missing_damaged_oversized_and_unsafe_records_are_unknown (tests.test_s33h_settings.SettingsReadTests.test_missing_damaged_oversized_and_unsafe_records_are_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33h-pkg/packages/codex-agents/tests/test_s33h_settings.py", line 63, in test_missing_damaged_oversized_and_unsafe_records_are_unknown
+    self.assertEqual(expected, self.settings())
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'own[52 chars]own', 'reserve_pct': 'unknown', 'health': 'not available yet'}} != {'own[52 chars]own', 'reserve_pct': 80, 'health': 'not available yet'}}
+  {'limits': {'goal_ceiling': 'unknown',
+              'health': 'not available yet',
+-             'reserve_pct': 'unknown'},
+?                            ^^^^^^^^^
+
++             'reserve_pct': 80},
+?                            ^^
+
+   'owner_ask': 'unknown'}
+
+======================================================================
+FAIL: test_real_goal_records_round_trip_read_only_without_extra_fields (tests.test_s33h_settings.SettingsReadTests.test_real_goal_records_round_trip_read_only_without_extra_fields)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33h-pkg/packages/codex-agents/tests/test_s33h_settings.py", line 40, in test_real_goal_records_round_trip_read_only_without_extra_fields
+    self.assertEqual({'owner_ask': ['install', 'publish', 'design_choice'],
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                      'limits': {'goal_ceiling': 3, 'reserve_pct': 80, 'health': 'not available yet'}},
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     self.settings())
+                     ^^^^^^^^^^^^^^^^
+AssertionError: {'own[92 chars]': 80, 'health': 'not available yet'}} != {'own[92 chars]': 80, 'health': 'not available yet'}, 'goal_state': 'running'}
++ {'goal_state': 'running',
+- {'limits': {'goal_ceiling': 3,
+? ^
+
++  'limits': {'goal_ceiling': 3,
+? ^
+
+              'health': 'not available yet',
+              'reserve_pct': 80},
+   'owner_ask': ['install', 'publish', 'design_choice']}
+
+----------------------------------------------------------------------
+Ran 22 tests in 0.147s
+
+FAILED (failures=4)
+Wall seconds: 0.160

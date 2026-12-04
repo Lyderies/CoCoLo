@@ -1,0 +1,48 @@
+~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_support.py:618: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-lrzk27rq/launcher' mode='r' encoding='UTF-8'>
+  _LAUNCHER_CONTENT = open(path).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-s39b/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<tmp>/T/fake-client-launcher-lrzk27rq/launcher' mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+........E.F.......F...
+======================================================================
+ERROR: test_completion_returns_report_for_promotion_grant_on_repeat_and_wire (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_completion_returns_report_for_promotion_grant_on_repeat_and_wire)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 479, in test_completion_returns_report_for_promotion_grant_on_repeat_and_wire
+    request = decode_history_request(encode_history_request(HistoryRequest(1, 'history.learning_evaluation',
+                                                            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        'report', self.store.project_id, 'a'*64, dict(action='complete_canary', arguments=dict(
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            candidate_digest=self.candidate['candidate_digest'], **arguments)))))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<string>", line 9, in __init__
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 81, in __post_init__
+    encode_history_request(self)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 274, in encode_history_request
+    raise HistoryError("history_invalid_request")
+codex_agents.history_contracts.HistoryError: history_invalid_request
+
+======================================================================
+FAIL: test_grant_must_postdate_durable_evidence_not_just_its_claimed_time (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_grant_must_postdate_durable_evidence_not_just_its_claimed_time)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 221, in test_grant_must_postdate_durable_evidence_not_just_its_claimed_time
+    self.assertEqual(before, self.store._connection.total_changes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 217 != 229
+
+======================================================================
+FAIL: test_request_capacity_releases_and_refuses_without_writes (tests.test_s39b_project_lifecycle.ProjectLifecycleTests.test_request_capacity_releases_and_refuses_without_writes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39b/packages/codex-agents/tests/test_s39b_project_lifecycle.py", line 332, in test_request_capacity_releases_and_refuses_without_writes
+    self.assertEqual(before, self.store._connection.total_changes)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 216 != 228
+
+----------------------------------------------------------------------
+Ran 22 tests in 7.140s
+
+FAILED (failures=2, errors=1)

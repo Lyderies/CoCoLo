@@ -1,0 +1,33 @@
+Baseline: 9451a734e9e2476bb4ad7f5c1e5b668fa979145a
+Interpreter: ~/Code/temp/cocolo-tfvenv/bin/python -B
+Environment: COCOLO_SKIP_REAL_PODMAN=1
+Working directory: packages/codex-agents
+All stores were disposable ProjectOrchestrationTests fixtures; no sockets.
+
+Named module: tests.test_project_orchestration
+......................................
+Ran 38 tests in 0.494s
+OK
+
+Direct service close after usage 10, attempting usage 9:
+close reason: history_orchestration_state
+total_changes delta: 1
+status after refusal: active
+goal_tokens_used after refusal: 10
+
+Direct service close with an actual reserved result lease, fixed clock:
+close reason: history_orchestration_pending
+total_changes delta: 1
+persisted database dump identical: True
+status after refusal: active
+
+Direct service close with an actual reserved result lease, advancing clock:
+close reason: history_orchestration_pending
+total_changes delta: 1
+persisted clock floor: 1000 -> 1001
+
+Exact required R8b-9 other_scope message checked against existing LEGACY-H1B regex:
+R8b-9 other_scope text length: 282
+LEGACY-H1B regex accepts: False
+
+See STATUS.md for reproduction steps, design/code lines, and proposed corrections.

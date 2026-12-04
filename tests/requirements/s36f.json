@@ -1,0 +1,52 @@
+{
+ "requirements": [
+  {
+   "id": "S36F-INGEST",
+   "statement": "Every ledger row the goal runner queues is a record the real ledger accepts; the ledger's goal ingestion answers stored, duplicate, summary or rejected so a resend after a lost acknowledgement stores once, a record the ledger will never take is dropped, and a transient refusal keeps the row."
+  },
+  {
+   "id": "S36F-VOCAB",
+   "statement": "The goal, goal_evidence and goal_decision record types are added to the ledger vocabulary without removing any earlier type or producer right, without a schema change (schema stays 19), keeping the strict default; they survive a project backup and expire with the 90-day learning window."
+  },
+  {
+   "id": "S36F-STALE",
+   "statement": "A collector running older code than the merged build blocks only steps with an unfinished live check, asks the install question once per merged digest when the ask-list allows it, never blocks on unknown digests, and respects the block and open-question caps."
+  },
+  {
+   "id": "S36F-ORDER",
+   "statement": "The goal iteration runs in the design order (section 3 steps 5-7): gates, then the done check, then launch; a RUNNING step whose evidence already passes becomes DONE before launching and its queued unit is not started."
+  },
+  {
+   "id": "S36F-WIRE",
+   "statement": "The collector accepts goal ledger records from the goal runner through the mutating op ingest_goal (same-runtime gate, the caller's registered active project, goal types only, producer fixed to lifecycle, at most 4096 canonical bytes, stored once per record_id) and its client GoalLedgerWriter answers the engine's ledger.write with the record's state or raises for a refusal that may pass."
+  },
+  {
+   "id": "S36F-LINEAGE",
+   "statement": "A goal_evidence copy keeps its evidence's source record id; the ledger links source -> evidence (derived_from) at ingestion when the source exists, and again when the source record is stored later."
+  },
+  {
+   "id": "S36F-STALE-KEEP",
+   "statement": "A collector once seen stale stays stale (live checks blocked, the install question kept) until its digest is seen equal to the merged one; unknown, unreadable or absent digests never clear it."
+  },
+  {
+   "id": "S36F-ASK-LATER",
+   "statement": "The stale-collector notice and the install question are tracked separately: with ten open questions the owner is told once and the install question is asked once when capacity frees."
+  },
+  {
+   "id": "S36F-MILESTONE",
+   "statement": "An owner-created goal that starts at once (implicitly approved, GL-2) queues its running milestone goal record at creation, so its evidence copies have a parent goal record; a draft queues it at approval (decision 601)."
+  },
+  {
+   "id": "S36F-RETENTION",
+   "statement": "Goal ledger copies enter the collector's automatic sweep cycle: a goal's goal, goal_evidence and goal_decision records are removed, with their record links, once the newest of them is past its 90-day expiry, in bounded batches."
+  },
+  {
+   "id": "S36F-UNTRUSTED",
+   "statement": "Goal record free text (goal summary, evidence ref, decision effect) is explicitly labelled untrusted: the runner's copies and every record the collector stores carry trust = untrusted, and any other trust value is refused."
+  },
+  {
+   "id": "S36F-WIRE-AUTH",
+   "statement": "ingest_goal acts only for the project whose goal delivery key (issued by the collector per active project, verified in memory, with a proof written in the collector's owner-only goal proof folder) signed exactly this request; the project is derived from that key and a request naming another root is refused; no other credential (host, account, owner, wake), a key reader without a proof, an unsigned request or a replay is accepted; a goal_decision is stored only as an owner answer."
+  }
+ ]
+}

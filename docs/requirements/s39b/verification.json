@@ -1,0 +1,301 @@
+{
+ "runs": [
+  {
+   "selection": "core",
+   "elapsed_seconds": 32.7,
+   "units": 9,
+   "tests": {
+    "codex": 192,
+    "root": 5
+   },
+   "metadata_errors": [],
+   "failed_units": [
+    "codex:tests.test_history_api",
+    "codex:tests.test_learning_engine",
+    "root:test_generate_test_metadata"
+   ],
+   "budget_failures": [],
+   "requirement_failures": [
+    "GEN-1"
+   ]
+  },
+  {
+   "selection": "compat-1",
+   "elapsed_seconds": 122.3,
+   "units": 25,
+   "tests": {
+    "codex": 362
+   },
+   "metadata_errors": [],
+   "failed_units": [
+    "codex:tests.test_diagnostic_delivery",
+    "codex:tests.test_learning_cli_host",
+    "codex:tests.test_learning_cli",
+    "codex:tests.test_b2_service_outcome",
+    "codex:tests.test_e2a_wake_wire",
+    "codex:tests.test_dispatch_client_runtime"
+   ],
+   "budget_failures": [
+    {
+     "module": "codex:tests.test_dispatch_client_runtime",
+     "seconds": 122.27052762499079,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 1
+    }
+   ],
+   "requirement_failures": [
+    "B2-OUTCOME",
+    "E2a-5",
+    "E2a-6",
+    "E2a-7",
+    "E2a-8",
+    "E2a-9"
+   ]
+  },
+  {
+   "selection": "compat-2",
+   "elapsed_seconds": 143.7,
+   "units": 28,
+   "tests": {
+    "codex": 581
+   },
+   "metadata_errors": [],
+   "failed_units": [
+    "codex:tests.test_project_host_result#1",
+    "codex:tests.test_learning_store#1",
+    "codex:tests.test_learning_migration#0",
+    "codex:tests.test_learning_store#0",
+    "codex:tests.test_learning_cli_keys_upgrade",
+    "codex:tests.test_learning_migration#1",
+    "codex:tests.test_learning_cli_records"
+   ],
+   "budget_failures": [
+    {
+     "module": "codex:tests.test_learning_cli_keys_upgrade",
+     "seconds": 93.39019566704519,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_learning_cli_records",
+     "seconds": 113.20686983293854,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_learning_migration",
+     "seconds": 141.99304225004744,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_learning_store",
+     "seconds": 90.5951234990498,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_owner_backup_streamed",
+     "seconds": 158.68031454097945,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_owner_backup_streamed_b",
+     "seconds": 114.19928033300675,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_project_host_result",
+     "seconds": 85.08303037600126,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    }
+   ],
+   "requirement_failures": []
+  },
+  {
+   "selection": "compat-3",
+   "elapsed_seconds": 70.1,
+   "units": 21,
+   "tests": {
+    "codex": 337
+   },
+   "metadata_errors": [],
+   "failed_units": [
+    "codex:tests.test_project_service",
+    "codex:tests.test_validation_cli_client_boundary",
+    "codex:tests.test_project_request_queue",
+    "codex:tests.test_service_host",
+    "codex:tests.test_project_qa_commit#0",
+    "codex:tests.test_s14b_upgrade_indexes",
+    "codex:tests.test_run_holds#1",
+    "codex:tests.test_run_holds#0"
+   ],
+   "budget_failures": [
+    {
+     "module": "codex:tests.test_project_qa_commit",
+     "seconds": 125.19072600000072,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_rsf_s2_regressions",
+     "seconds": 9.165954875061288,
+     "budget": 5.0,
+     "layer": "unit",
+     "stage": "unit",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_run_holds",
+     "seconds": 139.13738562597428,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_s14b_upgrade_indexes",
+     "seconds": 66.03584062494338,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 1
+    }
+   ],
+   "requirement_failures": [
+    "S14b-6"
+   ]
+  },
+  {
+   "selection": "final",
+   "elapsed_seconds": 8.3,
+   "units": 5,
+   "tests": {
+    "claude": 15,
+    "codex": 34,
+    "root": 5
+   },
+   "metadata_errors": [],
+   "failed_units": [],
+   "budget_failures": [],
+   "requirement_failures": []
+  },
+  {
+   "selection": "stable",
+   "elapsed_seconds": 73.1,
+   "units": 26,
+   "tests": {
+    "codex": 386,
+    "root": 5
+   },
+   "metadata_errors": [],
+   "failed_units": [
+    "codex:tests.test_project_request_queue",
+    "codex:tests.test_service_host",
+    "codex:tests.test_project_service",
+    "codex:tests.test_validation_cli_client_boundary",
+    "codex:tests.test_project_qa_commit#0",
+    "codex:tests.test_s14b_upgrade_indexes"
+   ],
+   "budget_failures": [
+    {
+     "module": "codex:tests.test_lifetime_cap_guard",
+     "seconds": 6.8603566250531,
+     "budget": 5.0,
+     "layer": "unit",
+     "stage": "unit",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_project_qa_commit",
+     "seconds": 114.00420899991877,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_rsf_s2_regressions",
+     "seconds": 8.73582408297807,
+     "budget": 5.0,
+     "layer": "unit",
+     "stage": "unit",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_run_holds",
+     "seconds": 136.48329266707879,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 2
+    },
+    {
+     "module": "codex:tests.test_s14b_upgrade_indexes",
+     "seconds": 73.07058825006243,
+     "budget": 60.0,
+     "layer": "scenario",
+     "stage": "integration",
+     "fragments": 1
+    }
+   ],
+   "requirement_failures": [
+    "S14b-6"
+   ]
+  },
+  {
+   "selection": "isolated-budget",
+   "elapsed_seconds": 14.0,
+   "units": 2,
+   "tests": {
+    "codex": 27
+   },
+   "metadata_errors": [],
+   "failed_units": [],
+   "budget_failures": [
+    {
+     "module": "codex:tests.test_lifetime_cap_guard",
+     "seconds": 9.863737832987681,
+     "budget": 5.0,
+     "layer": "unit",
+     "stage": "unit",
+     "fragments": 1
+    },
+    {
+     "module": "codex:tests.test_rsf_s2_regressions",
+     "seconds": 14.009036125033163,
+     "budget": 5.0,
+     "layer": "unit",
+     "stage": "unit",
+     "fragments": 1
+    }
+   ],
+   "requirement_failures": []
+  }
+ ],
+ "source_overlap_note": "compat-3 overlapped a final runtime change; stable supersedes it and has zero package-integrity failures.",
+ "native_only": "test_reply_shape_live; all 77 selected modules plus this producer are in native-rerun.sh",
+ "assertions_changed": [],
+ "owner_pin_proposals": "assertions.md"
+}

@@ -1,0 +1,155 @@
+test_calibration_blocks_migration_rollback (tests.test_s39c_project_routing.CalibrationTests.test_calibration_blocks_migration_rollback) ... ERROR
+test_calibration_cli_uses_project_owner (tests.test_s39c_project_routing.CalibrationTests.test_calibration_cli_uses_project_owner) ... ERROR
+test_missing_or_wrong_calibration_authority_appends_nothing (tests.test_s39c_project_routing.CalibrationTests.test_missing_or_wrong_calibration_authority_appends_nothing) ... FAIL
+test_signed_calibration_wire_stores_exact_record_and_attestation (tests.test_s39c_project_routing.CalibrationTests.test_signed_calibration_wire_stores_exact_record_and_attestation) ... ERROR
+test_canary_wire_refuses_completed_lifecycle_and_is_read_only (tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_wire_refuses_completed_lifecycle_and_is_read_only) ... ERROR
+test_grant_scope_signature_time_and_single_use_are_enforced (tests.test_s39c_project_routing.CanaryAndGrantTests.test_grant_scope_signature_time_and_single_use_are_enforced) ... ok
+test_project_canary_routes_only_current_state_with_checked_champion (tests.test_s39c_project_routing.CanaryAndGrantTests.test_project_canary_routes_only_current_state_with_checked_champion) ... ERROR
+test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion (tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion) ... ERROR
+test_ledger_moved_reader_calls_project_service_and_fails_closed (tests.test_s39c_project_routing.ProjectRoutingTests.test_ledger_moved_reader_calls_project_service_and_fails_closed) ... FAIL
+test_project_drift_and_unreleased_candidates_never_route (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_drift_and_unreleased_candidates_never_route) ... ERROR
+test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime (tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime) ... ERROR
+
+======================================================================
+ERROR: test_calibration_blocks_migration_rollback (tests.test_s39c_project_routing.CalibrationTests.test_calibration_blocks_migration_rollback)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 69, in test_calibration_blocks_migration_rollback
+    self.wire(content_digest(self.record))
+    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 44, in wire
+    return client.learning_evaluation('calibrate', arguments)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 749, in learning_evaluation
+    return self._call('history.learning_evaluation', hashlib.sha256(canonical_json(payload)).hexdigest(), payload)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 669, in _call
+    request = HistoryRequest(HISTORY_PROTOCOL_VERSION, operation, identity, self._project, self._runtime, payload)
+  File "<string>", line 9, in __init__
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 81, in __post_init__
+    encode_history_request(self)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 274, in encode_history_request
+    raise HistoryError("history_invalid_request")
+codex_agents.history_contracts.HistoryError: history_invalid_request
+
+======================================================================
+ERROR: test_calibration_cli_uses_project_owner (tests.test_s39c_project_routing.CalibrationTests.test_calibration_cli_uses_project_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 84, in test_calibration_cli_uses_project_owner
+    answer = cli._moved_learning_command(args)
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/cli.py", line 1023, in _moved_learning_command
+    args.state_root, args.project_root, "review_case", case_id=args.case_id,
+                                                               ^^^^^^^^^^^^
+AttributeError: 'types.SimpleNamespace' object has no attribute 'case_id'
+
+======================================================================
+ERROR: test_signed_calibration_wire_stores_exact_record_and_attestation (tests.test_s39c_project_routing.CalibrationTests.test_signed_calibration_wire_stores_exact_record_and_attestation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 48, in test_signed_calibration_wire_stores_exact_record_and_attestation
+    answer = self.wire(content_digest(self.record))
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 44, in wire
+    return client.learning_evaluation('calibrate', arguments)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 749, in learning_evaluation
+    return self._call('history.learning_evaluation', hashlib.sha256(canonical_json(payload)).hexdigest(), payload)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 669, in _call
+    request = HistoryRequest(HISTORY_PROTOCOL_VERSION, operation, identity, self._project, self._runtime, payload)
+  File "<string>", line 9, in __init__
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 81, in __post_init__
+    encode_history_request(self)
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/tmp/s39c-base/packages/codex-agents/native-package/.codex/orchestration/codex_agents/history_api.py", line 274, in encode_history_request
+    raise HistoryError("history_invalid_request")
+codex_agents.history_contracts.HistoryError: history_invalid_request
+
+======================================================================
+ERROR: test_canary_wire_refuses_completed_lifecycle_and_is_read_only (tests.test_s39c_project_routing.CanaryAndGrantTests.test_canary_wire_refuses_completed_lifecycle_and_is_read_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 196, in test_canary_wire_refuses_completed_lifecycle_and_is_read_only
+    result = client.learning_routing(action='canary', case_id=self.p2.case['record_id'])
+             ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'HistoryClient' object has no attribute 'learning_routing'
+
+======================================================================
+ERROR: test_project_canary_routes_only_current_state_with_checked_champion (tests.test_s39c_project_routing.CanaryAndGrantTests.test_project_canary_routes_only_current_state_with_checked_champion)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 175, in test_project_canary_routes_only_current_state_with_checked_champion
+    case, candidate = project_learning_live.project_canary_routing_candidate(self.store, self.p2.case['record_id'])
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_learning_live' has no attribute 'project_canary_routing_candidate'
+
+======================================================================
+ERROR: test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion (tests.test_s39c_project_routing.ProjectRoutingTests.test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 103, in test_imported_promotion_routes_then_project_rollback_defeats_shared_promotion
+    self.assertEqual([self.p2.candidate], self.candidates())
+                                          ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 98, in candidates
+    return project_learning_live.project_routing_candidates(self.store, self.p2.selection_slice,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_learning_live' has no attribute 'project_routing_candidates'
+
+======================================================================
+ERROR: test_project_drift_and_unreleased_candidates_never_route (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_drift_and_unreleased_candidates_never_route)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 112, in test_project_drift_and_unreleased_candidates_never_route
+    self.assertEqual([], project_learning_live.project_routing_candidates(
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_learning_live' has no attribute 'project_routing_candidates'
+
+======================================================================
+ERROR: test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime (tests.test_s39c_project_routing.ProjectRoutingTests.test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 136, in test_routing_reads_are_bounded_indexed_and_ignore_unrelated_lifetime
+    self.assertEqual([self.p2.candidate], self.candidates())
+                                          ~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 98, in candidates
+    return project_learning_live.project_routing_candidates(self.store, self.p2.selection_slice,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'codex_agents.project_learning_live' has no attribute 'project_routing_candidates'
+
+======================================================================
+FAIL: test_missing_or_wrong_calibration_authority_appends_nothing (tests.test_s39c_project_routing.CalibrationTests.test_missing_or_wrong_calibration_authority_appends_nothing)
+----------------------------------------------------------------------
+codex_agents.history_contracts.HistoryError: history_invalid_request
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 62, in test_missing_or_wrong_calibration_authority_appends_nothing
+    with self.assertRaisesRegex(HistoryError, 'history_not_authorized'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "history_not_authorized" does not match "history_invalid_request"
+
+======================================================================
+FAIL: test_ledger_moved_reader_calls_project_service_and_fails_closed (tests.test_s39c_project_routing.ProjectRoutingTests.test_ledger_moved_reader_calls_project_service_and_fails_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 154, in test_ledger_moved_reader_calls_project_service_and_fails_closed
+    self.assertEqual([self.p2.candidate], self.p2.ledger.routing_candidates(
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        self.store.project_id, self.p2.selection_slice,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        released_candidate_digests=frozenset({self.p2.candidate['candidate_digest']})))
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [{'schema_version': 1, 'record_type': 'can[6392 chars]ed'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'schema_version': 1, 'record_type': 'candidate', 'scope': 'general', 'task_slice': 'coding-medium-low-implementation-known-repository-executable', 'target': 'model_effort', 'effect': 'optimize', 'base_digest': 'a01710aab550f0d414ed9f44770c22952673531577c73555caa91809bce2a93d', 'patch_digest': 'c624b4790c2e6e0aba5e252e595e478f0810cc289fe8819ad46fcd74b6f09b4e', 'change_manifest': [{'path_code': 'routing.model_effort', 'before_digest': 'c703c79e57cb51c5a3431acd18c13ed99e247e0e18d41167e4dca7bfdb2174b1', 'after_digest': 'fae0cdf52f17fbf794ee4e8bf9443ad5094a02624c2ac8d2a80c4ee5de388de6', 'before_value': {'model': 'gpt-6-sol', 'effort': 'medium'}, 'after_value': {'model': 'gpt-6-sol', 'effort': 'high'}}], 'champion_configuration': {'model': 'gpt-6-sol', 'effort': 'medium', 'role': 'codex_agents_implementation_worker', 'topology': 'single', 'max_parallel': 1, 'verification_required': True, 'verifier_digest': '31982642f395aedf4b3c8d1b6fecfc3c1f2850fc17c01bc8aa77c33e5631eaa2', 'bounds_digest': '2327811b5147a51eba1c66cb7c81cf857d7e948ca8fb464bae73ec8ca74fea74', 'package_digest': '459c3f04ec0f7daccedbf29c97c3008ad73a7250792e81f1f39f2e0247304f65', 'policy_digest': '25562d6b69a77b7e67b485159060f4bef1fb67aca8a336e171de14b6a9b7c5a3', 'agent_digest': '9c658b0d6471812559f662ae8601c8008d2b5c654501f086073c2f7b00d19759', 'skill_digests': ['7e4320ccc453afb9e6eb101ed8fe22f291de3ab787ee860b53d7b975077c90dc', '8474359fce735be5c080bb7bfb28feec71c6aacd08ce0e23f58af1881c1272a0', '85db46116b482b99050fa7b12aba0da7bb3e99b63d3eca29f07998a0770e0bde', 'e0c6a264bde212a32cbdfdd9a234ec84dbfa0d8e508e11a099778bf827cda211', 'e43e8db7fbe0d9988eab979fb18f23dcbcc7ee41c1ad54ad95aa382f6d8b18f9', 'ea166436c2a8a2c0623c0407dc593da05d963f93644f4c86d4a163933f3fecc9'], 'prompt_digest': '414a45abeb7352552211f10137bca93453a37ac0083b48f0eb2f91010b42b1d8', 'client_digest': 'a3b271015663a095773d88e4c42c191680c65c5e3abaaab8c64f0033c58f16fd'}, 'candidate_configuration': {'model': 'gpt-6-sol', 'effort': 'high', 'role': 'codex_agents_implementation_worker', 'topology': 'single', 'max_parallel': 1, 'verification_required': True, 'verifier_digest': '31982642f395aedf4b3c8d1b6fecfc3c1f2850fc17c01bc8aa77c33e5631eaa2', 'bounds_digest': '2327811b5147a51eba1c66cb7c81cf857d7e948ca8fb464bae73ec8ca74fea74', 'package_digest': '459c3f04ec0f7daccedbf29c97c3008ad73a7250792e81f1f39f2e0247304f65', 'policy_digest': '25562d6b69a77b7e67b485159060f4bef1fb67aca8a336e171de14b6a9b7c5a3', 'agent_digest': '9c658b0d6471812559f662ae8601c8008d2b5c654501f086073c2f7b00d19759', 'skill_digests': ['7e4320ccc453afb9e6eb101ed8fe22f291de3ab787ee860b53d7b975077c90dc', '8474359fce735be5c080bb7bfb28feec71c6aacd08ce0e23f58af1881c1272a0', '85db46116b482b99050fa7b12aba0da7bb3e99b63d3eca29f07998a0770e0bde', 'e0c6a264bde212a32cbdfdd9a234ec84dbfa0d8e508e11a099778bf827cda211', 'e43e8db7fbe0d9988eab979fb18f23dcbcc7ee41c1ad54ad95aa382f6d8b18f9', 'ea166436c2a8a2c0623c0407dc593da05d963f93644f4c86d4a163933f3fecc9'], 'prompt_digest': '414a45abeb7352552211f10137bca93453a37ac0083b48f0eb2f91010b42b1d8', 'client_digest': 'a3b271015663a095773d88e4c42c191680c65c5e3abaaab8c64f0033c58f16fd'}, 'evidence_digests': ['09186ae4a06fc7e9e90311558b303d34727383488d25a8d5fe62361a2b87f89c', '0e7ec8615d397ac3cce3b515827b706ed6012c82104854652c8070a7d02e2241', '1b2a4d72134dba3f39c261934320b84a4da7143f1f289b54804122c8413bbb2f', '1c87c8635dbb4a941c54bfb3962cef13b2f6b2393559d8c99e29d18042167fc1', '338a4cb5ef00d6e8ba8e935b70f646bf3fc821364f72d7ee01d239f122ad0d4d', '3ba51ac80eee639aee420dcaa3463717cff91103872cc99e9abd4ca80ff9db81', '3fe007cb2a7c95ce90efa4c17f0ca0789e5156df3105e98c4f9f1e9aeb03a27c', '408394862617650f5eb28c939f8c5b5f2a36d47be48b99ed283611e3a06bd495', '41f27101b1500f1a1b3386cc9387ff537fabc4158a145b1da249c815a1a888a4', '429611634c39cf16befbfa09ab9b1b680f1887108e19f8a79ca51973a4ce5f83', '44e6a9f89e2f09142808034d851adcdf2ee93b356dfbb5335b1217e00d3b484c', '45f726066b2ff1a6d1a693438bc21d62243afb340141de57b97dcf77393c185d', '498bf4c3502e335eab03ab367e00071d381fb9c490a53c13a200328a524d23fa', '4ab15a4c491c57bd03edfddfe01fdc30a44154246dc5d9d307ac51b0613286a9', '4b7ac234e245b86434065e30522a51578157d24ea75611976fd708c6c19835b5', '51d58769da83f72043fcf5cb696767100fa0a3ab2de4c5ca246819240cd6529a', '56011afb2911edd4545e370ecf06c64cb2da76be434106523cc975309c30b48d', '6bef9d941b07e93ac789cf285d9103b70f92f2a8e75df1b4a4a5ee5ec6970c11', '6c85b11c2c4a9525f5d12c814ed868c88f6d4dd07c134bd3d5ca2e742e20369d', '72dd5e358fd3db1ca2c76ba733ce765546a2815a8b87494395cb741d6fbdf436', '74c801dc6cd31113aa0cc0b76daa6c7cbb1721955a8b4719d61e320b78a43c8a', '75c5078d26d45ab3ffb41386a2e3f8f668e4b7380266405e9f73e70a63f1e6be', '7f939cec6a61383446fe0acfff507b479fe0191ee43ddf96116a072cecc41b89', '805670aac1caab9eba850677180e5406c60acf2ef38174e2b31e09651e7b6cad', '88a603e1148f214b4c07c929b31e115fbd864844171f422cab9ae475b54044d3', '99054fa6514acc07168721009337b2c9de93bb06c1a87784be79789c36bba52a', '9bf1f3f44a638c8cff0d7fce7aa0034d68c3f74d3a167383021c38f58f89f72f', '9d201c1d14d666afeadbb853d86ec33953978d68a3766126144ce273966823ab', 'a0d3fc7ee65c13dab9ffd4ed4f6f1792a7f6443283a0edea8b2a36118ec28345', 'a4f2c91e869edebb39e4ba3e147dcab82f6b92e66cb97b522556a46630c917cf', 'aba81e4a036cae9fdacb514b465a3ee2e35bfcac15d6ef559a01f7673f66928e', 'b213d92b60d41ae118201829a1688732151c9a190a0b569f8ab887d395654593', 'b913eab69d0f07fc1eb28fad26c974f32f0d382acefc026d4db60d8d14d526b9', 'b9945290b0002b5a6131990718bda7c0e60a25e568eb107da4853d9c78713845', 'cd1afd42dac57370ddc827281540af7be666c7b037849effc5542f6147d7a0c9', 'd504556bcc0a3027c8fbb3b70baad83f24175348dc0fcc357b8238ff6799694a', 'd579fc781a1cc4e8911c288b85e4ad26b853c23522c15f52dfb7f583777dfd1c', 'da9495a3a188ba08930575287ea0ecfbe10abc4a76951f7fb951ce0775b989fe', 'eb102c83f0c508982bf3fc56b09661410b0f2ac82547d71697da61f0eff7574d', 'eedcabb1e64c78ca054ebdceda20540dd5ab0832a87d3b6b7c5688c8e6e0f929'], 'eligibility_receipt': {'task_slice': 'coding-medium-low-implementation-known-repository-executable', 'evidence_set_digest': '4c65bdaec9eb3ff9d3285f4a4fde21a090d5ee19d5609bc529fcd602db09f5ca', 'independent_case_count': 20, 'usage_complete': True, 'version_unconfounded': True, 'task_mix_matched': True, 'retry_deduplicated': True, 'verifier_evidence_complete': True}, 'record_id': 'cand:7440f5364a93d8862eb3cec9d3284eb4cdc376f8caa64e1d6c71e035ba6669ff', 'candidate_digest': '95d1f5f1cb811f0b9d6b6f7764fba6ef3ef2614eeaab26fd7646fd77e86e1d0b', 'status': 'proposed'}
+
+Diff is 9134 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 11 tests in 2.745s
+
+FAILED (failures=2, errors=8)

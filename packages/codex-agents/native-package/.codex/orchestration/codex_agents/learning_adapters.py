@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from .installed_catalogue import provider_adapter
+import sys
+
+from .installed_catalogue import CatalogueSet
+
 import json
-import time
+import time as time
 from pathlib import Path
 from typing import Any
 
@@ -11,21 +16,12 @@ from .contracts import ContractError
 from .learning_contracts import (
     COVERAGE_CLASSES,
     external_id,
-    keyed_digest,
+    keyed_digest as keyed_digest,
     validate_event,
 )
 
 
-SUPPORTED_MODELS = {
-    "gpt-5.6-luna",
-    "gpt-5.6-terra",
-    "gpt-5.6-sol",
-    "gpt-6-luna",
-    "gpt-6-sol",
-    "gpt-6.1-sol",
-    "gpt-6.1-terra",
-    "gpt-6-astra",
-}
+SUPPORTED_MODELS = CatalogueSet('models', 'codex')
 HOOK_EVENTS = {
     "SessionStart": ("session_started", "started"),
     "SessionEnd": ("session_ended", "completed"),
@@ -55,6 +51,17 @@ CLIENT_CAPABILITY_FIELDS = {
     "child_usage",
     "ordering_proven",
 }
+
+
+# The counts a provider's own usage frames carry. A bridged child never reports model calls, tool calls,
+# latency or cost, so "complete" means these, not all eight outcome fields (RT-8: with all eight no run was
+# ever complete).
+TOKEN_USAGE_FIELDS = ("input_tokens", "cached_tokens", "output_tokens")
+
+
+def token_usage_known(usage: dict) -> bool:
+    """Whether the run's input, cached-input and output token counts are all known."""
+    return all(usage[field] is not None for field in TOKEN_USAGE_FIELDS)
 
 
 def empty_usage() -> dict[str, None]:
@@ -127,250 +134,22 @@ def _event(
     return validate_event(record)
 
 
-def normalize_hook(
-    payload: Any,
-    *,
-    digest_key: bytes,
-    client_version: str,
-    observed_at_ms: int | None = None,
-) -> dict[str, Any]:
-    """Map one hook payload without retaining prompts, paths, arguments, or output."""
-
-    if not isinstance(payload, dict):
-        raise ContractError("hook payload must be an object")
-    event_name = _string(payload, "hook_event_name")
-    mapping = HOOK_EVENTS.get(event_name)
-    if mapping is None:
-        raise ContractError("hook event is unsupported")
-    session = _string(payload, "session_id")
-    assert session is not None and event_name is not None
-    turn = _string(payload, "turn_id", required=False)
-    agent = _string(payload, "agent_id", required=False)
-    tool_use = _string(payload, "tool_use_id", required=False)
-    model = _string(payload, "model", required=False)
-    tool_name = _string(payload, "tool_name", required=False)
-    timestamp = observed_at_ms if observed_at_ms is not None else time.time_ns() // 1_000_000
-    run_material = f"{client_version}\x00{session}\x00{agent or 'root'}"
-    run_id = external_id(digest_key, "run", run_material)
-    parent_run = external_id(digest_key, "run", f"{client_version}\x00{session}\x00root") if agent else None
-    turn_id = external_id(digest_key, "turn", turn) if turn else None
-    assignment_id = external_id(digest_key, "asg", agent) if agent else None
-    identity_parts = [event_name, session, turn or "", agent or "", tool_use or ""]
-    for field in ("source", "reason", "trigger", "stop_hook_active"):
-        value = payload.get(field)
-        if isinstance(value, (str, bool, int)):
-            identity_parts.append(str(value))
-    # Hook deliveries are observations, not a replay protocol. Their content includes
-    # the observation time, so their identity must include it too, even with a turn,
-    # agent or tool ID. Otherwise a repeated payload conflicts with the first record.
-    identity_parts.append(str(timestamp))
-    event_code, status = mapping
-    stop_reason = {
-        "SessionEnd": "completed",
-        "Interrupt": "interrupted",
-    }.get(event_name)
-    tool_digest = keyed_digest(digest_key, tool_name) if tool_name else None
-    return _event(
-        key=digest_key,
-        identity="\x00".join(identity_parts),
-        run_id=run_id,
-        turn_id=turn_id,
-        assignment_id=assignment_id,
-        parent_run_id=parent_run,
-        observed_at_ms=timestamp,
-        event_code=event_code,
-        model=model,
-        role=None,
-        status=status,
-        stop_reason=stop_reason,
-        tool_digest=tool_digest,
-        item_digest=None,
-        coverage="lifecycle_partial",
-    )
+def normalize_hook(payload: Any, *, digest_key: bytes, client_version: str, observed_at_ms: int | None=None) -> dict[str, Any]:
+    return provider_adapter('codex').learning_adapters_normalize_hook(sys.modules[__name__], payload, digest_key=digest_key, client_version=client_version, observed_at_ms=observed_at_ms)
 
 
-def _app_ids(
-    params: dict[str, Any], key: bytes, client_version: str
-) -> tuple[str, str | None, str]:
-    thread = _string(params, "threadId")
-    assert thread is not None
-    turn_raw = _string(params, "turnId", required=False)
-    run_id = external_id(key, "run", f"{client_version}\x00{thread}\x00root")
-    turn_id = external_id(key, "turn", turn_raw) if turn_raw else None
-    return run_id, turn_id, thread
+def _app_ids(params: dict[str, Any], key: bytes, client_version: str) -> tuple[str, str | None, str]:
+    return provider_adapter('codex').learning_adapters__app_ids(sys.modules[__name__], params, key, client_version)
 
 
-def normalize_app_server(
-    message: Any,
-    *,
-    digest_key: bytes,
-    client_version: str,
-    coverage: str = "partial",
-    observed_at_ms: int | None = None,
-) -> dict[str, Any] | None:
-    """Map stable final App Server notifications and ignore text/delta surfaces."""
-
-    if not isinstance(message, dict):
-        raise ContractError("App Server message must be an object")
-    method = message.get("method")
-    if method not in APP_METHODS:
-        return None
-    params = message.get("params")
-    if not isinstance(params, dict):
-        raise ContractError("App Server notification params must be an object")
-    timestamp = observed_at_ms if observed_at_ms is not None else time.time_ns() // 1_000_000
-    if method == "turn/started":
-        turn = params.get("turn")
-        if not isinstance(turn, dict):
-            raise ContractError("turn notification is invalid")
-        merged = {**params, "turnId": _string(turn, "id")}
-        run_id, turn_id, thread = _app_ids(merged, digest_key, client_version)
-        return _event(
-            key=digest_key,
-            identity=f"{method}\x00{thread}\x00{turn['id']}",
-            run_id=run_id,
-            turn_id=turn_id,
-            assignment_id=None,
-            parent_run_id=None,
-            observed_at_ms=timestamp,
-            event_code="turn_started",
-            model=None,
-            role=None,
-            status="started",
-            stop_reason=None,
-            tool_digest=None,
-            item_digest=None,
-            coverage=coverage,
-        )
-    if method == "turn/completed":
-        turn = params.get("turn")
-        if not isinstance(turn, dict):
-            raise ContractError("turn notification is invalid")
-        turn_raw = _string(turn, "id")
-        status_raw = turn.get("status")
-        mapped = {
-            "completed": ("turn_completed", "completed", "completed"),
-            "failed": ("turn_failed", "failed", "failed"),
-            "interrupted": ("turn_interrupted", "interrupted", "interrupted"),
-        }.get(status_raw)
-        if mapped is None:
-            raise ContractError("turn completion status is unsupported")
-        merged = {**params, "turnId": turn_raw}
-        run_id, turn_id, thread = _app_ids(merged, digest_key, client_version)
-        return _event(
-            key=digest_key,
-            identity=f"{method}\x00{thread}\x00{turn_raw}\x00{status_raw}",
-            run_id=run_id,
-            turn_id=turn_id,
-            assignment_id=None,
-            parent_run_id=None,
-            observed_at_ms=timestamp,
-            event_code=mapped[0],
-            model=None,
-            role=None,
-            status=mapped[1],
-            stop_reason=mapped[2],
-            tool_digest=None,
-            item_digest=None,
-            coverage=coverage,
-        )
-    run_id, turn_id, thread = _app_ids(params, digest_key, client_version)
-    if method == "thread/tokenUsage/updated":
-        token_usage = params.get("tokenUsage")
-        total = token_usage.get("total") if isinstance(token_usage, dict) else None
-        if not isinstance(total, dict):
-            raise ContractError("token usage notification is invalid")
-        field_map = {
-            "input_tokens": "inputTokens",
-            "cached_tokens": "cachedInputTokens",
-            "output_tokens": "outputTokens",
-            "reasoning_tokens": "reasoningOutputTokens",
-        }
-        usage = empty_usage()
-        for target, source in field_map.items():
-            value = total.get(source)
-            if value is not None and (not isinstance(value, int) or isinstance(value, bool) or value < 0):
-                raise ContractError("token usage value is invalid")
-            usage[target] = value
-        usage["model_calls"] = None
-        identity = f"{method}\x00{thread}\x00{params.get('turnId')}\x00{total.get('totalTokens')}"
-        return _event(
-            key=digest_key,
-            identity=identity,
-            run_id=run_id,
-            turn_id=turn_id,
-            assignment_id=None,
-            parent_run_id=None,
-            observed_at_ms=timestamp,
-            event_code="usage_snapshot",
-            model=None,
-            role=None,
-            status="observed",
-            stop_reason=None,
-            tool_digest=None,
-            item_digest=None,
-            coverage=coverage,
-            usage=usage,
-        )
-    if method == "model/rerouted":
-        from_model = _string(params, "fromModel")
-        to_model = _string(params, "toModel")
-        reason = _string(params, "reason")
-        assert from_model and to_model and reason
-        return _event(
-            key=digest_key,
-            identity=f"{method}\x00{thread}\x00{params.get('turnId')}\x00{from_model}\x00{to_model}\x00{reason}",
-            run_id=run_id,
-            turn_id=turn_id,
-            assignment_id=None,
-            parent_run_id=None,
-            observed_at_ms=timestamp,
-            event_code="model_rerouted",
-            model=to_model,
-            role=None,
-            status="observed",
-            stop_reason=None,
-            tool_digest=None,
-            item_digest=keyed_digest(digest_key, f"{from_model}\x00{to_model}\x00{reason}"),
-            coverage=coverage,
-        )
-    item = params.get("item")
-    if not isinstance(item, dict):
-        raise ContractError("item completion notification is invalid")
-    item_id = _string(item, "id")
-    item_type = _string(item, "type")
-    assert item_id and item_type
-    item_status = item.get("status")
-    status = item_status if item_status in {"completed", "failed"} else "observed"
-    latency = item.get("durationMs")
-    usage = empty_usage()
-    if isinstance(latency, int) and not isinstance(latency, bool) and latency >= 0:
-        usage["latency_ms"] = latency
-    usage["tool_calls"] = 1 if item_type in {"commandExecution", "mcpToolCall", "dynamicToolCall"} else 0
-    return _event(
-        key=digest_key,
-        identity=f"{method}\x00{thread}\x00{params.get('turnId')}\x00{item_id}\x00{item_type}\x00{status}",
-        run_id=run_id,
-        turn_id=turn_id,
-        assignment_id=None,
-        parent_run_id=None,
-        observed_at_ms=timestamp,
-        event_code="item_completed",
-        model=None,
-        role=None,
-        status=status,
-        stop_reason=None,
-        tool_digest=keyed_digest(digest_key, item_type),
-        item_digest=keyed_digest(digest_key, item_id),
-        coverage=coverage,
-        usage=usage,
-    )
+def normalize_app_server(message: Any, *, digest_key: bytes, client_version: str, coverage: str='partial', observed_at_ms: int | None=None) -> dict[str, Any] | None:
+    return provider_adapter('codex').learning_adapters_normalize_app_server(sys.modules[__name__], message, digest_key=digest_key, client_version=client_version, coverage=coverage, observed_at_ms=observed_at_ms)
 
 
 def load_client_capabilities(path: Path) -> dict[str, dict[str, Any]]:
     try:
         data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, RecursionError) as exc:
         raise ContractError("client capability matrix is invalid") from exc
     if not isinstance(data, dict) or set(data) != {"version", "clients"} or data["version"] != 1:
         raise ContractError("client capability matrix is invalid")

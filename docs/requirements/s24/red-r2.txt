@@ -1,0 +1,859 @@
+# S24 round 2 red run on d511f9ef code (new tests + round-2 fixtures; the code unchanged).
+# Pre-existing tests also fail here only because the round-2 FakeRunner/RunnerCase fixtures pass the new
+# RunOutcome fields (stderr, image), RunRequest.image and journal=, which d511f9ef does not accept.
+ERROR: test_runner_capture_failure_refuses (tests.test_test_receipt.CaptureRunnerTests.test_runner_capture_failure_refuses)
+ERROR: test_base_path_dropped_without_deletion_refused (tests.test_test_receipt.CompleteBaseTests.test_base_path_dropped_without_deletion_refused)
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('Foo/a', 'foo/b'))
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('README', 'readme'))
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('X/y', 'x'))
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('café.txt', 'café.txt'))
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('ﬁle.txt', 'file.txt'))
+ERROR: test_runner_reads_the_image_back (tests.test_test_receipt.ImageRunnerTests.test_runner_reads_the_image_back)
+ERROR: test_runner_refuses_other_image_before_podman (tests.test_test_receipt.ImageRunnerTests.test_runner_refuses_other_image_before_podman)
+ERROR: test_container_is_offline_and_read_back (tests.test_test_receipt.OfflineContainerTests.test_container_is_offline_and_read_back)
+ERROR: test_readback_mismatch_issues_no_receipt (tests.test_test_receipt.OfflineContainerTests.test_readback_mismatch_issues_no_receipt)
+ERROR: test_unreviewed_image_refuses_before_podman (tests.test_test_receipt.OfflineContainerTests.test_unreviewed_image_refuses_before_podman)
+ERROR: test_capture_failure_issues_no_receipt (tests.test_test_receipt.ResultCaptureTests.test_capture_failure_issues_no_receipt)
+ERROR: test_journal_is_required_and_records_before_create (tests.test_test_receipt.RuntimeSeamTests.test_journal_is_required_and_records_before_create)
+ERROR: test_runner_uses_only_the_public_runtime_interface (tests.test_test_receipt.RuntimeSeamTests.test_runner_uses_only_the_public_runtime_interface)
+ERROR: test_runtime_interface_methods (tests.test_test_receipt.RuntimeSeamTests.test_runtime_interface_methods)
+ERROR: test_staged_tree_is_reread (tests.test_test_receipt.StageTests.test_staged_tree_is_reread)
+FAIL: test_candidate_rebuilt_from_base_and_patch (tests.test_test_receipt.CandidateTests.test_candidate_rebuilt_from_base_and_patch)
+FAIL: test_base_test_count_is_part_of_the_identity (tests.test_test_receipt.ChangedBaseTests.test_base_test_count_is_part_of_the_identity)
+FAIL: test_changed_base_retests (tests.test_test_receipt.ChangedBaseTests.test_changed_base_retests)
+FAIL: test_same_inputs_reuse_receipt (tests.test_test_receipt.ChangedBaseTests.test_same_inputs_reuse_receipt)
+FAIL: test_verifier_inputs_must_match_envelope (tests.test_test_receipt.CompleteBaseTests.test_verifier_inputs_must_match_envelope)
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [conftest_added]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pytest_ini]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [tox_ini]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [setup_cfg]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pyproject]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pyproject_unreadable]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [package_json]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [sitecustomize]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pth]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [test_package_init]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [runner_named_in_command]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [discovery_start_directory]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [discovery_pattern]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [unknown_under_tests]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [added_test_patches_runner]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [changed_test_adds_load_tests]
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [jest_config]
+FAIL: test_helpers_imported_by_tests_are_checked (tests.test_test_receipt.ControlFileTests.test_helpers_imported_by_tests_are_checked)
+FAIL: test_plain_added_tests_and_non_test_config_unflagged (tests.test_test_receipt.ControlFileTests.test_plain_added_tests_and_non_test_config_unflagged)
+FAIL: test_receipt_binds_the_image_actually_run (tests.test_test_receipt.ImageBindingTests.test_receipt_binds_the_image_actually_run)
+FAIL: test_interim_policy_single_config_point (tests.test_test_receipt.PolicyTests.test_interim_policy_single_config_point)
+FAIL: test_receipt_not_valid_for_other_candidate_or_command (tests.test_test_receipt.ReceiptBindingTests.test_receipt_not_valid_for_other_candidate_or_command)
+FAIL: test_tamper_each_field_refused (tests.test_test_receipt.ReceiptBindingTests.test_tamper_each_field_refused)
+FAIL: test_result_digest_covers_complete_output (tests.test_test_receipt.ResultCaptureTests.test_result_digest_covers_complete_output)
+FAIL: test_stderr_is_captured_and_counted (tests.test_test_receipt.ResultCaptureTests.test_stderr_is_captured_and_counted)
+FAIL: test_unknown_count_is_never_passing (tests.test_test_receipt.ResultCaptureTests.test_unknown_count_is_never_passing)
+FAIL: test_concurrent_saves_respect_the_cap (tests.test_test_receipt.StoreTests.test_concurrent_saves_respect_the_cap)
+FAIL: test_lifetime_cap_evicts_oldest_and_new_still_works (tests.test_test_receipt.StoreTests.test_lifetime_cap_evicts_oldest_and_new_still_works)
+FAIL: test_receipt_mode_must_be_private (tests.test_test_receipt.StoreTests.test_receipt_mode_must_be_private)
+FAIL: test_store_survives_restart_and_disk_tamper_refused (tests.test_test_receipt.StoreTests.test_store_survives_restart_and_disk_tamper_refused)
+FAIL: test_unsafe_store_refused (tests.test_test_receipt.StoreTests.test_unsafe_store_refused)
+FAIL: test_nothing_runs_before_envelope_verified (tests.test_test_receipt.VerifyFirstTests.test_nothing_runs_before_envelope_verified)
+FAIL: test_added_tests_are_not_flagged (tests.test_test_receipt.WeakenedTestTests.test_added_tests_are_not_flagged)
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_file_deleted]
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_skipped]
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [assertions_removed]
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_count_lower]
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_file_changed]
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged)
+Ran 38 tests in 13.270s
+FAILED (failures=44, errors=17)
+
+## tracebacks
+.FEFFFEFFFFFFFFFFFFFFFFFFFFEEEEEFEEEEEF.FFEFFFEEEEFFFFFFFFFFFFF
+======================================================================
+ERROR: test_runner_capture_failure_refuses (tests.test_test_receipt.CaptureRunnerTests.test_runner_capture_failure_refuses)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_base_path_dropped_without_deletion_refused (tests.test_test_receipt.CompleteBaseTests.test_base_path_dropped_without_deletion_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 994, in test_base_path_dropped_without_deletion_refused
+    self.refused(module.rebuild_candidate(verified, self.base()), 'candidate_mismatch')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 187, in refused
+    self.assertFalse(result.ok, repr(result))
+                     ^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'ok'
+
+======================================================================
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('Foo/a', 'foo/b'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1040, in test_case_collisions_refused
+    self.refused(module.rebuild_candidate(verified, base), 'candidate_unrepresentable')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 187, in refused
+    self.assertFalse(result.ok, repr(result))
+                     ^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'ok'
+
+======================================================================
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('README', 'readme'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1040, in test_case_collisions_refused
+    self.refused(module.rebuild_candidate(verified, base), 'candidate_unrepresentable')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 187, in refused
+    self.assertFalse(result.ok, repr(result))
+                     ^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'ok'
+
+======================================================================
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('X/y', 'x'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1040, in test_case_collisions_refused
+    self.refused(module.rebuild_candidate(verified, base), 'candidate_unrepresentable')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 187, in refused
+    self.assertFalse(result.ok, repr(result))
+                     ^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'ok'
+
+======================================================================
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('café.txt', 'café.txt'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1040, in test_case_collisions_refused
+    self.refused(module.rebuild_candidate(verified, base), 'candidate_unrepresentable')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 187, in refused
+    self.assertFalse(result.ok, repr(result))
+                     ^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'ok'
+
+======================================================================
+ERROR: test_case_collisions_refused (tests.test_test_receipt.FidelityTests.test_case_collisions_refused) (names=('ﬁle.txt', 'file.txt'))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1040, in test_case_collisions_refused
+    self.refused(module.rebuild_candidate(verified, base), 'candidate_unrepresentable')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 187, in refused
+    self.assertFalse(result.ok, repr(result))
+                     ^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'ok'
+
+======================================================================
+ERROR: test_runner_reads_the_image_back (tests.test_test_receipt.ImageRunnerTests.test_runner_reads_the_image_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_runner_refuses_other_image_before_podman (tests.test_test_receipt.ImageRunnerTests.test_runner_refuses_other_image_before_podman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_container_is_offline_and_read_back (tests.test_test_receipt.OfflineContainerTests.test_container_is_offline_and_read_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_readback_mismatch_issues_no_receipt (tests.test_test_receipt.OfflineContainerTests.test_readback_mismatch_issues_no_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_unreviewed_image_refuses_before_podman (tests.test_test_receipt.OfflineContainerTests.test_unreviewed_image_refuses_before_podman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_capture_failure_issues_no_receipt (tests.test_test_receipt.ResultCaptureTests.test_capture_failure_issues_no_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1131, in test_capture_failure_issues_no_receipt
+    with mock.patch.object(module, 'MAX_CAPTURE_BYTES', 40):
+         ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1510, in __enter__
+    original, local = self.get_original()
+                      ~~~~~~~~~~~~~~~~~^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1480, in get_original
+    raise AttributeError(
+        "%s does not have the attribute %r" % (target, name)
+    )
+AttributeError: <module 'codex_agents.test_receipt' from '~/Code/temp/cocolo-s24/packages/codex-agents/native-package/.codex/orchestration/codex_agents/test_receipt.py'> does not have the attribute 'MAX_CAPTURE_BYTES'
+
+======================================================================
+ERROR: test_journal_is_required_and_records_before_create (tests.test_test_receipt.RuntimeSeamTests.test_journal_is_required_and_records_before_create)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_runner_uses_only_the_public_runtime_interface (tests.test_test_receipt.RuntimeSeamTests.test_runner_uses_only_the_public_runtime_interface)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_runtime_interface_methods (tests.test_test_receipt.RuntimeSeamTests.test_runtime_interface_methods)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+ERROR: test_staged_tree_is_reread (tests.test_test_receipt.StageTests.test_staged_tree_is_reread)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 238, in setUp
+    self.adapter = receipt().ContainerTestRunner(self.runtime, self.config, journal=self.journal)
+                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: ContainerTestRunner.__init__() got an unexpected keyword argument 'journal'
+
+======================================================================
+FAIL: test_candidate_rebuilt_from_base_and_patch (tests.test_test_receipt.CandidateTests.test_candidate_rebuilt_from_base_and_patch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 344, in test_candidate_rebuilt_from_base_and_patch
+    result = self.good(self.ensure(envelope))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_base_test_count_is_part_of_the_identity (tests.test_test_receipt.ChangedBaseTests.test_base_test_count_is_part_of_the_identity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 630, in test_base_test_count_is_part_of_the_identity
+    first = self.good(self.ensure(envelope))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_changed_base_retests (tests.test_test_receipt.ChangedBaseTests.test_changed_base_retests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 596, in test_changed_base_retests
+    old = self.good(self.ensure(envelope))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_same_inputs_reuse_receipt (tests.test_test_receipt.ChangedBaseTests.test_same_inputs_reuse_receipt)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 574, in test_same_inputs_reuse_receipt
+    first = self.good(self.ensure(envelope))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_verifier_inputs_must_match_envelope (tests.test_test_receipt.CompleteBaseTests.test_verifier_inputs_must_match_envelope)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1018, in test_verifier_inputs_must_match_envelope
+    self.refused(self.ensure(found), 'verifier_inputs_mismatch')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 188, in refused
+    self.assertEqual(reason, result.reason, result.message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'verifier_inputs_mismatch' != 'test_run_failed'
+- verifier_inputs_mismatch
++ test_run_failed
+ : The test run failed before it gave a result.
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [conftest_added]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pytest_ini]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [tox_ini]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [setup_cfg]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pyproject]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pyproject_unreadable]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [package_json]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [sitecustomize]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [pth]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [test_package_init]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [runner_named_in_command]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [discovery_start_directory]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [discovery_pattern]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [unknown_under_tests]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [added_test_patches_runner]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [changed_test_adds_load_tests]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_collection_and_execution_changes_are_flagged (tests.test_test_receipt.ControlFileTests.test_collection_and_execution_changes_are_flagged) [jest_config]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1242, in test_collection_and_execution_changes_are_flagged
+    result = self.flagged(edits, command)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_helpers_imported_by_tests_are_checked (tests.test_test_receipt.ControlFileTests.test_helpers_imported_by_tests_are_checked)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1265, in test_helpers_imported_by_tests_are_checked
+    result = self.good(self.ensure())
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_plain_added_tests_and_non_test_config_unflagged (tests.test_test_receipt.ControlFileTests.test_plain_added_tests_and_non_test_config_unflagged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1273, in test_plain_added_tests_and_non_test_config_unflagged
+    result = self.flagged({'pyproject.toml': b'[project]\nname = "x"\nversion = "1"\n',
+                           'setup.cfg': b'[metadata]\nname = x\n',
+                           'package.json': b'{"dependencies": {"a": "1"}}',
+                           'tests/test_new.py': PLAIN_TEST, 'src/app.py': b'def add(a, b):\n    return b + a\n'})
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1196, in flagged
+    return self.good(self.ensure(command=command))
+                     ~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 180, in ensure
+    return receipt().ensure_receipt(envelope or self.envelope(), **values)
+                                                ~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 166, in envelope
+    self.assertTrue(found.ok, repr(found))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='patch_owner_list', message='This file can run code later and is absent from the owner executable allow-list.')
+
+======================================================================
+FAIL: test_receipt_binds_the_image_actually_run (tests.test_test_receipt.ImageBindingTests.test_receipt_binds_the_image_actually_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 862, in test_receipt_binds_the_image_actually_run
+    self.refused(self.ensure(envelope), 'image_mismatch')
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 188, in refused
+    self.assertEqual(reason, result.reason, result.message)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'image_mismatch' != 'test_run_failed'
+- image_mismatch
++ test_run_failed
+ : The test run failed before it gave a result.
+
+======================================================================
+FAIL: test_interim_policy_single_config_point (tests.test_test_receipt.PolicyTests.test_interim_policy_single_config_point)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 822, in test_interim_policy_single_config_point
+    result = self.good(self.ensure())
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_receipt_not_valid_for_other_candidate_or_command (tests.test_test_receipt.ReceiptBindingTests.test_receipt_not_valid_for_other_candidate_or_command)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 471, in test_receipt_not_valid_for_other_candidate_or_command
+    envelope, issued = self.issued()
+                       ~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 422, in issued
+    return envelope, self.good(self.ensure(envelope))
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_tamper_each_field_refused (tests.test_test_receipt.ReceiptBindingTests.test_tamper_each_field_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 427, in test_tamper_each_field_refused
+    envelope, issued = self.issued()
+                       ~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 422, in issued
+    return envelope, self.good(self.ensure(envelope))
+                     ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_result_digest_covers_complete_output (tests.test_test_receipt.ResultCaptureTests.test_result_digest_covers_complete_output)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1103, in test_result_digest_covers_complete_output
+    found = {name: self.good(self.ensure(envelope, runner=FakeRunner(output=data), command=(name,)))
+                   ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_stderr_is_captured_and_counted (tests.test_test_receipt.ResultCaptureTests.test_stderr_is_captured_and_counted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1163, in test_stderr_is_captured_and_counted
+    result = self.good(self.ensure(base_test_count=3))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_unknown_count_is_never_passing (tests.test_test_receipt.ResultCaptureTests.test_unknown_count_is_never_passing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 1142, in test_unknown_count_is_never_passing
+    result = self.good(self.ensure(envelope))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_concurrent_saves_respect_the_cap (tests.test_test_receipt.StoreTests.test_concurrent_saves_respect_the_cap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 759, in test_concurrent_saves_respect_the_cap
+    template = self.good(self.ensure()).body
+               ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_lifetime_cap_evicts_oldest_and_new_still_works (tests.test_test_receipt.StoreTests.test_lifetime_cap_evicts_oldest_and_new_still_works)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 696, in test_lifetime_cap_evicts_oldest_and_new_still_works
+    template = self.good(self.ensure(envelope)).body
+               ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_receipt_mode_must_be_private (tests.test_test_receipt.StoreTests.test_receipt_mode_must_be_private)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 806, in test_receipt_mode_must_be_private
+    issued = self.good(self.ensure())
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_store_survives_restart_and_disk_tamper_refused (tests.test_test_receipt.StoreTests.test_store_survives_restart_and_disk_tamper_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 665, in test_store_survives_restart_and_disk_tamper_refused
+    issued = self.good(self.ensure(envelope))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_unsafe_store_refused (tests.test_test_receipt.StoreTests.test_unsafe_store_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 740, in test_unsafe_store_refused
+    issued = self.good(self.ensure())
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_nothing_runs_before_envelope_verified (tests.test_test_receipt.VerifyFirstTests.test_nothing_runs_before_envelope_verified)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 412, in test_nothing_runs_before_envelope_verified
+    good = self.good(self.ensure(envelope, store=store))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_added_tests_are_not_flagged (tests.test_test_receipt.WeakenedTestTests.test_added_tests_are_not_flagged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 549, in test_added_tests_are_not_flagged
+    result = self.good(self.ensure(base_test_count=3))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_file_deleted]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 525, in test_weakening_is_flagged
+    result = self.flags(**edits)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 508, in flags
+    return self.good(self.ensure())
+           ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_skipped]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 525, in test_weakening_is_flagged
+    result = self.flags(**edits)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 508, in flags
+    return self.good(self.ensure())
+           ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [assertions_removed]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 525, in test_weakening_is_flagged
+    result = self.flags(**edits)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 508, in flags
+    return self.good(self.ensure())
+           ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_count_lower]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 525, in test_weakening_is_flagged
+    result = self.flags(**edits)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 508, in flags
+    return self.good(self.ensure())
+           ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged) [test_file_changed]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 525, in test_weakening_is_flagged
+    result = self.flags(**edits)
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 508, in flags
+    return self.good(self.ensure())
+           ~~~~~~~~~^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+======================================================================
+FAIL: test_weakening_is_flagged (tests.test_test_receipt.WeakenedTestTests.test_weakening_is_flagged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 534, in test_weakening_is_flagged
+    lowered = self.good(self.ensure(base_test_count=4))
+  File "~/Code/temp/cocolo-s24/packages/codex-agents/tests/test_test_receipt.py", line 183, in good
+    self.assertTrue(result.ok, repr(result))
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: False is not true : Refusal(reason='test_run_failed', message='The test run failed before it gave a result.')
+
+----------------------------------------------------------------------
+Ran 38 tests in 13.270s
+
+FAILED (failures=44, errors=17)

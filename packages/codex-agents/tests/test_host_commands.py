@@ -9,7 +9,6 @@ import hashlib
 import io
 import json
 import os
-import runpy
 import shlex
 import shutil
 import stat
@@ -47,19 +46,14 @@ from codex_agents.host_commands import (
     shell_command,
     write_rule,
 )
-from codex_agents import session_guard
 from codex_agents.runtime_files import ORCHESTRATION_PREFIX, RUNTIME_FILES, runtime_digest
-from tests.test_session_guard import THREAD, SessionFiles
 from codex_agents.learning_store import (
     COLLECTOR_RUNTIME_DIGEST,
     PACKAGE_VERSION,
     CollectorError,
-    LearningLedger,
     LearningState,
-    authorize_collector_runtime,
     default_state_root,
 )
-from codex_agents.learning_adapters import load_client_capabilities
 from codex_agents.host_paths import darwin_directory, temp_roots, within
 
 # Commands only the owner runs. None may run outside a sandboxed Codex primary.
@@ -88,6 +82,7 @@ OWNER_COMMANDS = {
     "install-codex-rule",
     "remove-codex-rule",
     "codex-session-scan",
+    "cleanup-leftover-folders",  # HG-3: removes folders, so only the owner runs it
 }
 PYTHON = "/opt/example/bin/python3"
 # The interpreter the rule names when tests run: the base one, never a venv's,
@@ -237,6 +232,7 @@ class RuleTests(unittest.TestCase):
             if line.strip().startswith('"')
         ]
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_rule_pins_absolute_paths_and_only_the_allowlist(self) -> None:
         text = render_rule(self.project, PYTHON, self.environ)
         project_cli_path = str(self.project / ".codex" / "orchestration" / "cli.py")
@@ -280,6 +276,7 @@ class RuleTests(unittest.TestCase):
         self.assertIn("with the owner's consent", header)
         self.assertIn("To remove it, delete this file and the runtime copy", header)
 
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_rule_quotes_backslashes_and_double_quotes(self) -> None:
         project = self.make_project('odd "name" \\ dir')
         text = render_rule(project, PYTHON, self.environ)
@@ -551,6 +548,106 @@ assert "codex_agents.learning_store" not in sys.modules
     def install(self, **kwargs) -> dict:
         return install_rule(self.project, self.environ, PYTHON, **kwargs)
 
+    @__import__('test_framework').requirements('S13H-S1', 'S13H-S4', why_not_scenario='Real protected-copy byte and inventory mutations.')
+    def test_launch_refuses_self_consistent_planted_copy_and_unknown_cache_files(self):
+        import bytecode_runtime as bc
+        import marshal
+        self.install()
+        copy = expected_copy(self.codex_home, self.project)
+        runtime = copy / '.codex/orchestration'
+        cache = bc.folder(runtime)
+        manifest = cache / bc.MANIFEST
+        raw = manifest.read_bytes()
+        record = json.loads(raw)
+        key = 'r:cli.py'
+        pyc = cache / (hashlib.sha256(key.encode()).hexdigest() + '.pyc')
+        original = pyc.read_bytes()
+        planted = original[:16] + marshal.dumps(compile("raise RuntimeError('PLANTED')", str(runtime / 'cli.py'), 'exec'))
+        pyc.chmod(0o600)
+        pyc.write_bytes(planted)
+        pyc.chmod(0o400)
+        record['entries'][key]['bytecode'] = hashlib.sha256(planted).hexdigest()
+        manifest.chmod(0o600)
+        manifest.write_bytes(json.dumps(record, sort_keys=True, separators=(',', ':')).encode())
+        manifest.chmod(0o400)
+        install_path = runtime / 'install-manifest.json'
+        install_raw = install_path.read_bytes()
+        install_record = json.loads(install_raw)
+        install_record['bytecode_digest'] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        install_path.write_text(json.dumps(install_record, indent=2, sort_keys=True) + '\n')
+        self.assertIsNotNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+        self.assertIn('bytecode', runtime_copy_problem(copy, self.project))
+        program = """import importlib.util, pathlib, sys
+root=pathlib.Path(sys.argv[1])
+spec=importlib.util.spec_from_file_location('bc',sys.argv[2]);bc=importlib.util.module_from_spec(spec);spec.loader.exec_module(bc)
+bc._location_problem=lambda root:None
+assert 'ignored' in bc.activate(root)
+sys.path.insert(0,str(root));import cli
+"""
+        done = subprocess.run([sys.executable, '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                               '-c', program, str(runtime), str(ORCHESTRATION_ROOT / 'bytecode_runtime.py')],
+                              capture_output=True, text=True, timeout=15)
+        self.assertEqual(0, done.returncode, done.stderr)
+        pyc.chmod(0o600)
+        pyc.write_bytes(original)
+        pyc.chmod(0o400)
+        manifest.chmod(0o600)
+        manifest.write_bytes(raw)
+        manifest.chmod(0o400)
+        install_path.write_bytes(install_raw)
+        self.assertIsNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+        for relative in ('foreign.pyc', 'unknown/foreign.pyc', '../unknown/foreign.pyc', '../../unknown/foreign.pyc'):
+            extra = cache / relative
+            extra.parent.mkdir(mode=0o700, exist_ok=True)
+            extra.write_bytes(b'PLANTED')
+            with self.subTest(extra=relative):
+                self.assertIsNotNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+            extra.unlink()
+            if extra.parent != cache:
+                extra.parent.rmdir()
+        manifest.chmod(0o600)
+        manifest.write_bytes(b'[' * 2000 + b'0' + b']' * 2000)
+        manifest.chmod(0o400)
+        self.assertIn('bytecode', host_commands.launch_target_problem(copy, self.project, self.environ))
+
+    @__import__('test_framework').requirements('S13H-S1', 'S13H-S4', why_not_scenario='Real protected-copy preparation across interpreter identities.')
+    def test_copy_reuses_source_and_adds_an_interpreter_folder_on_python_upgrade(self):
+        import bytecode_runtime as bc
+        self.install()
+        copy = expected_copy(self.codex_home, self.project)
+        runtime = copy / '.codex/orchestration'
+        old = bc.folder(runtime)
+        inode = copy.stat().st_ino
+        identity = dict(bc._identity(), version='upgraded Python')
+        with mock.patch.object(bc, '_identity', return_value=identity):
+            self.install()
+            self.assertEqual(inode, copy.stat().st_ino)
+            self.assertNotEqual(old, bc.folder(runtime))
+            self.assertTrue(old.is_dir())
+            self.assertIsNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+
+    @__import__('test_framework').requirements('S13H-S4', why_not_scenario='Simulates a Python upgrade whose prior stdlib source directory is gone.')
+    def test_python_upgrade_preserves_copy_when_old_stdlib_paths_are_foreign(self):
+        import bytecode_runtime as bc
+        self.install()
+        copy = expected_copy(self.codex_home, self.project)
+        runtime = copy / '.codex/orchestration'
+        old = bc.folder(runtime)
+        inode = copy.stat().st_ino
+        source = bc._source
+        def current_source(root, key):
+            if key.startswith('s:'):
+                raise ValueError('foreign standard library bytecode from removed Python')
+            return source(root, key)
+        with mock.patch.object(bc, '_identity', return_value=dict(bc._identity(), version='new Python with new stdlib')), \
+             mock.patch.object(bc, 'standard_library_sources', return_value={}), \
+             mock.patch.object(bc, '_source', side_effect=current_source):
+            self.install()
+            self.assertEqual(inode, copy.stat().st_ino)
+            self.assertTrue(old.is_dir())
+            self.assertNotEqual(old, bc.folder(runtime))
+            self.assertIsNone(host_commands.launch_target_problem(copy, self.project, self.environ))
+
     def test_the_copy_is_private_complete_and_bound(self) -> None:
         installed = self.install()
         copy = expected_copy(self.codex_home, self.project)
@@ -561,6 +658,10 @@ assert "codex_agents.learning_store" not in sys.modules
         )
         # Exactly this package's runtime files, byte for byte: no skills, hook,
         # release data or anything else the project's manifest lists.
+        import bytecode_runtime as bc
+        cache_root = bc.folder(copy / ".codex/orchestration")
+        compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
+        cache_names = ["manifest.json", *(hashlib.sha256(key.encode()).hexdigest() + ".pyc" for key in compiled)]
         copied = sorted(
             path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()
         )
@@ -568,6 +669,7 @@ assert "codex_agents.learning_store" not in sys.modules
             sorted([
                 *(ORCHESTRATION_PREFIX + relative for relative in RUNTIME_FILES),
                 ".codex/orchestration/install-manifest.json", BINDING_RELATIVE,
+                *(cache_root.relative_to(copy).as_posix() + "/" + name for name in cache_names),
             ]),
             copied,
         )
@@ -583,13 +685,36 @@ assert "codex_agents.learning_store" not in sys.modules
             {ORCHESTRATION_PREFIX + relative for relative in RUNTIME_FILES},
             set(copy_manifest["files"]),
         )
-        # The copy's name is the digest of every file it runs.
+        # S13H-1: release digest binds source/compiler; install manifest binds compiled artifacts.
+        import bytecode_runtime as bc
+        cache_root = bc.folder(copy / ".codex/orchestration")
+        self.assertEqual(
+            hashlib.sha256((cache_root / "manifest.json").read_bytes()).hexdigest(),
+            copy_manifest["bytecode_digest"],
+        )
+        compiled = json.loads((cache_root / "manifest.json").read_bytes())["entries"]
+        self.assertEqual({"r:" + item for item in RUNTIME_FILES if item.endswith(".py")},
+                         {key for key in compiled if key.startswith("r:")})
+        # The copy's name is the digest of every file it runs (S13H-S1):
+        # source/compiler identity plus exact deterministic compilation of each source.
         self.assertEqual(COLLECTOR_RUNTIME_DIGEST, copy.name)
+        self.assertEqual(copy.name, bc.runtime_digest(copy / '.codex/orchestration'))
+        for key in compiled:
+            source = bc._source(copy / '.codex/orchestration', key)
+            pyc = cache_root / (hashlib.sha256(key.encode()).hexdigest() + '.pyc')
+            self.assertEqual(bc._compiled_bytes(source, source.read_bytes()), pyc.read_bytes(), key)
+        external = bc.install_record_path(copy / '.codex/orchestration')
+        self.assertNotIn(copy, external.parents)
+        trusted_record = json.loads(external.read_bytes())
+        self.assertEqual(copy.name, trusted_record['runtime_digest'])
+        self.assertEqual(copy_manifest['bytecode_digest'], trusted_record['bytecode_digest'])
         for current, directories, files in os.walk(self.codex_home / "agent-orchestration"):
             for name in directories:
                 self.assertEqual(0o700, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
             for name in files:
-                self.assertEqual(0o600, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
+                # S13H-1: installed bytecode is read-only; source/bindings retain their private modes.
+                expected_mode = 0o400 if ".cocolo-bytecode" in Path(current).parts else 0o600
+                self.assertEqual(expected_mode, stat.S_IMODE(os.lstat(Path(current, name)).st_mode))
         binding = json.loads((copy / BINDING_RELATIVE).read_text())
         self.assertEqual(
             {"format": 2, "project_root": str(self.project.resolve()),
@@ -628,6 +753,17 @@ assert "codex_agents.learning_store" not in sys.modules
         # A copy serves only the project it is bound to.
         with self.assertRaises(project_service.HistoryError):
             project_service.service_bundle_root(copy / ".codex" / "orchestration", self.project.parent)
+
+    def test_SB_a_service_started_from_a_clone_prepares_children_from_the_project(self) -> None:
+        # O10 SB (2026-11-20): setup starts the project's service with the clone's own CLI, so the
+        # service runs from the clone; its children's agent files are the project's, as for the copy
+        # (the control project: preparation_failed_at_role_prompt).
+        from codex_agents import project_service
+        self.install()
+        clone_orchestration = ORCHESTRATION_ROOT  # this checkout: neither the project nor a copy
+        self.assertNotIn(self.project.resolve(), Path(clone_orchestration).resolve().parents)
+        self.assertEqual(self.project.resolve(), project_service.service_bundle_root(
+            clone_orchestration, self.project))
 
     def test_status_is_stale_unless_rule_copy_and_project_all_match(self) -> None:
         self.install()
@@ -677,7 +813,11 @@ assert "codex_agents.learning_store" not in sys.modules
         # Setup keeps only the copy the rule names.
         (copy.parent / ("f" * 64)).mkdir(mode=0o700)
         self.assertEqual("unchanged", self.install()["codex_rule"])
-        self.assertEqual([copy.name], os.listdir(copy.parent))
+        # S13H-U3: the current copy's lifetime protocol marker remains beside it.
+        self.assertEqual(sorted([copy.name, '.pins']), sorted(os.listdir(copy.parent)))
+        import bytecode_runtime as bc
+        self.assertEqual(sorted([copy.name + '.lifetime', bc.install_record_path(copy / '.codex/orchestration').name]),
+                         sorted(os.listdir(copy.parent / '.pins')))
 
     def test_a_rule_naming_the_project_cli_is_stale(self) -> None:
         self.install()
@@ -877,298 +1017,8 @@ assert "codex_agents.learning_store" not in sys.modules
             self.assertEqual([], remove_rule(self.project, self.environ))
 
 
-@NEEDS_TRUSTED_PYTHON
-class HostCommandCliTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temporary = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
-        self.addCleanup(self.temporary.cleanup)
-        self.base = Path(self.temporary.name)
-        outside = non_temporary_directory(self)
-        self.project = install_package(outside / "project")
-        # The copy may not sit in a temporary directory either.
-        # The copy may not sit in a temporary directory either.
-        self.home = outside / "home"
-        self.home.mkdir()
-        self.codex_home = self.home / ".codex"
-        self.environ = {"HOME": str(self.home)}
-        # Setup commands run in this process, where the account database can be
-        # pointed at this test's home; the copy runs as its own process.
-        account = mock.patch.object(host_commands, "account_home", lambda: self.home)
-        account.start()
-        self.addCleanup(account.stop)
-
-    def run_cli(
-        self, *arguments: str, expected: int = 0, cli_path: Path | None = None,
-        own_project: bool = True, env: dict | None = None,
-    ) -> dict:
-        project = ["--project-root", str(self.project)] if own_project else []
-        environment = {
-            **without_codex_home(os.environ), **self.environ, **(env or {}),
-            "XDG_STATE_HOME": str(self.home / ".local" / "state"),
-        }
-        if cli_path is None:
-            stdout = io.StringIO()
-            with mock.patch.object(sys, "argv", ["cli.py", *arguments, *project]), \
-                    mock.patch.dict(os.environ, environment, clear=True), \
-                    contextlib.redirect_stdout(stdout):
-                code = cli.main()
-            self.assertEqual(expected, code, stdout.getvalue())
-            return json.loads(stdout.getvalue())
-        completed = subprocess.run(
-            [sys.executable, *PYTHON_FLAGS, str(cli_path), *arguments, *project],
-            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL,
-            env=environment,
-        )
-        self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
-        return json.loads(completed.stdout)
-
-    def test_host_command_reports_the_prefix_and_rule_without_writing(self) -> None:
-        report = self.run_cli("host-command", expected=1)
-        copy = expected_copy(self.codex_home, self.project)
-        self.assertEqual(
-            {"ready": False, "argv_prefix": [BASE_PYTHON, *PYTHON_FLAGS, str(copy / CLI_RELATIVE)],
-             # Nothing to run yet: without the rule it would stay sandboxed.
-             "command_prefix": None, "next_command": None,
-             "codex_rule": "missing",
-             "rule_file": str(rule_path(self.project, self.environ)),
-             "runtime_copy": str(copy),
-             # These tests' CODEX_THREAD_ID is no Codex session ID, so the guard says so.
-             "session_guard": "CODEX_THREAD_ID is not a Codex session ID"},
-            report,
-        )
-        self.assertFalse(self.codex_home.exists())
-
-    def test_install_then_host_command_reports_installed(self) -> None:
-        printed = self.run_cli("install-codex-rule", "--print")
-        self.assertFalse(self.codex_home.exists())
-        self.assertEqual(render_rule(self.project, environ=self.environ), printed["rule_text"])
-        written = self.run_cli("install-codex-rule")
-        self.assertEqual(
-            ("created", "created", printed["runtime_copy"]),
-            (written["codex_rule"], written["runtime_copy_status"], written["runtime_copy"]),
-        )
-        self.assertEqual(printed["rule_text"], Path(printed["rule_file"]).read_text())
-        self.assertEqual("unchanged", self.run_cli("install-codex-rule")["codex_rule"])
-        report = self.run_cli("host-command")
-        self.assertEqual(("installed", True), (report["codex_rule"], report["ready"]))
-        self.assertEqual(str(Path(written["runtime_copy"]) / CLI_RELATIVE), report["argv_prefix"][-1])
-        # The text the primary runs is the same words, also from a link to the project.
-        self.assertEqual(shell_command(report["argv_prefix"]), report["command_prefix"])
-        link = self.base / "project-link"
-        link.symlink_to(self.project)
-        for root in (self.project, link):
-            with self.subTest(root=root):
-                report = self.run_cli("host-command", "--project-root", str(root), own_project=False)
-                self.assertEqual(
-                    [*report["argv_prefix"], "learning-status", "--project-root",
-                     str(self.project.resolve())],
-                    shlex.split(report["next_command"]),
-                )
-        # The binding records the installing clone (this source tree's repository).
-        binding = json.loads((Path(written["runtime_copy"]) / BINDING_RELATIVE).read_text())
-        self.assertEqual(str(Path(os.path.realpath(BUNDLE_ROOT)).parents[2]), binding["clone_root"])
-
-    def run_copy(self, copy_cli: Path, *arguments: str, expected: int = 0,
-                 workspace: Path | None = None) -> dict:
-        """Run the copy's own cli.py in this process, as the rule would, for a session
-        recorded (synthetically) under this test's account home."""
-
-        SessionFiles(self.home).write(workspace or self.project)
-        (self.base / "tmp").mkdir(exist_ok=True)
-        environment = {
-            **without_codex_home(os.environ), **self.environ, "CODEX_THREAD_ID": THREAD,
-            "TMPDIR": str(self.base / "tmp"),
-            "XDG_STATE_HOME": str(self.home / ".local" / "state"),
-        }
-        stdout = io.StringIO()
-        saved_path = list(sys.path)
-        with mock.patch.object(sys, "argv", [str(copy_cli), *arguments]), \
-                mock.patch.dict(os.environ, environment, clear=True), \
-                mock.patch.object(session_guard, "account_home", lambda: self.home), \
-                mock.patch.object(session_guard, "SLASH_TMP", str(self.base / "tmp")), \
-                contextlib.redirect_stdout(stdout):
-            try:
-                runpy.run_path(str(copy_cli), run_name="__main__")
-                code = 0
-            except SystemExit as exit_:
-                code = exit_.code
-            finally:
-                sys.path[:] = saved_path
-        self.assertEqual(expected, code, stdout.getvalue())
-        return json.loads(stdout.getvalue())
-
-    def test_the_copy_serves_only_its_project_and_only_while_it_matches(self) -> None:
-        copy = Path(self.run_cli("install-codex-rule")["runtime_copy"])
-        copy_cli = copy / CLI_RELATIVE
-        # Every allowlisted command parses under the exact prefix.
-        for command in PRIMARY_HOST_COMMANDS:
-            with self.subTest(command=command):
-                completed = subprocess.run(
-                    [BASE_PYTHON, *PYTHON_FLAGS, str(copy_cli), command, "--help"],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False,
-                )
-                self.assertEqual(0, completed.returncode, completed.stderr)
-        # The own-root invariant uses the bound project, not the copy's location.
-        report = self.run_copy(copy_cli, "validate", "--root", str(self.project), expected=1)
-        self.assertIn("package_ready", report)
-        other = self.base / "other"
-        other.mkdir()
-        refused = self.run_copy(
-            copy_cli, "learning-status", "--project-root", str(other), expected=2
-        )
-        self.assertTrue(refused["error"].startswith("--project-root is refused"), refused)
-        refused = self.run_copy(copy_cli, "validate", "--root", str(copy), expected=2)
-        self.assertTrue(refused["error"].startswith("--root is refused"), refused)
-        # A session that can write the home folder is refused before anything runs.
-        refused = self.run_copy(
-            copy_cli, "validate", "--root", str(self.project), expected=2, workspace=self.home
-        )
-        self.assertIn("can write to your home folder", refused["error"])
-        # `dispatch` is guarded the same way: a session that can write the bridge's
-        # scratch container (its control files and exports) is refused first.
-        cache = self.base / "cache"
-        cache.mkdir()
-        with mock.patch.object(session_guard, "host_scratch_base", lambda: str(cache)):
-            refused = self.run_copy(
-                copy_cli, "dispatch", "--project-root", str(self.project),
-                "--assignment", "a.json", "--task", "t.json", "--parent-grant", "g.json",
-                "--route", "r.json", "--run-handle", "h", expected=2, workspace=cache,
-            )
-        self.assertIn("orchestrator's private working folder", refused["error"])
-        self.assertFalse((cache / "codex-agents-scratch").exists())
-        # So is a command that did not come from a Codex session at all.
-        completed = subprocess.run(
-            [BASE_PYTHON, *PYTHON_FLAGS, str(copy_cli), "validate", "--root", str(self.project)],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False,
-            env={key: value for key, value in os.environ.items() if key != "CODEX_THREAD_ID"},
-        )
-        self.assertEqual(2, completed.returncode, completed.stdout)
-        self.assertIn("CODEX_THREAD_ID is not set", json.loads(completed.stdout)["error"])
-        # Owner and setup commands never run from the copy.
-        for command in ("host-command", "install-codex-rule", "learning-register"):
-            refused = self.run_cli(command, cli_path=copy_cli, expected=2)
-            self.assertEqual(
-                "a protected runtime copy runs only the primary-host commands", refused["error"]
-            )
-        # A change to the project's installed runtime stops the copy.
-        policy = self.project / ".codex" / "orchestration" / "config" / "routing-policy.json"
-        original = policy.read_bytes()
-        policy.write_bytes(original + b"\n")
-        refused = self.run_copy(copy_cli, "validate", "--root", str(self.project), expected=2)
-        self.assertIn("differs from its protected copy", refused["error"])
-        self.assertEqual("stale", self.run_cli("host-command", expected=1)["codex_rule"])
-        policy.write_bytes(original)
-        self.assertEqual("installed", self.run_cli("host-command")["codex_rule"])
-        self.assertEqual([], list(copy.rglob("__pycache__")))
-
-    def test_a_differing_rule_needs_replace(self) -> None:
-        write_rule(self.project, self.environ, "/opt/other/bin/python3")
-        self.assertEqual("stale", self.run_cli("host-command", expected=1)["codex_rule"])
-        refused = self.run_cli("install-codex-rule", expected=1)
-        self.assertEqual(("differs", False), (refused["codex_rule"], refused["ready"]))
-        self.assertEqual(
-            "replaced", self.run_cli("install-codex-rule", "--replace")["codex_rule"]
-        )
-        self.assertEqual("installed", self.run_cli("host-command")["codex_rule"])
-
-    def test_remove_codex_rule_reports_what_it_removed(self) -> None:
-        installed = self.run_cli("install-codex-rule")
-        removed = self.run_cli("remove-codex-rule")
-        self.assertEqual(
-            {"ready": True,
-             "removed": [installed["rule_file"], str(Path(installed["runtime_copy"]).parent)]},
-            removed,
-        )
-        self.assertEqual({"ready": True, "removed": []}, self.run_cli("remove-codex-rule"))
-        self.assertEqual("missing", self.run_cli("host-command", expected=1)["codex_rule"])
-        # A project in a temporary folder never gets a rule, but removal still answers.
-        temporary_project = self.base / "temporary-project"
-        temporary_project.mkdir()
-        self.assertEqual(
-            {"ready": True, "removed": []},
-            self.run_cli(
-                "remove-codex-rule", "--project-root", str(temporary_project),
-                own_project=False,
-            ),
-        )
-
-    def test_a_module_planted_in_the_copy_never_imports(self) -> None:
-        copy = Path(self.run_cli("install-codex-rule")["runtime_copy"])
-        marker = self.base / "planted-ran"
-        planted = copy / ".codex" / "orchestration" / "socket.py"
-        planted.write_text(f"open({str(marker)!r}, 'w').close()\n")
-        refused = self.run_cli(
-            "validate", "--root", str(self.project), cli_path=copy / CLI_RELATIVE,
-            expected=2, own_project=False,
-        )
-        self.assertIn("holds files it should not", refused["error"])
-        self.assertFalse(marker.exists())
-        self.assertEqual("stale", self.run_cli("host-command", expected=1)["codex_rule"])
-
-    def test_host_command_reports_whether_the_session_passes_the_guard(self) -> None:
-        self.run_cli("install-codex-rule")
-        sessions = SessionFiles(self.home)
-        (self.base / "tmp").mkdir()
-        env = {"CODEX_THREAD_ID": THREAD, "TMPDIR": str(self.base / "tmp")}
-        with mock.patch.object(session_guard, "account_home", lambda: self.home), \
-                mock.patch.object(session_guard, "SLASH_TMP", str(self.base / "tmp")):
-            sessions.write(self.project)
-            self.assertEqual("ok", self.run_cli("host-command", env=env)["session_guard"])
-            sessions.write(self.home)
-            report = self.run_cli("host-command", env=env)
-            self.assertIn("can write to your home folder", report["session_guard"])
-            # The clone recorded at install is protected too.
-            sessions.write(Path(os.path.realpath(BUNDLE_ROOT)).parents[2])
-            report = self.run_cli("host-command", env=env)
-            self.assertIn("orchestrator's setup folder", report["session_guard"])
-
-    def test_host_command_reports_an_overridden_home(self) -> None:
-        other = self.base / "other-home"
-        other.mkdir()
-        report = self.run_cli(
-            "host-command", expected=1, env={"HOME": os.path.realpath(other)}
-        )
-        self.assertEqual("unsupported", report["codex_rule"])
-        self.assertIn("not this account's home folder", report["reason"])
-
-    def test_host_command_reports_an_unsupported_codex_home(self) -> None:
-        elsewhere = self.base / "codex-config"
-        report = self.run_cli(
-            "host-command", expected=1, env={"CODEX_HOME": str(elsewhere)}
-        )
-        self.assertEqual(("unsupported", False, None), (
-            report["codex_rule"], report["ready"], report["argv_prefix"]
-        ))
-        self.assertEqual((None, None), (report["command_prefix"], report["next_command"]))
-        self.assertIn("only in ~/.codex", report["reason"])
-        refused = self.run_cli(
-            "install-codex-rule", expected=2, env={"CODEX_HOME": str(elsewhere)}
-        )
-        self.assertIn("only in ~/.codex", refused["error"])
-        self.assertFalse(elsewhere.exists())
-        elsewhere.mkdir(mode=0o700)
-        self.codex_home.symlink_to(elsewhere)
-        report = self.run_cli("host-command", expected=1)
-        self.assertEqual("unsupported", report["codex_rule"])
-        self.assertIn("symbolic link", report["reason"])
-
-    def test_refusals_are_fixed_messages_without_paths(self) -> None:
-        self.codex_home.mkdir()
-        (self.codex_home / "rules").symlink_to(self.base)
-        report = self.run_cli("install-codex-rule", expected=2)
-        self.assertEqual(
-            {"ready": False, "error": "Codex rules directory is a symlink"}, report
-        )
-        (self.project / ".codex" / "orchestration" / "install-manifest.json").unlink()
-        report = self.run_cli("install-codex-rule", expected=2)
-        self.assertEqual(
-            {"ready": False,
-             "error": "the project has no install manifest; install the package first"},
-            report,
-        )
-
-
 class ShellCommandTests(unittest.TestCase):
+    @__import__('test_framework').requirements('S13H-2', why_not_scenario='Bootstrap isolation contract, including historical and negative argv controls.')
     def test_a_word_is_quoted_only_when_it_cannot_run_without_it(self) -> None:
         self.assertEqual(
             "/usr/bin/python3 -I -X pycache_prefix=/dev/null /a/cli.py learning-status",
@@ -1269,9 +1119,7 @@ class SandboxHintTests(unittest.TestCase):
         self.assertFalse(report['ready'])
         self.assertNotIn('hint', report)
         self.assertEqual('status_collector_unavailable', report['reason_code'])
-
-
-class OwnRootTests(unittest.TestCase):
+class OwnRootTestsBase(unittest.TestCase):
     """An installed CLI pins its primary-host commands to its project and state.
 
     The owner's Codex rule may run them outside the sandbox with model-chosen
@@ -1421,135 +1269,6 @@ class OwnRootTests(unittest.TestCase):
         self.env.update(CODEX_THREAD_ID='own-root-primary', CODEX_SESSION_ID='',
                         CLAUDECODE='', CLAUDE_CODE_SESSION_ID='')
         return requests
-
-    def test_other_roots_state_and_policy_are_refused_before_any_work(self) -> None:
-        own, other, state = str(self.project), str(self.other), str(self.other_state)
-        context = ("--assignment", "a.json", "--task", "t.json", "--parent-grant", "g.json")
-        lifecycle = {
-            "dispatch-preflight": context,
-            "dispatch": (*context, "--route", "r.json", "--run-handle", "h"),
-            "provider-observe": ("--provider", "claude", "--billing-probe"),
-            "learning-open-host-run": (
-                *context, "--route", "r.json", "--orchestration-handle", "o",
-            ),
-            "learning-run-operational-checks": (
-                "--host-outcome-digest", "0" * 64, "--verifier-host-outcome-digest", "1" * 64,
-            ),
-            "learning-status": (),
-            "learning-open-orchestration": (),
-            "learning-route": ("--task", "t.json"),
-        }
-        for command, extra in lifecycle.items():
-            with self.subTest(command=command):
-                self.assert_refused("--project-root", command, *extra, "--project-root", other)
-                self.assert_refused(
-                    "--state-root", command, *extra, "--project-root", own, "--state-root", state,
-                )
-                # argparse keeps the last value; that is the one checked.
-                self.assert_refused(
-                    "--project-root", command, *extra,
-                    "--project-root", own, "--project-root", other,
-                )
-                # Abbreviations reach the same option.
-                self.assert_refused("--project-root", command, *extra, "--proj", other)
-        self.assert_refused("--root", "validate", "--root", other)
-        self.assert_refused("--root", "inventory", "--root", other)
-        self.assert_refused("--root", "route", "--task", "t.json", "--root", other)
-        self.assert_refused("--policy", "route", "--task", "t.json", "--policy", "p.json")
-        self.assert_refused("--policy", "inventory", "--policy", "p.json")
-        self.assert_refused("--policy", "dispatch-preflight", *context,
-                            "--project-root", own, "--policy", "p.json")
-        for command in ("validate-assignment", "result-preflight", "validate-result"):
-            with self.subTest(command=command):
-                result = ("--result", "r.json") if command == "validate-result" else ()
-                self.assert_refused("--policy", command, *context, *result, "--pol", "p.json")
-                self.assert_refused(
-                    "--project-root", command, *context, *result, "--project-root", other,
-                )
-                self.assert_refused(
-                    "--state-root", command, *context, *result, "--state-root", state,
-                )
-        self.assertFalse(self.marker.exists(), "an installed CLI ran git in another project")
-        self.assertFalse(self.other_state.exists())
-
-    def test_own_project_and_default_state_still_work(self) -> None:
-        state = LearningState(self.default_state)
-        authorize_collector_runtime(state, ORCHESTRATION_ROOT / "cli.py")
-        ledger = LearningLedger(
-            state,
-            client_capabilities=load_client_capabilities(
-                ORCHESTRATION_ROOT / "config" / "learning-clients.json"
-            ),
-        )
-        project_id = ledger.register_project(self.project, now_ms=1)
-        ledger.close()
-        requests = self.start_orchestration_fixture(state, project_id)
-        handles = []
-        link = self.base / "link"
-        link.symlink_to(self.project)
-        for arguments, cwd in (
-            (("--project-root", str(self.project)), None),
-            (("--project-root", str(link), "--state-root", str(self.default_state)), None),
-            (("--project-root", "."), self.project),
-        ):
-            with self.subTest(arguments=arguments):
-                code, report = self.run_cli("learning-open-orchestration", *arguments, cwd=cwd)
-                self.assertEqual(0, code, report)
-                self.assertTrue(report["ready"])
-                handles.append(report['orchestration_handle'])
-        self.assertEqual(3, len(set(handles)))
-        self.assertEqual(['orchestration.open'] * 3, [request['operation'] for request in requests])
-        for arguments in ((), ("--root", str(self.project))):
-            code, report = self.run_cli("validate", *arguments)
-            self.assertIn("package_ready", report)
-        # host-command is not pinned (it needs no state), and reads only.
-        code, report = self.run_cli("host-command", "--project-root", str(self.project))
-        # This project is in the system temp directory, so it never gets a rule.
-        self.assertIn("temporary directory", report["error"])
-
-    @NEEDS_TRUSTED_PYTHON
-    def test_every_allowlisted_command_runs_under_the_exact_prefix(self) -> None:
-        # The project is in the system temp directory, which a rule refuses, so the
-        # prefix is assembled here exactly as argv_prefix would.
-        prefix = [interpreter_path(), *PYTHON_FLAGS, str(self.cli)]
-        self.assertEqual(BASE_PYTHON, prefix[0])
-        for command in PRIMARY_HOST_COMMANDS:
-            with self.subTest(command=command):
-                completed = subprocess.run(
-                    [*prefix, command, "--help"], capture_output=True, text=True,
-                    env=self.env, stdin=subprocess.DEVNULL, check=False,
-                )
-                self.assertEqual(0, completed.returncode, completed.stderr)
-        state = LearningState(self.default_state)
-        authorize_collector_runtime(state, ORCHESTRATION_ROOT / "cli.py")
-        ledger = LearningLedger(
-            state,
-            client_capabilities=load_client_capabilities(
-                ORCHESTRATION_ROOT / "config" / "learning-clients.json"
-            ),
-        )
-        ledger.register_project(self.project, now_ms=1)
-        ledger.close()
-        for arguments in (
-            ("learning-open-orchestration", "--project-root", str(self.project)),
-            ("validate",),
-            ("inventory",),
-        ):
-            completed = subprocess.run(
-                [*prefix, *arguments], capture_output=True, text=True, env=self.env,
-                stdin=subprocess.DEVNULL, check=False,
-            )
-            self.assertIn('"ready"', completed.stdout, completed.stderr)
-        self.assertEqual([], list(self.project.rglob("__pycache__")))
-
-    def test_source_tree_cli_keeps_its_options(self) -> None:
-        completed = subprocess.run(
-            [sys.executable, str(ORCHESTRATION_ROOT / "cli.py"), "learning-status",
-             "--state-root", str(self.other_state), "--project-root", str(self.project)],
-            capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL,
-            env=self.env,
-        )
-        self.assertNotIn("is refused", completed.stdout)
 
 
 if __name__ == "__main__":

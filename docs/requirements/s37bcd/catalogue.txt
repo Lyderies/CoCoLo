@@ -1,0 +1,1 @@
+Two catalogue generations are byte-identical. SHA256 1ee26cd9547866de27b4ec439d54ea562cc22f9583694346f125ceaa94024383

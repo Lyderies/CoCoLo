@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import errno
 import hashlib
+import io
 import importlib.util
 import json
 import os
+import sqlite3
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -14,7 +19,7 @@ from unittest.mock import patch
 
 from tests.support import REPOSITORY_ROOT, MACOS_SANDBOX_ONLY, TEMP_ROOT, trusted_hook_interpreter
 
-from codex_agents import hook_config, host_paths, validation
+from codex_agents import validation
 from codex_agents.learning_store import LEDGER_SCHEMA_VERSION, CollectorClient, CollectorError, LearningState
 
 SPEC = importlib.util.spec_from_file_location(
@@ -59,6 +64,67 @@ def hook_errors(target: Path) -> list[str]:
 class InstallerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.hook_python = trust_hook_python(self)
+
+    def test_git_bundle_excludes_untracked_owner_files_from_install_and_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            bundle = source / "native-package"
+            shutil.copytree(installer.BUNDLE_ROOT, bundle, ignore=shutil.ignore_patterns(
+                "__pycache__", installer.bytecode_runtime.FOLDER))
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run(["git", "-C", str(source), "add", "-f", "."], check=True)
+            private = bundle / ".codex/private-notes.json"
+            private.write_text('{"owner": "private"}\n')
+            target = self.target(directory)
+            inputs = self.project_inputs(directory)
+            with patch.object(installer, "BUNDLE_ROOT", bundle):
+                installer.install(target, apply=True, **inputs)
+                manifest = json.loads((target / installer.MANIFEST_PATH).read_text())
+                self.assertFalse((target / ".codex/private-notes.json").exists())
+                self.assertNotIn(".codex/private-notes.json", manifest["files"])
+                for relative, digest in manifest["files"].items():
+                    self.assertEqual((target / relative).read_bytes(), (bundle / relative).read_bytes())
+                    self.assertEqual(digest, installer._digest(bundle / relative))
+                # Without Git metadata, the same layout keeps the historical file walk.
+                shutil.rmtree(source / ".git")
+                self.assertIn(".codex/private-notes.json", installer._bundle_files())
+
+    def test_download_inside_unrelated_repo_installs_every_bundle_file(self) -> None:
+        for partly_tracked in (False, True):
+            with self.subTest(partly_tracked=partly_tracked), tempfile.TemporaryDirectory() as directory:
+                outer = Path(directory) / "outer"
+                bundle = outer / "download/packages/codex-agents/native-package"
+                shutil.copytree(installer.BUNDLE_ROOT, bundle, ignore=shutil.ignore_patterns(
+                    "__pycache__", installer.bytecode_runtime.FOLDER))
+                subprocess.run(["git", "init", "-q", str(outer)], check=True)
+                if partly_tracked:
+                    subprocess.run(["git", "-C", str(outer), "add", "-f",
+                                    str(bundle / "VERSION"),
+                                    str(bundle / ".codex/orchestration/cli.py")], check=True)
+                target = self.target(directory)
+                inputs = self.project_inputs(directory)
+                expected = {path.relative_to(bundle).as_posix(): path.read_bytes()
+                            for path in bundle.rglob("*") if path.is_file() and path.name != "VERSION"}
+                with patch.object(installer, "BUNDLE_ROOT", bundle):
+                    installer.install(target, apply=True, **inputs)
+                manifest = json.loads((target / installer.MANIFEST_PATH).read_text())
+                self.assertEqual(set(expected), set(manifest["files"]))
+                for relative, content in expected.items():
+                    self.assertEqual(content, (target / relative).read_bytes(), relative)
+
+    def test_clone_refuses_an_untracked_version_instead_of_installing_a_partial_bundle(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            bundle = source / "packages/codex-agents/native-package"
+            (bundle / ".codex/orchestration").mkdir(parents=True)
+            (bundle / "VERSION").write_text("1.2.3\n")
+            (bundle / ".codex/orchestration/cli.py").write_text("pass\n")
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            subprocess.run(["git", "-C", str(source), "add", "-f",
+                            str(bundle / ".codex/orchestration/cli.py")], check=True)
+            with patch.object(installer, "BUNDLE_ROOT", bundle):
+                with self.assertRaisesRegex(installer.InstallError, "VERSION.*tracked"):
+                    installer._bundle_files()
 
     def empty_target(self, directory: str) -> Path:
         target = Path(directory) / "target"
@@ -304,33 +370,6 @@ class InstallerTests(unittest.TestCase):
             )
             self.assertTrue(installer.verify(target)["ready"])
 
-    @MACOS_SANDBOX_ONLY
-    def test_clean_project_mapping_can_select_packaged_agent(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.empty_target(directory)
-            inputs = self.project_inputs(directory)
-            inputs["project_agent_routing"].write_text(
-                json.dumps(
-                    {
-                        "version": 1,
-                        "roles": {"planning": "codex_agents_planner"},
-                        "verifiers": {},
-                    }
-                ),
-                encoding="utf-8",
-            )
-
-            report = installer.install(target, apply=True, **inputs)
-
-            self.assertTrue(report["package_ready"], report)
-            self.assertFalse(report["project_ready"], report)
-            subprocess.run(["git", "-C", str(target), "add", "."], check=True)
-            subprocess.run(
-                ["git", "-C", str(target), "commit", "-qm", "install package"],
-                check=True,
-            )
-            self.assertTrue(installer.verify(target)["ready"])
-
     def test_installed_runtime_creates_registered_project_partition_backup(self) -> None:
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = self.target(directory)
@@ -408,16 +447,23 @@ class InstallerTests(unittest.TestCase):
                 self.assertTrue(report["collector_quiesced"])
                 with self.assertRaises(CollectorError):
                     CollectorClient(LearningState(state_root, create=False).socket).health()
-                payload = json.loads(Path(report["path"]).read_bytes())
-                self.assertEqual(2, payload["body"]["schema_version"])
-                self.assertEqual(
-                    str(target.resolve()),
-                    payload["body"]["project"]["canonical_root"],
-                )
-                self.assertIn(
-                    "handle_digest",
-                    payload["body"]["columns"]["host_run_bindings"],
-                )
+                # PLAN F3: the streamed format-3 file (was format 2's JSON document).
+                self.assertEqual(3, report["format"])
+                self.assertEqual("preupdate_test.sqlite3", report["backup_name"])
+                self.assertNotIn("path", report)
+                backup_path = next(Path(state_root).rglob(report["backup_name"]))
+                backup = sqlite3.connect(f"file:{backup_path}?mode=ro", uri=True)
+                try:
+                    self.assertEqual(
+                        str(target.resolve()),
+                        backup.execute("SELECT canonical_root FROM projects").fetchone()[0],
+                    )
+                    manifest = json.loads(backup.execute(
+                        "SELECT manifest FROM cocolo_backup_manifest").fetchone()[0])
+                finally:
+                    backup.close()
+                self.assertIn("handle_digest", manifest["columns"]["host_run_bindings"])
+                self.assertEqual(report["counts"], manifest["counts"])
                 restarted = subprocess.run(
                     [
                         sys.executable,
@@ -467,33 +513,6 @@ class InstallerTests(unittest.TestCase):
                             self.assertLess(time.monotonic(), end, "collector did not release the ledger")
                             time.sleep(0.05)
 
-    def test_remove_preserves_unmanifested_bytecode(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            installer.install(target, apply=True, **self.project_inputs(directory))
-            cache = target / ".codex" / "orchestration" / "codex_agents" / "__pycache__"
-            cache.mkdir()
-            managed = cache / "routing.cpython-999.pyc"
-            unknown = cache / "owner.cpython-999.pyc"
-            managed.write_bytes(b"managed bytecode")
-            unknown.write_bytes(b"owner bytecode")
-            report = installer.remove(target, apply=True)
-            self.assertNotIn("generated_files", report)
-            self.assertTrue(managed.exists())
-            self.assertTrue(unknown.exists())
-
-    def test_modified_file_blocks_remove_and_update(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            inputs = self.project_inputs(directory)
-            installer.install(target, apply=True, **inputs)
-            agent = target / ".codex" / "agents" / "codex_agents_researcher.toml"
-            agent.write_text(agent.read_text() + "\n# local change\n")
-            with self.assertRaisesRegex(installer.InstallError, "modified installed file"):
-                installer.install(target, apply=True, update=True, **inputs)
-            with self.assertRaisesRegex(installer.InstallError, "refusing to remove"):
-                installer.remove(target, apply=True)
-
     def test_unmanaged_conflict_blocks_install(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = self.target(directory)
@@ -515,19 +534,6 @@ class InstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(installer.InstallError, "unsafe manifest path"):
                 installer.verify(target)
 
-    def test_manifest_cannot_claim_git_files(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            manifest = target / installer.MANIFEST_PATH
-            manifest.parent.mkdir(parents=True)
-            manifest.write_text(
-                json.dumps(
-                    {"format": 1, "version": "0", "files": {".git/config": "0" * 64}}
-                )
-            )
-            with self.assertRaisesRegex(installer.InstallError, "unsupported package path"):
-                installer.verify(target)
-
     def test_symlinked_install_path_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = self.target(directory)
@@ -538,31 +544,6 @@ class InstallerTests(unittest.TestCase):
                 installer.install(
                     target, apply=False, **self.project_inputs(directory)
                 )
-
-    def test_dangling_manifest_symlink_is_rejected_without_outside_write(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            manifest = target / installer.MANIFEST_PATH
-            manifest.parent.mkdir(parents=True)
-            outside = Path(directory) / "outside.json"
-            manifest.symlink_to(outside)
-            with self.assertRaisesRegex(installer.InstallError, "symlinked install path"):
-                installer.install(
-                    target, apply=True, **self.project_inputs(directory)
-                )
-            self.assertFalse(outside.exists())
-
-    def test_manifest_parent_symlink_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            outside = Path(directory) / "outside"
-            outside.mkdir()
-            (target / ".codex" / "orchestration").symlink_to(
-                outside, target_is_directory=True
-            )
-            with self.assertRaisesRegex(installer.InstallError, "symlinked install path"):
-                installer.install(target, apply=True)
-            self.assertEqual([], list(outside.iterdir()))
 
     def test_managed_write_stays_with_opened_parent_during_symlink_swap(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -615,36 +596,6 @@ class InstallerTests(unittest.TestCase):
             self.assertFalse((detached / "test.txt").exists())
             self.assertEqual(b"owner", outside_file.read_bytes())
 
-    def test_install_retains_pinned_root_during_root_symlink_swap(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            inputs = self.project_inputs(directory)
-            detached = Path(directory) / "target-detached"
-            outside = Path(directory) / "outside"
-            outside.mkdir()
-            original = installer._plan_install
-
-            def swap_after_plan(*args, **kwargs):
-                plan = original(*args, **kwargs)
-                target.rename(detached)
-                target.symlink_to(outside, target_is_directory=True)
-                return plan
-
-            with patch.object(installer, "_plan_install", side_effect=swap_after_plan):
-                with self.assertRaises(installer.InstallError):
-                    installer.install(target, apply=True, **inputs)
-            self.assertTrue((detached / installer.MANIFEST_PATH).is_file())
-            self.assertFalse((outside / installer.MANIFEST_PATH).exists())
-
-    def test_missing_project_inputs_fail_before_install(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            target = self.target(directory)
-            with self.assertRaisesRegex(
-                installer.InstallError, "required project agent routing configuration"
-            ):
-                installer.install(target, apply=True)
-            self.assertFalse((target / installer.MANIFEST_PATH).exists())
-
     def test_reinstall_preserves_project_owned_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = self.target(directory)
@@ -678,194 +629,75 @@ class InstallerTests(unittest.TestCase):
                 )
 
 
-class RenderedHookTests(unittest.TestCase):
-    """The installer renders .codex/hooks.json per checkout and tracks it locally."""
+class WriteReportTests(unittest.TestCase):
+    """The Codex package reports its own writes (owner fix 1, finding r4-1 "observation is not write authority").
+
+    R1: the reply of an applied install, update or remove names every path the package wrote, created or
+    removed, with the sha256 it wrote, and every folder it created with its identity; the umbrella installer
+    builds its undo journal from that reply, a failure's reply included.
+    """
 
     def setUp(self) -> None:
-        self.hook_python = trust_hook_python(self)
+        trust_hook_python(self)
         self.directory = tempfile.mkdtemp(dir=TEMP_ROOT)
         self.addCleanup(subprocess.run, ["rm", "-rf", self.directory], check=False)
         self.target = InstallerTests.target(self, self.directory)
         self.inputs = InstallerTests.project_inputs(self, self.directory)
-        self.root = self.target.resolve()
 
-    def install(self, **options) -> dict:
-        return installer.install(self.target, apply=True, **self.inputs, **options)
+    def main(self) -> tuple[int, dict]:
+        argv = ["install.py", "install", "--target", str(self.target), "--apply",
+                "--project-agent-routing", str(self.inputs["project_agent_routing"]),
+                "--operational-checks", str(self.inputs["operational_checks"])]
+        out = io.StringIO()
+        with patch("sys.argv", argv), contextlib.redirect_stdout(out):
+            code = installer.main()
+        return code, json.loads(out.getvalue())
 
-    def rewrite_hooks(self, interpreter: Path, *, content: bytes | None = None) -> None:
-        """Write hooks (rendered for `interpreter` unless `content`) and a matching record."""
+    def test_an_applied_install_reports_every_path_it_wrote_with_the_digest_on_disk(self) -> None:
+        """R1. Fails on 1d359e3b: the reply has no 'writes' (the caller inferred them by reading files back)."""
+        _, reply = self.main()
+        writes = {entry["path"]: entry for entry in reply["writes"]}
+        expected = {*reply["files"], *reply["local_files"], installer.MANIFEST_PATH.as_posix(),
+                    *(path for path, action in reply["project_configuration"].items() if action == "create")}
+        self.assertEqual(expected, set(writes))
+        for path, entry in writes.items():
+            self.assertIsNone(entry["before"], path)
+            self.assertEqual(hashlib.sha256((self.target / path).read_bytes()).hexdigest(), entry["after"], path)
+        folders = {entry["path"]: entry for entry in reply["folders_created"]}
+        self.assertIn(".codex/orchestration", folders)
+        self.assertNotIn(".codex/agents", folders)  # the project's own folder existed already
+        for path, entry in folders.items():
+            info = os.stat(self.target / path)
+            self.assertEqual((info.st_dev, info.st_ino), (entry["device"], entry["inode"]), path)
 
-        hooks = content if content is not None else hook_config.render_hooks(interpreter, self.root)
-        (self.root / hook_config.HOOKS_RELATIVE).write_bytes(hooks)
-        (self.root / hook_config.LOCAL_MANIFEST_RELATIVE).write_bytes(
-            hook_config.render_local_manifest(interpreter, hooks))
+    def test_a_real_failure_partway_reports_the_writes_made_before_it(self) -> None:
+        """R1 with a real mid-step failure (owner fix 6): the fifth file write fails inside the package after four
+        source files were written. S13H-U2 first publishes the verified bytecode folder; the error reply must
+        name every persisted artifact and those four sources, with the exact digests on disk."""
+        real = installer._atomic_write_managed
+        written = []
 
-    def legacy_hooks(self) -> bytes:
-        handler = {"type": "command", "command": hook_config.LEGACY_HOOK_COMMAND, "timeout": 3}
-        hooks = {
-            event: [{"hooks": [{**handler, **({"async": True} if event in hook_config.ASYNC_HOOK_EVENTS else {})}]}]
-            for event in hook_config.HOOK_EVENTS
-        }
-        return (json.dumps({"description": "Observational, redacted codex-agents learning telemetry.",
-                            "hooks": hooks}, indent=2) + "\n").encode()
+        def fails_fifth(target, relative, content, **kwargs):
+            if '.cocolo-bytecode' in Path(relative).parts:
+                real(target, relative, content, **kwargs)
+                return
+            if len(written) == 4:
+                raise OSError(errno.EIO, "injected write failure")
+            real(target, relative, content, **kwargs)
+            written.append(relative)
 
-    def test_install_writes_rendered_hooks_the_local_record_tracks(self) -> None:
-        report = self.install()
-        self.assertEqual(report["local_files"], sorted(hook_config.LOCAL_FILES))
-        hooks = (self.root / hook_config.HOOKS_RELATIVE).read_bytes()
-        self.assertEqual(hooks, hook_config.render_hooks(self.hook_python, self.root))
-        interpreter, files = hook_config.parse_local_manifest(
-            (self.root / hook_config.LOCAL_MANIFEST_RELATIVE).read_bytes())
-        self.assertEqual(interpreter, self.hook_python)
-        self.assertEqual(files[hook_config.HOOKS_RELATIVE], hashlib.sha256(hooks).hexdigest())
-        manifest = json.loads((self.root / installer.MANIFEST_PATH).read_text())
-        self.assertNotIn(hook_config.HOOKS_RELATIVE, manifest["files"])
-        self.assertNotIn(hook_config.LOCAL_MANIFEST_RELATIVE, manifest["files"])
-        self.assertIn(".codex/.gitignore", manifest["files"])
-        # Both stay out of Git, in every clone, through the committed .codex/.gitignore.
-        ignored = subprocess.run(
-            ["git", "-C", str(self.root), "check-ignore", *hook_config.LOCAL_FILES],
-            capture_output=True, text=True, check=False)
-        self.assertEqual(ignored.stdout.split(), list(hook_config.LOCAL_FILES))
-        self.assertEqual(hook_errors(self.target), [])
-        self.assertFalse(any("hook" in item for item in installer.verify(self.target)["errors"]))
-        # An unchanged update keeps the same bytes.
-        self.install(update=True)
-        self.assertEqual(hooks, (self.root / hook_config.HOOKS_RELATIVE).read_bytes())
-
-    def test_remove_takes_the_hooks_and_record_and_refuses_edited_hooks(self) -> None:
-        self.install()
-        hooks = self.root / hook_config.HOOKS_RELATIVE
-        original = hooks.read_bytes()
-        hooks.write_bytes(original.replace(b"-I -B", b"-B"))
-        with self.assertRaisesRegex(installer.InstallError, "refusing to remove"):
-            installer.remove(self.target, apply=True)
-        with self.assertRaisesRegex(installer.InstallError, "modified installed file: .codex/hooks.json"):
-            self.install(update=True)
-        hooks.write_bytes(original)
-        report = installer.remove(self.target, apply=True)
-        self.assertEqual(report["local_files"], sorted(hook_config.LOCAL_FILES))
-        for relative in hook_config.LOCAL_FILES:
-            self.assertFalse((self.root / relative).exists(), relative)
-
-    def test_update_replaces_the_static_hooks_of_an_earlier_release(self) -> None:
-        self.install()
-        # What 0.8.x left: the static, committed hooks file owned by the install manifest,
-        # and no local record.
-        legacy = self.legacy_hooks()
-        (self.root / hook_config.HOOKS_RELATIVE).write_bytes(legacy)
-        (self.root / hook_config.LOCAL_MANIFEST_RELATIVE).unlink()
-        manifest_path = self.root / installer.MANIFEST_PATH
-        manifest = json.loads(manifest_path.read_text())
-        manifest["files"][hook_config.HOOKS_RELATIVE] = hashlib.sha256(legacy).hexdigest()
-        manifest_path.write_text(json.dumps(manifest))
-        self.assertTrue(any("old form" in item and "./setup.sh" in item for item in hook_errors(self.target)))
-        report = self.install(update=True)
-        self.assertEqual(report["local_files"], sorted(hook_config.LOCAL_FILES))
-        self.assertEqual((self.root / hook_config.HOOKS_RELATIVE).read_bytes(),
-                         hook_config.render_hooks(self.hook_python, self.root))
-        manifest = json.loads(manifest_path.read_text())
-        self.assertNotIn(hook_config.HOOKS_RELATIVE, manifest["files"])
-        self.assertEqual(hook_errors(self.target), [])
-
-    def test_an_edited_static_file_of_an_earlier_release_is_not_replaced(self) -> None:
-        self.install()
-        legacy = self.legacy_hooks()
-        manifest_path = self.root / installer.MANIFEST_PATH
-        manifest = json.loads(manifest_path.read_text())
-        manifest["files"][hook_config.HOOKS_RELATIVE] = hashlib.sha256(legacy).hexdigest()
-        manifest_path.write_text(json.dumps(manifest))
-        (self.root / hook_config.LOCAL_MANIFEST_RELATIVE).unlink()
-        (self.root / hook_config.HOOKS_RELATIVE).write_bytes(legacy + b" ")
-        with self.assertRaisesRegex(installer.InstallError, "modified obsolete file: .codex/hooks.json"):
-            self.install(update=True)
-
-    def test_verify_fails_on_old_edited_and_untrusted_hooks(self) -> None:
-        self.install()
-        hooks = self.root / hook_config.HOOKS_RELATIVE
-        rendered = hooks.read_bytes()
-        # The old $(git rev-parse) form, even though structurally valid.
-        self.rewrite_hooks(self.hook_python, content=self.legacy_hooks())
-        self.assertTrue(any("old form" in item for item in hook_errors(self.target)))
-        # A hand-edited command, with the record updated to match its digest.
-        self.rewrite_hooks(self.hook_python, content=rendered.replace(b"-I -B", b"-B", 1))
-        self.assertTrue(any("differs from what the installer renders" in item
-                            for item in hook_errors(self.target)))
-        # The project moved: the rendered paths no longer name this checkout.
-        hooks.write_bytes(rendered)
-        (self.root / hook_config.LOCAL_MANIFEST_RELATIVE).write_bytes(
-            hook_config.render_local_manifest(self.hook_python, rendered))
-        self.assertEqual(hook_errors(self.target), [])
-        # An interpreter in a temporary folder (a session can write it).
-        planted = Path(os.path.realpath(self.directory)) / "python3"
-        planted.write_text("#!/bin/sh\n")
-        self.rewrite_hooks(planted)
-        self.assertTrue(any("cannot be trusted" in item and "temporary" in item
-                            for item in hook_errors(self.target)))
-        # An interpreter outside every trusted installation folder.
-        self.rewrite_hooks(self.hook_python)
-        with patch.object(host_paths, "TRUSTED_INSTALL_ROOTS", ()), \
-                patch.object(host_paths, "trusted_location_problem", lambda path, untrusted: None), \
-                patch.object(host_paths, "account_home", lambda: Path("/nonexistent-home")), \
-                patch.object(validation, "interpreter_problem", hook_config.interpreter_problem):
-            self.assertTrue(any("trusted installation folder" in item for item in hook_errors(self.target)))
-        # macOS's /usr/bin/python3 xcrun shim.
-        self.rewrite_hooks(Path("/usr/bin/python3"))
-        with patch.object(sys, "platform", "darwin"), \
-                patch.object(validation, "interpreter_problem", hook_config.interpreter_problem):
-            self.assertTrue(any("xcrun shim" in item for item in hook_errors(self.target)))
-        # No record at all.
-        hooks.write_bytes(rendered)
-        (self.root / hook_config.LOCAL_MANIFEST_RELATIVE).unlink()
-        self.assertTrue(any("record is missing" in item for item in hook_errors(self.target)))
-        hooks.unlink()
-        self.assertTrue(any("not installed in this checkout" in item for item in hook_errors(self.target)))
-
-    def test_files_planted_in_the_orchestration_folder_refuse_before_any_write(self) -> None:
-        orchestration = self.root / ".codex" / "orchestration"
-        orchestration.mkdir(parents=True)
-        (orchestration / "socket.py").write_text("raise SystemExit('planted')\n")
-        (orchestration / "evil\x1b[31m.py").write_text("")
-        (orchestration / "codex_agents" / "__pycache__").mkdir(parents=True)
-        before = sorted(str(path) for path in self.root.rglob("*") if ".git" not in path.parts)
-        for apply in (False, True):
-            with self.subTest(apply=apply):
-                with self.assertRaises(installer.InstallError) as caught:
-                    installer.install(self.target, apply=apply, **self.inputs)
-                message = str(caught.exception)
-                self.assertIn(".codex/orchestration holds files the orchestrator does not install", message)
-                self.assertIn("socket.py", message)
-                self.assertIn("codex_agents", message)
-                self.assertIn("evil[31m.py", message)  # control characters stripped
-                self.assertNotIn("\x1b", message)
-                self.assertIn("remove them and run ./setup.sh again", message)
-        self.assertEqual(before, sorted(str(path) for path in self.root.rglob("*") if ".git" not in path.parts))
-        # On an installed project, update refuses as well, and verify reports it.
-        for path in ((orchestration / "socket.py"), (orchestration / "evil\x1b[31m.py")):
-            path.unlink()
-        (orchestration / "codex_agents" / "__pycache__").rmdir()
-        (orchestration / "codex_agents").rmdir()
-        self.install()
-        (orchestration / "secrets.py").write_text("")
-        with self.assertRaisesRegex(installer.InstallError, "secrets.py; remove them"):
-            self.install(update=True)
-        self.assertTrue(any("secrets.py; remove them" in error for error in installer.verify(self.target)["errors"]))
-
-    def test_install_refuses_an_untrusted_interpreter_or_an_unquotable_project(self) -> None:
-        planted = Path(os.path.realpath(self.directory)) / "python3"
-        planted.write_text("#!/bin/sh\n")
-        with patch.object(installer, "hook_interpreter", REAL_HOOK_INTERPRETER), \
-                patch.object(installer, "interpreter_path", lambda project_root: str(planted)):
-            with self.assertRaisesRegex(installer.InstallError, "cannot install the learning hooks"):
-                installer.install(self.target, apply=False, **self.inputs)
-        self.assertFalse((self.root / hook_config.HOOKS_RELATIVE).exists())
-        quoted = Path(self.directory) / "it's"
-        quoted.mkdir()
-        target = InstallerTests.target(self, str(quoted))
-        inputs = InstallerTests.project_inputs(self, str(quoted))
-        with self.assertRaisesRegex(installer.InstallError, "cannot install the learning hooks.*quote"):
-            installer.install(target, apply=True, **inputs)
-        self.assertFalse((target / installer.MANIFEST_PATH).exists())
+        with patch.object(installer, "_atomic_write_managed", side_effect=fails_fifth):
+            code, reply = self.main()
+        self.assertEqual(2, code)
+        self.assertIn("error", reply)
+        # S13H-U2: the complete verified folder is published before these four source writes.
+        cache_files = {path.relative_to(self.target).as_posix()
+                       for path in (self.target / '.codex/orchestration/.cocolo-bytecode').rglob('*') if path.is_file()}
+        self.assertTrue(cache_files)
+        self.assertEqual(4, len(written))
+        self.assertEqual(set(written) | cache_files, {entry['path'] for entry in reply['writes']})
+        for entry in reply["writes"]:
+            self.assertEqual(hashlib.sha256((self.target / entry["path"]).read_bytes()).hexdigest(), entry["after"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,14 @@
+{
+ "authority": "docs/requirements/s34.md",
+ "requirements": [
+  {"id": "S34-1", "source": "tests/requirements/s34.json#S34-1", "statement": "Report one priority_drift finding when most agent time in the window was off the top unmerged step."},
+  {"id": "S34-2", "source": "tests/requirements/s34.json#S34-2", "statement": "Agent time on the top step, or off it at or below the share limit, gives no finding."},
+  {"id": "S34-3", "source": "tests/requirements/s34.json#S34-3", "statement": "A launch without a step ID is reported and counted as off the top step."},
+  {"id": "S34-4", "source": "tests/requirements/s34.json#S34-4", "statement": "When the top step is merged there is no priority and no drift finding."},
+  {"id": "S34-5", "source": "tests/requirements/s34.json#S34-5", "statement": "No launch records, no priority record, or too little agent time gives nothing and no error."},
+  {"id": "S34-6", "source": "tests/requirements/s34.json#S34-6", "statement": "Malformed launch rows are skipped and a malformed priority record is reported once; nothing raises."},
+  {"id": "S34-7", "source": "tests/requirements/s34.json#S34-7", "statement": "Reads are bounded in bytes, rows and steps and never follow symlinks."},
+  {"id": "S34-8", "source": "tests/requirements/s34.json#S34-8", "statement": "No I/O at import; a health monitor Check registered through register(); listed in the installed runtime files."},
+  {"id": "S34-9", "source": "tests/requirements/s34.json#S34-9", "statement": "The records directory is pinned (no symlink, owned by this user, not writable by others) and records are read through its descriptor; each project has its own registration."}
+ ]
+}

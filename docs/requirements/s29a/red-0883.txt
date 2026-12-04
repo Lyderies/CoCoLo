@@ -1,0 +1,92 @@
+Evidence note: absolute worktree paths replaced with <repo>; test output otherwise unchanged.
+
+FFFFEEF
+======================================================================
+ERROR: test_S29a_6_environment_setup_failure_is_reported_as_json (test_linux_limits_check.RealEnvLogicTests.test_S29a_6_environment_setup_failure_is_reported_as_json)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 663, in test_S29a_6_environment_setup_failure_is_reported_as_json
+    code = llc.main(["--image", "unreviewed:tag", "--report", str(report)], platform="linux")
+  File "<repo>/scripts/linux_limits_check.py", line 864, in main
+    env = make_env() if make_env is not None else RealEnv(args.image)
+                                                  ~~~~~~~^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py", line 1241, in _execute_mock_call
+    raise effect
+RuntimeError: image not reviewed yet
+
+======================================================================
+ERROR: test_S29a_8_isolated_recipe_uses_product_review_without_changing_production (test_linux_limits_check.RealEnvLogicTests.test_S29a_8_isolated_recipe_uses_product_review_without_changing_production)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 675, in test_S29a_8_isolated_recipe_uses_product_review_without_changing_production
+    runtime = llc.reviewed_probe_runtime(self.folder)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'linux_limits_check' has no attribute 'reviewed_probe_runtime'
+
+======================================================================
+FAIL: test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image (test_linux_limits_check.RealEnvLogicTests.test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image) (message='image not reviewed yet', require=())
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 650, in test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image
+    self.assertEqual("setup_error", report["caps"][0]["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'setup_error' != 'unknown'
+- setup_error
++ unknown
+
+
+======================================================================
+FAIL: test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image (test_linux_limits_check.RealEnvLogicTests.test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image) (message='image not reviewed yet', require=('--require-enforced',))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 650, in test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image
+    self.assertEqual("setup_error", report["caps"][0]["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'setup_error' != 'unknown'
+- setup_error
++ unknown
+
+
+======================================================================
+FAIL: test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image (test_linux_limits_check.RealEnvLogicTests.test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image) (message='the image differs from the reviewed recipe output digest', require=())
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 650, in test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image
+    self.assertEqual("setup_error", report["caps"][0]["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'setup_error' != 'unknown'
+- setup_error
++ unknown
+
+
+======================================================================
+FAIL: test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image (test_linux_limits_check.RealEnvLogicTests.test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image) (message='the image differs from the reviewed recipe output digest', require=('--require-enforced',))
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 650, in test_S29a_6_unreviewed_image_is_a_setup_error_naming_the_image
+    self.assertEqual("setup_error", report["caps"][0]["status"])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'setup_error' != 'unknown'
+- setup_error
++ unknown
+
+
+======================================================================
+FAIL: test_S29a_8_job_pulls_only_the_checked_in_reviewed_digest (test_linux_limits_check.WorkflowTests.test_S29a_8_job_pulls_only_the_checked_in_reviewed_digest)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/tests/test_linux_limits_check.py", line 1045, in test_S29a_8_job_pulls_only_the_checked_in_reviewed_digest
+    self.assertIn("images/ci-limits/recipe.json", job)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'images/ci-limits/recipe.json' not found in '    # S29a (docs/requirements/s29a.md): rootless podman on a real Linux runner must enforce the memory, pids and\n    # disk caps through the product\'s own ContainerRuntime, or refuse the start; git in this image must be 2.50.1 or\n    # newer (GA-12). Not a required check yet: adding it to the main ruleset is the owner\'s decision\n    # (docs/requirements/s29a/STATUS.md). Not in the requirements job\'s needs. Its actions are pinned to commit\n    # SHAs (tag in the comment); the other jobs keep their version tags (owner choice, required checks).\n    runs-on: ubuntu-24.04\n    timeout-minutes: 20\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0\n        with:\n          python-version: "3.14"\n      - name: Install rootless podman and show the git version\n        run: |\n          sudo apt-get update\n          sudo apt-get install -y podman uidmap crun\n          podman --version\n          git --version\n          # Unprivileged user namespaces are what rootless podman needs; Ubuntu 24.04 restricts them by default.\n          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n      - name: Delegate cgroup controllers to the runner user (rootless limits)\n        run: |\n          sudo mkdir -p /etc/systemd/system/user@.service.d\n          printf \'[Service]\\nDelegate=cpu cpuset io memory pids\\n\' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf\n          sudo systemctl daemon-reload\n          sudo loginctl enable-linger "$(id -un)"\n          sudo systemctl restart "user@$(id -u).service"\n          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"\n          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"\n          cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" || true\n      - name: Pull the probe image (the product never pulls)\n        run: |\n          podman pull docker.io/library/python:3.12-slim\n          podman info --format \'cgroups {{.Host.CgroupsVersion}} manager {{.Host.CgroupManager}} rootless {{.Host.Security.Rootless}}\'\n      - name: Memory, pids and disk caps enforced, an unenforceable cap refused, git at the floor\n        run: python -B scripts/linux_limits_check.py --image docker.io/library/python:3.12-slim --require-enforced --report "$RUNNER_TEMP/linux-limits.json"\n      - name: Retain the limits report\n        if: always()\n        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: linux-limits-report\n          path: ${{ runner.temp }}/linux-limits.json\n          if-no-files-found: ignore\n\n'
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.007s
+
+FAILED (failures=5, errors=2)

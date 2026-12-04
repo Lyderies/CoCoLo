@@ -1,4 +1,6 @@
 """Closed original-run failure metadata; no launch or provider authority."""
+
+from .installed_catalogue import CatalogueSet
 from dataclasses import asdict, dataclass
 
 from .contracts import ContractError
@@ -17,7 +19,7 @@ class ObservationFailureInput:
     reason_code: str
 
     def __post_init__(self):
-        if (type(self.provider) is not str or self.provider not in {'codex', 'claude'}
+        if (type(self.provider) is not str or self.provider not in CatalogueSet('providers')
                 or not matches(self.run_handle, _RUN) or type(self.phase) is not str
                 or self.phase not in {'before', 'after'} or type(self.reason_code) is not str
                 or self.reason_code not in OBSERVATION_UNAVAILABLE_REASONS):

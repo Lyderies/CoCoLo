@@ -1,0 +1,29 @@
+{
+ "authority": "docs/requirements/version-jump/RESULT.md",
+ "requirements": [
+  {
+   "id": "VJ-1",
+   "statement": "The update of a project installed from the 0.8.74 source to this build succeeds in one setup run (exit 0), with no intermediate build."
+  },
+  {
+   "id": "VJ-2",
+   "statement": "After the one-run update the installed version and its manifest are this build's version."
+  },
+  {
+   "id": "VJ-3",
+   "statement": "The update keeps history: no ledger row or record id of before is lost (setup adds only its own check rows)."
+  },
+  {
+   "id": "VJ-4",
+   "statement": "After the update the project's installed CLI reads status and the probe and run lifecycle work on the updated build."
+  },
+  {
+   "id": "VJ-5",
+   "statement": "No __pycache__ is left under the project's .codex after the update."
+  },
+  {
+   "id": "VJ-6",
+   "statement": "The records store version rises in the update and a copy of the ledger is taken before the records upgrade."
+  }
+ ]
+}

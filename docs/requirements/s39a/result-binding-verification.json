@@ -1,0 +1,249 @@
+{
+ "elapsed_seconds": 14.025090583018027,
+ "metadata_errors": [],
+ "modules": {
+  "codex:tests.test_evaluation": 0.2187714580213651,
+  "codex:tests.test_learning_cycle_core": 4.039788707974367,
+  "codex:tests.test_lifetime_cap_guard": 1.228592166909948,
+  "codex:tests.test_project_history": 1.619187125004828,
+  "codex:tests.test_project_host_result": 19.685460124979727,
+  "codex:tests.test_project_learning_live": 0.726109292008914,
+  "codex:tests.test_project_qa_commit": 27.92574604204856,
+  "codex:tests.test_project_worker_result": 10.42228291707579,
+  "codex:tests.test_reply_shape_compatibility": 0.23271304205991328,
+  "codex:tests.test_s39a_project_evaluation": 3.796892833081074,
+  "root:test_generate_test_metadata": 8.591537165921181
+ },
+ "budget_failures": [],
+ "workers": [
+  {
+   "names": [
+    "tests.test_reply_shape_compatibility"
+   ],
+   "returncode": 0,
+   "seconds": 0.23271304205991328,
+   "suite": "codex",
+   "summary": "",
+   "tests": 3,
+   "timed_out": false,
+   "unit": "tests.test_reply_shape_compatibility",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 0.2187714580213651,
+   "suite": "codex",
+   "summary": "",
+   "tests": 4,
+   "timed_out": false,
+   "unit": "tests.test_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_learning_live"
+   ],
+   "returncode": 0,
+   "seconds": 0.726109292008914,
+   "suite": "codex",
+   "summary": "",
+   "tests": 18,
+   "timed_out": false,
+   "unit": "tests.test_project_learning_live",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_lifetime_cap_guard"
+   ],
+   "returncode": 0,
+   "seconds": 1.228592166909948,
+   "suite": "codex",
+   "summary": "",
+   "tests": 7,
+   "timed_out": false,
+   "unit": "tests.test_lifetime_cap_guard",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_history"
+   ],
+   "returncode": 0,
+   "seconds": 1.619187125004828,
+   "suite": "codex",
+   "summary": "",
+   "tests": 35,
+   "timed_out": false,
+   "unit": "tests.test_project_history",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_s39a_project_evaluation"
+   ],
+   "returncode": 0,
+   "seconds": 3.796892833081074,
+   "suite": "codex",
+   "summary": "",
+   "tests": 15,
+   "timed_out": false,
+   "unit": "tests.test_s39a_project_evaluation",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_learning_cycle_core"
+   ],
+   "returncode": 0,
+   "seconds": 4.039788707974367,
+   "suite": "codex",
+   "summary": "",
+   "tests": 15,
+   "timed_out": false,
+   "unit": "tests.test_learning_cycle_core",
+   "violations": []
+  },
+  {
+   "names": [
+    "test_generate_test_metadata"
+   ],
+   "returncode": 0,
+   "seconds": 8.591537165921181,
+   "suite": "root",
+   "summary": "",
+   "tests": 5,
+   "timed_out": false,
+   "unit": "test_generate_test_metadata",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_host_result.ProjectHostResultTests.test_034_R1_a_retired_result_no_longer_counts_against_the_entry_limit",
+    "tests.test_project_host_result.ProjectHostResultTests.test_034_R1g_a_row_that_does_not_verify_is_kept_and_passed_over",
+    "tests.test_project_host_result.ProjectHostResultTests.test_034_R6_cleanup_reservations_go_with_their_result",
+    "tests.test_project_host_result.ProjectHostResultTests.test_actual_socket_client_reconciles_project_owned_outcome_on_writer_thread",
+    "tests.test_project_host_result.ProjectHostResultTests.test_atomic_rollback_and_lost_commit_reply_reconcile_without_duplicate",
+    "tests.test_project_host_result.ProjectHostResultTests.test_changed_terminal_scope_and_missing_original_consumption_are_refused",
+    "tests.test_project_host_result.ProjectHostResultTests.test_client_service_derives_exact_existing_unverified_records_without_account_outcomes",
+    "tests.test_project_host_result.ProjectHostResultTests.test_closed_request_has_no_result_repair_or_configuration_override",
+    "tests.test_project_host_result.ProjectHostResultTests.test_default_denial_and_non_host_sources_cannot_admit",
+    "tests.test_project_host_result.ProjectHostResultTests.test_failed_closed_body_deletion_retains_charge_until_actual_retry_cleanup",
+    "tests.test_project_host_result.ProjectHostResultTests.test_known_receipt_survives_body_retirement_reopen_and_clock_rollback",
+    "tests.test_project_host_result.ProjectHostResultTests.test_lost_transport_reply_never_auto_retries_and_explicit_retry_is_exact",
+    "tests.test_project_host_result.ProjectHostResultTests.test_receipt_namespace_collision_cannot_be_overwritten",
+    "tests.test_project_host_result.ProjectHostResultTests.test_reentrant_borrowed_service_close_rolls_back_host_result_admission"
+   ],
+   "returncode": 1,
+   "seconds": 9.265138791059144,
+   "suite": "codex",
+   "summary": "errors=1",
+   "tests": 14,
+   "timed_out": false,
+   "unit": "tests.test_project_host_result#1",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_project_host_result-1.txt"
+  },
+  {
+   "names": [
+    "tests.test_project_worker_result"
+   ],
+   "returncode": 0,
+   "seconds": 10.42228291707579,
+   "suite": "codex",
+   "summary": "",
+   "tests": 16,
+   "timed_out": false,
+   "unit": "tests.test_project_worker_result",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_host_result.ProjectHostResultTests.test_034_R1c_finished_result_rows_are_removed_once_nothing_can_present_them",
+    "tests.test_project_host_result.ProjectHostResultTests.test_034_R4_a_store_left_full_by_0829_recovers_at_the_first_cleanup",
+    "tests.test_project_host_result.ProjectHostResultTests.test_034_the_purge_grace_is_the_accounts_crash_grace",
+    "tests.test_project_host_result.ProjectHostResultTests.test_admission_record_cannot_be_inserted_through_generic_append",
+    "tests.test_project_host_result.ProjectHostResultTests.test_borrowed_factory_revocation_during_final_authorization_rolls_back_admission",
+    "tests.test_project_host_result.ProjectHostResultTests.test_client_import_chain_cannot_load_sqlite",
+    "tests.test_project_host_result.ProjectHostResultTests.test_close_requires_host_outcome_and_bounded_retirement_keeps_exact_receipts_and_account_charge",
+    "tests.test_project_host_result.ProjectHostResultTests.test_corrupted_receipt_link_is_not_repaired",
+    "tests.test_project_host_result.ProjectHostResultTests.test_expiry_during_authority_recheck_prevents_fresh_admission",
+    "tests.test_project_host_result.ProjectHostResultTests.test_fenced_invalid_return_keeps_exact_reason_and_cannot_become_accepted",
+    "tests.test_project_host_result.ProjectHostResultTests.test_independently_expected_attempt_scope_is_required_before_open",
+    "tests.test_project_host_result.ProjectHostResultTests.test_missing_body_before_first_admission_cannot_reconstruct_an_outcome",
+    "tests.test_project_host_result.ProjectHostResultTests.test_original_inputs_and_capability_are_bound_to_consumed_registration",
+    "tests.test_project_host_result.ProjectHostResultTests.test_response_links_and_terminal_diagnostics_cannot_be_changed",
+    "tests.test_project_host_result.ProjectHostResultTests.test_revocation_and_input_mutation_after_body_io_prevent_commit"
+   ],
+   "returncode": 0,
+   "seconds": 10.420321333920583,
+   "suite": "codex",
+   "summary": "",
+   "tests": 15,
+   "timed_out": false,
+   "unit": "tests.test_project_host_result#0",
+   "violations": []
+  },
+  {
+   "names": [
+    "tests.test_project_qa_commit.ProjectNegativeQATests.test_failed_verifier_retains_failed_original_and_never_becomes_accepted",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_034_R6_a_qa_record_goes_with_its_receipt_and_request_after_retention",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_reasons_survive_commit_details_retry_status_and_close",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_api_default_denial_and_wrong_original_binding_precede_writer_open",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_changed_server_assignment_or_pair_cannot_substitute_original_inputs",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_closed_api_uses_original_bodies_and_returns_approved_metadata_only",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_closed_orchestration_retains_only_historical_qa_without_body_or_clock_refresh",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_current_authority_revoked_inside_transaction_rolls_back_consumption",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_generic_record_append_cannot_mint_verifier_owned_accepted_outcome",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_known_metadata_survives_actual_private_body_retirement_and_owned_pause",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_last_authorizer_cannot_remove_original_journal_before_atomic_append",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_missing_original_request_or_admission_refuses_known_qa",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_missing_qa_after_consumption_is_unknown_and_never_reconstructed",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_new_receipt_cannot_replace_the_original_qa_for_one_worker",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_revocation_after_internal_writes_before_commit_rolls_back_all_qa_state",
+    "tests.test_project_qa_commit.ProjectQASocketCommitTests.test_actual_separate_writer_and_sqlite_free_client_commit_and_read_qa"
+   ],
+   "returncode": 1,
+   "seconds": 13.904471292044036,
+   "suite": "codex",
+   "summary": "failures=1",
+   "tests": 16,
+   "timed_out": false,
+   "unit": "tests.test_project_qa_commit#0",
+   "violations": [],
+   "saved_log": "failures/codex-tests.test_project_qa_commit-0.txt"
+  },
+  {
+   "names": [
+    "tests.test_project_qa_commit.ProjectNegativeQATests.test_independent_negative_verifier_is_retained_as_rejected_qa_without_repair",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_old_record_without_reasons_keeps_hashes_and_known_read",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_S37_R5a_status_and_close_client_show_plain_qa_reason",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_actual_original_pair_consumes_receipt_and_appends_qa_outcome_atomically",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_changed_host_event_cannot_supply_completed_worker_provenance",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_client_lost_committed_response_is_not_automatically_retried",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_closed_qa_responses_reject_flags_counts_unknown_fields_and_changed_hashes",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_explicit_schema7_upgrade_preserves_original_checks_and_invents_no_qa",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_full_qa_details_exceed_compact_limit_without_changing_frame_bounds",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_known_qa_binds_the_original_admission_digest_even_with_recomputed_sha_labels",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_known_retry_and_details_need_no_clock_private_body_or_new_record",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_lost_committed_reply_recovers_same_qa_and_single_consumption",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_missing_superseding_outcome_cannot_reconstruct_from_qa_row",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_original_result_expiry_prevents_first_qa_but_never_renews_receipt",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_pause_during_success_encoding_withholds_fresh_success_but_keeps_original_commit",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_revoke_after_private_body_io_prevents_qa_commit",
+    "tests.test_project_qa_commit.ProjectQACommitTests.test_transaction_rollback_restores_receipt_qa_record_and_source_sequence"
+   ],
+   "returncode": 0,
+   "seconds": 14.021274750004523,
+   "suite": "codex",
+   "summary": "",
+   "tests": 17,
+   "timed_out": false,
+   "unit": "tests.test_project_qa_commit#1",
+   "violations": []
+  }
+ ]
+}

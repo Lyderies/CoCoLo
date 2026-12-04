@@ -10,7 +10,7 @@ from .account_claim_contracts import ClaimError, LaunchClaimInput
 from .account_cleanup_schema import RELEASE_COLUMNS
 from .cleanup_contracts import CleanupError, verify_cleanup_evidence
 from .history_contracts import _DIGEST, matches, valid_integer
-from .learning_contracts import canonical_json, keyed_digest
+from .learning_contracts import canonical_json, content_digest, keyed_digest
 from .owned_execution import OwnedExecutionKey
 from .release_contracts import release_receipt
 from .terminal_delivery import terminal_receipt
@@ -38,10 +38,21 @@ def _seal(key, row):
         n: row[n] for n in ('project_id', *RELEASE_COLUMNS) if n != 'state_seal'}))
 
 
+# O0c P1: the account's own written end of a run's slot (RS-A's register: a `lost` or `crashed` release whose
+# receipt is the capacity row's release digest, the same match as LearningLedger._slot_decision_locked).
+_DECIDED = ("EXISTS(SELECT 1 FROM active_run_capacity a JOIN run_holds r ON r.kind='run_slot' "
+            "AND r.project_id=a.project_id AND r.identity=a.handle_digest WHERE a.project_id=c.project_id "
+            "AND a.handle_digest=c.handle_digest AND a.released_at_ms IS NOT NULL "
+            "AND r.release_kind IN ('lost','crashed') AND r.receipt=a.release_digest)")
+
+
 def live_cleanup_receipts(ledger, project):
-    """Cleanup receipts whose release is not recorded (0.3.4 R6); in 0.8.29 every one ever reserved counted."""
-    return ledger._connection.execute('SELECT COUNT(*) FROM account_cleanup_receipts WHERE project_id=? '
-                                      'AND released_at_ms IS NULL', (project,)).fetchone()[0]
+    """Cleanup receipts its project can still release (0.3.4 R6: a released one no longer counts; in 0.8.29
+    every one ever reserved did). O0c P1: nor does one whose slot the account ended `lost` or `crashed`: that
+    decision, written in the same transaction as the slot's release, ends the receipt too, and its kind is the
+    register row's. Derived, never written, so it covers decisions adopted at the 14 -> 15 upgrade as well."""
+    return ledger._connection.execute('SELECT COUNT(*) FROM account_cleanup_receipts c WHERE c.project_id=? '
+                                      'AND c.released_at_ms IS NULL AND NOT ' + _DECIDED, (project,)).fetchone()[0]
 
 
 def reserve_cleanup(ledger, binding, grant):
@@ -154,6 +165,27 @@ def checked_completion_digest(ledger, row, timestamp):
     return project_release_digest(ledger, row, journal, timestamp, journal['cleanup_digest'])
 
 
+def consume_released_binding(ledger, project_id, handle_digest, timestamp, terminal_record_id):
+    """The original terminal and verified cleanup also end the pending binding; retain its tombstone/reason."""
+    from .learning_store import DEFAULT_RETENTION_MS
+    if not ledger._connection.in_transaction:
+        raise ClaimError('claim_cleanup_unavailable')
+    # A managed open seals its original expiry alongside its other immutable
+    # inputs. Its separate open-retention policy owns pruning that binding.
+    changed = ledger._connection.execute(
+        "UPDATE host_run_bindings SET binding_state='terminal',consumed_at_ms=?,"
+        "expires_at_ms=CASE WHEN history_owner='project' THEN expires_at_ms ELSE ? END "
+        "WHERE project_id=? AND handle_digest=? AND binding_state='pending' AND consumed_at_ms IS NULL",
+        (timestamp, timestamp + DEFAULT_RETENTION_MS, project_id, handle_digest)).rowcount
+    if not changed:
+        return  # Replay or absent binding: retain any original consumption evidence.
+    evidence = {'terminal_record_id': terminal_record_id}
+    ledger._connection.execute(
+        "UPDATE run_holds SET evidence=?,receipt=? WHERE project_id=? AND kind='binding' AND identity=? "
+        "AND state='released' AND release_kind='consumed'",
+        (canonical_json(evidence).decode(), content_digest(evidence), project_id, handle_digest))
+
+
 def release_capacity(ledger, project_id, *, runtime_digest, caller_scope, submission, storage_binding,
                      storage_evidence, terminal_evidence, cleanup_evidence, before_commit):
     """Original server-held proof only; caller authentication is external."""
@@ -182,13 +214,19 @@ def release_capacity(ledger, project_id, *, runtime_digest, caller_scope, submis
     if (grant.registration_digest != submission.registration_digest or delivery.record_id != submission.terminal_record_id
             or delivery.record_content_digest != submission.terminal_content_digest or delivery.result_digest != submission.result_digest):
         raise ClaimError('claim_cleanup_invalid')
+    from .runtime_lineage import successor_custody
+    from .collector_client import COLLECTOR_RUNTIME_DIGEST
+    custody = storage_binding.runtime_digest
+    if not successor_custody(ledger, custody, runtime_digest):
+        raise ClaimError('claim_cleanup_invalid')
     launch = LaunchClaimInput(registration.run_handle, registration.identity_digest)
     original = AccountRequest(ACCOUNT_PROTOCOL_VERSION, 'account.claim_launch', registration.claim_request_id,
-        project_id, runtime_digest, launch.payload())
+        project_id, custody, launch.payload())
     if storage_binding.claim_request_digest != account_request_digest(original):
         raise ClaimError('claim_cleanup_invalid')
-    context, known_claim, _, _ = ledger._claim_preflight(project_id, runtime_digest=runtime_digest,
-        caller_scope=caller_scope, request_id=registration.claim_request_id, launch=launch, storage_binding=storage_binding)
+    context, known_claim, _, _ = ledger._claim_preflight(project_id, runtime_digest=custody,
+        caller_scope=caller_scope, request_id=registration.claim_request_id, launch=launch, storage_binding=storage_binding,
+        earlier_runtime=custody != COLLECTOR_RUNTIME_DIGEST)
     if known_claim is None or known_claim['receipt_digest'] != registration.claim_digest:
         raise ClaimError('claim_cleanup_unavailable')
     key = OwnedExecutionKey(project_id, grant.handle_digest, grant.binding.run_id, grant.binding.claim_id)
@@ -198,6 +236,11 @@ def release_capacity(ledger, project_id, *, runtime_digest, caller_scope, submis
                                           (project_id, key.handle_digest)).fetchone()
         host_snapshot = None if host is None else tuple(host)
         first = ledger._capacity_completion_locked(key)
+        if ledger._slot_decision_locked(project_id, key.handle_digest, first['release_digest']) is not None:
+            # O0c P1: the account ended this slot (`lost` or `crashed`) and with it this receipt; a late normal
+            # release would end it a second time, so it is refused plainly, the same whichever came first (the
+            # decision or a late terminal), and nothing is written.
+            raise ClaimError('claim_cleanup_conflict')
         identity = {n: first[n] for n in first.keys() if n not in {
             'released_at_ms', 'release_digest', 'completion_released_at_ms', 'receipt_digest'}}
         journal = original_journal(ledger, storage_binding, grant)
@@ -246,5 +289,7 @@ def release_capacity(ledger, project_id, *, runtime_digest, caller_scope, submis
         if (fresh['cleanup_digest'] != digest or fresh['receipt_digest'] != receipt_digest
                 or checked_completion_digest(ledger, final, timestamp) != receipt_digest):
             raise ClaimError('claim_cleanup_unavailable')
+        consume_released_binding(ledger, project_id, key.handle_digest, timestamp, delivery.record_id)
+        before_commit()
     before_commit()
     return release_receipt(ledger.state.digest_key(), evidence, digest, timestamp, receipt_digest, known=known)

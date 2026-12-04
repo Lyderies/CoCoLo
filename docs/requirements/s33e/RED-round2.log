@@ -1,0 +1,103 @@
+EEEEEEEEEF
+======================================================================
+ERROR: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.0', reviewed='0.4.0')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 221, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    report = terminal_actions.ReviewedStatus('/control', 'same-version-different-digest', True,
+        dict.fromkeys(terminal_actions.GATES, True), installed_version=installed, reviewed_version=reviewed)
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.1', reviewed='0.4.0')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 221, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    report = terminal_actions.ReviewedStatus('/control', 'same-version-different-digest', True,
+        dict.fromkeys(terminal_actions.GATES, True), installed_version=installed, reviewed_version=reviewed)
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='', reviewed='0.4.1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 221, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    report = terminal_actions.ReviewedStatus('/control', 'same-version-different-digest', True,
+        dict.fromkeys(terminal_actions.GATES, True), installed_version=installed, reviewed_version=reviewed)
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.0', reviewed='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 221, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    report = terminal_actions.ReviewedStatus('/control', 'same-version-different-digest', True,
+        dict.fromkeys(terminal_actions.GATES, True), installed_version=installed, reviewed_version=reviewed)
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='bad', reviewed='0.4.1')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 221, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    report = terminal_actions.ReviewedStatus('/control', 'same-version-different-digest', True,
+        dict.fromkeys(terminal_actions.GATES, True), installed_version=installed, reviewed_version=reviewed)
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_equal_changed_digest_older_and_unknown_versions_refuse (tests.test_s33e_wizard.Round2Tests.test_equal_changed_digest_older_and_unknown_versions_refuse) (installed='0.4.0', reviewed='0.4.0+newdigest')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 221, in test_equal_changed_digest_older_and_unknown_versions_refuse
+    report = terminal_actions.ReviewedStatus('/control', 'same-version-different-digest', True,
+        dict.fromkeys(terminal_actions.GATES, True), installed_version=installed, reviewed_version=reviewed)
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_newer_version_and_gate_are_both_required (tests.test_s33e_wizard.Round2Tests.test_newer_version_and_gate_are_both_required)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 236, in test_newer_version_and_gate_are_both_required
+    report = terminal_actions.ReviewedStatus('/control', 'reviewed-digest', True, gates,
+        installed_version='0.4.9', reviewed_version='0.4.10')
+TypeError: ReviewedStatus.__init__() got an unexpected keyword argument 'installed_version'
+
+======================================================================
+ERROR: test_supervisor_identifies_inherited_lease_for_go (tests.test_s33e_wizard.Round2Tests.test_supervisor_identifies_inherited_lease_for_go)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 297, in test_supervisor_identifies_inherited_lease_for_go
+    self.assertEqual('123', fake.call_args.kwargs['env']['COCOLO_TERMINAL_LEASE_FD'])
+                            ~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+KeyError: 'env'
+
+======================================================================
+ERROR: test_symlink_catalogue_module_reads_real_package_catalogue (tests.test_s33e_wizard.Round2Tests.test_symlink_catalogue_module_reads_real_package_catalogue)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 289, in test_symlink_catalogue_module_reads_real_package_catalogue
+    self.assertEqual(release, namespace['read_catalogue']())
+                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "<tmp>/T/tmppxwipdk6/alias/scripts/setup_wizard/terminal_release.py", line 90, in read_catalogue
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/pathlib/__init__.py", line 771, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<tmp>/T/tmppxwipdk6/alias/packages/terminal/catalogue.json'
+
+======================================================================
+FAIL: test_symlink_entry_loads_real_package_code (tests.test_s33e_wizard.Round2Tests.test_symlink_entry_loads_real_package_code)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33e-pkg/tests/test_s33e_wizard.py", line 261, in test_symlink_entry_loads_real_package_code
+    namespace = runpy.run_path(str(link), run_name='s33e_symlink_entry')
+  File "<frozen runpy>", line 294, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "<tmp>/T/tmpjf5wcpbe/cocolo-terminal.py", line 10, in <module>
+  File "<tmp>/T/tmpjf5wcpbe/setup_wizard/__init__.py", line 1, in <module>
+AssertionError: loaded code from symlink folder
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.007s
+
+FAILED (failures=1, errors=9)

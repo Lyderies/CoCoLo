@@ -1,0 +1,33 @@
+PASS STD-1: conforms [SC-11]
+PASS STD-2: conforms
+PASS STD-3: conforms [SC-11]
+PASS STD-4: conforms [SC-01]
+PASS STD-5: conforms
+PASS STD-6: conforms [SC-04]
+PASS STD-7: conforms
+PASS STD-8: conforms
+PASS STD-9: conforms [SC-09 (partial analogue)]
+PASS STD-10: conforms
+PASS STD-11: conforms [SC-15]
+PASS STD-12: conforms
+PASS STD-13: conforms
+PASS STD-14: conforms
+PASS STD-15: conforms
+PASS STD-16: conforms
+PASS STD-17: conforms [SC-15]
+PASS STD-18: conforms
+PASS STD-19: conforms [SC-11]
+PASS STD-20: conforms [SC-03 (partial analogue), SC-04, SC-05, SC-14 (partial analogue)]
+PASS STD-21: conforms
+PASS STD-22: conforms
+PASS STD-23: conforms [SC-15]
+PASS STD-24: conforms
+PASS STD-25: conforms [SC-09 (partial analogue), SC-14 (partial analogue)]
+PASS STD-26: conforms [SC-06]
+PASS STD-27: conforms
+PASS STD-28: conforms
+PASS STD-29: conforms
+PASS STD-30: conforms [SC-03 (partial analogue), SC-12]
+PASS STD-31: conforms [SC-01, SC-17]
+PASS STD-32: conforms
+PASS STD-33: conforms

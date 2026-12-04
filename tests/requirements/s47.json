@@ -1,0 +1,15 @@
+{
+ "authority": "docs/requirements/s47.md",
+ "requirements": [
+  {
+   "id": "CR-1",
+   "source": "tests/requirements/s47.json#CR-1",
+   "statement": "A crashed run's capacity never counts again once uptime after a reboot passes its old clock reading. A claim's monotonic reading is bound to the boot it was taken in: the ledger keeps the boot it last saw (machine-local, never in a backup) and, when the boot changes, releases every run slot claimed before it as `crashed`, once, with both boots and the claim's reading in the release evidence. An unreadable boot identity, or a ledger with no boot record yet, keeps the older inference (uptime below the reading means a reboot). The read-only readers that release nothing (machine_idle, account_slot_health, account holds status) are bound to the same boot record: a claim of an earlier known boot is not counted as held by them (owner decision 670)."
+  },
+  {
+   "id": "SK-2",
+   "source": "tests/requirements/s47.json#SK-2",
+   "statement": "With DR-3 and the lost-run settlement, a lost dispatch reply's result is recorded instead of lost: when the dispatch connection drops after the service took the submit, the child still ends, a later dispatch of the same run reads the published result without a second child, the host records it once and the run's account slot is released."
+  }
+ ]
+}

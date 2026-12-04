@@ -1,0 +1,64 @@
+{
+ "requirements": [
+  {
+   "id": "S36E-1",
+   "statement": "The runner applies the orchestrator's open goal proposals through the engine only, once each, bounded per pass, leaving damaged or linked records alone; goal changes become one owner question that never blocks a step or pauses the goal."
+  },
+  {
+   "id": "S36E-2",
+   "statement": "Goal launch records survive a crash: results taken before a failed launch are committed, a child launched but never recorded is reattached (or its waiting result recorded) and never started twice, and a refusal backoff lives in the records."
+  },
+  {
+   "id": "S36E-3",
+   "statement": "The goal message to the session is one digest within 1.5k tokens that names each new result once, and the idle sweep runs at most every five minutes and only while there is work."
+  },
+  {
+   "id": "S36E-4",
+   "statement": "The runner consumes and acknowledges every goal command the core writes (goal.pause, goal.resume, goal.approve, goal.update with text, ask-list, ceiling, checks and step order, goal.stop) through the engine, once per command id: a replayed command id never applies twice, and owner-only controls refuse other callers."
+  },
+  {
+   "id": "S36E-5",
+   "statement": "Approving a goal_change question applies the proposed check or step with its executable parameters (check kind, command, record, order, tags, checks) in the same commit as the answer; declining applies nothing. The runner shows open goal questions as decisions and relays the owner's answer to the engine."
+  },
+  {
+   "id": "S36E-6",
+   "statement": "Each orchestrator proposal is decided once by its proposal id: a crash between applying a proposal and closing its row never applies it again (no duplicate unit or question), and the row keeps its own id."
+  },
+  {
+   "id": "S36E-7",
+   "statement": "Every unit an iteration creates (recurring analysis, review, fix, merge) is committed before any launch of that iteration, so a crash mid-launch reattaches it and never starts it twice."
+  },
+  {
+   "id": "S36E-8",
+   "statement": "Every coded launch refusal is recorded in the failure history at once (also when a later try succeeds); a unit's retries of one refusal count as one occurrence for the recurring rule; the backoff holds only that unit and other units on the same route, never other routes or recurring analysis, and ends with the terminal failure."
+  },
+  {
+   "id": "S36E-9",
+   "statement": "The digest message gives new results their own share of the 1.5k-token budget, ahead of the step list, and a result line leaves the queue only once a message carrying it was handed to the session. Result lines a message could not carry go out at the next idle tick without another event."
+  },
+  {
+   "id": "S36E-10",
+   "statement": "On goal approval and at a session start, the message names the first pickable step that has no units yet as the step to split, once per step per session; idle ticks send nothing."
+  },
+  {
+   "id": "S36E-11",
+   "statement": "Child-controlled text in an ordinary goal message (commit names and result fields) is under a quoted-data label, JSON-quoted on one line and bounded."
+  },
+  {
+   "id": "S36E-12",
+   "statement": "The round-two record fields (unit refusals and retry time, loss count, failure retry counts, goal_change questions with their change, applied decisions, decided proposal and command ids) survive backup, restore and the legacy upgrade unchanged."
+  },
+  {
+   "id": "S36E-13",
+   "statement": "The runner's goal ledger delivery (decision 612) calls an injected writer with S36f's GoalLedgerWriter contract, write(record) -> {state} or raises, and never builds the request or its authentication: stored, duplicate and summary are done, rejected is dropped with a log line, and a raised refusal or an answer outside the contract keeps the row queued; record_id dedupe stays on the collector side."
+  },
+  {
+   "id": "S36E-14",
+   "statement": "The runner consumes and acknowledges goal.create (an owner's goal starts at once unless it is a draft; the core's steps, check ids and checks become the goal's steps and checks) and goal.import (always a draft, imported statuses kept) through the engine, once per command id; other callers and a second active goal are refused plainly."
+  },
+  {
+   "id": "S36E-15",
+   "statement": "Test fixture (decision 604): in the goal runner tests the fake agent starts every session after the first with a fresh, small context, as a real session started by a hand-off does, so a hand-off settles after one request."
+  }
+ ]
+}

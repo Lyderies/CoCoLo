@@ -1,0 +1,538 @@
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:618: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  _LAUNCHER_CONTENT = open(path).read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..........FEEEE...<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x107c7b2e0>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x107c7ab60>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+<frozen importlib._bootstrap>:491: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x107c7af20>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/account_open_schema.py:35: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x1081708b0>
+  rows = connection.execute('PRAGMA table_info(host_run_bindings)').fetchall()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..................~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+FE~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+FE..........E................EE.......................~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.......~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...............EEEEEE.E~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.E...~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_support.py:621: ResourceWarning: unclosed file <_io.TextIOWrapper name='<scratch> mode='r' encoding='UTF-8'>
+  if (os.stat(path).st_mode & 0o777) != 0o555 or open(path).read() != _LAUNCHER_CONTENT:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..../opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py:962: ResourceWarning: Implicitly cleaning up <TemporaryDirectory '<scratch>
+  _warnings.warn(warn_message, ResourceWarning)
+................~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py:128: ResourceWarning: unclosed database in <codex_agents.health_holds._Reader object at 0x1082a5cd0>
+  row = sqlite3.Connection.execute(connection,
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.....................................................................................................
+======================================================================
+ERROR: test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention (tests.test_health_hygiene.StatusHygieneTests.test_HG_1_a_recent_restart_or_a_faulted_lane_stays_attention)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven (tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_old_resolved_restart_is_history_only_when_its_age_is_proven)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning (tests.test_health_hygiene.StatusHygieneTests.test_HG_1_an_unreadable_record_reaches_status_as_the_generic_warning)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it (tests.test_health_hygiene.StatusHygieneTests.test_HG_5_something_needing_action_is_still_degraded_and_info_does_not_hide_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 39, in setUp
+    self.harness.setUp()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_cli_status_client_boundary.py", line 56, in setUp
+    self.listener.bind(str(self.endpoint))
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+ERROR: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_cli_support.py", line 271, in tearDown
+    stop_state_hosts(self.state_root)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/support.py", line 132, in stop_state_hosts
+    found = hosts()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/support.py", line 127, in hosts
+    listing = subprocess.run(['ps', '-axo', 'pid=,command='], stdout=subprocess.PIPE, text=True, check=False).stdout
+              ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 555, in run
+    with Popen(*popenargs, **kwargs) as process:
+         ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1039, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1990, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+PermissionError: [Errno 1] Operation not permitted: 'ps'
+
+======================================================================
+ERROR: test_first_start_of_the_project_service_moves_the_history_by_itself (tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_cli_support.py", line 271, in tearDown
+    stop_state_hosts(self.state_root)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/support.py", line 132, in stop_state_hosts
+    found = hosts()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/support.py", line 127, in hosts
+    listing = subprocess.run(['ps', '-axo', 'pid=,command='], stdout=subprocess.PIPE, text=True, check=False).stdout
+              ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 555, in run
+    with Popen(*popenargs, **kwargs) as process:
+         ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1039, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 1990, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+PermissionError: [Errno 1] Operation not permitted: 'ps'
+
+======================================================================
+ERROR: test_app_server_cli_normalizes_and_ingests_through_collector (tests.test_learning_store.LearningStoreTests.test_app_server_cli_normalizes_and_ingests_through_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14461, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 4229, in test_app_server_cli_normalizes_and_ingests_through_collector
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14453, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_collector_rejects_forged_binding_and_unavailability_is_bounded (tests.test_learning_store.LearningStoreTests.test_collector_rejects_forged_binding_and_unavailability_is_bounded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14461, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 3657, in test_collector_rejects_forged_binding_and_unavailability_is_bounded
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14453, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_collector_serializes_concurrent_clients (tests.test_learning_store.LearningStoreTests.test_collector_serializes_concurrent_clients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14461, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 3621, in test_collector_serializes_concurrent_clients
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14453, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_schema_five_absent_checkpoint_table_cannot_verify_phantom_rows (tests.test_learning_store.LearningStoreTests.test_schema_five_absent_checkpoint_table_cannot_verify_phantom_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 2948, in test_schema_five_absent_checkpoint_table_cannot_verify_phantom_rows
+    self._downgrade_fixture_to_schema_five()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 354, in _downgrade_fixture_to_schema_five
+    self.ledger._connection.execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        f"ALTER TABLE host_run_bindings DROP COLUMN {column}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 248, in execute
+    cursor = self._track(super().execute(sql, parameters))
+                         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 216, in _fenced
+    return operation()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: error in index host_run_bindings_pending_cursor after drop column: no such column: binding_state
+
+======================================================================
+ERROR: test_schema_five_launch_migration_interruption_rolls_back_the_whole_upgrade (tests.test_learning_store.LearningStoreTests.test_schema_five_launch_migration_interruption_rolls_back_the_whole_upgrade)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 3058, in test_schema_five_launch_migration_interruption_rolls_back_the_whole_upgrade
+    self._downgrade_fixture_to_schema_five()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 354, in _downgrade_fixture_to_schema_five
+    self.ledger._connection.execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        f"ALTER TABLE host_run_bindings DROP COLUMN {column}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 248, in execute
+    cursor = self._track(super().execute(sql, parameters))
+                         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 216, in _fenced
+    return operation()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: error in index host_run_bindings_pending_cursor after drop column: no such column: binding_state
+
+======================================================================
+ERROR: test_schema_five_migration_rolls_back_an_injected_schema_failure (tests.test_learning_store.LearningStoreTests.test_schema_five_migration_rolls_back_an_injected_schema_failure)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 3082, in test_schema_five_migration_rolls_back_an_injected_schema_failure
+    self._downgrade_fixture_to_schema_five()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 354, in _downgrade_fixture_to_schema_five
+    self.ledger._connection.execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        f"ALTER TABLE host_run_bindings DROP COLUMN {column}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 248, in execute
+    cursor = self._track(super().execute(sql, parameters))
+                         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 216, in _fenced
+    return operation()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: error in index host_run_bindings_pending_cursor after drop column: no such column: binding_state
+
+======================================================================
+ERROR: test_schema_five_migration_uses_exact_backup_and_seeds_history (tests.test_learning_store.LearningStoreTests.test_schema_five_migration_uses_exact_backup_and_seeds_history)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 2988, in test_schema_five_migration_uses_exact_backup_and_seeds_history
+    self._downgrade_fixture_to_schema_five()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 354, in _downgrade_fixture_to_schema_five
+    self.ledger._connection.execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        f"ALTER TABLE host_run_bindings DROP COLUMN {column}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 248, in execute
+    cursor = self._track(super().execute(sql, parameters))
+                         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 216, in _fenced
+    return operation()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: error in index host_run_bindings_pending_cursor after drop column: no such column: binding_state
+
+======================================================================
+ERROR: test_schema_five_refuses_migration_without_current_verified_backups (tests.test_learning_store.LearningStoreTests.test_schema_five_refuses_migration_without_current_verified_backups)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 2960, in test_schema_five_refuses_migration_without_current_verified_backups
+    self._downgrade_fixture_to_schema_five()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 354, in _downgrade_fixture_to_schema_five
+    self.ledger._connection.execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        f"ALTER TABLE host_run_bindings DROP COLUMN {column}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 248, in execute
+    cursor = self._track(super().execute(sql, parameters))
+                         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 216, in _fenced
+    return operation()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: error in index host_run_bindings_pending_cursor after drop column: no such column: binding_state
+
+======================================================================
+ERROR: test_schema_five_rejects_stale_or_nonmatching_backup (tests.test_learning_store.LearningStoreTests.test_schema_five_rejects_stale_or_nonmatching_backup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 3034, in test_schema_five_rejects_stale_or_nonmatching_backup
+    self._downgrade_fixture_to_schema_five()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 354, in _downgrade_fixture_to_schema_five
+    self.ledger._connection.execute(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        f"ALTER TABLE host_run_bindings DROP COLUMN {column}"
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/sql_read_budget.py", line 248, in execute
+    cursor = self._track(super().execute(sql, parameters))
+                         ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in execute
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 216, in _fenced
+    return operation()
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/store_fence.py", line 296, in <lambda>
+    return self._fenced(sql, lambda: sqlite3.Cursor.execute(cursor, sql, parameters))
+                                     ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+sqlite3.OperationalError: error in index host_run_bindings_pending_cursor after drop column: no such column: binding_state
+
+======================================================================
+ERROR: test_second_collector_cannot_replace_the_active_socket (tests.test_learning_store.LearningStoreTests.test_second_collector_cannot_replace_the_active_socket)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14461, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 4188, in test_second_collector_cannot_replace_the_active_socket
+    first.start()
+    ~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14453, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+ERROR: test_spoofed_project_manifest_cannot_replace_active_collector (tests.test_learning_store.LearningStoreTests.test_spoofed_project_manifest_cannot_replace_active_collector)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14461, in serve
+    listener.bind(str(self.state.socket))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_store.py", line 3879, in test_spoofed_project_manifest_cannot_replace_active_collector
+    server.start()
+    ~~~~~~~~~~~~^^
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/native-package/.codex/orchestration/codex_agents/learning_store.py", line 14453, in start
+    raise CollectorError("collector endpoint could not be created") from self._startup_error
+codex_agents.collector_contracts.CollectorError: collector endpoint could not be created
+
+======================================================================
+FAIL: test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read (tests.test_health_hygiene.RestartCutTests.test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_health_hygiene.py", line 177, in test_HG_1_the_record_keeps_the_boot_identity_and_older_records_still_read
+    self.assertIsNotNone(account_restart.boot_identity())  # this machine can tell its boot session
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_command_moves_reports_refuses_and_rolls_back (tests.test_learning_migration.MigrationCliTests.test_command_moves_reports_refuses_and_rolls_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_migration.py", line 315, in test_command_moves_reports_refuses_and_rolls_back
+    store_cycle = self._run("learning-run-cycle")
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_cli_support.py", line 302, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "project learning has moved to its project store",
+  "ready": false
+}
+
+
+======================================================================
+FAIL: test_first_start_of_the_project_service_moves_the_history_by_itself (tests.test_learning_migration.MigrationCliTests.test_first_start_of_the_project_service_moves_the_history_by_itself)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/test_learning_migration.py", line 330, in test_first_start_of_the_project_service_moves_the_history_by_itself
+    opened = self._run("learning-open-orchestration")
+  File "~/Code/temp/cocolo-stale-binding/packages/codex-agents/tests/learning_cli_support.py", line 302, in _run
+    self.assertEqual(expected, completed.returncode, completed.stderr or completed.stdout)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2 : {
+  "error": "orchestration operation unavailable",
+  "next_step": "Run learning-status to see what is held, then try again.",
+  "ready": false,
+  "reason_code": "orchestration_client_unavailable",
+  "request_id": "cli-orc-afb161f252fc552543d3c88ae4f0c2b1"
+}
+
+
+----------------------------------------------------------------------
+Ran 281 tests in 54.577s
+
+FAILED (failures=3, errors=17)

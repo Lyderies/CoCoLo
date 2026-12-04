@@ -1,0 +1,347 @@
+........s...........F........................E...................................................E.....F........EEEEE.............E..FFFFFF.......E..................
+======================================================================
+ERROR: test_a_retained_descriptor_cannot_change_what_is_checked_and_derived (tests.test_attest.AttestTests.test_a_retained_descriptor_cannot_change_what_is_checked_and_derived)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 729, in test_a_retained_descriptor_cannot_change_what_is_checked_and_derived
+    self.assertEqual(attest.ensure_owner_key(self.target, self.state, None), key)
+                     ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 1459, in ensure_owner_key
+    key = locate_key_file(configured)
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 1533, in locate_key_file
+    validate_private_key(key)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 1248, in validate_private_key
+    with key_snapshot(key) as copy:
+         ~~~~~~~~~~~~^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/contextlib.py", line 141, in __enter__
+    return next(self.gen)
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 1226, in key_snapshot
+    folder = make_scratch("key-")
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 259, in make_scratch
+    base_fd, canonical = _open_verified_directory(scratch_base(project))
+                                                  ~~~~~~~~~~~~^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 184, in scratch_base
+    raise AttestError(NO_SCRATCH)
+umbrella_attest.AttestError: no private working folder is available (macOS: your user cache folder; Linux: $XDG_RUNTIME_DIR, which a normal login session sets). Working files are never put in a temporary folder, where an AI agent could change them
+
+======================================================================
+ERROR: test_signal_handler_removes_temp_dirs (tests.test_attest.AttestTests.test_signal_handler_removes_temp_dirs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1386, in test_signal_handler_removes_temp_dirs
+    scratch = attest.make_scratch("attest-")
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 259, in make_scratch
+    base_fd, canonical = _open_verified_directory(scratch_base(project))
+                                                  ~~~~~~~~~~~~^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/scripts/attest.py", line 184, in scratch_base
+    raise AttestError(NO_SCRATCH)
+umbrella_attest.AttestError: no private working folder is available (macOS: your user cache folder; Linux: $XDG_RUNTIME_DIR, which a normal login session sets). Working files are never put in a temporary folder, where an AI agent could change them
+
+======================================================================
+ERROR: test_a_client_that_floods_its_output_is_stopped_at_the_cap (tests.test_attest.ClientStatusTests.test_a_client_that_floods_its_output_is_stopped_at_the_cap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1666, in setUp
+    self.trusted = Path(tempfile.mkdtemp(prefix="clients-", dir=parent))
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '<home>/.cache/agent-orch-tests/clients-44kdk65b'
+
+======================================================================
+ERROR: test_a_client_that_hangs_is_stopped (tests.test_attest.ClientStatusTests.test_a_client_that_hangs_is_stopped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1666, in setUp
+    self.trusted = Path(tempfile.mkdtemp(prefix="clients-", dir=parent))
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '<home>/.cache/agent-orch-tests/clients-d6vwnvei'
+
+======================================================================
+ERROR: test_missing_untrusted_and_signed_out_clients (tests.test_attest.ClientStatusTests.test_missing_untrusted_and_signed_out_clients)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1666, in setUp
+    self.trusted = Path(tempfile.mkdtemp(prefix="clients-", dir=parent))
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '<home>/.cache/agent-orch-tests/clients-3kovq3b1'
+
+======================================================================
+ERROR: test_owner_tool_prints_only_claudes_json (tests.test_attest.ClientStatusTests.test_owner_tool_prints_only_claudes_json)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1666, in setUp
+    self.trusted = Path(tempfile.mkdtemp(prefix="clients-", dir=parent))
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '<home>/.cache/agent-orch-tests/clients-7u8le_14'
+
+======================================================================
+ERROR: test_the_trusted_client_runs_with_the_runtimes_environment_never_the_path_one (tests.test_attest.ClientStatusTests.test_the_trusted_client_runs_with_the_runtimes_environment_never_the_path_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1666, in setUp
+    self.trusted = Path(tempfile.mkdtemp(prefix="clients-", dir=parent))
+                        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/tempfile.py", line 381, in mkdtemp
+    _os.mkdir(file, 0o700)
+    ~~~~~~~~~^^^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted: '<home>/.cache/agent-orch-tests/clients-7si3mkci'
+
+======================================================================
+ERROR: test_macos_uses_the_per_user_cache_folder (tests.test_attest.OwnerScratchTests.test_macos_uses_the_per_user_cache_folder)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 1898, in test_macos_uses_the_per_user_cache_folder
+    cache = subprocess.run(["/usr/bin/getconf", "DARWIN_USER_CACHE_DIR"], capture_output=True,
+            ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                           text=True, check=True).stdout.strip()
+                           ^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.7/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/usr/bin/getconf', 'DARWIN_USER_CACHE_DIR']' returned non-zero exit status 71.
+
+======================================================================
+ERROR: test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it (tests.test_attest.ProjectRuntimeTests.test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2012, in test_the_cores_own_socket_is_allowed_and_nothing_that_only_looks_like_it
+    server.bind(str(path))
+    ~~~~~~~~~~~^^^^^^^^^^^
+PermissionError: [Errno 1] Operation not permitted
+
+======================================================================
+FAIL: test_an_empty_provisioned_denylist_means_no_private_terms (tests.test_identifiers_parity.FailClosedScanTests.test_an_empty_provisioned_denylist_means_no_private_terms)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_identifiers_parity.py", line 358, in test_an_empty_provisioned_denylist_means_no_private_terms
+    self.assertEqual(0, run_template(self.root, self.env).returncode)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_the_key_copy_is_removed_when_the_operation_fails (tests.test_attest.AttestTests.test_the_key_copy_is_removed_when_the_operation_fails)
+----------------------------------------------------------------------
+umbrella_attest.AttestError: no private working folder is available (macOS: your user cache folder; Linux: $XDG_RUNTIME_DIR, which a normal login session sets). Working files are never put in a temporary folder, where an AI agent could change them
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 744, in test_the_key_copy_is_removed_when_the_operation_fails
+    with self.assertRaisesRegex(attest.AttestError, "does not match"):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "does not match" does not match "no private working folder is available (macOS: your user cache folder; Linux: $XDG_RUNTIME_DIR, which a normal login session sets). Working files are never put in a temporary folder, where an AI agent could change them"
+
+======================================================================
+FAIL: test_a_key_that_is_not_the_owner_key_stops_without_the_retry_menu (tests.test_attest.PassphraseRetryTerminalTests.test_a_key_that_is_not_the_owner_key_stops_without_the_retry_menu)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2436, in test_a_key_that_is_not_the_owner_key_stops_without_the_retry_menu
+    transcript, code = self.drive([("Enter passphrase", self.RIGHT)])
+                       ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2332, in drive
+    self.assertEqual(steps, [], f"never saw the prompts for {steps}: {transcript}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('Enter passphrase', 'Right-Horse-2')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Enter passphrase', 'Right-Horse-2')
+
+- [('Enter passphrase', 'Right-Horse-2')]
++ [] : never saw the prompts for [('Enter passphrase', 'Right-Horse-2')]: Owner key already configured: ssh-ed25519 SHA256:rj4uHGzWwt9KvbZ2LP3iE0oHKCkUPQ3ShC4P/i3IS+c
+Using the owner key file at ~/.ssh/codex-agents-owner
+Unlock your owner key ~/.ssh/codex-agents-owner: enter its passphrase when asked (nothing is shown as you type).
+ssh-keygen names a private copy of that file in a temporary folder; that is expected.
+
+
+======================================================================
+FAIL: test_replacing_a_lost_key_with_the_real_ssh_keygen (tests.test_attest.PassphraseRetryTerminalTests.test_replacing_a_lost_key_with_the_real_ssh_keygen)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2343, in test_replacing_a_lost_key_with_the_real_ssh_keygen
+    transcript, code = self.drive([
+                       ~~~~~~~~~~^^
+        ("Type REPLACE to continue", "REPLACE"),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("empty for no passphrase", new_passphrase),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("same passphrase again", new_passphrase),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("Enter passphrase", new_passphrase)], "--replace-owner-key")
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2332, in drive
+    self.assertEqual(steps, [], f"never saw the prompts for {steps}: {transcript}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('Enter passphrase', 'New-Horse-3')] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+('Enter passphrase', 'New-Horse-3')
+
+- [('Enter passphrase', 'New-Horse-3')]
++ [] : never saw the prompts for [('Enter passphrase', 'New-Horse-3')]: This replaces your owner key without the old one, for when its passphrase is lost.
+Every billing statement signed with the old key stops counting, in every project, so
+children stop there until you sign again. This project is signed next. The old key file
+stays where it is. If you did not expect to be here, stop: a program may have sent you.
+Owner key now: ssh-ed25519 SHA256:6qQclMobtjqrIR9JZeKgJXGNnP81jRx08WnYoD3adME
+Type REPLACE to continue: REPLACE
+Creating the new owner key at <scratch>
+ssh-keygen will now ask for a passphrase. Choose one and remember it.
+Generating public/private ed25519 key pair.
+Enter passphrase for "<scratch>" (empty for no passphrase): New-Horse-3
+Enter same passphrase again: New-Horse-3
+Your identification has been saved in <scratch>
+Your public key has been saved in <scratch>
+The key fingerprint is:
+SHA256:1lJlq2vRKtNlQbUUa3MbyTYC9K251urTLkMAv17dfEg codex-agents-owner
+The key's randomart image is:
++--[ED25519 256]--+
+|          .o+.+. |
+|         . +oooo.|
+|          + oo=B.|
+|         o = oEo+|
+|        S + *+.+.|
+|       . o B o+.+|
+|        o * oo...|
+|         + ..+.. |
+|            .o=. |
++----[SHA256]-----+
+Enter the new passphrase once more, to check you can use it.
+Unlock your owner key ~/.ssh/codex-agents-owner-2: enter its passphrase when asked (nothing is shown as you type).
+ssh-keygen names a private copy of that file in a temporary folder; that is expected.
+
+
+======================================================================
+FAIL: test_the_real_signer_signs_the_approved_bytes_from_memory (tests.test_attest.PassphraseRetryTerminalTests.test_the_real_signer_signs_the_approved_bytes_from_memory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2423, in test_the_real_signer_signs_the_approved_bytes_from_memory
+    transcript, code = self.drive([
+                       ~~~~~~~~~~^^
+        ("Enter passphrase", self.RIGHT), ("credits turned off", "y"),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("existing Codex credit", "y"), ("Sign this statement?", "y"),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("Enter passphrase", self.RIGHT)])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2332, in drive
+    self.assertEqual(steps, [], f"never saw the prompts for {steps}: {transcript}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('Enter passphrase', 'Right-Horse-2'), ('[123 chars]-2')] != []
+
+First list contains 5 additional elements.
+First extra element 0:
+('Enter passphrase', 'Right-Horse-2')
+
++ []
+- [('Enter passphrase', 'Right-Horse-2'),
+-  ('credits turned off', 'y'),
+-  ('existing Codex credit', 'y'),
+-  ('Sign this statement?', 'y'),
+-  ('Enter passphrase', 'Right-Horse-2')] : never saw the prompts for [('Enter passphrase', 'Right-Horse-2'), ('credits turned off', 'y'), ('existing Codex credit', 'y'), ('Sign this statement?', 'y'), ('Enter passphrase', 'Right-Horse-2')]: Owner key already configured: ssh-ed25519 SHA256:JIFcsZ8UiaHCYlPKYq94lVGmBpke+0EhGJdPYcNK1ro
+Using the owner key file at ~/.ssh/codex-agents-owner
+Unlock your owner key ~/.ssh/codex-agents-owner: enter its passphrase when asked (nothing is shown as you type).
+ssh-keygen names a private copy of that file in a temporary folder; that is expected.
+
+
+======================================================================
+FAIL: test_wrong_passphrase_then_exit_stops_cleanly (tests.test_attest.PassphraseRetryTerminalTests.test_wrong_passphrase_then_exit_stops_cleanly)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2380, in test_wrong_passphrase_then_exit_stops_cleanly
+    transcript, code = self.drive([("Enter passphrase", self.WRONG), ("Try again or Exit?", "e")])
+                       ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2332, in drive
+    self.assertEqual(steps, [], f"never saw the prompts for {steps}: {transcript}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('Enter passphrase', 'Wrong-Horse-1'), ('Try again or Exit?', 'e')] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+('Enter passphrase', 'Wrong-Horse-1')
+
+- [('Enter passphrase', 'Wrong-Horse-1'), ('Try again or Exit?', 'e')]
++ [] : never saw the prompts for [('Enter passphrase', 'Wrong-Horse-1'), ('Try again or Exit?', 'e')]: Owner key already configured: ssh-ed25519 SHA256:uAD+bcsF5wz+pCWWkR3yx638PQ2LHVwgtmlqr7cT17s
+Using the owner key file at ~/.ssh/codex-agents-owner
+Unlock your owner key ~/.ssh/codex-agents-owner: enter its passphrase when asked (nothing is shown as you type).
+ssh-keygen names a private copy of that file in a temporary folder; that is expected.
+
+
+======================================================================
+FAIL: test_wrong_passphrase_then_try_again_succeeds (tests.test_attest.PassphraseRetryTerminalTests.test_wrong_passphrase_then_try_again_succeeds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2362, in test_wrong_passphrase_then_try_again_succeeds
+    transcript, code = self.drive([
+                       ~~~~~~~~~~^^
+        ("Enter passphrase", self.WRONG), ("Try again or Exit?", ""),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("Enter passphrase", self.RIGHT)])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2332, in drive
+    self.assertEqual(steps, [], f"never saw the prompts for {steps}: {transcript}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('Enter passphrase', 'Wrong-Horse-1'), ('[59 chars]-2')] != []
+
+First list contains 3 additional elements.
+First extra element 0:
+('Enter passphrase', 'Wrong-Horse-1')
+
++ []
+- [('Enter passphrase', 'Wrong-Horse-1'),
+-  ('Try again or Exit?', ''),
+-  ('Enter passphrase', 'Right-Horse-2')] : never saw the prompts for [('Enter passphrase', 'Wrong-Horse-1'), ('Try again or Exit?', ''), ('Enter passphrase', 'Right-Horse-2')]: Owner key already configured: ssh-ed25519 SHA256:8QvmoWG/IvrgNg5BRUDV9K/ZStNQMejNwxXEPlWJ21Y
+Using the owner key file at ~/.ssh/codex-agents-owner
+Unlock your owner key ~/.ssh/codex-agents-owner: enter its passphrase when asked (nothing is shown as you type).
+ssh-keygen names a private copy of that file in a temporary folder; that is expected.
+
+
+======================================================================
+FAIL: test_wrong_passphrase_twice_then_right (tests.test_attest.PassphraseRetryTerminalTests.test_wrong_passphrase_twice_then_right)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2371, in test_wrong_passphrase_twice_then_right
+    transcript, _ = self.drive([
+                    ~~~~~~~~~~^^
+        ("Enter passphrase", self.WRONG), ("Try again or Exit?", "t"),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("Enter passphrase", self.WRONG), ("Try again or Exit?", ""),
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        ("Enter passphrase", self.RIGHT)])
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<home>/Code/temp/cocolo-pubhyg/tests/test_attest.py", line 2332, in drive
+    self.assertEqual(steps, [], f"never saw the prompts for {steps}: {transcript}")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('Enter passphrase', 'Wrong-Horse-1'), ('[127 chars]-2')] != []
+
+First list contains 5 additional elements.
+First extra element 0:
+('Enter passphrase', 'Wrong-Horse-1')
+
++ []
+- [('Enter passphrase', 'Wrong-Horse-1'),
+-  ('Try again or Exit?', 't'),
+-  ('Enter passphrase', 'Wrong-Horse-1'),
+-  ('Try again or Exit?', ''),
+-  ('Enter passphrase', 'Right-Horse-2')] : never saw the prompts for [('Enter passphrase', 'Wrong-Horse-1'), ('Try again or Exit?', 't'), ('Enter passphrase', 'Wrong-Horse-1'), ('Try again or Exit?', ''), ('Enter passphrase', 'Right-Horse-2')]: Owner key already configured: ssh-ed25519 SHA256:Tyv5P6Zs2EHSJpc6v0kG8Xgd4Dwn6ZfL7mUXZrYiIIk
+Using the owner key file at ~/.ssh/codex-agents-owner
+Unlock your owner key ~/.ssh/codex-agents-owner: enter its passphrase when asked (nothing is shown as you type).
+ssh-keygen names a private copy of that file in a temporary folder; that is expected.
+
+
+----------------------------------------------------------------------
+Ran 165 tests in 250.241s
+
+FAILED (failures=8, errors=9, skipped=1)

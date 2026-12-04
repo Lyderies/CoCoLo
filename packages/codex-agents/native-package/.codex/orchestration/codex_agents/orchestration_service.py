@@ -56,10 +56,11 @@ class OrchestrationService:
         # canonical request, so its mutation cannot reach persistence.
         request = decode_orchestration_request(encoded)
         if (self._closed or not self._owner()
-                or request.scope.project_id != self._project or request.scope.runtime_digest != self._runtime
+                or request.scope.project_id != self._project
                 or self._authorizer is None):
             raise HistoryError('history_not_authorized')
         denied = False
+        adopted_operation_denied = False
         try:
             auth = self._authorizer(request, context)
             if type(auth) is not OrchestrationAuthorization:
@@ -70,14 +71,29 @@ class OrchestrationService:
             if (self._closed or not self._owner()
                     or canonical_json(auth.scope.as_data()) != canonical_json(expected.scope.as_data())
                     or auth.request_digest != digest or orchestration_request_digest(expected) != digest
-                    or orchestration_request_digest(request) != digest
-                    or expected.operation not in auth.allowed_operations):
+                    or orchestration_request_digest(request) != digest):
                 raise HistoryError('history_not_authorized')
             client = auth.client_version
+            if request.scope.runtime_digest != self._runtime:
+                from .project_takeover import adopted_orchestration_scope, ADOPTED_ORCHESTRATION_OPERATIONS
+                # Decision 643: preserve an independently narrower adapter denial.
+                # The host's new adopted grant is the explicit exception whose
+                # disabled operations receive the R8b other-scope diagnosis.
+                if (expected.operation not in auth.allowed_operations
+                        and auth.allowed_operations != ADOPTED_ORCHESTRATION_OPERATIONS):
+                    raise HistoryError('history_not_authorized')
+                if (request.operation == 'orchestration.open' or not adopted_orchestration_scope(
+                        self._history(), request.scope, request.payload.get('orchestration_handle'), client)):
+                    raise HistoryError('history_not_authorized')
+                adopted_operation_denied = request.operation not in ADOPTED_ORCHESTRATION_OPERATIONS
+            if not adopted_operation_denied and expected.operation not in auth.allowed_operations:
+                raise HistoryError('history_not_authorized')
         except Exception:
             denied = True
         if denied:
             raise HistoryError('history_not_authorized')
+        if adopted_operation_denied:
+            raise HistoryError('history_orchestration_other_scope')
         return client
 
     def _history(self):

@@ -1,0 +1,137 @@
+{
+ "authority": "docs/standard/COCOLO-STANDARD-0.1.md",
+ "requirements": [
+  {
+   "id": "STD-1",
+   "statement": "Health vocabulary. Every `health` value an implementation reports (attempt replies, liveness snapshots, `health_counts` keys) is one of the codes in 3.1, and the code, this document and `run-states.schema.json` list the same codes."
+  },
+  {
+   "id": "STD-2",
+   "statement": "Health transitions. For one attempt, every change between two consecutive observations is listed in the 3.1 transition table; `cleaned` never changes; nothing returns to `starting`."
+  },
+  {
+   "id": "STD-3",
+   "statement": "Stop coupling. When `liveness` is present, it has health `stopping` exactly when its `stop_reason` is set and `terminal` exactly when `terminal` is true; when `liveness` is null, the attempt's health is `cleaned` (clean-up confirmed) or `unavailable` (stop reason `monitor_unavailable`). In every attempt reply `stop_requested` equals \"`stop_reason` is set\", and `stop_reason` is null or one of the codes in 3.2."
+  },
+  {
+   "id": "STD-4",
+   "statement": "Cancellation state. `cancellation_state` is computed from the three flags as in 6.6, the flags never turn off, and every change is listed in the 3.3 transition table."
+  },
+  {
+   "id": "STD-5",
+   "statement": "Orchestration summary. A summary lists every health code once, its counts add up to `tracked_attempts`, `health_counts.cleaned` equals `cleanup_confirmed`, and `durable` is false."
+  },
+  {
+   "id": "STD-6",
+   "statement": "Stopped results. A result fenced for a stopped run has the execution state given by its stop reason (3.2), `semantic_verdict` `not-applicable` and `admission_state` `unverified`."
+  },
+  {
+   "id": "STD-7",
+   "statement": "Result envelope. Every result validates against `result-envelope.schema.json`, whose fields equal the shipped `schemas/result.schema.json`; an unknown field, a missing required field or an unknown code fails; and for every usage field the schema and `contracts.validate_result` accept and refuse the same boundary values (integers for counts and `latency_ms`, any non-negative number for `cost`)."
+  },
+  {
+   "id": "STD-8",
+   "statement": "Result consistency. A result that breaks a rule of the section 4 table is refused with that rule's code, each rule checked separately; a negative verdict may carry `fail` or `not_run` evidence; every code a refusal carries is one of the published result reason codes (4.1), which equal the code's `RESULT_VALIDATION_REASON_CODES`."
+  },
+  {
+   "id": "STD-9",
+   "statement": "No unproved success. A result the implementation cannot prove is recorded as `failed` (or the execution state its stop reason gives), never `completed`, with no evidence and its ambiguity in `remaining_risks`."
+  },
+  {
+   "id": "STD-10",
+   "statement": "Core framing. A line that is not JSON gets `parse_error` and the same connection then answers a valid call; a JSON value that is not JSON-RPC 2.0 gets `invalid_request`; an over-long line gets `too_large`."
+  },
+  {
+   "id": "STD-11",
+   "statement": "Core handshake. Before `initialize` every call gets `not_initialized`; `initialize` with the same major version (`1.0`, `1.999`, `1`) succeeds and returns protocol `1.0`, the features of 5.2 and the scope; another major version (`2.0`, `0.9`, `01.0`) gets `version_mismatch` with `data.supported` equal to `1.0`."
+  },
+  {
+   "id": "STD-12",
+   "statement": "`schema.get`. Its reply validates against `schema_get_result`, lists every method but `initialize` with the `schema.get` scope label and confirm flag of 5.4, and its walled methods, event kinds, notifications and error codes equal the published lists in order."
+  },
+  {
+   "id": "STD-13",
+   "statement": "Core replies. Every reply validates against `core-api.schema.json`: a result carries `seq_at`; an error carries a published `data.code`, `data.seq_at` and the numeric code of 5.3."
+  },
+  {
+   "id": "STD-14",
+   "statement": "Events. Every event validates against the `event` definition, its `seq` values run 1, 2, 3 ... with no gap, and its `data` holds only the fields listed for its kind."
+  },
+  {
+   "id": "STD-15",
+   "statement": "Scopes and wall. A token of each scope may call exactly the methods `x-scope-methods` lists for that scope (`forbidden` otherwise; scopes are not levels), a method marked confirm first answers `confirm_required`, and every walled method gets `owner_terminal_only` even with an owner token."
+  },
+  {
+   "id": "STD-16",
+   "statement": "Provider neutrality. No method name, event kind, error code or top-level reply field names a provider (Codex, Claude or a model family); provider detail appears only under `extra`."
+  },
+  {
+   "id": "STD-17",
+   "statement": "Host wire requests. Every request to CoCoLo's project host validates against the `request` definition; a request with a missing or extra field, another protocol version, an unknown operation or a malformed target is refused with `control_invalid_request` and no effect."
+  },
+  {
+   "id": "STD-18",
+   "statement": "Host wire replies. Every reply of CoCoLo's project host validates against the `reply` definition, `ready` is true exactly when `reason_code` is null, a refused reply has `result` null, and `durable` is false."
+  },
+  {
+   "id": "STD-19",
+   "statement": "Attempt coherence. An attempt reply obeys the rules of 6.6 (health from the live snapshot, or `cleaned` / `unavailable` without one), as checked by the shipped response decoder."
+  },
+  {
+   "id": "STD-20",
+   "statement": "Cancel is a request, and idempotent in its effects. A `project.cancel` reply never says `running`; a repeated cancel leaves `stop_reason`, `stop_requested` and the hard deadline as the first stop set them (the remaining time never grows) and starts no second stop, while it may report newer observations (`terminal_observed`, `cleanup_confirmed`, ages); clean-up is reported only after it was confirmed."
+  },
+  {
+   "id": "STD-21",
+   "statement": "Refusal line. CoCoLo's project host, when it will not take a connection, sends exactly one line `{\"refused\": code}` with a code of 6.6, and nothing else."
+  },
+  {
+   "id": "STD-22",
+   "statement": "Orchestration names. The orchestration operations and states an implementation serves equal the lists of 3.5 and 6.6, with protocol version 1."
+  },
+  {
+   "id": "STD-23",
+   "statement": "Versions. Every published schema carries the standard version 0.1 and its `$id`; the core accepts the same major version and refuses another (`version_mismatch`); CoCoLo's project host accepts exactly version 1 and refuses another with `control_invalid_request` and no effect; docs/run-states.md states the same rule."
+  },
+  {
+   "id": "STD-24",
+   "statement": "One source. The published schemas equal what `scripts/cocolo_standard.py` builds from the code; every code in the code is in this document and the schemas, and the reverse; every string-code constant of a public runtime module is published or excluded by name. These closed objects' fields equal the runtime's field inventory or the keys the shipped code really returns: the host wire `request`, `target`, `scope`, `reply`, `liveness`, `attempt_result` and `orchestration_result`; the consumer `usage_recovery_view`; the core `initialize_result`, `schema_get_result` (and each method entry) and `event`; and the result fields of the shipped preflight template. An added code, or an added field in one of those objects, in a copy of the runtime makes `--check` fail. The other closed objects (the core request, success and error envelopes, the host `refusal`, the consumer `refused` reply and the consumer views built from the host-wire definitions) are checked by validating real records, not by `--check`."
+  },
+  {
+   "id": "STD-25",
+   "statement": "Usage recovery. Every usage-recovery state an implementation reports is one of 3.6, every change is in the 3.6 transition table, `reason_code` is `waiting_for_usage` or `usage_exhausted` exactly in those states (null otherwise), `reset_at_ms` is a non-negative integer or null, `replacement_run_handle` is an `hrn_` handle or null, a resend never starts before the reset time, at most two resets happen, and only the owner cancels."
+  },
+  {
+   "id": "STD-26",
+   "statement": "Consumer inputs. A consumer's task, assignment, parent grant and result are checked by the shipped validators named in 6.1; an assignment whose permissions exceed its parent grant is refused; the `x-input-schemas` digests equal the shipped schema files."
+  },
+  {
+   "id": "STD-27",
+   "statement": "Consumer lifecycle. Every lifecycle command is a shipped primary host command, every shipped primary host command is in a 6.2 step or listed as not in 0.1, and the steps and their commands equal `x-steps`."
+  },
+  {
+   "id": "STD-28",
+   "statement": "Status and cancel relay. Every `learning-run-status` and `learning-cancel-run` reply validates against `run_control_reply`: a live attempt, a live summary, a usage-recovery view or a refusal, and nothing else."
+  },
+  {
+   "id": "STD-29",
+   "statement": "Recording and QA. `learning-record-host-result` accepts exactly the dispatched result with its bridge terminal state and refuses an edited result or a changed terminal state; a verifier is accepted only when opened with `verification_for_outcome` naming the worker's `host_outcome_digest`; operational QA is accepted only when both results meet the same criteria, all checks pass and neither has unverified claims."
+  },
+  {
+   "id": "STD-30",
+   "statement": "Label binding. A host wire request whose scope labels differ from the host's own scope, whose caller's authorization names another scope, target, digest or operation, or whose attempt binding differs, is refused (`control_not_authorized`, `control_wrong_scope` or `control_binding_conflict`) and changes nothing."
+  },
+  {
+   "id": "STD-31",
+   "statement": "Capacity release. An attempt's monitor slot is freed only once its end and its clean-up are both observed: before that, forgetting it is refused (`monitor_attempt_live`) and a new attempt beyond the limit is refused (`monitor_capacity_exceeded`), whatever the clock says or however often it was cancelled."
+  },
+  {
+   "id": "STD-32",
+   "statement": "No money, secrets or transcripts. No core reply, error or event carries a key matching the money or secret patterns of 5.3, a money amount in text (replaced with `[amount removed]`), or transcript text."
+  },
+  {
+   "id": "STD-33",
+   "statement": "Stored results stay readable. A new result with a fractional usage count (other than `cost`) is refused with `invalid_usage`; a result an older version already stored with such a count is still read and settled on every stored-read path (admission of the stored body, operational QA scope and commit, verifier preparation, the project host's worker read and the original open scope); other usage rules hold on every read."
+  }
+ ]
+}

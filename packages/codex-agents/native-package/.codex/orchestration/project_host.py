@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402 -- source-only bootstrap/import-path setup precedes application imports.
 """Service host for one registered project: the owner process behind its sockets.
 
 Started detached by the checked CLI entry, never by a request. It refuses
@@ -7,6 +8,20 @@ SIGTERM or SIGINT, and prints one closed status line when it stops.
 """
 
 from __future__ import annotations
+
+# S13H-2: source-only bootstrap; ordinary bytecode lookup stays disabled.
+if __name__ == '__main__':
+    import os as _bc_os
+    import sys as _bc_sys
+    _bc_sys.dont_write_bytecode = True
+    _bc_sys.pycache_prefix = '/dev/null'
+    _bc_root = _bc_os.path.dirname(__file__)
+    _bc_file = _bc_os.path.join(_bc_root, 'bytecode_runtime.py')
+    _bc_namespace = {'__name__': '_cocolo_bytecode', '__file__': _bc_file}
+    with open(_bc_file, 'rb') as _bc_handle:
+        exec(compile(_bc_handle.read(), _bc_file, 'exec'), _bc_namespace)
+    _bc_namespace['activate'](_bc_namespace['Path'](_bc_root))
+
 
 import argparse
 import json
@@ -45,6 +60,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from codex_agents.host_commands import running_runtime_copy
+    # The OS releases this pin only when the process exits, after every deferred import.
+    _runtime_pin = running_runtime_copy(ORCHESTRATION_ROOT)
+    _runtime_pin.__enter__()
     code = 2
     try:
         code = main()

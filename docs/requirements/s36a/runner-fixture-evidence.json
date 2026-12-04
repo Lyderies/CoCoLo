@@ -1,0 +1,11 @@
+{
+ "purpose": "Exercise the new GL13 fixture against the actual packaged Runner and existing S32 fake, independently of missing goal modules.",
+ "passed": true,
+ "seconds": 1.08,
+ "checks": [
+  "205k waits without a phase boundary",
+  "manual boundary triggers one fake handoff and a second session",
+  "background thread and runner stop cleanly"
+ ],
+ "goal_behavior_proved": false
+}

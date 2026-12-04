@@ -1,0 +1,23 @@
+F..
+======================================================================
+FAIL: test_current_runtime_is_recorded_for_the_current_version (tests.test_runtime_release.RuntimeReleaseTests.test_current_runtime_is_recorded_for_the_current_version)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s33g-pkg/packages/codex-agents/tests/test_runtime_release.py", line 35, in test_current_runtime_is_recorded_for_the_current_version
+    self.assertEqual(
+    ~~~~~~~~~~~~~~~~^
+        releases[version], COLLECTOR_RUNTIME_DIGEST,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        "the collector runtime changed: bump VERSION and record the new digest",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+AssertionError: '8bd8f1d5f7a099a5ffe49133ce3070728c37f09546bd07c70e2f48f87691f26e' != '12cca3f2b092814cf4bd4bac1d343e391424c1bd362105f1d72d5774e19ea991'
+- 8bd8f1d5f7a099a5ffe49133ce3070728c37f09546bd07c70e2f48f87691f26e
++ 12cca3f2b092814cf4bd4bac1d343e391424c1bd362105f1d72d5774e19ea991
+ : the collector runtime changed: bump VERSION and record the new digest
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.010s
+
+FAILED (failures=1)

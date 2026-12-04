@@ -1,0 +1,24 @@
+{
+ "authority": "docs/requirements/s19.md",
+ "requirements": [
+  {"id": "S19-1", "source": "tests/requirements/s19.json#S19-1", "statement": "CoCoLo's machine mounts exactly the workspace root; a machine whose shares differ refuses new runs."},
+  {"id": "S19-1a", "source": "tests/requirements/s19.json#S19-1a", "statement": "The workspace root is resolved (symlinks, ~, trailing slash, letter case) and refused when it is the home, a parent of it, / or not strictly inside the workspace base."},
+  {"id": "S19-1b", "source": "tests/requirements/s19.json#S19-1b", "statement": "Shares are compared by host source tag and guest target over every mount of any type; a foreign source, another share or a nested mount refuses runs."},
+  {"id": "S19-1c", "source": "tests/requirements/s19.json#S19-1c", "statement": "Shares are read through the named machine's real framed ssh reader, with Podman 6.1 fixture shapes."},
+  {"id": "S19-1d", "source": "tests/requirements/s19.json#S19-1d", "statement": "Folders are compared by on-disk identity, never by folding case: another case of the base is refused on a case-sensitive volume."},
+  {"id": "S19-2", "source": "tests/requirements/s19.json#S19-2", "statement": "The machine's memory is as set; a machine with another memory size refuses new runs."},
+  {"id": "S19-3", "source": "tests/requirements/s19.json#S19-3", "statement": "A machine that is not CoCoLo's own (the default machine) is refused and never touched."},
+  {"id": "S19-3a", "source": "tests/requirements/s19.json#S19-3a", "statement": "Every machine and container operation is bound to the checked machine (named ssh, --connection); a reader or connection for another machine is refused."},
+  {"id": "S19-3b", "source": "tests/requirements/s19.json#S19-3b", "statement": "The watchdog, the HM-1 sweep and run networks are bound to the machine; gone is never proven from the default machine."},
+  {"id": "S19-4", "source": "tests/requirements/s19.json#S19-4", "statement": "A machine size below the minimum is refused with a plain reason, for a plan and for an existing machine."},
+  {"id": "S19-4a", "source": "tests/requirements/s19.json#S19-4a", "statement": "An existing machine below the minimum is refused with the numeric minimum."},
+  {"id": "S19-5", "source": "tests/requirements/s19.json#S19-5", "statement": "Setup's VM step is a pick-list that asks and never acts; only a chosen size gives the plan."},
+  {"id": "S19-5a", "source": "tests/requirements/s19.json#S19-5a", "statement": "An existing cocolo-<suffix> machine is kept with no plan, and named."},
+  {"id": "S19-6", "source": "tests/requirements/s19.json#S19-6", "statement": "A stopped CoCoLo machine with no run live is started by the health check and reported fixed."},
+  {"id": "S19-7", "source": "tests/requirements/s19.json#S19-7", "statement": "A stopped machine with a run live is reported and not started."},
+  {"id": "S19-7a", "source": "tests/requirements/s19.json#S19-7a", "statement": "Liveness that cannot be told (unreadable journal, unlistable projects, unknown answer) never starts the machine and is reported unknown."},
+  {"id": "S19-8", "source": "tests/requirements/s19.json#S19-8", "statement": "The health check reports a missing machine, an unreachable podman and an extra mount and creates nothing; containers off make no podman call."},
+  {"id": "S19-9", "source": "tests/requirements/s19.json#S19-9", "statement": "Only inspect, start and read-only ssh reads are issued; never init, rm, stop, reset or set."},
+  {"id": "S19-10", "source": "tests/requirements/s19.json#S19-10", "statement": "Free space on the VM disk below the Q1 floor refuses new runs and is reported; equal and above allow; unreadable refuses."}
+ ]
+}

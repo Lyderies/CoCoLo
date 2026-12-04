@@ -4,6 +4,8 @@ Only the account owner's actual returned-worker registry may supply this data.
 Final raw recapture, current permission and atomic original-open commit remain
 mandatory. No caller, request JSON or dataclass may supply a passed verdict.
 """
+
+from .installed_catalogue import provider_adapter
 from .admission_metadata import FIVE_HOURS_MS, evaluate_admission
 from .claim_admission import PreparedClaimAdmission
 from .account_open_contracts import OpenError
@@ -32,7 +34,7 @@ def open_admission_inputs(prepared, verified_ids):
     return {'provider': provider, 'identities': identities, 'attestations': attestations,
         'billing': observations['provider_billing'], 'headroom': observations['provider_headroom'],
         'prior_claude_admissions': frozenset(record['account_fingerprint'] for record in admissions
-            if record['provider'] == 'claude' and record['decision'] == 'pass' and record['account_fingerprint'] is not None),
+            if provider_adapter(record['provider']).billing_bootstrap and record['decision'] == 'pass' and record['account_fingerprint'] is not None),
         'prior_admissions': tuple((record['account_fingerprint'], record['observed_at_ms']) for record in admissions
             if record['record_type'] == 'admission_decision' and record['provider'] == provider
             and record['decision'] == 'pass' and record['run_id'] is not None and record['account_fingerprint'] is not None),

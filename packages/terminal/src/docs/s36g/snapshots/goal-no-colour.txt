@@ -1,0 +1,21 @@
+[1mGoal G-1 · running · iteration 37[m
+Release CoCoLo 0.4.0 inside the cut line
+Done when · 9 of 14 checks have evidence
+CoBits 3/6 · next: step 2 (runner r3 review)
+Child content · goal, steps and questions from the core
+[1mSteps[m
+[RUNNING] S-0  RECURRING billing probe returns probe_unavailable
+  1 CoBits · [model hidden] high (recurring)
+[DONE] S-1  Routing decisions
+  0 CoBits ·
+[RUNNING] S-2  Runner fix round 2, r3 review, Codex adapter
+  2 CoBits · review by Codex next
+[1m[BLOCKED] S-6  Push and draft PR for real CI[m
+  0 CoBits · waiting for you (question Q-12)
+[RUNNING] S-9  Claimed done without evidence
+  0 CoBits ·
+[1mWaiting for you (1)[m
+[1mQ-12  Install 0.8.41 into the control project now?[m
+  1 Yes, after CI is green (recommended)
+  2 Later
+[1m  Enter answer · ? why[m

@@ -4,6 +4,8 @@ Only the persistence owner reads the two private bodies. This lookup creates no
 check receipt, accepted outcome, account admission or release authority. Native
 input custody, enrollment and protected publication remain activation gates.
 """
+
+from .installed_catalogue import provider_adapter, verifier_role
 from .history_contracts import AttemptBinding, HistoryError
 from .host_result_contracts import OperationalQAContext
 from .learning_contracts import parse_bounded_json
@@ -32,15 +34,14 @@ def current_qa_scope(history, context, host_outcome_digest, verifier_host_outcom
     verifier_reference, verifier_facts = results['verifier']
     worker_input, verifier_input = captured['worker'], captured['verifier']
     task = verifier_input['task']
-    roles = {'codex': 'codex_agents_verification_worker', 'claude': 'claude_agents_verification_worker'}
     if (worker_facts['task_family'] == 'verification' or worker_facts['worker_outcome_digest'] is not None
             or verifier_facts['task_family'] != 'verification'
             or verifier_facts['worker_outcome_digest'] != host_outcome_digest
             or task.get('verification_for_outcome') != host_outcome_digest
             or task.get('verification_for_family') != worker_facts['task_family']
             or task.get('verification_for_provider') != worker_facts['provider']
-            or verifier_input['assignment']['role'] != roles.get(verifier_facts['provider'])
-            or (worker_facts['provider'] == verifier_facts['provider'] and worker_facts['provider'] != 'codex')
+            or verifier_input['assignment']['role'] != verifier_role(verifier_facts['provider'])
+            or (worker_facts['provider'] == verifier_facts['provider'] and not provider_adapter(worker_facts['provider']).same_provider_qa)
             or worker_input['assignment']['assignment_id'] == verifier_input['assignment']['assignment_id']
             or verifier_input['assignment']['context'] != [host_outcome_digest]
             or verifier_input['assignment']['required_evidence'] != worker_input['assignment']['required_evidence']
@@ -62,7 +63,8 @@ def operational_qa_inputs(history, context, host_outcome_digest, verifier_host_o
         binding = AttemptBinding(**reference[name]['binding'])
         body = history.read_result(binding)
         terminal = history.record(reference[name]['terminal_record_id'])
-        checked_result_body(body, captured[name]['assignment'], parse_bounded_json(terminal.content))
+        checked_result_body(body, captured[name]['assignment'], parse_bounded_json(terminal.content),
+                            stored=True)  # retained bytes (decision 739)
         results[name] = parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
     before_reply()  # Fresh native permission after both artifact reads, outside SQL.
     current = current_qa_scope(history, context, host_outcome_digest, verifier_host_outcome_digest)

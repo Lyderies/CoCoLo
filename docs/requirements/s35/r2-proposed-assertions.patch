@@ -1,0 +1,245 @@
+--- a/packages/codex-agents/tests/test_s35_health_spiral.py	2026-11-29 05:08:08
++++ b/packages/codex-agents/tests/test_s35_health_spiral.py	2026-11-29 05:11:17
+@@ -16,6 +16,7 @@
+ NOW = 1_800_000_000_000
+ MINUTE = 60_000
+ PROJECT = 'prj_' + 'a' * 32
++PROV = 'prov-a'  # a fake provider identifier
+ 
+ 
+ def review(round_number, severity=2, **changes):
+@@ -39,7 +40,16 @@
+         self.records = self.root / '.orch/records'
+         self.spiral = importlib.import_module('codex_agents.health_spiral')
+         self.store = importlib.import_module('codex_agents.spiral_records')
++        self.state = self.root / 'account-state'
++        self.state.mkdir(mode=0o700)
+ 
++    def user_settings(self, **values):
++        (self.state / 'user-settings.json').write_text(json.dumps(values))
++
++    def settings(self):
++        from codex_agents import user_settings
++        return lambda: user_settings.load(self.state)
++
+     def project(self, **fields):
+         record = dict(v=1, steps=[dict(id='S35', merged=False)], reviews=[], runs=[],
+                       last_merge_ms=None, usage=None)
+@@ -48,7 +58,8 @@
+         return record
+ 
+     def check(self):
+-        return self.spiral.SpiralCheck(self.records, PROJECT).run(CheckContext(time.monotonic() + 2, NOW, None))
++        return self.spiral.SpiralCheck(self.records, PROJECT, settings=self.settings()).run(
++            CheckContext(time.monotonic() + 2, NOW, None))
+ 
+     def reasons(self):
+         return [f.reason_code for f in self.check()]
+@@ -96,6 +107,8 @@
+         self.launch()
+         self.assertIn('no_merge', self.reasons())
+         self.project(last_merge_ms=NOW - 90 * MINUTE)
++        self.assertIn('no_merge', self.reasons())  # decision 641 LOW-1: exactly 90:00 alerts
++        self.project(last_merge_ms=NOW - 89 * MINUTE)
+         self.assertNotIn('no_merge', self.reasons())
+         self.project(last_merge_ms=NOW - 10 * MINUTE)
+         self.assertNotIn('no_merge', self.reasons())
+@@ -118,13 +131,13 @@
+ 
+     @requirements('HM-S5')
+     def test_HM_S5_70_warning_90_blocks_and_unchecked_launch(self):
+-        self.project(usage=dict(used_pct=70, checked_ms=NOW, handoff_planned=False))
++        self.project(usage={PROV: dict(used_pct=70, checked_ms=NOW - 2 * MINUTE, handoff_planned=False)})
+         self.assertEqual(['usage_warning'], self.reasons())
+-        self.assertIsNone(self.store.launch_block(self.records, NOW))
+-        self.project(usage=dict(used_pct=90, checked_ms=NOW, handoff_planned=True))
++        self.assertIsNone(self.store.launch_block(self.records, NOW, PROV))
++        self.project(usage={PROV: dict(used_pct=90, checked_ms=NOW - MINUTE, handoff_planned=True)})
+         self.assertEqual(['usage_limit'], self.reasons())
+-        self.assertEqual('USAGE LIMIT', self.store.launch_block(self.records, NOW))
+-        self.project(usage=dict(used_pct=70, checked_ms=NOW, handoff_planned=True))
++        self.assertTrue(self.store.launch_block(self.records, NOW, PROV).startswith('USAGE LIMIT'))
++        self.project(usage={PROV: dict(used_pct=70, checked_ms=NOW, handoff_planned=True)})
+         self.assertEqual([], self.reasons())
+         self.launch(started=1, checked=False)
+         self.assertEqual(['launch_usage_unchecked'], self.reasons())
+@@ -159,19 +172,21 @@
+ 
+     @requirements('S35-LIMITS')
+     def test_owner_settings_validated_reloaded_and_all_limits_configurable(self):
+-        defaults = self.store.read_settings(self.records)
++        from codex_agents import user_settings
++        defaults = self.store.limits(user_settings.load(self.state))
+         self.assertEqual((90 * MINUTE, 10 * MINUTE, 3, 70, 90),
+                          tuple(defaults[k] for k in ('no_merge_ms', 'stall_ms', 'review_rounds',
+                                                     'usage_warn_pct', 'usage_stop_pct')))
+         self.project(reviews=[review(1, 4), review(2, 3)], runs=[run(age=9)],
+-                     usage=dict(used_pct=70, checked_ms=NOW, handoff_planned=False))
+-        self.store.write_settings(self.records, dict(review_rounds=2, stall_ms=8 * MINUTE,
+-                                                     usage_warn_pct=60, usage_stop_pct=65))
++                     usage={PROV: dict(used_pct=70, checked_ms=NOW, handoff_planned=False)})
++        self.user_settings(review_round_limit=2, run_stall_ms=8 * MINUTE, usage_warning_percent=60,
++                           usage_stop_percent=65)
+         self.assertEqual({'review_spiral', 'run_stalled', 'usage_limit'}, set(self.reasons()))
+-        for bad in (dict(stall_ms=0), dict(review_rounds=True), dict(usage_warn_pct=91),
+-                    dict(usage_stop_pct=float('nan')), dict(usage_stop_pct=10 ** 400), dict(unknown=3)):
+-            with self.subTest(bad=bad), self.assertRaises(ValueError):
+-                self.store.write_settings(self.records, bad)
++        for bad in (dict(run_stall_ms=0), dict(review_round_limit=True), dict(usage_warning_percent=91),
++                    dict(usage_stop_percent=float('nan')), dict(usage_stop_percent=10 ** 400), dict(unknown=3)):
++            with self.subTest(bad=bad):
++                self.user_settings(**bad)
++                self.assertEqual(user_settings.WARNING, user_settings.load(self.state).warning)
+ 
+     @requirements('S34b-WRITERS')
+     def test_priority_follows_durable_project_record_merge_and_intervals_complete(self):
+@@ -223,14 +238,15 @@
+     def test_new_files_survive_runner_backup_restore(self):
+         from codex_agents.runner_archive import backup, restore
+         self.project(runs=[run()])
+-        self.store.write_settings(self.records, dict(stall_ms=8 * MINUTE))
++        self.store.note_usage(self.records, PROV, dict(primary=dict(used_percent=5), observed=NOW / 1000), NOW)
++        self.store.write_review(self.records, review_id='r1', step_id='S35', ended_ms=NOW, severity=1)
+         self.launch(started=1)
+         archive = self.root / 'backup.json'
+         backup(self.root / '.orch', archive)
+         self.assertNotIn('records/.spiral.lock', json.loads(archive.read_text())['files'])
+         restored = self.root / 'restored'
+         restore(archive, restored)
+-        for name in ('project.json', 'priority.json', 'launches.jsonl', 'spiral-settings.json'):
++        for name in ('project.json', 'priority.json', 'launches.jsonl', 'usage.json', 'reviews.jsonl'):
+             self.assertEqual((self.records / name).read_bytes(), (restored / 'records' / name).read_bytes())
+ 
+     @requirements('S35-RECORDS')
+@@ -274,10 +290,10 @@
+         self.project(steps=[dict(id='S34', merged=False), dict(id='S35', merged=False)])
+         self.launch(started=40, ended=0)
+         monitor = HealthMonitor()
+-        check = self.spiral.register_project(monitor, self.records, PROJECT)
++        check = self.spiral.register_project(monitor, self.records, PROJECT, settings=self.settings())
+         context = CheckContext(time.monotonic() + 2, NOW, None)
+         self.assertIn('priority_drift', [f.reason_code for f in check.run(context)])
+-        self.store.write_settings(self.records, dict(drift_min_total_ms=60 * MINUTE))
++        self.user_settings(drift_min_total_ms=60 * MINUTE)
+         self.assertNotIn('priority_drift', [f.reason_code for f in check.run(context)])
+         (self.records / 'priority.json').write_text('{"v":1,"steps":[]}')
+         check.run(context)
+@@ -287,11 +303,12 @@
+     def test_no_merge_and_scope_limits_change_without_restart_and_bad_settings_block_launch(self):
+         self.project(reviews=[review(1, 4), dict(review(2, 3), diff_lines=110)])
+         self.launch(started=89)
+-        self.store.write_settings(self.records, dict(no_merge_ms=88 * MINUTE, scope_growth_ratio=1.2))
++        self.user_settings(no_merge_warning_ms=88 * MINUTE, scope_growth_percent=120)
+         self.assertEqual(['no_merge'], self.reasons())
+-        (self.records / 'spiral-settings.json').write_text('{"v":1,"limits":{"stall_ms":false}}')
+-        self.assertEqual(['spiral_input_invalid'], self.reasons())
+-        self.assertIn('USAGE LIMIT', self.store.launch_block(self.records, NOW))
++        # Decision 641 HIGH-4: one shared settings rule; an invalid file puts the decided defaults in force.
++        (self.state / 'user-settings.json').write_text('{"run_stall_ms":false}')
++        self.assertEqual(['scope_growth'], self.reasons())
++        self.assertIsNone(self.store.launch_block(self.records, NOW, PROV, self.store.limits()))
+ 
+     @requirements('S35-RECORDS')
+     def test_pinned_writer_does_not_follow_directory_or_lock_symlinks(self):
+@@ -301,7 +318,7 @@
+         self.records.symlink_to(moved, target_is_directory=True)
+         from codex_agents.health_spiral_drift import InputInvalid
+         with self.assertRaises((ValueError, InputInvalid, OSError)):
+-            self.store.write_settings(self.records, {})
++            self.store.write_review(self.records, review_id='r1', step_id=None, ended_ms=NOW, severity=0)
+         self.records.unlink()
+         moved.rename(self.records)
+         lock = self.records / '.spiral.lock'
+@@ -310,7 +327,7 @@
+         outside.write_text('secret')
+         lock.symlink_to(outside)
+         with self.assertRaises(OSError):
+-            self.store.write_settings(self.records, {})
++            self.store.write_review(self.records, review_id='r1', step_id=None, ended_ms=NOW, severity=0)
+         self.assertEqual('secret', outside.read_text())
+ 
+     @requirements('S35-RECORDS')
+@@ -324,10 +341,9 @@
+         for field, bad in (('closed', 1), ('refusal', 'private content'), ('last_step_ms', True)):
+             with self.subTest(field=field), self.assertRaises(ValueError):
+                 self.store.write_project(self.records, dict(record, runs=[dict(run(), **{field: bad})]))
+-        self.store.write_settings(self.records, {})
+-        (self.records / 'spiral-settings.json').write_text('x' * (self.store.MAX_SETTINGS_BYTES + 1))
+-        with self.assertRaises(ValueError):
+-            self.store.read_settings(self.records)
++        from codex_agents import user_settings
++        (self.state / 'user-settings.json').write_text('x' * (user_settings.SETTINGS_BYTES + 1))
++        self.assertEqual(user_settings.WARNING, user_settings.load(self.state).warning)
+ 
+     @requirements('S35-RECORDS')
+     def test_disappeared_records_directory_never_falls_back_to_current_directory(self):
+@@ -335,7 +351,7 @@
+         with patch.object(drift, 'open_records_dir', return_value=None), \
+              patch.object(os, 'open', side_effect=AssertionError('no unpinned open')):
+             with self.assertRaises(drift.InputInvalid):
+-                self.store.write_settings(self.records, {})
++                self.store.write_review(self.records, review_id='r1', step_id=None, ended_ms=NOW, severity=0)
+ 
+     @requirements('S35-RECORDS')
+     def test_review_counts_are_bounded_before_arithmetic(self):
+@@ -351,17 +367,22 @@
+     project = SpiralTests.project
+     reasons = SpiralTests.reasons
+     check = SpiralTests.check
++    settings = SpiralTests.settings
++    user_settings = SpiralTests.user_settings
+ 
+     @requirements('HM-S5', 'S34b-WRITERS')
+     def test_runner_usage_readings_feed_monitor_and_mark_unknown_without_zero(self):
+         from codex_agents.runner import Runner, load_policy
+         r = Runner(self.root, load_policy(), out=io.StringIO(), clock=lambda: NOW / 1000)
++        r.session.provider = PROV
+         self.project()
+         r._note_window(dict(primary=dict(used_percent=75, resets_at=NOW / 1000 + 3600), observed=NOW / 1000))
+         self.assertEqual(['usage_warning'], self.reasons())
+-        self.assertEqual(75, self.store.read_project(self.records)['usage']['used_pct'])
++        self.assertEqual(75, self.store.read_usage(self.records)[PROV]['used_pct'])
+         r._note_window(None)
+-        self.assertIsNone(self.store.read_project(self.records)['usage'])
++        # Decision 641 HIGH-2: unknown is noted, never a cleared (0%) value.
++        self.assertEqual(75, self.store.read_usage(self.records)[PROV]['used_pct'])
++        self.assertEqual(NOW, self.store.read_usage(self.records)[PROV]['unknown_ms'])
+     @requirements('S34b-WRITERS', 'HM-S5')
+     def test_runner_records_step_and_end_and_usage_gate_precedes_adapter_start(self):
+         from codex_agents.runner import Runner, load_policy
+@@ -378,10 +399,11 @@
+         r.send_first = Mock()
+         r.flush_held = Mock()
+         r.records.snapshot_git = Mock()
+-        self.project(usage=dict(used_pct=90, checked_ms=NOW, handoff_planned=False))
++        provider = pol['default_provider']
++        self.project(usage={provider: dict(used_pct=90, checked_ms=NOW - MINUTE, handoff_planned=False)})
+         self.assertFalse(r.begin_session(pol['default_provider'], pol['default_model'], pol['default_effort'], 'go'))
+         transport.start.assert_not_called()
+-        self.project(usage=dict(used_pct=20, checked_ms=NOW, handoff_planned=False))
++        self.project(usage={provider: dict(used_pct=20, checked_ms=NOW, handoff_planned=False)})
+         self.assertTrue(r.begin_session(pol['default_provider'], pol['default_model'], pol['default_effort'], 'go'))
+         self.assertEqual('S35', self.store.read_launches(self.records)[0]['step_id'])
+         r.clock = lambda: NOW / 1000 + 5
+@@ -428,8 +450,10 @@
+         record['steps'][0]['merged'] = True
+         self.assertEqual(0, main(['record', 'project ' + json.dumps(record), '--project', str(self.root)]))
+         self.assertEqual([], [s for s in json.loads((self.records / 'priority.json').read_text())['steps'] if not s['merged']])
+-        self.assertEqual(0, main(['record', 'settings {"review_rounds":5}', '--project', str(self.root)]))
+-        self.assertEqual(5, self.store.read_settings(self.records)['review_rounds'])
++        # Decision 641 HIGH-4: settings are not an orch record; the watched primary cannot change them.
++        with self.assertRaises(SystemExit), patch('sys.stderr', io.StringIO()):
++            main(['record', 'settings {"review_rounds":5}', '--project', str(self.root)])
++        self.assertEqual(3, self.store.limits()['review_rounds'])
+ 
+     @requirements('S34b-WRITERS')
+     def test_legacy_free_text_step_is_recorded_as_missing_ID_instead_of_preventing_launch(self):
+@@ -502,8 +526,6 @@
+ 
+     def setUp(self):
+         SpiralTests.setUp(self)
+-        self.state = self.root / 'account-state'
+-        self.state.mkdir(mode=0o700)
+ 
+     project = SpiralTests.project
+ 

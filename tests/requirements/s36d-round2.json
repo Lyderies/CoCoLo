@@ -1,0 +1,11 @@
+{
+ "requirements": [
+  {"id": "S36D-MED1", "statement": "Failed recurring analysis releases other steps and retries independently with bounded backoff."},
+  {"id": "S36D-MED2", "statement": "Executable checks persist one bounded rerun outcome per evidence submission and defer during reviews."},
+  {"id": "S36D-MED3", "statement": "DONE ledger work and collected failures commit atomically with their originating state; ledger refusal or outage drains through the bounded ledger outbox."},
+  {"id": "S36D-LOW5", "statement": "Pending red observations pin the failing source location as well as exception and message."},
+  {"id": "S36D-LOW6", "statement": "Reserve recovery resets the once-per-episode alert and records the alert durably."},
+  {"id": "S36D-LOW7", "statement": "Heavy unit proposals remain queued while a review child runs."},
+  {"id": "S36D-LOW8", "statement": "New review results request judgement and silent review dead ends give one plain alert."}
+ ]
+}

@@ -1,0 +1,53 @@
+{
+ "round": "S13H-S9 round 8 (decision 452, final round)",
+ "base": "c627a424",
+ "test_python": "~/Code/temp/cocolo-tfvenv/bin/python (3.14.7)",
+ "red_on_base": {
+  "codex:tests.test_verified_bytecode (5 new)": "3 failures + 2 errors of 5: protected copy loaded its pyc with a record present (0 != 1); corrupt manifest raised 'invalid install manifest' with nothing removed; no-manifest installed folder not removed (InstallError not raised); record helpers absent (AttributeError x2). The no-record control (pyc_loaded 1) passed on the base.",
+  "codex:tests.test_setup_bytecode_exit_proof (7 new)": "2 failures + 5 errors of 7: a second SIGINT before the exit proof escaped main as Stop(130) with no proof; the proof child inherited SIG_IGN for INT/TERM/HUP; Terminal.run_cmd had no timeout (TypeError); record helpers and PROOF_SECONDS absent (AttributeError x3). The 10 round-7 tests passed on the base with the new setUp."
+ },
+ "green": {
+  "batch 1 (test_verified_bytecode, test_setup_bytecode_exit_proof, test_bytecode_update, test_bytecode_takeover_native, _active, _security, test_installer, test_project_start, test_host_paths)": "first run: 172 tests; the two native takeover modules failed on a builder bug (Terminal.call lost its status line), fixed. On the final code: native takeover + active + exit proof 19 tests 56.5 s; test_verified_bytecode, test_bytecode_update, takeover_native_security, test_installer, test_host_paths 115 tests 35.9 s; test_project_start twice (29.1 s and 47.7 s elapsed); all 0 failed, metadata_errors [], requirement_failures []",
+  "batch 2 (status/health: test_e2a_launch_record, test_cli_status_client_boundary, test_b7b_recovery, test_b7b_terminal, test_collector_stale, test_health_monitor, test_holds_report, test_holds_report_socket, test_launch_journal, test_s44a_usage_install, test_container_stop, test_health_contention, test_capacity_status_api, test_status_write_frequency, test_runtime_release, test_learning_cli)": "302 tests, 0 failed, 59.1 s elapsed, metadata_errors []",
+  "batch 3a (root setup_wizard_* x8, test_login_start, test_wizard_clock, test_setup_update* x8)": "325 tests, 0 failed, 60.9 s elapsed, metadata_errors []",
+  "batch 3b (root test_setup_sh, test_setup_straight* x7, test_generate_test_metadata)": "120 tests, 0 failed, 55.4 s elapsed, metadata_errors []"
+ },
+ "budget_overs_are_load_not_change": {
+  "root:test_setup_wizard_direct+test_setup_update+updfix alone": "base 288.2 s / 66.8 s; new 278.7 s / 63.8 s (both over the 60 s scenario budget and the direct ceiling on the base too)",
+  "root:test_setup_straight alone": "base 19.3 s elapsed, new 19.8 s, no budget failure either",
+  "codex:tests.test_project_start alone": "base 212.6 s (ceiling 183.4 already exceeded on the base); new 233.7 s then 209.0 s (one fragment's variance)"
+ },
+ "setup_wall_time_in_a_temp_e2e_World": {
+  "method": "e2e_support.World(): one scripted fresh setup (answers file) then one ./setup.sh --update, Run.seconds; then installer verify-bytecode alone through the World's stand-in python, twice (not scripts/e2e_lifecycle.py)",
+  "c627a424": {
+   "fresh_setup_s": [
+    24.96,
+    24.62,
+    24.38
+   ],
+   "update_s": [
+    15.9,
+    14.95,
+    15.79
+   ],
+   "proof_alone_s": [
+    1.92,
+    1.91
+   ]
+  },
+  "round_8": {
+   "fresh_setup_s": [
+    24.78
+   ],
+   "update_s": [
+    15.59
+   ],
+   "proof_alone_s": [
+    1.87,
+    1.82
+   ],
+   "records_left_after_each_run": []
+  },
+  "finding": "One setup run costs about 15 s (update) to 25 s (fresh) on both commits and the proof is one verify-bytecode process of about 1.9 s per recorded project per run; no repeated proof of an unchanged folder within one run was found (the clean-finish proof clears the record, the exit proof then has nothing pending). The stdlib part of the protected copy (about 580 entries) is re-proved once per project per setup run (part of the 1.9 s); removing it would weaken the fresh-compile proof, so it is kept. A >900 s L1 is therefore not explained by per-setup cost; it needs L1's own per-step timings."
+ }
+}

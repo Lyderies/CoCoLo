@@ -1,0 +1,119 @@
+"""Shared mechanics for installed read-only adapters; no provider inference.
+
+A stop request uses the owner's execution supervisor. Only the shared lifecycle can
+prove process death and release capacity; a request is never a terminal receipt.
+"""
+from copy import deepcopy
+from pathlib import Path
+import time
+import tempfile
+
+from ..provider_registry import ConfigurationError
+
+
+class ReadOnlyAdapter:
+    def check_client(self, *, deadline_ms):
+        from ..client_check import adapter_check
+        return adapter_check(self, deadline_ms=deadline_ms)
+
+    def stop(self, run_id, *, deadline_ms):
+        from ..owned_execution import ExecutionCustodyError, ExecutionSupervisor
+        if type(deadline_ms) is not int or deadline_ms <= 0:
+            raise ValueError('stop deadline_ms must be positive')
+        if type(run_id) is not ExecutionSupervisor:
+            raise ExecutionCustodyError()
+        run_id.request_stop()
+        return {'state': 'stop_requested'}
+
+    def health(self, *, deadline_ms):
+        from .. import providers
+        if type(deadline_ms) is not int or not 0 < deadline_ms <= 60_000:
+            raise ValueError('health deadline_ms must be between 1 and 60000')
+        deadline = time.monotonic() + deadline_ms / 1000
+        try:
+            executable, _ = providers.resolve_client(self.provider_id)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('client resolution deadline')
+            with tempfile.TemporaryDirectory(prefix='provider-health-') as directory:
+                output = providers._bounded_output(
+                    [executable, '--version'], environment=providers.client_environment({}, Path(directory)),
+                    timeout=remaining, popen=providers.subprocess.Popen,
+                )
+        except providers.ObservationError as exc:
+            if exc.reason_code == 'observation_timed_out':
+                raise TimeoutError(f'{self.provider_id}: diagnostics timed out') from exc
+            if exc.reason_code != 'client_unavailable':
+                raise
+            return {'provider': self.provider_id, 'status': 'unavailable',
+                    'message': f'{self.provider_id}: trusted client is unavailable'}
+        version = self.parse_client_version(output)
+        if time.monotonic() >= deadline:
+            raise TimeoutError('client version deadline')
+        from ..installed_catalogue import installed_context
+        from ..model_catalogue import version_reviewed
+        policy = installed_context()[1].provider_policy[self.provider_id]
+        if version is None or not version_reviewed(version, policy['reviewed_client_range']):
+            return {'provider': self.provider_id, 'status': 'unavailable',
+                    'message': f'{self.provider_id}: client version is not reviewed'}
+        return {'provider': self.provider_id, 'status': 'ok',
+                'message': f'{self.provider_id}: reviewed client {version}; login is not checked'}
+
+    def normalize_usage(self, raw):
+        if not isinstance(raw, dict):
+            raw = {}
+        def count(field):
+            value = raw.get(field)
+            return value if type(value) is int and value >= 0 else None
+        return {field: count(field) for field in ('input_tokens', 'output_tokens', 'limit', 'reset_at_ms')}
+
+    def normalize_observation(self, raw):
+        """Interpret actual identity/billing/headroom evidence, retaining unknowns."""
+        from ..admission_metadata import _headroom_state
+        raw = raw if isinstance(raw, dict) else {}
+        identity, billing, headroom = (raw.get(name) for name in ('identity', 'billing', 'headroom'))
+        identity = identity if isinstance(identity, dict) and identity.get('provider') == self.provider_id else None
+        billing = billing if isinstance(billing, dict) and billing.get('provider') == self.provider_id else None
+        headroom = headroom if isinstance(headroom, dict) and headroom.get('provider') == self.provider_id else None
+        fingerprint = identity.get('account_fingerprint') if identity is not None else None
+        if billing is not None and billing.get('account_fingerprint') != fingerprint:
+            billing = None
+        if headroom is not None and headroom.get('account_fingerprint') != fingerprint:
+            headroom = None
+        eligible = None if identity is None else self.identity_refusal(identity) is None
+        paid = None if billing is None else billing.get('paid_usage_usable')
+        windows = [] if headroom is None else headroom['windows']
+        used = [w['used_percent'] for w in windows if w['used_percent'] is not None]
+        resets = [w['resets_at'] for w in windows if w['resets_at'] is not None]
+        state = None if headroom is None else _headroom_state(self.provider_id, headroom,
+                            headroom['observed_at_ms'], unknown_when_unmeasured=True)
+        return {'identity': fingerprint if eligible else None,
+                'billing_eligible': None if eligible is None or paid is None else eligible and paid is False,
+                'spend_allowed': None if billing is None else self.spend_allowed(billing),
+                'headroom_percent': None if not used else 100 - max(used),
+                'capacity_available': raw.get('capacity_available'),
+                'available': None if state is None else state != 'exhausted',
+                'limit': None, 'reset_at_ms': min(resets, default=None)}
+
+    def capture(self, raw):
+        fields = {'observed_model', 'usage', 'activity', 'raw_result', 'final_result', 'terminal_state'}
+        if not isinstance(raw, dict) or raw.keys() != fields:
+            raise ConfigurationError('record_invalid', f'{self.provider_id}: capture fields')
+        # Do not turn malformed usage into unknown: the shared envelope validator
+        # must reject it. Valid client-specific usage enters via normalize_usage.
+        usage = raw['usage']
+        if not isinstance(usage, dict) or usage.keys() - {'input_tokens', 'output_tokens', 'limit', 'reset_at_ms'}:
+            raise ConfigurationError('record_invalid', f'{self.provider_id}: capture usage')
+        result = deepcopy(raw)
+        result['usage'] = {field: usage.get(field) for field in ('input_tokens', 'output_tokens', 'limit', 'reset_at_ms')}
+        return result
+
+    def admission_input_join(self, compatibility_join):
+        """Retain the installed indexed evidence window and legacy query hooks."""
+        return compatibility_join
+
+    def status_rank(self, status):
+        return 0
+
+    def restriction_windows(self, record):
+        return record['windows']

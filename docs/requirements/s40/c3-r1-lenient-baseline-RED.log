@@ -1,0 +1,6 @@
+STD-17: DETECTED malformed-request decoder
+STD-19: MISSED malformed-request decoder
+STD-25: MISSED malformed-request decoder
+STD-30: MISSED malformed-request decoder
+STD-32: MISSED malformed-request decoder
+RED: independent rejection required in all five; baseline misses [19, 25, 30, 32]

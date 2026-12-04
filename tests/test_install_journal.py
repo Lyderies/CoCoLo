@@ -1,0 +1,536 @@
+"""B4t-0/10: a process dying during Codex publication can resume through update."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from test_framework import requirements
+from test_install import git, installed_base, installer, make_target
+from test_setup_wizard_refusals import make_wizard
+from setup_wizard import effects, steps
+from setup_wizard.terminal import Stop
+
+
+PENDING = Path('.codex/orchestration/install-pending.json')
+CRASH = """
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('crash_installer', sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+real = module._atomic_write_managed
+point = sys.argv[3]
+remaining = int(point) if point.isdigit() else -1
+def write(*args, **kwargs):
+    global remaining
+    real(*args, **kwargs)
+    remaining -= 1
+    if remaining == 0:
+        os._exit(73)
+module._atomic_write_managed = write
+real_unlink, real_rmdir = module._unlink_managed, module._rmdir_managed
+def unlink(target, relative, *args, **kwargs):
+    real_unlink(target, relative, *args, **kwargs)
+    if ((point == 'obsolete-unlink' and relative == '.agents/retired.txt') or
+            (point == 'obsolete-cache-unlink' and '/.cocolo-bytecode/' in relative)):
+        os._exit(73)
+def rmdir(target, relative, *args, **kwargs):
+    real_rmdir(target, relative, *args, **kwargs)
+    if point == 'obsolete-rmdir' and '/.cocolo-bytecode/' in relative:
+        os._exit(73)
+module._unlink_managed, module._rmdir_managed = unlink, rmdir
+command = sys.argv[4] if len(sys.argv) > 4 else 'update'
+sys.argv = [sys.argv[1], command, '--target', sys.argv[2], '--apply']
+sys.exit(module.main())
+"""
+
+
+@requirements('RS-B-B4t-0', 'RS-B-B4t-10', why_not_scenario=(
+    'Real disposable installs and wizard step 2 exercise file publication and recovery; '
+    'takeover service decisions are injected, with no live provider or account service.'))
+class InstallJournalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.python_contexts = {}
+
+    def setUp(self):
+        self.base, _ = installed_base(self, 'codex-install-journal', self.build)
+        self.target = self.base / 'target'
+        self.native = effects.load_from_source('journal_installer', installer.CODEX_INSTALLER)
+        # In Linux CI the runner uses toolcache Python while package subprocesses
+        # use its trusted /usr/local copy. In-process fault injection must model
+        # that same interpreter, including the cache key and rendered hooks.
+        python = installer._python()
+        if python not in self.python_contexts:
+            self.python_contexts[python] = json.loads(subprocess.run(
+                [python, '-I', '-B', '-S', '-c',
+                 'import json, sys; sys.path.insert(0, sys.argv[1]); '
+                 'import bytecode_runtime; print(json.dumps(dict(identity=bytecode_runtime._identity(), '
+                 'prefix=sys.base_prefix)))',
+                 str(installer.ORCHESTRATION)], capture_output=True, text=True, check=True, timeout=10).stdout)
+        context = self.python_contexts[python]
+        identity = context['identity']
+        runner = self.native.bytecode_runtime._identity()
+        self.assertEqual({k: v for k, v in runner.items() if k != 'python'},
+                         {k: v for k, v in identity.items() if k != 'python'},
+                         'in-process bytecode injection requires the same Python build as the installer')
+        from codex_agents import host_commands
+        python_context = SimpleNamespace(**vars(self.native.sys))
+        python_context.executable = python
+        python_context.prefix = python_context.base_prefix = context['prefix']
+        for patcher in (mock.patch.object(host_commands, 'sys', python_context),
+                        mock.patch.object(self.native.bytecode_runtime, '_identity', side_effect=lambda: dict(identity))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        # Only the two multi-cut crash tests make a second predecessor copy.
+        # installed_base already restores the shared real install for each test.
+        self.saved = self.base / 'saved-target'
+
+    def build(self, base):
+        target, options = make_target(base)
+        report = installer.operate('install', target, apply=True, codex_options=options)
+        self.assertTrue(report['ok'], report)
+        # A predecessor owns different bytes; one successor path is new to it.
+        manifest_path = target / installer.CODEX_MANIFEST
+        manifest = json.loads(manifest_path.read_bytes())
+        paths = sorted(name for name in manifest['files'] if name.startswith('.agents/') and '/references/' in name)
+        self.assertGreaterEqual(len(paths), 2)
+        for name in paths[:2]:
+            content = (target / name).read_bytes() + b'\nPrevious release.\n'
+            (target / name).write_bytes(content)
+            manifest['files'][name] = hashlib.sha256(content).hexdigest()
+        new_path = '.codex/orchestration/schemas/parent-grant.schema.json'
+        del manifest['files'][new_path]
+        (target / new_path).unlink()
+        obsolete = '.agents/retired.txt'
+        (target / obsolete).parent.mkdir(parents=True, exist_ok=True)
+        (target / obsolete).write_bytes(b'retired\n')
+        manifest['files'][obsolete] = hashlib.sha256(b'retired\n').hexdigest()
+        manifest['version'] = '0.8.81'
+        manifest_path.write_text(json.dumps(manifest))
+        # The predecessor's valid local record owns different hooks. A crash after
+        # writing new hooks must resume even before their local record is replaced.
+        from codex_agents import hook_config
+        local_path = target / hook_config.LOCAL_MANIFEST_RELATIVE
+        interpreter, _ = hook_config.parse_local_manifest(local_path.read_bytes())
+        hooks = (target / hook_config.HOOKS_RELATIVE).read_bytes() + b'\n'
+        (target / hook_config.HOOKS_RELATIVE).write_bytes(hooks)
+        local_path.write_bytes(hook_config.render_local_manifest(interpreter, hooks))
+        git(target, 'add', '.')
+        git(target, 'commit', '-qm', 'previous install')
+
+    def wizard(self, *, owner_reply=None):
+        wizard = make_wizard()
+        wizard.py = installer._python()
+        wizard.g = lambda project, *args: git(Path(project), *args, check=False)
+
+        def preview(_label, operation, *args, **kwargs):
+            wizard.last_reply = installer.operate(operation, self.target)
+            return 0 if wizard.last_reply['ok'] else 2
+
+        with mock.patch.object(wizard, 'owner_key_notice'), \
+                mock.patch.object(wizard, 'owner_cli_reply', side_effect=owner_reply or (
+                    lambda *args: SimpleNamespace(returncode=0, stdout='{"refused": false}'))), \
+                mock.patch.object(wizard, 'prepare_project_inputs'), \
+                mock.patch.object(wizard, 'run_installer', side_effect=preview):
+            wizard.step_project(str(self.target))
+        self.assertEqual(str(self.target), wizard.project)
+        return wizard
+
+    def test_killed_nth_write_resumes_via_wizard_step_two_and_real_install(self):
+        shutil.copytree(self.target, self.saved)
+        files = self.native._bundle_files()
+        compiled_count = 1 + sum(name.startswith('.codex/orchestration/') and name.endswith('.py')
+                                 for name in files)
+        # Marker, unpublished bytecode, mixed sources, hooks before local record,
+        # and the published manifest before marker removal.
+        for nth in (1, 3, 1 + compiled_count + 3,
+                    1 + compiled_count + len(files) + 1,
+                    1 + compiled_count + len(files) + 3):
+            with self.subTest(nth=nth):
+                shutil.rmtree(self.target)
+                shutil.copytree(self.saved, self.target)
+                shutil.rmtree(self.target / '.codex/orchestration/.cocolo-bytecode')
+                crashed = subprocess.run(
+                    [installer._python(), '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                     '-c', CRASH, str(installer.CODEX_INSTALLER), str(self.target), str(nth)],
+                    capture_output=True, timeout=60, check=False)
+                self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+                marker = self.target / PENDING
+                self.assertTrue(marker.is_file(), 'a killed apply must leave durable recovery intent')
+                intent = json.loads(marker.read_bytes())
+                self.assertEqual((self.native.BUNDLE_ROOT / 'VERSION').read_text().strip(), intent['version'])
+                for name, source in files.items():
+                    self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), intent['files'][name])
+                self.wizard()
+                done = installer.operate('install', self.target, apply=True)
+                self.assertTrue(done['ok'], done)
+                manifest = json.loads((self.target / installer.CODEX_MANIFEST).read_bytes())
+                self.assertEqual(intent['version'], manifest['version'])
+                for name, digest in manifest['files'].items():
+                    self.assertEqual(digest, hashlib.sha256((self.target / name).read_bytes()).hexdigest(), name)
+                for name, digest in intent['files'].items():
+                    path = self.target / name
+                    if digest is None:
+                        self.assertFalse(path.exists(), name)
+                    else:
+                        self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest(), name)
+                self.assertFalse(marker.exists())
+                self.assertFalse((self.target / '.agents/retired.txt').exists())
+                self.assertEqual([], list(self.target.rglob('.building-*')))
+                target = self.native._target_root(self.target)
+                try:
+                    self.assertIsNone(self.native._bytecode_problem(target, manifest))
+                finally:
+                    target.close()
+
+    def test_new_or_foreign_bytes_without_pending_are_still_refused(self):
+        name = '.agents/skills/orchestrate-agents/references/contracts.md'
+        for content in (self.native._bundle_files()[name].read_bytes(), b'foreign edit\n'):
+            with self.subTest(content=content[:20]):
+                (self.target / name).write_bytes(content)
+                self.assertFalse((self.target / PENDING).exists())
+                with self.assertRaises(Stop) as stopped:
+                    self.wizard()
+                self.assertIn('managed_files_uncommitted', stopped.exception.message)
+                with self.assertRaisesRegex(self.native.InstallError, 'modified installed file'):
+                    self.native.install(self.target, apply=False, update=True)
+                # Committing a modification does not make it installer-owned.
+                git(self.target, 'add', name)
+                git(self.target, 'commit', '-qm', 'project edit')
+                report = installer.operate('install', self.target, apply=True)
+                self.assertFalse(report['ok'], report)
+                self.assertIn('modified installed file', report['codex']['error'])
+
+    def test_uncommitted_hint_does_not_offer_committing_modified_package_bytes(self):
+        text, known = steps.installer_refusal('managed paths have uncommitted changes', 'manual')
+        self.assertTrue(known)
+        self.assertNotIn('Commit or discard', text)
+        self.assertIn('restore', text.lower())
+
+    def test_uncommitted_hints_keep_the_remedy_for_the_owners_new_files(self):
+        wizard = make_wizard()
+        with mock.patch.object(effects, 'git_helpers', return_value=[]), \
+                mock.patch.object(effects, 'git_changes', return_value=['.claude/project-notes.md']):
+            text = wizard.managed_problem(str(self.target))
+        hint, known = steps.installer_refusal('managed paths have uncommitted changes', 'manual')
+        self.assertTrue(known)
+        for message in (text, hint):
+            self.assertIn('commit your own files', message.lower())
+            self.assertIn('restore installed package files', message.lower())
+
+    def leave_pending(self):
+        with mock.patch.object(self.native, '_write_bytecode', side_effect=RuntimeError('power loss')), \
+                mock.patch.object(self.native.os, 'fsync', wraps=os.fsync) as sync, \
+                self.assertRaisesRegex(RuntimeError, 'power loss'):
+            self.native.install(self.target, apply=True, update=True)
+        self.assertGreaterEqual(sync.call_count, 2, 'intent file and containing directory must be fsynced')
+        return json.loads((self.target / PENDING).read_bytes())
+
+    def test_native_fixture_uses_the_installer_python_when_the_runner_differs(self):
+        python = installer._python()
+        # Linux CI runs tests in toolcache Python, but installs with its trusted
+        # /usr/local copy. Exercise distinct executable identities on every OS.
+        with mock.patch.object(self.native.sys, 'executable', str(self.base / 'toolcache-python')), \
+                mock.patch.object(installer, '_python', return_value=python):
+            target = self.native._target_root(self.target)
+            try:
+                manifest = self.native._load_manifest(target)
+                self.assertEqual([], self.native.orchestration_extras(target, manifest, self.native._bundle_files()))
+            finally:
+                target.close()
+            pending = self.leave_pending()
+            self.assertEqual(python, pending['python'])
+            self.wizard()
+            done = installer.operate('install', self.target, apply=True)
+            self.assertTrue(done['ok'], done)
+            self.assertFalse((self.target / PENDING).exists())
+
+    def test_forged_marker_and_uncommitted_manifest_cannot_claim_an_owner_edit(self):
+        pending = self.leave_pending()
+        name = '.agents/skills/orchestrate-agents/references/contracts.md'
+        owner_bytes = b'Owner work, committed without changing the install manifest.\n'
+        (self.target / name).write_bytes(owner_bytes)
+        git(self.target, 'add', name)
+        git(self.target, 'commit', '-qm', 'owner edit')
+        manifest_path = self.target / installer.CODEX_MANIFEST
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest['files'][name] = hashlib.sha256(owner_bytes).hexdigest()
+        forged = json.dumps(manifest).encode()
+        manifest_path.write_bytes(forged)
+        pending['files'][installer.CODEX_MANIFEST.as_posix()] = hashlib.sha256(forged).hexdigest()
+        (self.target / PENDING).write_text(json.dumps(pending))
+        try:
+            report = installer.operate('install', self.target, apply=True)
+        except installer.InstallRefused as refused:
+            report = {'ok': False, 'reason': str(refused)}
+        self.assertFalse(report['ok'], report)
+        self.assertEqual(owner_bytes, (self.target / name).read_bytes())
+        with self.assertRaises(Stop):
+            self.wizard()
+
+    def test_null_digest_cannot_exempt_an_owner_deleted_nonobsolete_path(self):
+        name = '.agents/owner-notes.md'
+        (self.target / name).write_text('owner work\n')
+        git(self.target, 'add', name)
+        git(self.target, 'commit', '-qm', 'owner file')
+        pending = self.leave_pending()
+        (self.target / name).unlink()
+        pending['files'][name] = None
+        (self.target / PENDING).write_text(json.dumps(pending))
+        with self.assertRaisesRegex(self.native.InstallError, 'invalid pending install'):
+            self.native.pending_install_paths(self.target)
+        try:
+            report = installer.operate('install', self.target, apply=True)
+        except installer.InstallRefused as refused:
+            report = {'ok': False, 'reason': str(refused)}
+        self.assertFalse(report['ok'], report)
+        self.assertFalse((self.target / name).exists())
+
+    def test_marker_cannot_exempt_project_configuration(self):
+        pending = self.leave_pending()
+        for name in ('.codex/orchestration/project-agent-routing.json',
+                     '.codex/orchestration/operational-checks.json'):
+            with self.subTest(name=name):
+                content = (self.target / name).read_bytes() + b'\n'
+                (self.target / name).write_bytes(content)
+                pending['files'][name] = hashlib.sha256(content).hexdigest()
+                (self.target / PENDING).write_text(json.dumps(pending))
+                self.assertIn(name, installer.install_changes(self.target, installer.MANAGED_PATHS))
+
+    def test_wrong_version_refusal_names_the_unfinished_version_and_recovery(self):
+        pending = self.leave_pending()
+        pending['version'] = '0.0.0'
+        (self.target / PENDING).write_text(json.dumps(pending))
+        with self.assertRaises(Stop) as stopped:
+            self.wizard()
+        text = stopped.exception.message
+        self.assertIn('(codex_install_pending)', text)
+        self.assertIn('update to v0.0.0 did not finish', text)
+        self.assertIn('./setup.sh --update', text)
+        self.assertIn('download or Python is no longer available', text)
+        self.assertIn('Interrupted package update', text)
+        self.assertNotIn('Git could not read', text)
+        recovery = (installer.ROOT / 'docs/troubleshooting.md').read_text().split(
+            '## Interrupted package update', 1)[1].split('## Update hand-over', 1)[0]
+        for instruction in ('fresh official copy', 'original Python is gone', 'git restore --source=GOOD_COMMIT',
+                            'git clean -ndx', 'git clean -fdx', "Keep the account's takeover journal"):
+            self.assertIn(instruction, recovery)
+
+    def test_changed_trusted_python_refusal_names_the_exact_original_python(self):
+        self.leave_pending()
+        target = self.native._target_root(self.target)
+        try:
+            original = self.native.hook_interpreter(target)
+        finally:
+            target.close()
+        other = Path('/Library/Frameworks/Python.framework/Versions/3.15/bin/python3')
+        with mock.patch.object(self.native, 'hook_interpreter', return_value=other), \
+                self.assertRaises(self.native.InstallError) as refused:
+            self.native.install(self.target, apply=True, update=True)
+        text = str(refused.exception)
+        self.assertEqual('codex_install_pending', refused.exception.code)
+        self.assertIn(str(original), text)
+        self.assertIn('first on PATH', text)
+        self.assertIn('download or Python is no longer available', text)
+        self.assertIn('Interrupted package update', text)
+        self.assertTrue((self.target / PENDING).exists())
+
+    def test_pending_refusal_codes_are_in_the_validated_vocabulary(self):
+        self.assertEqual(installer.INSTALL_REFUSAL_CODES, self.native.INSTALL_REFUSAL_CODES)
+        self.assertIn(self.native.PendingInstallError.code, installer.INSTALL_REFUSAL_CODES)
+        for code in installer.INSTALL_REFUSAL_CODES:
+            self.assertTrue(steps.installer_refusal(code, 'manual')[1], code)
+
+    def test_pending_cli_refusals_publish_their_own_code(self):
+        pending = self.leave_pending()
+        pending['version'] = '0.0.0'
+        (self.target / PENDING).write_text(json.dumps(pending))
+        for module, command in ((self.native, 'update'), (installer, 'install')):
+            with self.subTest(module=module.__name__):
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), mock.patch.object(
+                        module.sys, 'argv', [module.__file__, command, '--target', str(self.target), '--apply']):
+                    code = module.main()
+                self.assertEqual(2, code)
+                reply = json.loads(output.getvalue())
+                self.assertEqual('codex_install_pending', reply.get('reason_code'))
+
+    def test_obsolete_unlink_and_rmdir_crashes_resume_through_the_takeover_journal(self):
+        from codex_agents import takeover_preflight as preflight
+        from codex_agents.takeover_journal import TakeoverJournal
+        from codex_agents.update_takeover import UpdateTakeover
+
+        # A real predecessor runtime/cache, so cleanup crosses both unlink and rmdir.
+        name = '.codex/orchestration/codex_agents/cli_reports.py'
+        source = self.target / name
+        source.write_bytes(source.read_bytes() + b'\n# Previous runtime.\n')
+        files = self.native._bundle_files()
+        files[name] = source
+        schema = '.codex/orchestration/schemas/parent-grant.schema.json'
+        (self.target / schema).write_bytes(files[schema].read_bytes())
+        shutil.rmtree(self.target / '.codex/orchestration/.cocolo-bytecode')
+        target = self.native._target_root(self.target)
+        try:
+            old_bound = self.native._write_bytecode(target, files)
+        finally:
+            target.close()
+        manifest_path = self.target / installer.CODEX_MANIFEST
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest['files'][name] = hashlib.sha256(source.read_bytes()).hexdigest()
+        manifest['files'][schema] = hashlib.sha256((self.target / schema).read_bytes()).hexdigest()
+        manifest['bytecode_digest'] = old_bound
+        manifest_path.write_text(json.dumps(manifest))
+        target = self.native._target_root(self.target)
+        try:
+            self.assertIsNone(self.native._bytecode_problem(target, manifest))
+        finally:
+            target.close()
+        git(self.target, 'add', name, schema, installer.CODEX_MANIFEST.as_posix())
+        git(self.target, 'commit', '-qm', 'previous runtime cache')
+        shutil.copytree(self.target, self.saved)
+        state_root = self.base / 'takeover-state'
+        state_root.mkdir(mode=0o700)
+        state = SimpleNamespace(root=state_root, runtime_lock=state_root / 'collector-runtime.lock',
+                                digest_key=lambda: b'j' * 32)
+        project_id = 'prj_' + '1' * 32
+        root_digest = preflight.keyed_digest(state.digest_key(), str(self.target.resolve()))
+        intent = dict(project_id=project_id, root_digest=root_digest, predecessor_collector=None,
+                      predecessor_service=None, successor=dict(version=preflight.PACKAGE_VERSION,
+                          digest=preflight.COLLECTOR_RUNTIME_DIGEST), prior_authorization=b'')
+        journal = TakeoverJournal(state_root)
+
+        def reply(*args):
+            self.assertEqual('learning-update-check', args[0])
+            plan = preflight.read_plan(state, self.target)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(dict(refused=False, takeover=plan['report'])))
+
+        for point in ('obsolete-unlink', 'obsolete-cache-unlink', 'obsolete-rmdir'):
+            with self.subTest(point=point):
+                shutil.rmtree(self.target)
+                shutil.copytree(self.saved, self.target)
+                document = journal.create(intent, [])
+                journal.phase(document, 'account_done')  # J12, before package publication.
+                crashed = subprocess.run(
+                    [installer._python(), '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+                     '-c', CRASH, str(installer.CODEX_INSTALLER), str(self.target), point],
+                    capture_output=True, timeout=60, check=False)
+                self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+                self.assertTrue((self.target / PENDING).is_file())
+                if point == 'obsolete-unlink':
+                    marker = (self.target / PENDING).read_bytes()
+                    pending = json.loads(marker)
+                    foreign = next(iter(pending['obsolete_bytecode']))
+                    old_bytes = (self.target / foreign).read_bytes()
+                    (self.target / foreign).chmod(0o600)
+                    (self.target / foreign).write_bytes(b'foreign cache edit')
+                    with self.assertRaisesRegex(self.native.InstallError, 'modified obsolete bytecode'):
+                        self.native.pending_install_paths(self.target)
+                    (self.target / foreign).write_bytes(old_bytes)
+                    (self.target / foreign).chmod(0o400)
+                    pending['obsolete_bytecode'][name] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    (self.target / PENDING).write_text(json.dumps(pending))
+                    with self.assertRaisesRegex(self.native.InstallError, 'unexpected obsolete bytecode path'):
+                        self.native.pending_install_paths(self.target)
+                    (self.target / PENDING).write_bytes(marker)
+                with mock.patch.object(preflight, '_registry', return_value=(dict(project_id=project_id), 1, {})):
+                    wizard = self.wizard(owner_reply=reply)
+                    self.assertEqual('resume', wizard.takeover_plan['takeover'])
+                    self.assertEqual('account_done', wizard.takeover_plan['phase'])
+                    done = installer.operate('install', self.target, apply=True)
+                    self.assertTrue(done['ok'], done)
+                    takeover = UpdateTakeover(state_root, SimpleNamespace(finish=lambda doc: None))
+                    takeover.installed()  # J13 is durable only after package completion.
+                    self.assertEqual('installed', preflight.read_plan(state, self.target)['report']['phase'])
+                    takeover.complete()
+                self.assertIsNone(journal.read())
+                self.assertFalse((self.target / PENDING).exists())
+                self.assertFalse((self.target / '.agents/retired.txt').exists())
+                cache = self.target / '.codex/orchestration/.cocolo-bytecode'
+                self.assertEqual(1, len(list(cache.iterdir())))
+                final = json.loads(manifest_path.read_bytes())
+                for relative, digest in final['files'].items():
+                    self.assertEqual(digest, hashlib.sha256((self.target / relative).read_bytes()).hexdigest())
+
+    def test_pending_skips_only_listed_paths_at_the_new_digest(self):
+        self.leave_pending()
+        name = '.agents/skills/orchestrate-agents/references/contracts.md'
+        (self.target / name).write_bytes(self.native._bundle_files()[name].read_bytes())
+        self.assertIn(name, self.native.pending_install_paths(self.target))
+        self.wizard()
+        (self.target / name).write_bytes(b'foreign edit after crash\n')
+        self.assertNotIn(name, self.native.pending_install_paths(self.target))
+        with self.assertRaises(Stop) as stopped:
+            self.wizard()
+        self.assertIn('managed_files_uncommitted', stopped.exception.message)
+        with self.assertRaisesRegex(self.native.InstallError, 'modified installed file'):
+            self.native.install(self.target, apply=False, update=True)
+        (self.target / name).write_bytes(self.native._bundle_files()[name].read_bytes())
+        (self.target / '.claude/project-notes.md').write_text('project work\n')
+        with self.assertRaises(Stop):
+            self.wizard()
+
+    def test_corrupt_or_different_bundle_marker_fails_closed_without_writes(self):
+        pending = self.leave_pending()
+        different_version = {**pending, 'version': '0.0.0'}
+        different_digest = {**pending, 'files': {**pending['files']}}
+        different_digest['files'][next(iter(self.native._bundle_files()))] = '0' * 64
+        for content in (b'{', json.dumps(different_version).encode(), json.dumps(different_digest).encode()):
+            with self.subTest(marker=content[:50]):
+                (self.target / PENDING).write_bytes(content)
+                with self.assertRaisesRegex(self.native.InstallError, 'invalid pending install'), \
+                        mock.patch.object(self.native, '_atomic_write_managed') as write:
+                    self.native.install(self.target, apply=True, update=True)
+                write.assert_not_called()
+                with self.assertRaises(Stop):
+                    self.wizard()
+
+    def test_resume_after_replacing_a_legacy_static_hook(self):
+        from codex_agents import hook_config
+        path = self.target / installer.CODEX_MANIFEST
+        manifest = json.loads(path.read_bytes())
+        manifest['files'][hook_config.HOOKS_RELATIVE] = hashlib.sha256(
+            (self.target / hook_config.HOOKS_RELATIVE).read_bytes()).hexdigest()
+        path.write_text(json.dumps(manifest))
+        (self.target / hook_config.LOCAL_MANIFEST_RELATIVE).unlink()
+        git(self.target, 'add', '.')
+        git(self.target, 'commit', '-qm', 'legacy static hooks')
+        real = self.native._atomic_write_managed
+
+        def crash_after_hook(target, relative, *args, **kwargs):
+            real(target, relative, *args, **kwargs)
+            if relative == hook_config.HOOKS_RELATIVE:
+                raise SystemExit('power loss after hook')
+
+        with mock.patch.object(self.native, '_atomic_write_managed', side_effect=crash_after_hook), \
+                self.assertRaisesRegex(SystemExit, 'power loss'):
+            self.native.install(self.target, apply=True, update=True)
+        self.assertTrue((self.target / PENDING).exists())
+        self.wizard()
+        done = installer.operate('install', self.target, apply=True)
+        self.assertTrue(done['ok'], done)
+        self.assertFalse((self.target / PENDING).exists())
+
+    def test_stale_bytecode_preparation_resumes_before_package_publication(self):
+        shutil.rmtree(self.target / '.codex/orchestration/.cocolo-bytecode')
+        crashed = subprocess.run(
+            [installer._python(), '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null',
+             '-c', CRASH, str(installer.CODEX_INSTALLER), str(self.target), '1', 'prepare-bytecode'],
+            capture_output=True, timeout=60, check=False)
+        self.assertEqual(73, crashed.returncode, crashed.stderr + crashed.stdout[-1200:])
+        self.assertTrue(list(self.target.rglob('.building-*')))
+        self.assertFalse((self.target / PENDING).exists())
+        self.wizard()
+        done = installer.operate('install', self.target, apply=True)
+        self.assertTrue(done['ok'], done)
+        self.assertEqual([], list(self.target.rglob('.building-*')))
+        manifest = json.loads((self.target / installer.CODEX_MANIFEST).read_bytes())
+        for name, digest in manifest['files'].items():
+            self.assertEqual(digest, hashlib.sha256((self.target / name).read_bytes()).hexdigest(), name)

@@ -1,0 +1,50 @@
+{
+ "authority": "docs/requirements/setup-update-warn.md",
+ "requirements": [
+  {
+   "id": "SUW-1",
+   "source": "tests/requirements/setup-update-warn.json#SUW-1",
+   "statement": "A successful update with a service hand-over never prints its own in-progress hand-over as not finished, and the hand-over is completed (--update and both menu paths)."
+  },
+  {
+   "id": "SUW-2",
+   "source": "tests/requirements/setup-update-warn.json#SUW-2",
+   "statement": "The update hand-over not finished notice still shows when a hand-over is really left unfinished (the wizard's final step fails, or a journal remains at status)."
+  },
+  {
+   "id": "SUW-3",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3",
+   "statement": "Every printed update rerun command includes the project path, shell-quoted, so it works as printed."
+  },
+  {
+   "id": "SUW-3a",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3a",
+   "statement": "The wizard's own rerun lines (hand-over not finished before the install, the --update stop when the hand-over does not finish, the install failure after a completed hand-over) print ./setup.sh --update with the project path, shell-quoted."
+  },
+  {
+   "id": "SUW-3b",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3b",
+   "statement": "Every JSON reply the CLI prints for a command run with --project-root carries each bare ./setup.sh --update or bash setup.sh --update (messages, refusals, next_step) with that project's resolved path, shell-quoted."
+  },
+  {
+   "id": "SUW-3c",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3c",
+   "statement": "The status bytecode line (S13H-S9e) names the project path shell-quoted: Run ./setup.sh --update PROJECT_PATH."
+  },
+  {
+   "id": "SUW-3d",
+   "source": "tests/requirements/setup-update-warn.json#SUW-3d",
+   "statement": "Qualification never rewrites text inside an existing quoted argument; a command that already names the project is left unchanged."
+  },
+  {
+   "id": "SUW-4",
+   "source": "tests/requirements/setup-update-warn.json#SUW-4",
+   "statement": "When an update stops, the summary says it stopped (step and reason in one line), lists the steps after it as not run (update stopped), never shows skipped, finished or all checks passed, and never says no project was chosen when one was."
+  },
+  {
+   "id": "SUW-5",
+   "source": "tests/requirements/setup-update-warn.json#SUW-5",
+   "statement": "A refusal for files the orchestrator does not install lists the first unexpected files (with a count when more), so the owner sees them without running an installer."
+  }
+ ]
+}

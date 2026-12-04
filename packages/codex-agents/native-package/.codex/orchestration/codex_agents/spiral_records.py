@@ -1,0 +1,581 @@
+"""S35/S34b durable project evidence, read only on explicit calls (decision 641).
+
+Files in a project's `.orch/records` (all owner-only, published via fsync and rename under one lock):
+- project.json: the owner/primary's versioned snapshot (priority order, published reviews, runs and merge time,
+  an optional release branch). It is one input, never the only one: the check also reads CoCoLo's own records.
+- usage.json: plan usage per provider, written by the runner from its readings and merged from snapshots, the
+  newer reading always winning. An unknown reading never clears a known value (HIGH-2).
+- launches.jsonl: S34's launch intervals, with the provider, the runner's pid and the launch's usage check.
+- reviews.jsonl: one row per review round the CoCoLo review command ran (step, time, highest severity).
+Limits are not stored here: they are the user's, in the shared user-settings.json (`user_settings`).
+No plan filename is assumed and nothing is read or written at import.
+"""
+from contextlib import contextmanager
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import time
+
+from . import health_spiral_drift as drift
+from . import user_settings
+
+MAX_PROJECT_BYTES = 256 * 1024
+MAX_USAGE_BYTES = 16 * 1024
+MAX_REVIEWS = 256
+MAX_RUNS = 256
+MAX_PROVIDERS = 16
+MAX_REVIEW_ROWS = 512
+MAX_REVIEW_BYTES = 128 * 1024
+MAX_STATE_BYTES = 64 * 1024
+MAX_SWEPT = 64
+MAX_SEVERITY_TEXT = 64 * 1024
+# MED-1: a writer waits this long for the lock (in short steps), then gives up with LockBusy.
+LOCK_WAIT_SECONDS = 2.0
+LOCK_STEP_SECONDS = 0.01
+# SW-14 (decision 641 HIGH-2): a provider whose usage is unknown runs at most this many launches at once.
+UNKNOWN_USAGE_MAX_LIVE = 2
+PROVIDER = re.compile(r'[a-z][a-z0-9_-]{0,31}')
+BRANCH = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,127}')
+SEVERITY_WORDS = re.compile(r'\b(CRITICAL|HIGH|MEDIUM|MED|LOW)\b')
+SEVERITY_LEVELS = {'LOW': 1, 'MED': 2, 'MEDIUM': 2, 'HIGH': 3, 'CRITICAL': 4}
+TEMPORARY = re.compile(r'\.spiral-[0-9a-f]{24}\.tmp')
+
+
+class LockBusy(BlockingIOError):
+    """The records lock stayed held for the whole bounded wait; nothing was written."""
+
+
+def limits(settings=None):
+    """The limits in force, from the shared user settings (defaults when none are given)."""
+    s = settings if settings is not None else user_settings.UserSettings()
+    return dict(no_merge_ms=s.no_merge_warning_ms, stall_ms=s.run_stall_ms, review_rounds=s.review_round_limit,
+                usage_warn_pct=s.usage_warning_percent, usage_stop_pct=s.usage_stop_percent,
+                usage_max_age_ms=s.usage_check_max_age_ms, scope_growth_ratio=s.scope_growth_percent / 100,
+                drift_window_ms=s.drift_window_ms, drift_share_limit=s.drift_share_percent / 100,
+                drift_min_total_ms=s.drift_min_total_ms)
+
+
+DEFAULTS = limits()
+
+
+def _version(record):
+    return type(record) is dict and type(record.get('v')) is int and record['v'] == 1
+
+
+def _identifier(value):
+    return type(value) is str and drift.LAUNCH_ID.fullmatch(value) is not None
+
+
+def _provider(value):
+    return type(value) is str and PROVIDER.fullmatch(value) is not None
+
+
+def _number(value):
+    return type(value) is int or type(value) is float and math.isfinite(value)
+
+
+def _percent(value):
+    return _number(value) and 0 <= value <= 100
+
+
+def branch_name(value):
+    return (type(value) is str and BRANCH.fullmatch(value) is not None and '..' not in value
+            and '//' not in value and not value.endswith(('/', '.lock', '.')) and '/.' not in value)
+
+
+def validate_project(record):
+    keys = {'v', 'steps', 'reviews', 'runs', 'last_merge_ms', 'usage'}
+    if (not _version(record) or not keys <= set(record) <= keys | {'release_branch'}
+            or 'release_branch' in record and not branch_name(record['release_branch'])
+            or type(record['steps']) is not list or len(record['steps']) > drift.MAX_STEPS
+            or type(record['reviews']) is not list or len(record['reviews']) > MAX_REVIEWS
+            or type(record['runs']) is not list or len(record['runs']) > MAX_RUNS
+            or record['last_merge_ms'] is not None and not drift._is_ms(record['last_merge_ms'])):
+        raise ValueError('spiral project')
+    seen = set()
+    for step in record['steps']:
+        if (type(step) is not dict or set(step) != {'id', 'merged'} or type(step['id']) is not str
+                or not drift.STEP_ID.fullmatch(step['id']) or type(step['merged']) is not bool or step['id'] in seen):
+            raise ValueError('spiral priority step')
+        seen.add(step['id'])
+    rounds = {}
+    for row in record['reviews']:
+        if (type(row) is not dict
+                or set(row) != {'branch', 'round', 'severity', 'requirements', 'diff_lines', 'fix_round', 'merged'}
+                or not _identifier(row['branch']) or not drift._is_ms(row['round']) or row['round'] < 1
+                or type(row['severity']) is not int or not 0 <= row['severity'] <= 4
+                or any(not drift._is_ms(row[k]) for k in ('requirements', 'diff_lines'))
+                or any(type(row[k]) is not bool for k in ('fix_round', 'merged'))
+                or row['round'] <= rounds.get(row['branch'], 0)):
+            raise ValueError('spiral review')
+        rounds[row['branch']] = row['round']
+    seen = set()
+    for row in record['runs']:
+        if (type(row) is not dict or set(row) != {'id', 'last_step', 'last_step_ms', 'closed', 'worker_result',
+                                                  'verifier_result', 'refusal', 'waiting_queue'}
+                or not _identifier(row['id']) or not _identifier(row['last_step'])
+                or not drift._is_ms(row['last_step_ms']) or row['id'] in seen
+                or any(type(row[k]) is not bool for k in ('closed', 'worker_result', 'verifier_result'))
+                or any(row[k] is not None and not _identifier(row[k]) for k in ('refusal', 'waiting_queue'))):
+            raise ValueError('spiral run')
+        seen.add(row['id'])
+    usage = record['usage']
+    if usage is not None and (type(usage) is not dict or len(usage) > MAX_PROVIDERS or any(
+            not _provider(name) or type(entry) is not dict
+            or set(entry) != {'used_pct', 'checked_ms', 'handoff_planned'} or not _percent(entry['used_pct'])
+            or not drift._is_ms(entry['checked_ms']) or type(entry['handoff_planned']) is not bool
+            for name, entry in usage.items())):
+        raise ValueError('spiral usage')
+    return record
+
+
+def _usage_entry(entry):
+    return (type(entry) is dict and set(entry) == {'used_pct', 'checked_ms', 'handoff_planned', 'resets_ms',
+                                                   'unknown_ms'}
+            and (entry['used_pct'] is None and entry['checked_ms'] is None
+                 or _percent(entry['used_pct']) and drift._is_ms(entry['checked_ms']))
+            and type(entry['handoff_planned']) is bool
+            and all(entry[k] is None or drift._is_ms(entry[k]) for k in ('resets_ms', 'unknown_ms')))
+
+
+def _read(fd, name, limit):
+    got = drift._read_bounded(fd, name, limit, tail=False)
+    if got is None:
+        return None
+    data, over = got
+    if over:
+        raise ValueError('spiral record size')
+    try:
+        return json.loads(data)
+    except (ValueError, RecursionError):
+        raise ValueError('spiral record JSON') from None
+
+
+def _from_directory(directory, reader):
+    fd = drift.open_records_dir(directory)
+    if fd is None:
+        return None
+    try:
+        return reader(fd)
+    finally:
+        os.close(fd)
+
+
+def _reading(directory, dir_fd, reader):
+    return reader(dir_fd) if dir_fd is not None else _from_directory(directory, reader)
+
+
+def read_project(directory, *, dir_fd=None):
+    def read(fd):
+        record = _read(fd, 'project.json', MAX_PROJECT_BYTES)
+        return None if record is None else validate_project(record)
+    return _reading(directory, dir_fd, read)
+
+
+def read_usage(directory, *, dir_fd=None):
+    """{provider: {used_pct, checked_ms, handoff_planned, resets_ms, unknown_ms}}; {} when none is recorded."""
+    def read(fd):
+        record = _read(fd, 'usage.json', MAX_USAGE_BYTES)
+        if record is None:
+            return {}
+        providers = record.get('providers') if _version(record) and set(record) == {'v', 'providers'} else None
+        if (type(providers) is not dict or len(providers) > MAX_PROVIDERS
+                or any(not _provider(k) or not _usage_entry(v) for k, v in providers.items())):
+            raise ValueError('spiral usage record')
+        return providers
+    return _reading(directory, dir_fd, read) or {}
+
+
+def _rows(fd, name, limit, row_limit, parse):
+    got = drift._read_bounded(fd, name, limit, tail=True)
+    if got is None:
+        return []
+    data, cut = got
+    lines = data.splitlines()
+    if cut:
+        lines = lines[1:]
+    rows = []
+    for line in lines[-row_limit:]:
+        row = parse(line)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
+def read_launches(directory, *, dir_fd=None):
+    """The closed S34 shape, plus the launch's usage check, provider and runner pid."""
+    def read(fd):
+        seen = set()
+
+        def parse(line):
+            row = drift._launch_row(line)
+            if row is None or row['launch_id'] in seen:
+                return None
+            raw = json.loads(line)
+            row['usage_checked'] = raw.get('usage_checked') is True
+            row['provider'] = raw.get('provider') if _provider(raw.get('provider')) else None
+            pid = raw.get('runner_pid')
+            row['runner_pid'] = pid if type(pid) is int and 0 < pid < 1 << 31 else None
+            seen.add(row['launch_id'])
+            return row
+        return _rows(fd, 'launches.jsonl', drift.MAX_HISTORY_BYTES, drift.MAX_HISTORY_ROWS, parse)
+    return _reading(directory, dir_fd, read) or []
+
+
+def _review_row(line):
+    if len(line) > drift.MAX_ROW_BYTES:
+        return None
+    try:
+        row = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if (not _version(row) or set(row) != {'v', 'review_id', 'step_id', 'ended_ms', 'severity'}
+            or not _identifier(row['review_id']) or not drift._is_ms(row['ended_ms'])
+            or row['step_id'] is not None and (type(row['step_id']) is not str
+                                               or not drift.STEP_ID.fullmatch(row['step_id']))
+            or type(row['severity']) is not int or not 0 <= row['severity'] <= 4):
+        return None
+    return {k: row[k] for k in ('review_id', 'step_id', 'ended_ms', 'severity')}
+
+
+def read_reviews(directory, *, dir_fd=None):
+    def read(fd):
+        return _rows(fd, 'reviews.jsonl', MAX_REVIEW_BYTES, MAX_REVIEW_ROWS, _review_row)
+    return _reading(directory, dir_fd, read) or []
+
+
+def read_runner_state(directory, *, dir_fd=None):
+    """(updated_ms, step) of the runner records' state.json (the primary's recorded steps), or None."""
+    from datetime import datetime
+
+    def read(fd):
+        try:
+            record = _read(fd, 'state.json', MAX_STATE_BYTES)
+        except ValueError:
+            return None
+        if type(record) is not dict or type(record.get('updated')) is not str:
+            return None
+        try:
+            updated = int(datetime.fromisoformat(record['updated'][:32]).timestamp() * 1000)
+        except (ValueError, OverflowError, OSError):
+            return None
+        step = record.get('step')
+        return updated, step if type(step) is str and drift.STEP_ID.fullmatch(step) else None
+    return _reading(directory, dir_fd, read)
+
+
+def _sweep(fd):
+    """LOW-4: remove what a crashed writer left (only this module's own temporary names, under the lock)."""
+    removed = 0
+    for name in os.listdir(fd):
+        if removed >= MAX_SWEPT:
+            break
+        if TEMPORARY.fullmatch(name):
+            try:
+                os.unlink(name, dir_fd=fd)
+                removed += 1
+            except FileNotFoundError:
+                pass
+
+
+@contextmanager
+def _writer(directory, wait_s=LOCK_WAIT_SECONDS):
+    directory = Path(directory)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = drift.open_records_dir(directory)
+    if fd is None:
+        raise drift.InputInvalid
+    lock = None
+    try:
+        lock = os.open('.spiral.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                       0o600, dir_fd=fd)
+        info = os.fstat(lock)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError('spiral record lock')
+        give_up = time.monotonic() + max(0.0, wait_s)
+        while True:  # MED-1: a bounded wait in short steps, never a failure on the first contention
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= give_up:
+                    raise LockBusy('spiral records lock is busy') from None
+                time.sleep(LOCK_STEP_SECONDS)
+        _sweep(fd)
+        yield fd
+    finally:
+        if lock is not None:
+            os.close(lock)
+        os.close(fd)
+
+
+def _publish(fd, name, data, limit):
+    payload = (data if type(data) is str else json.dumps(data, allow_nan=False)).encode()
+    if len(payload) > limit:
+        raise ValueError('spiral record size')
+    # Refuse an unsafe destination even though rename itself would not follow it.
+    try:
+        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
+            raise ValueError('spiral record target')
+    temp = '.spiral-' + os.urandom(12).hex() + '.tmp'
+    out = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+    try:
+        with os.fdopen(out, 'wb') as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        os.fsync(fd)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+
+
+def _publish_usage(fd, providers):
+    _publish(fd, 'usage.json', dict(v=1, providers=providers), MAX_USAGE_BYTES)
+
+
+def _room(providers, name):
+    """A new provider entry past MAX_PROVIDERS retires the entry read longest ago (never a lifetime cap)."""
+    while name not in providers and len(providers) >= MAX_PROVIDERS:
+        oldest = min(providers, key=lambda k: max(providers[k]['checked_ms'] or 0, providers[k]['unknown_ms'] or 0))
+        del providers[oldest]
+
+
+def _empty_usage():
+    return dict(used_pct=None, checked_ms=None, handoff_planned=False, resets_ms=None, unknown_ms=None)
+
+
+def write_project(directory, record):
+    """Publish a snapshot. Its usage entries merge into usage.json: a reading older than the one recorded
+    never replaces it (HIGH-2); the hand-off plan is the snapshot's own fact and is always taken."""
+    validate_project(record)
+    with _writer(directory) as fd:
+        _publish(fd, 'project.json', record, MAX_PROJECT_BYTES)
+        _publish(fd, 'priority.json', dict(v=1, steps=record['steps']), drift.MAX_PRIORITY_BYTES)
+        if record['usage']:
+            providers = read_usage(directory, dir_fd=fd)
+            for name, given in record['usage'].items():
+                _room(providers, name)
+                entry = providers.get(name) or _empty_usage()
+                entry['handoff_planned'] = given['handoff_planned']
+                if entry['checked_ms'] is None or given['checked_ms'] > entry['checked_ms']:
+                    entry.update(used_pct=given['used_pct'], checked_ms=given['checked_ms'], resets_ms=None)
+                providers[name] = entry
+            _publish_usage(fd, providers)
+
+
+def sync_priority(directory, wait_s=LOCK_WAIT_SECONDS):
+    """Repair a projection after a crash between the two durable publications (False: the lock stayed busy)."""
+    try:
+        with _writer(directory, wait_s) as fd:
+            record = read_project(directory, dir_fd=fd)
+            if record is not None:
+                expected = [(s['id'], s['merged']) for s in record['steps']]
+                if drift.read_priority(Path(directory) / 'priority.json', dir_fd=fd) != expected:
+                    _publish(fd, 'priority.json', dict(v=1, steps=record['steps']), drift.MAX_PRIORITY_BYTES)
+    except LockBusy:
+        return False
+    return True
+
+
+def write_launch(directory, *, launch_id, step_id, started_ms, ended_ms=None, usage_checked=False, provider=None,
+                 runner_pid=None):
+    record = dict(v=1, launch_id=launch_id, step_id=step_id, started_ms=started_ms,
+                  ended_ms=ended_ms, usage_checked=usage_checked, provider=provider, runner_pid=runner_pid)
+    if (drift._launch_row(json.dumps(record).encode()) is None or type(usage_checked) is not bool
+            or provider is not None and not _provider(provider)
+            or runner_pid is not None and (type(runner_pid) is not int or not 0 < runner_pid < 1 << 31)):
+        raise ValueError('spiral launch')
+    with _writer(directory) as fd:
+        rows = read_launches(directory, dir_fd=fd)
+        prior = next((r for r in rows if r['launch_id'] == launch_id), None)
+        if prior is not None:
+            if any(prior[k] != record[k] for k in ('step_id', 'started_ms', 'usage_checked', 'provider', 'runner_pid')):
+                raise ValueError('spiral launch identity')
+            if prior['ended_ms'] is not None and prior['ended_ms'] != ended_ms:
+                raise ValueError('spiral launch already ended')
+            rows[rows.index(prior)] = record
+        else:
+            rows.append(record)
+        _publish_launches(fd, rows)
+
+
+def _publish_launches(fd, rows):
+    def encoded():
+        return ''.join(json.dumps(dict(r, v=1)) + '\n' for r in rows)
+    text = encoded()
+    # Retire the oldest completed intervals first. Live intervals are never silently lost.
+    while len(rows) > drift.MAX_HISTORY_ROWS or len(text.encode()) > drift.MAX_HISTORY_BYTES:
+        closed = next((r for r in rows if r['ended_ms'] is not None), None)
+        if closed is None:
+            raise ValueError('spiral live launch capacity')
+        rows.remove(closed)
+        text = encoded()
+    _publish(fd, 'launches.jsonl', text, drift.MAX_HISTORY_BYTES)
+
+
+def close_orphans(directory, live_pid, end_ms):
+    """MED-2: the runner that now holds the project's runner lock closes every open interval another runner
+    process left (it crashed: one runner per project). Each ends at `end_ms` (the crashed runner's last
+    recorded state), never before its own start. Rows with no runner pid are not the runner's and stay."""
+    with _writer(directory) as fd:
+        rows = read_launches(directory, dir_fd=fd)
+        closed = 0
+        for row in rows:
+            if row['ended_ms'] is None and row['runner_pid'] is not None and row['runner_pid'] != live_pid:
+                row['ended_ms'] = max(row['started_ms'], min(end_ms, drift.MAX_MS))
+                closed += 1
+        if closed:
+            _publish_launches(fd, rows)
+        return closed
+
+
+def runner_alive(pid):
+    """Whether a launch's runner process still exists (a row without a pid is taken as live)."""
+    if pid is None:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def note_usage(directory, provider, reading, now_ms):
+    """Record one provider's plan reading. A missing or unusable reading keeps the last known value and its
+    time and only notes when the reading was unknown (HIGH-2); an older reading never replaces a newer one."""
+    if not _provider(provider):
+        raise ValueError('spiral usage provider')
+    found = None
+    if type(reading) is dict:
+        values = []
+        for key in ('primary', 'secondary'):
+            window = reading.get(key)
+            if type(window) is not dict:
+                continue
+            value, reset = window.get('used_percent'), window.get('resets_at')
+            reset_ms = int(reset * 1000) if _number(reset) and 0 <= reset <= drift.MAX_MS / 1000 else None
+            if _percent(value) and (reset_ms is None or reset_ms > now_ms):
+                values.append((value, reset_ms))
+        observed = reading.get('observed')
+        if values and _number(observed) and 0 <= observed <= drift.MAX_MS / 1000:
+            used, reset_ms = max(values, key=lambda item: item[0])
+            found = dict(used_pct=used, checked_ms=int(observed * 1000), resets_ms=reset_ms)
+    with _writer(directory) as fd:
+        providers = read_usage(directory, dir_fd=fd)
+        _room(providers, provider)
+        entry = providers.get(provider) or _empty_usage()
+        if found is None:
+            entry['unknown_ms'] = max(0, min(now_ms, drift.MAX_MS))
+        elif entry['checked_ms'] is None or found['checked_ms'] >= entry['checked_ms']:
+            entry.update(found)
+        providers[provider] = entry
+        _publish_usage(fd, providers)
+
+
+def usage_state(entry, limits, now_ms):
+    """'stop' (a known value at the stop percentage whose window has not reset), 'known' (a current value
+    below it) or 'unknown'. A value is current until its window resets, or for usage_check_max_age_ms when
+    its reset time is not known. A stop with no known reset holds until a newer reading (fail closed)."""
+    if entry is None or entry['checked_ms'] is None:
+        return 'unknown'
+    if entry['resets_ms'] is not None and now_ms >= entry['resets_ms']:
+        return 'unknown'
+    if entry['used_pct'] >= limits['usage_stop_pct']:
+        return 'stop'
+    if entry['resets_ms'] is None and not 0 <= now_ms - entry['checked_ms'] <= limits['usage_max_age_ms']:
+        return 'unknown'
+    return 'known'
+
+
+def launch_block(directory, now_ms, provider, limits=None, live_on_provider=0):
+    """The reason a new launch on `provider` may not start, or None. Only that provider's own usage counts."""
+    limits = DEFAULTS if limits is None else limits
+    try:
+        entry = read_usage(directory).get(provider)
+    except (OSError, ValueError, drift.InputInvalid):
+        return 'USAGE LIMIT: the plan usage record could not be read safely, so no launch starts'
+    state = usage_state(entry, limits, now_ms)
+    if state == 'stop':
+        return ('USAGE LIMIT: %s plan usage is %g%%; new %s launches stop at %d%% (usage_stop_percent in '
+                'user-settings.json); other providers continue.' % (provider, entry['used_pct'], provider,
+                                                                     limits['usage_stop_pct']))
+    if state == 'unknown' and live_on_provider >= UNKNOWN_USAGE_MAX_LIVE:
+        return ('USAGE UNKNOWN: %s plan usage is unknown, so at most %d of its launches run at once.'
+                % (provider, UNKNOWN_USAGE_MAX_LIVE))
+    return None
+
+
+def result_severity(*results):
+    """The highest finding severity a review's results state (0 none, 1 LOW .. 4 CRITICAL), from the
+    upper-case severity words in their evidence details. Only the level is kept, never the text."""
+    level = 0
+    for result in results:
+        evidence = result.get('evidence') if type(result) is dict else None
+        if type(evidence) is not list:
+            continue
+        for item in evidence[:MAX_REVIEWS]:
+            details = item.get('details') if type(item) is dict else None
+            if type(details) is str:
+                for word in SEVERITY_WORDS.findall(details[:MAX_SEVERITY_TEXT]):
+                    level = max(level, SEVERITY_LEVELS[word])
+    return level
+
+
+def write_review(directory, *, review_id, step_id, ended_ms, severity):
+    """One review round as the CoCoLo review command saw it; a rerun of the same review replaces its row."""
+    row = dict(v=1, review_id=review_id, step_id=step_id, ended_ms=ended_ms, severity=severity)
+    if _review_row(json.dumps(row).encode()) is None:
+        raise ValueError('spiral review record')
+    with _writer(directory) as fd:
+        rows = [r for r in read_reviews(directory, dir_fd=fd) if r['review_id'] != review_id] + [row]
+        rows = rows[-MAX_REVIEW_ROWS:]
+
+        def encoded():
+            return ''.join(json.dumps(dict(r, v=1)) + '\n' for r in rows)
+        text = encoded()
+        while len(text.encode()) > MAX_REVIEW_BYTES:  # the oldest rounds go first; at most MAX_REVIEW_ROWS passes
+            rows.pop(0)
+            text = encoded()
+        _publish(fd, 'reviews.jsonl', text, MAX_REVIEW_BYTES)
+
+
+def git_merge_ms(project_root, branch, deadline=None):
+    """HM-S3: when the release branch last received a merge, from git (read-only, hardened, bounded): the
+    committer time of the branch's tip commit. None when there is no such branch or git cannot be used."""
+    from .git_plumbing import git_executable
+    from .hardened_git import run_hardened_git
+    if not branch_name(branch):
+        return None
+    executable = git_executable((Path(project_root),))
+    if executable is None:
+        return None
+    found = run_hardened_git(executable, Path(project_root), 'rev-parse', '--verify', '--quiet',
+                             'refs/heads/' + branch + '^{commit}', text=True, timeout=5,
+                             max_output_bytes=256, deadline=deadline)
+    oid = found.stdout.strip()
+    if found.returncode != 0 or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', oid):
+        return None
+    commit = run_hardened_git(executable, Path(project_root), 'cat-file', 'commit', oid, text=True, timeout=5,
+                              max_output_bytes=MAX_STATE_BYTES, deadline=deadline)
+    if commit.returncode != 0:
+        return None
+    for line in commit.stdout.split('\n\n', 1)[0].splitlines():
+        if line.startswith('committer '):
+            parts = line.rsplit(' ', 2)
+            if len(parts) == 3 and parts[1].isdigit() and drift._is_ms(int(parts[1]) * 1000):
+                return int(parts[1]) * 1000
+    return None

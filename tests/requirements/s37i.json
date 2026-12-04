@@ -1,0 +1,16 @@
+{
+ "authority": "docs/requirements/s37i.md",
+ "requirements": [
+  {
+   "id": "S37-W13",
+   "statement": "SUPERSEDED by ONE-3 (at most 2, met in U1b); was: one full set-up run starts COCOLO's Python at most 5 times. Measured 17 through the real terminal driver (18 before S37i). No passing check is linked to this requirement until at most 5 is proved; the unmet check is an expected failure kept off it. Reaching 5 needs the design change in docs/requirements/s37i/STATUS.md.",
+   "source": "tests/requirements/s37i.json#S37-W13",
+   "status": "superseded"
+  },
+  {
+   "id": "S37-W13r",
+   "statement": "The launcher's version check is the wizard's own first step (no Python start of its own). The start count itself is superseded by ONE-3 (at most 2 for a first-run set-up, counted through every descendant).",
+   "source": "tests/requirements/s37i.json#S37-W13r"
+  }
+ ]
+}

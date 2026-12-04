@@ -1,0 +1,92 @@
+{
+ "schema": 1,
+ "platform": "Darwin",
+ "python": "3.14.7",
+ "elapsed_seconds": 7.84961558401119,
+ "preflight_seconds": 8.698447957984172,
+ "discovery_seconds": 2.6672385000856593,
+ "metadata_errors": [],
+ "budget_failures": [],
+ "over_budget": [],
+ "command": "$PY -B scripts/parallel_tests.py --module codex:tests.test_patch_out --module codex:tests.test_workspace --module codex:tests.test_lifetime_cap_guard --module codex:tests.test_hardened_git --module codex:tests.test_git_plumbing",
+ "requirements": {
+  "S23-1": "passed",
+  "S23-2": "passed",
+  "S23-3": "passed",
+  "S23-4": "passed",
+  "S23-5": "passed",
+  "S23-6": "passed",
+  "S23-7": "passed",
+  "S23-8": "passed"
+ },
+ "workers": [
+  {
+   "unit": "tests.test_lifetime_cap_guard",
+   "tests": 7,
+   "returncode": 0,
+   "seconds": 0.9535690420307219,
+   "timed_out": false,
+   "log_tail": ".......\n----------------------------------------------------------------------\nRan 7 tests in 0.833s\n\nOK",
+   "violations": []
+  },
+  {
+   "unit": "tests.test_patch_out",
+   "tests": 18,
+   "returncode": 0,
+   "seconds": 4.572691541980021,
+   "timed_out": false,
+   "log_tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 4.335s\n\nOK",
+   "violations": []
+  },
+  {
+   "unit": "tests.test_hardened_git",
+   "tests": 18,
+   "returncode": 0,
+   "seconds": 4.795250291004777,
+   "timed_out": false,
+   "log_tail": "..................\n----------------------------------------------------------------------\nRan 18 tests in 4.583s\n\nOK",
+   "violations": []
+  },
+  {
+   "unit": "tests.test_workspace",
+   "tests": 28,
+   "returncode": 0,
+   "seconds": 6.329111875034869,
+   "timed_out": false,
+   "log_tail": "............................\n----------------------------------------------------------------------\nRan 28 tests in 6.084s\n\nOK",
+   "violations": []
+  },
+  {
+   "unit": "tests.test_git_plumbing",
+   "tests": 11,
+   "returncode": 0,
+   "seconds": 7.843694874900393,
+   "timed_out": false,
+   "log_tail": "...........\n----------------------------------------------------------------------\nRan 11 tests in 7.399s\n\nOK",
+   "violations": []
+  }
+ ],
+ "initial_red": {
+  "tests": 13,
+  "errors": 13,
+  "seconds": 1.095,
+  "cause": "codex_agents.patch_out absent",
+  "log": "red.txt"
+ },
+ "isolation_red": {
+  "tests": 2,
+  "failures": 1,
+  "seconds": 0.502,
+  "cause": "Owner config include opened invalid child config before private-base isolation",
+  "log": "isolation-red.txt"
+ },
+ "assertions_changed": [],
+ "scope": "Mac only; socket/device stat types injected; no write child launch or landing. VERSION and installed digests unchanged.",
+ "final_lifetime_guard": {
+  "tests": 7,
+  "seconds": 0.684,
+  "result": "passed",
+  "reason": "More precise lifetime test references and explicit extraction deadline lifetime."
+ },
+ "lint": "ruff 0.16.3 check . passed; git diff --check passed"
+}

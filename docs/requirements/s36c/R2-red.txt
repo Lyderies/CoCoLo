@@ -1,0 +1,31 @@
+Socket-specific cases deferred to primary (0):
+
+test_the_handler_table_equals_the_declared_methods (tests.test_core_api_round4.CoverageRound4.test_the_handler_table_equals_the_declared_methods) ... FAIL
+test_every_method_against_every_scope (tests.test_core_api_round4.CoverageRound4.test_every_method_against_every_scope) ... ok
+
+======================================================================
+FAIL: test_the_handler_table_equals_the_declared_methods (tests.test_core_api_round4.CoverageRound4.test_the_handler_table_equals_the_declared_methods)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s36c/packages/codex-agents/tests/test_core_api_round4.py", line 694, in test_the_handler_table_equals_the_declared_methods
+    self.assertEqual(EXPECTED_SCOPES["owner"], declared)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Items in the second set but not the first:
+'goal.pause'
+'goal.list'
+'goal.import'
+'goal.steps'
+'goal.log'
+'goal.propose'
+'goal.resume'
+'goal.stop'
+'goal.step'
+'goal.create'
+'goal.get'
+'goal.update'
+'goal.approve'
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.031s
+
+FAILED (failures=1)

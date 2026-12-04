@@ -7,6 +7,7 @@ project/account API accepts this frame and no worker is launched by this module.
 
 from __future__ import annotations
 
+
 import codecs
 import re
 import struct
@@ -20,6 +21,10 @@ from .signature_inputs import (
 )
 
 SIGNATURE_INPUT_MAGIC = b"SIGJOB\x00\x01"
+# Version 2 (S17c PP-8.6) carries the provider as length-prefixed text, so any catalogue provider id fits.
+# Version 1 stays byte-identical for its two historical providers and stays readable; the encoder uses
+# version 2 only for other providers.
+SIGNATURE_INPUT_MAGIC_V2 = b"SIGJOB\x00\x02"
 SIGNATURE_INPUT_NONCE_BYTES = 16
 # Header overhead is at most 22 bytes, plus four for a current signer. Owner
 # metadata and each row reduce wire size relative to retained-field accounting.
@@ -32,7 +37,12 @@ _MAX_SIGNATURE_BYTES = 16_384
 _TEXT_CHUNK_CHARS = 16_384
 _PROJECT = re.compile(r"prj_[0-9a-f]{32}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+# Version-one numeric wire tags are historical protocol data, not a current
+# provider selection enum. Reordering them would reinterpret signed evidence.
 _PROVIDERS = ("codex", "claude")
+# The same syntax as stored_providers.PROVIDER_ID_PATTERN (a test pins them equal): the helper imports nothing else.
+_PROVIDER_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+_MAX_PROVIDER_BYTES = 32
 _OWNER_REASONS = ("enrolled", "replaced")
 _U32 = struct.Struct(">I")
 _U64 = struct.Struct(">Q")
@@ -95,6 +105,13 @@ class SignatureWireLimits:
     def max_wire_bytes(self) -> int:
         return self.max_field_bytes + SIGNATURE_INPUT_WIRE_OVERHEAD
 
+    @property
+    def max_wire_bytes_v2(self) -> int:
+        # The field accounting charges the provider text and version 1 wrote one tag byte for it. Version 2 writes
+        # a four-byte length and the text, so its frame is retained_bytes + 34 for every provider id (version 1's
+        # allowance of +26 is exact for the five-letter `codex`).
+        return self.max_field_bytes + 34
+
 
 def _limits_copy(limits: SignatureWireLimits) -> SignatureWireLimits:
     if type(limits) is not SignatureWireLimits:
@@ -127,13 +144,14 @@ class _Budget:
 
 
 class _Writer(_Budget):
-    def __init__(self, limits: SignatureWireLimits) -> None:
+    def __init__(self, limits: SignatureWireLimits, max_wire_bytes: int | None = None) -> None:
         super().__init__(limits)
         self.parts: list[bytes] = []
         self.wire_bytes = 0
+        self.max_wire_bytes = limits.max_wire_bytes if max_wire_bytes is None else max_wire_bytes
 
     def add(self, data: bytes) -> None:
-        if len(data) > self.limits.max_wire_bytes - self.wire_bytes:
+        if len(data) > self.max_wire_bytes - self.wire_bytes:
             _limit()
         self.wire_bytes += len(data)
         self.parts.append(data)
@@ -226,18 +244,22 @@ def encode_signature_inputs(
     project, provider = inputs.project_id, inputs.provider
     owner, signer, rows, retained = inputs.owner, inputs.signer, inputs.rows, inputs.retained_bytes
     if (type(project) is not str or _PROJECT.fullmatch(project) is None
-            or type(provider) is not str or provider not in _PROVIDERS
-            or type(rows) is not tuple):
+            or type(provider) is not str or _PROVIDER_ID.fullmatch(provider) is None or type(rows) is not tuple):
         _invalid()
+    historical = provider in _PROVIDERS
     if len(rows) > limits.max_rows:
         _limit()
     if type(retained) is not int or retained < 1:
         _invalid()
-    writer = _Writer(limits)
-    writer.add(SIGNATURE_INPUT_MAGIC + nonce)
+    writer = _Writer(limits, limits.max_wire_bytes if historical else limits.max_wire_bytes_v2)
+    writer.add((SIGNATURE_INPUT_MAGIC if historical else SIGNATURE_INPUT_MAGIC_V2) + nonce)
     writer.charge(8 + len(provider))
     writer.text(project)
-    writer.byte(_PROVIDERS.index(provider))
+    if historical:
+        writer.byte(_PROVIDERS.index(provider))
+    else:
+        writer.add(_U32.pack(len(provider)))
+        writer.add(provider.encode("ascii"))
     writer.byte(int(owner is not None))
     if owner is not None:
         if (type(owner) is not tuple or len(owner) != 4 or type(owner[2]) is not str
@@ -275,19 +297,30 @@ def decode_signature_inputs(raw: bytes, limits: SignatureWireLimits) -> Signatur
     limits = _limits_copy(limits)
     if type(raw) is not bytes:
         _invalid()
-    if len(raw) > limits.max_wire_bytes:
+    version_two = raw[:len(SIGNATURE_INPUT_MAGIC_V2)] == SIGNATURE_INPUT_MAGIC_V2
+    max_wire_bytes = limits.max_wire_bytes_v2 if version_two else limits.max_wire_bytes
+    if len(raw) > max_wire_bytes:
         _limit()
     reader = _Reader(raw, limits)
-    if reader.take(len(SIGNATURE_INPUT_MAGIC)) != SIGNATURE_INPUT_MAGIC:
+    if reader.take(len(SIGNATURE_INPUT_MAGIC)) not in (SIGNATURE_INPUT_MAGIC, SIGNATURE_INPUT_MAGIC_V2):
         _invalid()
     nonce = reader.take(SIGNATURE_INPUT_NONCE_BYTES)
     project = reader.text(36)
     if _PROJECT.fullmatch(project) is None:
         _invalid()
-    provider_index = reader.byte()
-    if provider_index >= len(_PROVIDERS):
-        _invalid()
-    provider = _PROVIDERS[provider_index]
+    if version_two:
+        length = reader.count()
+        if not 1 <= length <= _MAX_PROVIDER_BYTES:
+            _invalid()
+        provider = _decode_text(reader.take(length))
+        # One canonical encoding: version 1 frames carry codex and claude, version 2 every other provider.
+        if _PROVIDER_ID.fullmatch(provider) is None or provider in _PROVIDERS:
+            _invalid()
+    else:
+        provider_index = reader.byte()
+        if provider_index >= len(_PROVIDERS):
+            _invalid()
+        provider = _PROVIDERS[provider_index]
     reader.charge(8 + len(provider))
     owner = None
     if reader.flag():

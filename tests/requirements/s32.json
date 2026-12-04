@@ -1,0 +1,90 @@
+{
+ "authority": "docs/requirements/s32.md",
+ "requirements": [
+  {
+   "id": "SW-11",
+   "statement": "The runner is installed and digest-covered with the package through the installed provider adapters.",
+   "checks": []
+  },
+  {
+   "id": "RUN-PKG",
+   "statement": "Move runner a92d479 and its records into the installed package.",
+   "checks": []
+  },
+  {
+   "id": "SW-4",
+   "statement": "Automatic replay-safe session and capacity rollover with no owner steps; children continue.",
+   "checks": []
+  },
+  {
+   "id": "TERM-4",
+   "statement": "Automatic session lifetime rollover at context and capacity boundaries.",
+   "checks": []
+  },
+  {
+   "id": "TERM-38",
+   "statement": "Rebuild a bounded resume packet from durable versioned records after a kill.",
+   "checks": []
+  },
+  {
+   "id": "RT-18a",
+   "statement": "Hand off at a 200k phase boundary or the next safe point at 250k.",
+   "checks": []
+  },
+  {
+   "id": "RT-18b",
+   "statement": "Validate a bounded handoff template and bounded successor first instruction.",
+   "checks": []
+  },
+  {
+   "id": "RT-18c",
+   "statement": "Generate a resume packet from records without chat history or an export file.",
+   "checks": []
+  },
+  {
+   "id": "RT-18d",
+   "statement": "Keep child handbacks and recorded activity small; live p95 remains an owner measurement.",
+   "checks": []
+  },
+  {
+   "id": "RT-18e",
+   "statement": "No polling model turns; batch independent reads; live work rate remains an owner measurement.",
+   "checks": []
+  },
+  {
+   "id": "RT-18f",
+   "statement": "Bound state updates; live tool-input share remains an owner measurement.",
+   "checks": []
+  },
+  {
+   "id": "RT-18g",
+   "statement": "Validate next model and effort at handoffs; live model share remains an owner measurement.",
+   "checks": []
+  },
+  {
+   "id": "RT-18h",
+   "statement": "Display context thresholds; live day report remains an owner measurement.",
+   "checks": []
+  },
+  {
+   "id": "RT-18i",
+   "statement": "No idle-triggered model turn without an action.",
+   "checks": []
+  },
+  {
+   "id": "RT-18j",
+   "statement": "Automated runner closes and starts successor sessions; fake proof here, live two-rollover proof is OWNER.",
+   "checks": []
+  },
+  {
+   "id": "S32-RECORDS",
+   "statement": "Bounded runner records support legacy upgrade, atomic backup, checked restore and retention.",
+   "checks": []
+  },
+  {
+   "id": "S32-GIT-HARDENED",
+   "statement": "The runner reads no repository contents, file lists, diffs or logs: its change view states \"Changes are not available yet in this version.\" (decision 680; a safe change view is the later step S32c). Its only git reads are rev-parse, run with git_plumbing's trusted executable, GIT_OPTIONS and GIT_ENVIRONMENT, so a repository's own helpers (fsmonitor, pager, hooks, filters, drivers, textconv, credential helpers) never run (decisions 669, 680).",
+   "checks": []
+  }
+ ]
+}

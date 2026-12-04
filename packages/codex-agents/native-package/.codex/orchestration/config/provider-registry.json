@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "revision": "s17c-1",
+  "providers": [
+    {
+      "id": "codex",
+      "adapter": "builtin.codex",
+      "adapter_version": "1.0.0",
+      "enabled": true,
+      "host_clients": [
+        "codex-host-v1"
+      ]
+    },
+    {
+      "id": "claude",
+      "adapter": "builtin.claude",
+      "adapter_version": "1.0.0",
+      "enabled": true,
+      "host_clients": [
+        "claude-host-v1"
+      ]
+    }
+  ]
+}

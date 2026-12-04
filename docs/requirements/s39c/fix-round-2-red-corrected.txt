@@ -1,0 +1,157 @@
+Corrected red-first against 86013a85 runtime; no runtime edits. Calibration wire conflict and P1 bounds already pass.
+FFFFFFFFF.EFF.
+======================================================================
+ERROR: test_moved_calibration_cli_refuses_wrong_input_types_plainly (tests.test_s39c_project_routing.CalibrationTests.test_moved_calibration_cli_refuses_wrong_input_types_plainly) (labels='dict', configuration='dict')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 114, in test_moved_calibration_cli_refuses_wrong_input_types_plainly
+    cli._moved_learning_command(args)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/cli.py", line 964, in _moved_learning_command
+    project_id = CollectorClient(CollectorPaths(args.state_root).socket).project(args.project_root)
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 325, in project
+    response = self._request(
+        {
+    ...<3 lines>...
+        }
+    )
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/native-package/.codex/orchestration/codex_agents/collector_client.py", line 211, in _request
+    raise CollectorTransportError("collector is unavailable", code="transport_unavailable")
+codex_agents.collector_contracts.CollectorTransportError: collector is unavailable
+
+======================================================================
+FAIL: test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding (tests.test_s39c_project_routing.ProjectRoutingTests.test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding) (reason='history_service_unavailable')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 223, in test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding
+    self.assertEqual(0, status)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding (tests.test_s39c_project_routing.ProjectRoutingTests.test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding) (reason='service_refused_unavailable')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 223, in test_unavailable_project_routing_keeps_baseline_and_recovery_changes_binding
+    self.assertEqual(0, status)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli) (reader='ledger', reason='history_conflict')
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: project learning routing could not be checked
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 245, in test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli
+    with self.assertRaisesRegex(LedgerError, message):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "model selection candidate is ambiguous across risk variants" does not match "project learning routing could not be checked"
+
+======================================================================
+FAIL: test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli) (reader='cli', reason='history_conflict')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 251, in test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli
+    self.assertEqual(message, report['error'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'model selection candidate is ambiguous across risk variants' != 'project learning routing could not be checked'
+- model selection candidate is ambiguous across risk variants
++ project learning routing could not be checked
+
+
+======================================================================
+FAIL: test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli) (reader='ledger', reason='history_learning_capacity')
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: project learning routing could not be checked
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 245, in test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli
+    with self.assertRaisesRegex(LedgerError, message):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "the project's learning service refused routing exceeding its request budget" does not match "project learning routing could not be checked"
+
+======================================================================
+FAIL: test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli) (reader='cli', reason='history_learning_capacity')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 251, in test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli
+    self.assertEqual(message, report['error'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "the project's learning service refused routing exceeding its request budget" != 'project learning routing could not be checked'
+- the project's learning service refused routing exceeding its request budget
++ project learning routing could not be checked
+
+
+======================================================================
+FAIL: test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli) (reader='ledger', reason='history_not_authorized')
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: project learning routing could not be checked
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 245, in test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli
+    with self.assertRaisesRegex(LedgerError, message):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "the project's learning service refused unauthorized routing" does not match "project learning routing could not be checked"
+
+======================================================================
+FAIL: test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli (tests.test_s39c_project_routing.ProjectRoutingTests.test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli) (reader='cli', reason='history_not_authorized')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 251, in test_project_routing_refusals_keep_the_store_reason_at_ledger_and_cli
+    self.assertEqual(message, report['error'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "the project's learning service refused unauthorized routing" != 'project learning routing could not be checked'
+- the project's learning service refused unauthorized routing
++ project learning routing could not be checked
+
+
+======================================================================
+FAIL: test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback (tests.test_s39c_project_routing.ProjectRoutingTests.test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback)
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: project learning routing could not be checked
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 286, in test_moved_canary_ledger_and_cli_refuse_frozen_shared_canary_after_project_rollback
+    with self.assertRaisesRegex(LedgerError, 'canary case does not resolve to exactly one candidate'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "canary case does not resolve to exactly one candidate" does not match "project learning routing could not be checked"
+
+======================================================================
+FAIL: test_moved_calibration_cli_refuses_wrong_input_types_plainly (tests.test_s39c_project_routing.CalibrationTests.test_moved_calibration_cli_refuses_wrong_input_types_plainly) (labels='list', configuration='list')
+----------------------------------------------------------------------
+codex_agents.contracts.ContractError: grader configuration must use the closed field set
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 113, in test_moved_calibration_cli_refuses_wrong_input_types_plainly
+    self.assertRaisesRegex(ContractError, 'grader inputs must be an array and an object'):
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "grader inputs must be an array and an object" does not match "grader configuration must use the closed field set"
+
+======================================================================
+FAIL: test_ledger_canary_reads_current_project_then_refuses_completed_state (tests.test_s39c_project_routing.CanaryAndGrantTests.test_ledger_canary_reads_current_project_then_refuses_completed_state)
+----------------------------------------------------------------------
+codex_agents.contracts.LedgerError: project learning routing could not be checked
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Code/temp/cocolo-s39c/packages/codex-agents/tests/test_s39c_project_routing.py", line 481, in test_ledger_canary_reads_current_project_then_refuses_completed_state
+    with self.assertRaisesRegex(LedgerError, 'canary case does not resolve to exactly one candidate'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "canary case does not resolve to exactly one candidate" does not match "project learning routing could not be checked"
+
+----------------------------------------------------------------------
+Ran 7 tests in 1.334s
+
+FAILED (failures=11, errors=1)
