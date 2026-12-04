@@ -4,6 +4,13 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.87:
+  - S26 (switch stays off): read-only children can run in labelled containers with a per-run proxy network, the task on stdin and OS custody; the selected CoCoLo login is reserved at admission (one writer per login, plain `cocolo_login_unavailable` / `cocolo_login_busy` refusals) and recovered only after its container is proven gone; process mode is unchanged.
+  - Audit A4-D: a clean stop needs a complete journal sweep with nothing pending; a cut-off resend waits for the stored, confirmed retirement of the cut-off run's preparation; one usage entry's failure never stops the others; the review record is written in `finish`, after both stage bindings verified.
+  - Audit A4-R: runner children get an allowlisted environment (the custody markers pass, credentials never do); installed-only children check; bounded reads (stdout lines, agent text, rollout reads, records, events log) and no-follow writes; a failed provider result never answers a question and an owner question is re-sent at most once (its count ends when it is answered); the hand-off retry respects the real hourly cap.
+  - A4-T custody: the runner records the process groups it starts; the owner can release recorded custody only after every recorded process is proven gone (`release-custody`), never by signalling.
+  - A2/A3 follow-ups: A CoCoLo child session cannot run a primary-host command (A2M2-1); future-dated usage readings are refused (A3X3-1); corrupt spiral history is refused and reported, an unreadable run binding is counted in the recording status, tampered receipts are kept aside as evidence (A3X4-1); runner refusal text is never copied into receipts (A3X5-1).
+
 - Package 0.8.86:
   - Publish gate, design A (decisions 1017/1034/1036; PG-1..PG-17): every commit, message, identity, tag and pushed ref name in a push range is scanned; CI holds no secret and scans general patterns only, using the trusted default-branch scanner; the private term list is enforced by a protected local pre-push gate installed by the owner (digest-checked copy, fail closed); a new branch or tag scans only commits the remote lacks. The raw-evidence policy refuses new evidence and timing logs on public product branches.
   - S-1 (decision 1020): one child launch profile (`child_launch.py`) for every Codex and Claude child, including the runner and in-image container commands; Codex exec children get `--ignore-user-config` and `--ignore-rules`; structural tests over every launch builder refuse any bypass.

@@ -102,3 +102,11 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
 - new: ('worker', 'verify', 'finish'). Every assertion unchanged.
 - why: A4D-4 (accepted) writes the review record in `finish`, after both stage bindings verified, never in `verify`;
   without `finish` no round was recorded, so the spiral check saw none. (Not a new count limit, as first read.)
+
+## A13 (0.8.87 bump; mirrors 852ea2bd)
+- packages/claude-agents/tests/test_previous_release_catalogue.py: `assertEqual(46, len(released_bundles(...)))` -> 47
+  (twice; comment lists 0.8.86, "last forty-six: same bundle"): the catalogue gains the 0.8.86 record.
+- test_b4t_native_p69: floor `'0.8.86'` -> `'0.8.87'` (assertEqual and check_floor); test_b4t_takeover_store
+  FloorTests: `[(1, '0.8.86')]` -> `[(1, '0.8.87')]`, the refused older versions gain '0.8.86', test renamed
+  `..._0884_and_0885` -> `..._0884_0885_and_0886`. Why: IP-G (decision 370): the floor this build writes is its own
+  PACKAGE_VERSION.
