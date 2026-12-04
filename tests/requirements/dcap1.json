@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/dcap1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "DCAP1-1",
+   "source": "tests/requirements/dcap1.json#DCAP1-1",
+   "statement": "Every dispatch refusal records its specific cause (a fixed reason code plus a scrubbed detail) in the reply, the run status and learning-status; dispatch_unavailable is never returned without a cause."
+  },
+  {
+   "id": "DCAP1-2",
+   "source": "tests/requirements/dcap1.json#DCAP1-2",
+   "statement": "A dispatch refused before its run's result was published releases every reservation it took (account slot, result-in-flight, run slot) and leaves its orchestration closable without a service restart; results_in_flight never keeps counting such a run."
+  },
+  {
+   "id": "DCAP1-3",
+   "source": "tests/requirements/dcap1.json#DCAP1-3",
+   "statement": "An already stuck attempt (run ready with a dead dispatch job, run status cleanup_confirmed) is settled at the next status or admission check, not only at the next service start, and only with the launch journal's proof that no child process of it exists."
+  },
+  {
+   "id": "DCAP1-4",
+   "source": "tests/requirements/dcap1.json#DCAP1-4",
+   "statement": "Tonight's sequence is reproduced red first: a refused dispatch, then a second refused retry, then a third review admitted without a restart (refused result_capacity_busy before the fix)."
+  }
+ ]
+}

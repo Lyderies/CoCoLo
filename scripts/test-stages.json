@@ -660,5 +660,6 @@
  "codex:tests.test_s26_container_dispatch": "integration",
  "codex:tests.test_audit_a4d_driver": "integration",
  "codex:tests.test_audit_a4r_runner": "integration",
- "codex:tests.test_a4t_custody": "integration"
+ "codex:tests.test_a4t_custody": "integration",
+ "codex:tests.test_dcap1_dispatch": "integration"
 }
