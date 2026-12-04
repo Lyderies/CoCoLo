@@ -4,6 +4,14 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.84:
+  - Test architecture Phase A1 (decisions 977/999): bounded discovery, memory-aware workers, one budget authority and reliable CI timing/attempt checks.
+  - Test architecture Phase A2 (decisions 977/999): requirement reports distinguish demonstrated, missing and skipped evidence, and release gates require active evidence. Codex schema checks share the strict supported subset.
+  - S29a (decisions 950/954): Linux limit checks use a digest-pinned, reviewed CI probe image; setup refusals are reported explicitly. The job stays non-required pending two successful CI runs.
+  - Terminal source (decision 955): the Go source and provenance now live in this repository, with a shared release builder and optional CI build; release digests remain pending S50a.
+  - Goal engine (decisions 993/998): live checks require live evidence; review fixes stop after two rounds and record the owner-decision reason without consuming the cap for failed-check fixes.
+  - C3 claim fence (decisions 992/1001): every claim fence, including process identity, is checked against the recorded launch observation; replaced or corrupted observations are refused with bounded retries.
+
 - Package 0.8.83: An interrupted install finishes on the next setup run. Published files have temporary-folder identifiers scrubbed, and the publishing scanner checks for them. A stray wheel was removed, and setup installs only release files. Task text reaches Codex and Claude through standard input instead of the command line (owner decision 927).
 
 - Package 0.8.82: The admission check is faster for accounts with many usage records. Local test runs are faster. Finished runs no longer stay 'pending' in the account; the update settles old ones.
