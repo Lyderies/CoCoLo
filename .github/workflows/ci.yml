@@ -47,7 +47,16 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PUSH_BASE: ${{ github.event.before }}
           PUSH_HEAD: ${{ github.event.after }}
+          # The owner's private term list (owner decision 1023), stored as an encrypted Actions secret; written to an owner-only
+          # temporary file the scanner reads; GitHub masks the value in logs. Absent on forks: the general patterns still apply.
+          DENYLIST_SECRET: ${{ secrets.AO_IDENTIFIER_DENYLIST }}
         run: |
+          if [ -n "$DENYLIST_SECRET" ]; then
+            umask 077
+            printf '%s\n' "$DENYLIST_SECRET" > "$RUNNER_TEMP/identifier-denylist.txt"
+            export AO_IDENTIFIER_DENYLIST="$RUNNER_TEMP/identifier-denylist.txt"
+          fi
+          unset DENYLIST_SECRET
           case "$EVENT_NAME" in
             pull_request) base="$PR_BASE"; head="$PR_HEAD" ;;
             push) base="$PUSH_BASE"; head="$PUSH_HEAD" ;;
