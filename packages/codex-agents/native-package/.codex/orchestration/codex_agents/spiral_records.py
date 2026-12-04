@@ -49,6 +49,9 @@ LOCK_WAIT_SECONDS = 2.0
 LOCK_STEP_SECONDS = 0.01
 # SW-14 (decision 641 HIGH-2): a provider whose usage is unknown runs at most this many launches at once.
 UNKNOWN_USAGE_MAX_LIVE = 2
+# A3X3-1: a usage reading dated more than this after the caller's clock is refused; a stored one never outranks a
+# genuine reading and reads as unknown (stop at the stop percentage).
+USAGE_CLOCK_SKEW_MS = 60_000
 PROVIDER = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 BRANCH = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/-]{0,127}')
 SEVERITY_WORDS = re.compile(r'\b(CRITICAL|HIGH|MEDIUM|MED|LOW)\b')
@@ -146,6 +149,11 @@ def validate_project(record):
             for name, entry in usage.items())):
         raise ValueError('spiral usage')
     return record
+
+
+def _future(checked_ms, now_ms):
+    """A3X3-1: whether a reading's time is beyond the caller's clock plus the allowed skew."""
+    return checked_ms is not None and checked_ms > now_ms + USAGE_CLOCK_SKEW_MS
 
 
 def _usage_entry(entry):
@@ -348,19 +356,25 @@ def _rows(fd, name, limit, row_limit, parse):
 
 
 def read_launches(directory, *, dir_fd=None):
-    """The closed S34 shape, plus the launch's usage check, provider and runner pid."""
+    """The closed S34 shape, plus the launch's usage check, provider and runner pid.
+
+    A3X4-1: a retained row that is malformed, carries an invalid optional field or repeats a launch id is
+    corruption: the whole history is refused (as the review reader), so the spiral health check reports it and
+    write_launch / close_orphans never rewrite it away. Rows before the optional fields read with their defaults;
+    the bounded tail (a cut first line, the oldest rows past the row cap) is intentional truncation."""
     def read(fd):
         seen = set()
 
         def parse(line):
             row = drift._launch_row(line)
             if row is None or row['launch_id'] in seen:
-                return None
+                raise ValueError('spiral launch history corrupt')
             raw = json.loads(line)
-            row['usage_checked'] = raw.get('usage_checked') is True
-            row['provider'] = raw.get('provider') if _provider(raw.get('provider')) else None
-            pid = raw.get('runner_pid')
-            row['runner_pid'] = pid if type(pid) is int and 0 < pid < 1 << 31 else None
+            checked, provider, pid = raw.get('usage_checked', False), raw.get('provider'), raw.get('runner_pid')
+            if (type(checked) is not bool or provider is not None and not _provider(provider)
+                    or pid is not None and (type(pid) is not int or not 0 < pid < 1 << 31)):
+                raise ValueError('spiral launch history corrupt')
+            row.update(usage_checked=checked, provider=provider, runner_pid=pid)
             seen.add(row['launch_id'])
             return row
         return _rows(fd, 'launches.jsonl', drift.MAX_HISTORY_BYTES, drift.MAX_HISTORY_ROWS, parse)
@@ -399,20 +413,20 @@ def read_reviews(directory, *, dir_fd=None):
 
 
 def read_runner_state(directory, *, dir_fd=None):
-    """(updated_ms, step) of the runner records' state.json (the primary's recorded steps), or None."""
+    """(updated_ms, step) of the runner records' state.json (the primary's recorded steps); None only when there is
+    none. A3X4-1: a corrupt state.json (unreadable JSON, not an object, no usable `updated` time) raises."""
     from datetime import datetime
 
     def read(fd):
-        try:
-            record = _read(fd, 'state.json', MAX_STATE_BYTES)
-        except ValueError:
+        record = _read(fd, 'state.json', MAX_STATE_BYTES)
+        if record is None:
             return None
         if type(record) is not dict or type(record.get('updated')) is not str:
-            return None
+            raise ValueError('spiral runner state corrupt')
         try:
             updated = int(datetime.fromisoformat(record['updated'][:32]).timestamp() * 1000)
         except (ValueError, OverflowError, OSError):
-            return None
+            raise ValueError('spiral runner state corrupt') from None
         step = record.get('step')
         return updated, step if type(step) is str and drift.STEP_ID.fullmatch(step) else None
     return _reading(directory, dir_fd, read)
@@ -525,11 +539,13 @@ def _empty_usage():
     return dict(used_pct=None, checked_ms=None, handoff_planned=False, resets_ms=None, unknown_ms=None)
 
 
-def write_project(directory, record, *, seal_root=None):
+def write_project(directory, record, *, seal_root=None, now_ms=None):
     """Publish a snapshot. Its usage entries merge into usage.json: a reading older than the one recorded
     never replaces it (HIGH-2); the hand-off plan is the snapshot's own fact and is always taken.
     A3-USAGE-SEAL: a sealed usage record takes a snapshot's readings only with the seal (`seal_root`), and then a
-    snapshot can raise a provider's usage but never lower it; without the seal only the hand-off plan is taken."""
+    snapshot can raise a provider's usage but never lower it; without the seal only the hand-off plan is taken.
+    A3X3-1: with the caller's clock (`now_ms`, which the runner's record command always passes) a reading dated
+    beyond now + USAGE_CLOCK_SKEW_MS is refused, and a recorded one that is never outranks a current reading."""
     validate_project(record)
     with _writer(directory) as fd:
         _publish(fd, 'project.json', record, MAX_PROJECT_BYTES)
@@ -547,7 +563,11 @@ def write_project(directory, record, *, seal_root=None):
                 _room(providers, name)
                 entry = providers.get(name) or _empty_usage()
                 entry['handoff_planned'] = given['handoff_planned']
-                if entry['checked_ms'] is None or given['checked_ms'] > entry['checked_ms'] and (
+                if now_ms is not None and _future(given['checked_ms'], now_ms):
+                    providers[name] = entry
+                    continue
+                stale = now_ms is not None and _future(entry['checked_ms'], now_ms)
+                if entry['checked_ms'] is None or (given['checked_ms'] > entry['checked_ms'] or stale) and (
                         seal_root is None or given['used_pct'] >= entry['used_pct']):
                     entry.update(used_pct=given['used_pct'], checked_ms=given['checked_ms'], resets_ms=None)
                 providers[name] = entry
@@ -650,7 +670,8 @@ def note_usage(directory, provider, reading, now_ms, *, seal_root=None):
             if _percent(value) and (reset_ms is None or reset_ms > now_ms):
                 values.append((value, reset_ms))
         observed = reading.get('observed')
-        if values and _number(observed) and 0 <= observed <= drift.MAX_MS / 1000:
+        if (values and _number(observed) and 0 <= observed <= drift.MAX_MS / 1000
+                and not _future(int(observed * 1000), now_ms)):  # A3X3-1: a future reading is unusable
             used, reset_ms = max(values, key=lambda item: item[0])
             found = dict(used_pct=used, checked_ms=int(observed * 1000), resets_ms=reset_ms)
     with _writer(directory) as fd:
@@ -661,7 +682,8 @@ def note_usage(directory, provider, reading, now_ms, *, seal_root=None):
         entry = providers.get(provider) or _empty_usage()
         if found is None:
             entry['unknown_ms'] = max(0, min(now_ms, drift.MAX_MS))
-        elif entry['checked_ms'] is None or found['checked_ms'] >= entry['checked_ms']:
+        elif (entry['checked_ms'] is None or found['checked_ms'] >= entry['checked_ms']
+              or _future(entry['checked_ms'], now_ms)):  # A3X3-1: a future-dated record never outranks it
             entry.update(found)
         providers[provider] = entry
         _publish_usage(fd, providers, directory, seal_root, generation)
@@ -670,13 +692,17 @@ def note_usage(directory, provider, reading, now_ms, *, seal_root=None):
 def usage_state(entry, limits, now_ms):
     """'stop' (a known value at the stop percentage whose window has not reset), 'known' (a current value
     below it) or 'unknown'. A value is current until its window resets, or for usage_check_max_age_ms when
-    its reset time is not known. A stop with no known reset holds until a newer reading (fail closed)."""
+    its reset time is not known. A stop with no known reset holds until a newer reading (fail closed).
+    A3X3-1: a value dated beyond now + USAGE_CLOCK_SKEW_MS is not current whatever its reset time (a stop still
+    stops)."""
     if entry is None or entry['checked_ms'] is None:
         return 'unknown'
     if entry['resets_ms'] is not None and now_ms >= entry['resets_ms']:
         return 'unknown'
     if entry['used_pct'] >= limits['usage_stop_pct']:
         return 'stop'
+    if _future(entry['checked_ms'], now_ms):
+        return 'unknown'
     if entry['resets_ms'] is None and not 0 <= now_ms - entry['checked_ms'] <= limits['usage_max_age_ms']:
         return 'unknown'
     return 'known'

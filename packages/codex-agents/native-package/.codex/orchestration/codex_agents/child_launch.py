@@ -5,6 +5,9 @@ No child receives CoCoLo's own credentials or endpoints (A2M1-1).
 Existing launch contracts remain stable, including resumed turns.
 Diagnostics and interactive owner login cannot execute a model turn.
 """
+import os
+import posixpath
+import pwd
 from typing import NamedTuple
 
 CODEX_DISABLED_FEATURES = (
@@ -23,6 +26,11 @@ CLAUDE_DENIED_TOOLS = 'Agent,Task,TeamCreate,TeamDelete,SendMessage,WebFetch,Web
 # leak check finds every descendant. Every other COCOLO_* name (the owner token, the core socket, any later one)
 # is removed (docs/requirements/a2m1/REQUIREMENTS.md).
 CHILD_COCOLO_VARIABLES = frozenset({'COCOLO_RUN_TAG', 'COCOLO_TEST_CUSTODY', 'COCOLO_TEST_UNIT_TOKEN'})
+# A2M2-1: every Codex model child that is not the primary carries this marker. A command the owner's rule runs is a
+# fresh process whose environment the model cannot change, so the protected runtime copy refuses the primary-host
+# commands to a caller that has it. The runner path drives the primary itself; observation runs no turn.
+CHILD_SESSION_MARKER = 'COCOLO_CHILD_SESSION'
+CHILD_SESSION_PATHS = frozenset({'restricted', 'bridge', 'container', 'gate', 'billing'})
 
 
 class ChildLaunch(NamedTuple):
@@ -65,6 +73,10 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         return ChildLaunch(arguments, environment)
     if command_prefix is not None:
         raise ValueError('command prefix is only supported for fixed diagnostics or login')
+    if provider == 'codex' and next((a for a in arguments[1:] if a in {'exec', 'app-server'}), None) == 'app-server':
+        _check_app_server(path, environment)
+    if provider == 'codex' and path in CHILD_SESSION_PATHS:
+        environment[CHILD_SESSION_MARKER] = '1'
     if path in {'restricted', 'runner'}:
         # A4R-1: the runner path drops the same variables as the restricted path (agent teams included).
         for key in ('CODEX_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'):
@@ -115,7 +127,8 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         controls += [part for setting in settings if not any((flag, setting) in pairs for flag in ('-c', '--config'))
                      for part in ('-c', setting)]
         # exec children never load the owner's config or execpolicy rules; the
-        # bridge already carries both in its original position, app-server has no such switches.
+        # bridge already carries both in its original position; app-server has no such switches, so
+        # _check_app_server holds it to an isolated CODEX_HOME instead (A2M2-1).
         if arguments[command] == 'exec' and path != 'bridge':
             controls = [flag for flag in ('--ignore-user-config', '--ignore-rules') if flag not in arguments] + controls
         boundary = arguments.index('--ignore-rules') + 1 if path == 'bridge' else command + 1
@@ -145,3 +158,25 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         boundary = arguments.index('--') if '--' in arguments else len(arguments)
         arguments[boundary:boundary] = controls
     return ChildLaunch(arguments, environment)
+
+
+def _check_app_server(path, environment):
+    """A2M2-1: `codex app-server` (0.169) has no --ignore-rules / --ignore-user-config, so an app-server child never
+    loads the owner's rules or config another way: a model turn runs only on the gate path with an isolated
+    CODEX_HOME (set, absolute, not the account's ~/.codex; the gate refuses a rules or config layer there), and
+    observation runs no turn (initialize and the rate-limit read only). No other path launches app-server."""
+    if path == 'observation':
+        return
+    if path != 'gate':
+        raise ValueError('app-server children run only on the gate or observation path')
+    home = environment.get('CODEX_HOME')
+    if type(home) is not str or not home.startswith('/') or '\0' in home:
+        raise ValueError('an app-server child needs an isolated absolute CODEX_HOME')
+    try:
+        account_home = getattr(pwd.getpwuid(os.getuid()), 'pw_dir', None)
+    except KeyError:
+        account_home = None
+    accounts = {account_home, environment.get('HOME'), os.environ.get('HOME')}
+    if any(type(account) is str and account.startswith('/')
+           and posixpath.normpath(home) == posixpath.normpath(posixpath.join(account, '.codex')) for account in accounts):
+        raise ValueError("an app-server child must not use the account's own Codex home")

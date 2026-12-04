@@ -188,6 +188,7 @@ from codex_agents.learning_store import (  # noqa: E402
     registered_project_roots,
     require_authorized_collector_runtime,
 )
+from codex_agents.child_launch import CHILD_SESSION_MARKER  # noqa: E402
 from codex_agents.hosts import (  # noqa: E402
     CLAUDE_HOST_CLIENT,
     CODEX_HOST_CLIENT,
@@ -1400,6 +1401,12 @@ def _require_protected_runtime(args: argparse.Namespace) -> None:
         raise HostCommandError(_RUNTIME_BINDING_ERROR)
     if args.command not in PROTECTED_RUNTIME_COMMANDS:
         raise HostCommandError("a protected runtime copy runs only the primary-host commands")
+    # A2M2-1: only the primary session runs the primary-host commands through the owner's rule. Every CoCoLo
+    # Codex child carries the child marker (child_launch), and a command the rule runs cannot drop it.
+    if args.command in PRIMARY_HOST_COMMANDS and CHILD_SESSION_MARKER in os.environ:
+        raise HostCommandError(
+            "a CoCoLo child session cannot run the primary-host commands; only the primary session can"
+        )
     if args.command == "learning-serve":
         return
     # S13H-S9j: hash checks only (source, external install record, exact inventory, pyc digests); never a fresh

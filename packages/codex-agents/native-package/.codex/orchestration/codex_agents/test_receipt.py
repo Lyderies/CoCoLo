@@ -68,6 +68,21 @@ MAX_HELPER_FILES = 4096  # S24-5b: files parsed for imports in one weakness chec
 MAX_ARGUMENT_BYTES = 4096
 MAX_LEFTOVERS_SWEPT = 64  # A3-RECEIPT-LEFTOVERS: crash leftovers removed per save
 _LEFTOVER = re.compile(r'\.tmp-[0-9a-f]{16}')
+# A3X4-1: a stored receipt whose load was refused (tampered or unsafe) is kept aside as evidence, never overwritten;
+# at most this many are kept, beyond that the save is refused.
+MAX_UNSOUND_KEPT = 8
+_UNSOUND = re.compile(r'[0-9a-f]{64}\.unsound-[0-9a-f]{16}')
+# A3X5-1: the runner refusal reasons a receipt refusal may name; any other is shown as `other`. No runner text is copied.
+RUNNER_REFUSAL_CODES = frozenset({
+    'journal_missing', 'dependencies_not_allowed', 'image_mismatch', 'candidate_unrepresentable', 'invalid_spec',
+    'stage_mismatch', 'test_run_failed', 'test_output_unavailable', 'test_container_not_gone',
+    'create_failed', 'image_missing', 'machine_below_minimum', 'machine_memory', 'machine_missing', 'machine_mounts',
+    'machine_not_cocolo', 'machine_not_set', 'machine_setting_unreadable', 'machine_spec', 'machine_start_failed',
+    'machine_stopped', 'machine_unreadable', 'name_in_use', 'network_missing', 'network_not_internal',
+    'network_not_this_run', 'not_owned', 'output_too_large', 'podman_cleanup_failed', 'podman_failed',
+    'podman_missing', 'podman_timeout', 'podman_unavailable', 'record_failed', 'seccomp_unreadable',
+    'start_check_failed', 'start_failed',
+})
 TEST_SECONDS = 600
 COUNT_WINDOW = 65_536
 _HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -923,6 +938,8 @@ class Receipt:
     body: dict
     seal: str
     reused: bool = False
+    # A3X4-1: the refusal reason of a stored receipt this one replaced (kept aside as evidence); not sealed.
+    replaced_unsound: str | None = None
 
     @property
     def ok(self):
@@ -1125,14 +1142,27 @@ class ReceiptStore:
         finally:
             os.close(descriptor)  # closing releases the lock
 
-    def save(self, receipt):
+    def save(self, receipt, *, set_aside=False):
+        """Store a sealed receipt. `set_aside`: the stored one under this key did not load soundly; it is renamed
+        to `<key>.unsound-<16 hex>` first (A3X4-1), so it is kept as evidence rather than overwritten."""
         body = receipt.body
         raw = receipt.to_bytes()
         if type(body.get('key')) is not str or not _HEX64.fullmatch(body['key']) or len(raw) > MAX_RECEIPT_BYTES:
             raise ValueError('the receipt is not storable')
         self._directory(True)
         with self._locked():
+            if set_aside:
+                self._set_aside_locked(body['key'] + '.json')
             self._save_locked(body['key'] + '.json', raw)
+
+    def _set_aside_locked(self, name):
+        if not os.path.lexists(self.root / name):
+            return
+        with os.scandir(self.root) as entries:
+            kept = sum(1 for entry in entries if _UNSOUND.fullmatch(entry.name))
+        if kept >= MAX_UNSOUND_KEPT:
+            raise ValueError('the receipt store already keeps as many unsound receipts as it may')
+        os.rename(self.root / name, self.root / (name[:-len('.json')] + '.unsound-' + secrets.token_hex(8)))
 
     def _save_locked(self, name, raw):
         self._sweep_leftovers()
@@ -1305,12 +1335,16 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
         sealed = store.verify(kept, verified, command, image, base_test_count=base_test_count)
         if sealed.ok and sealed.passed:
             return dataclasses.replace(sealed, reused=True)
+    # A3X4-1: a stored receipt that did not load soundly is retested, then kept aside and reported, never overwritten.
+    unsound = kept.reason if kept is not None and not kept.ok else None
     try:
         outcome = runner.run(RunRequest(command, files, key, image, seconds))
     except Exception:
         return _refused('test_run_failed', 'The test run failed before it gave a result.')
     if not getattr(outcome, 'ok', False):
-        return _refused('test_run_refused', str(getattr(outcome, 'message', 'The test run was refused.'))[:400])
+        reason = getattr(outcome, 'reason', None)
+        shown = reason if type(reason) is str and reason in RUNNER_REFUSAL_CODES else 'other'
+        return _refused('test_run_refused', f'The test run was refused ({shown}); no receipt was issued.')
     if type(getattr(outcome, 'exit_code', None)) is not int:
         return _refused('test_run_failed', 'The test run gave no usable result.')
     stdout, stderr = getattr(outcome, 'output', None), getattr(outcome, 'stderr', None)
@@ -1347,7 +1381,7 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
             'finished_at': int(now()), 'redaction': REDACTION}
     try:
         receipt = store.sign(body)
-        store.save(receipt)
+        store.save(receipt, set_aside=unsound is not None)
     except (ValueError, OSError):
         return _refused('receipt_not_stored', 'The receipt could not be stored safely, so none was issued.')
-    return receipt
+    return receipt if unsound is None else dataclasses.replace(receipt, replaced_unsound=unsound)
