@@ -64,7 +64,8 @@ def _darwin_environment(pid):
         if code in (errno.ESRCH, errno.EINVAL, errno.EIO):
             # macOS returns EIO when an exiting process no longer has an argument/environment image.
             return {}
-        raise OSError(code, 'cannot inspect process environment')
+        # Any other failure (EPERM, ENOMEM for a large image, ...): uninspectable, skip it — never abort cleanup.
+        return {}
     data = buffer.raw[:size.value]
     argc = int.from_bytes(data[:4], sys.byteorder)
     rest = data[4:]
