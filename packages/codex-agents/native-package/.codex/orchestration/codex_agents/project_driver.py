@@ -963,8 +963,10 @@ class RunDriver:
         prospective = OpenScopeContext(self._scope, value['orchestration_handle'], value['assignment'], value['task'],
                                        value['route'], value['parent_grant'], None)
         prospective.snapshot()
-        # S20-6 / S26: OS writer reservation precedes even this host's registration slot.
-        self._admit_container(key[0], prospective.route['provider'])
+        # S20-6 / S26: OS writer reservation precedes even this host's registration slot (container mode only;
+        # S26-OFF: process mode registers exactly as before).
+        if self._containers is not None:
+            self._admit_container(key[0], prospective.route['provider'])
         run = self._runs[key] = _Run(key, self._scope, host_client, prospective, value['run_id'], inputs_digest)
         run.opened_at = self._clock()
         self._submit_registration(run)

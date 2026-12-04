@@ -67,3 +67,17 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
   lease binding cannot be read under `unrecordable["binding_unreadable"]` instead of hiding it. Every other assertion
   in the case (exact refusal reason on both entries, nothing written, the sweep's `{reason: 1}`, one integrity note)
   is kept verbatim.
+
+## A9 (S26 x TF layers, log 688): no assertion changed
+- tests/real_probe.py `process_free_worker()` (new helper); tests/test_container_runtime.py and tests/test_run_network.py
+  skip their import-time real-podman probe in a unit/component worker (reason "a component test worker starts no
+  process"), exactly as with COCOLO_SKIP_REAL_PODMAN=1. Scenario workers still probe and run their real-podman classes.
+- why: S26 registered test_s26_container_dispatch as component (no process, no socket; S26 STATUS) and it imports the
+  fakes of two scenario modules whose import ran `podman info`; the worker guard refused that import (the S26 builder ran
+  with COCOLO_SKIP_REAL_PODMAN=1, so it never saw it). The guard and the layer stay as they are.
+
+## A10 (S26-OFF x O0c M11, log 692): product, no assertion changed
+- project_driver.py `_register`: the S20-6 login admission (`_admit_container(key[0], prospective.route['provider'])`)
+  runs only in container mode; process mode registers exactly as before S26 (S26-OFF). It used to read the route's
+  provider even with containers off, so the M11-1 registration tests' context (no route) errored. The container-mode
+  order (admission before the registration slot) is unchanged.
