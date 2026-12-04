@@ -30,8 +30,11 @@ NOT in this unit: A4T-1 (authoritative records out of the child's reach); it wai
   with a plain reason, so every new session is blocked as in A4T-3 until the record is whole again. `restore()` turns a
   cut record into an unknown entry for good (kept first, written back as an `unverified` entry, so it survives the next
   restart) and `release_check()` refuses a cut record with a plain reason (release-custody changes nothing). Tests:
-  tests/test_a4t_custody.py TruncatedCustody (limit patched to 2, real groups). Descendants per group stay capped at
-  CUSTODY_DESCENDANTS_MAX without such a marker (not in this requirement; a setsid descendant past it is the residual below).
+  tests/test_a4t_custody.py TruncatedCustody (limit patched to 2, real groups).
+- A4T-6 (batch 0.8.87 round 3b). The same for one group's started processes: past CUSTODY_DESCENDANTS_MAX the group
+  record is marked (`descendants_truncated`: {limit, descendants}), `outstanding()` adds an unknown entry for that
+  group, a restored marked group is unknown for good (the mark is written back) and `release_check()` refuses it.
+  Tests: tests/test_a4t_custody.py TruncatedDescendants (cap patched to 1, a real leader with two children).
 
 ## What this cannot catch (residual for the S26 boundary)
 - Tracking is by polling (every TRACK_INTERVAL_S and at every check). A descendant that double-forks and whose

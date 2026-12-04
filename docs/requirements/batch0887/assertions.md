@@ -130,3 +130,8 @@ packages/codex-agents/tests/test_s1_child_launch.py unless named.
 - The full-store refusal keeps its reason code `receipt_not_stored` (tests/test_a2a3_followups.py
   `test_a_tampered_stored_receipt_is_kept_aside_and_reported` and tests/test_audit_a3_records.py pin it); only its
   message changed, from the generic "could not be stored safely" to one naming `kept-receipts` (no path in it).
+
+## A16 (A4T-6, round 3b): tests/lifetime_caps.json gains `runner_proc.py::record` (count; no assertion changed)
+- ProcGroup.record compares its started processes with CUSTODY_DESCENDANTS_MAX to mark a cut group; registered with
+  its end and test `test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown`. New tests only
+  (tests/test_a4t_custody.py TruncatedDescendants); no existing assertion changed or removed.

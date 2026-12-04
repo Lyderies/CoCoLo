@@ -110,3 +110,14 @@ _own_root_b 37, test_hg_cleanup 14, test_rsf_s6_classify 22, test_s32_runner 15,
 _socket 15, _usage 14, test_s14g_hold_queries 16, test_s17c_installed_catalogue 14, root:test_generate_test_metadata 21,
 root:test_test_framework 15, root:test_s33d_terminal_release 13. ruff clean. cli.py, runner_proc.py and
 test_receipt.py are runtime files: the primary's `--affected 11392eda` run is still needed.
+
+# Round 3b (primary, A4T-6): the per-group descendant cap
+- ProcGroup.record past CUSTODY_DESCENDANTS_MAX marks the group (`descendants_truncated`); outstanding() adds an unknown
+  entry for it; RecordedGroup keeps the mark (unknown for good, written back); release_check refuses it.
+- Tests tests/test_a4t_custody.py TruncatedDescendants (cap patched to 1, a real leader with two children reaped by
+  verified identity): red on 63ba4003 (no mark; release-custody released) -> green. assertions.md A16.
+- 0.8.87 runtime digest refreshed in place to f56c24484cbc8873710391a4417937a20ec80bc03f8666744de55bd12c4306e2 (0.8.86
+  unchanged). Catalogue twice byte-identical (33797a06...e6ab). ruff clean.
+- Module runs (foreground, one at a time, rc 0, metadata_errors []): test_a4t_custody 21 s, test_runtime_release 13,
+  test_verified_bytecode 23, test_lifetime_cap_guard 15, test_s32_runner 15, _git 16, _lifetime 19, _records 14,
+  _socket 16, _usage 14, root:test_generate_test_metadata 21. --affected left to the primary.

@@ -607,5 +607,97 @@ class TruncatedCustody(Base):
         self.assertEqual(1, len(seen), 'the whole record still blocked')
 
 
+# The leader starts two children in its own process group (each ignores SIGTERM), prints their pids, then waits for a
+# line on stdin.
+TWO_CHILDREN_FIXTURE = (
+    "import subprocess, sys\n"
+    "code = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'\n"
+    "kids = [subprocess.Popen([sys.executable, '-I', '-c', code], stdout=subprocess.DEVNULL) for _ in range(2)]\n"
+    "sys.stdout.write(' '.join(str(k.pid) for k in kids) + '\\n')\n"
+    "sys.stdout.flush()\n"
+    "sys.stdin.readline()\n")
+
+
+class TruncatedDescendants(Base):
+    """A4T-6: a group whose started processes exceed CUSTODY_DESCENDANTS_MAX is marked in the record, its custody is
+    unknown (no new session starts), a restored marked group stays unknown and release-custody refuses it. The cap is
+    patched small; the fixture's children are reaped by pid only while a fresh record shows the same start time."""
+
+    journal = TruncatedCustody.journal
+
+    @requirements('A4T-6')
+    def test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown(self):
+        snaps = self.journal()
+        with mock.patch.object(self.rp, 'CUSTODY_DESCENDANTS_MAX', 1):
+            g = self.group(TWO_CHILDREN_FIXTURE)
+            kids = [int(p) for p in read_line(g._p.stdout).split()]
+            births = [birth(p) for p in kids]
+            for pid, born in zip(kids, births):
+                self.addCleanup(self.reap, pid, born)
+            self.assertEqual(self.rp.LIVE, g.custody().state)       # a fresh check adopts both children
+            (entry,) = snaps[-1]['groups']
+            self.assertEqual(1, len(entry['descendants']))
+            self.assertEqual({'limit': 1, 'descendants': 2}, entry.get('descendants_truncated'),
+                             'the cut group record does not say so')
+            left = self.rp.outstanding()
+            self.assertEqual([self.rp.UNKNOWN], [c.state for _, c in left], left)
+            self.assertIn('lists at most 1 of the processes it started', left[0][1].reason)
+            log = self.project / 'fake.jsonl'
+            r = self.fake_runner()
+            r.core.dir.mkdir(parents=True, exist_ok=True)
+            with mock.patch.dict(os.environ, FAKE_LOG=str(log)), mock.patch.object(self.rp, 'KILL_BOUND_S', 0.3):
+                self.assertFalse(r.begin_session('claude', 'claude-sonnet-5-5', 'medium', 'Start'))
+            self.assertEqual([], self.starts(log), 'a session started while a group record was cut')
+            self.assertIn('lists at most 1 of the processes it started', r.display.out.getvalue())
+            # Ended (its whole group, children included), nothing is unknown any more.
+            with mock.patch.object(self.rp, 'KILL_BOUND_S', 0.3):
+                self.assertTrue(g.end(((signal.SIGKILL, 2),)))
+            for pid, born in zip(kids, births):
+                self.assertTrue(gone_within(pid, born), 'a fixture child outlived its group')
+            self.assertEqual([], self.rp.outstanding())
+
+    @requirements('A4T-6', 'A4T-2', 'A4T-4')
+    def test_a_restored_marked_group_blocks_every_session_and_release_custody_refuses(self):
+        self.keep_signals()
+        state = self.project / '.orch'
+        state.mkdir(mode=0o700)
+        boot = self.rp.boot_id()
+        gone = OwnerRelease.exited_identity(self)       # proven gone: on its own it would not block
+        entry = {'leader': gone, 'pgid': gone['pid'], 'sid': gone['pid'], 'descendants': [], 'boot': boot}
+        whole = {'version': 1, 'boot': boot, 'groups': [entry]}
+        cut = {'version': 1, 'boot': boot, 'groups': [
+            dict(entry, descendants_truncated={'limit': 1024, 'descendants': 2000})]}
+        path = state / 'custody.json'
+        path.write_text(json.dumps(cut))
+        before = path.read_bytes()
+        rc, out = OwnerRelease.release_cmd(self)
+        self.assertNotEqual(0, rc, out)
+        self.assertIn('lists at most 1024 of the processes it started', out)
+        self.assertEqual(before, path.read_bytes(), 'a refused release changed the record')
+        self.assertEqual([], OwnerRelease.released_events(self))
+        log = self.project / 'fake.jsonl'
+        blocked = []
+        r = self.fake_runner()
+        with mock.patch.dict(os.environ, FAKE_LOG=str(log)), self.guarded(r, blocked):
+            self.assertNotEqual(0, r.run(first_message='x'))
+        self.assertEqual([], blocked, 'a session started from a cut group record')
+        self.assertIn('lists at most 1024 of the processes it started', r.display.out.getvalue())
+        # The restarted runner's own record keeps the mark, and release-custody still refuses it.
+        kept = json.loads(path.read_text())
+        self.assertEqual([{'limit': 1024, 'descendants': 2000}],
+                         [g.get('descendants_truncated') for g in kept['groups']], kept)
+        rc, out = OwnerRelease.release_cmd(self)
+        self.assertNotEqual(0, rc, out)
+        self.assertIn('lists at most 1024 of the processes it started', out)
+        # Control: the same group without the mark does not block.
+        path.write_text(json.dumps(whole))
+        seen = []
+        r2 = self.fake_runner()
+        with mock.patch.dict(os.environ, FAKE_LOG=str(log)), self.guarded(r2, seen):
+            r2.run(first_message='x')
+        self.assertEqual(1, len(seen), 'the unmarked record still blocked')
+
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -84,7 +84,11 @@ def outstanding():
         c = g.custody()
         if c.state != EMPTY:
             out.append((g.pid, c))
-    cut = snapshot().get("truncated")
+    data = snapshot()
+    for entry in data["groups"]:        # A4T-6: a group whose record leaves started processes out
+        if "descendants_truncated" in entry:
+            out.append((entry["leader"]["pid"], Custody(UNKNOWN, _cut_group_reason(entry))))
+    cut = data.get("truncated")
     if cut is not None:
         out.append((0, Custody(UNKNOWN, "more process groups are owned (%d) than the custody record (custody.json) "
                                "records at most %d, so the ones it leaves out could not be checked after a crash"
@@ -166,6 +170,14 @@ def snapshot():
     if len(records) > CUSTODY_GROUPS_MAX:
         data["truncated"] = {"limit": CUSTODY_GROUPS_MAX, "groups": len(records)}
     return data
+
+
+def _cut_group_reason(entry):
+    """A4T-6: the plain reason a group record whose started processes were cut can never be trusted."""
+    cut = entry.get("descendants_truncated")
+    limit = cut.get("limit") if isinstance(cut, dict) and type(cut.get("limit")) is int else CUSTODY_DESCENDANTS_MAX
+    return ("its record lists at most %d of the processes it started, so the ones it leaves out may still be running "
+            "and cannot be checked" % limit)
 
 
 def _cut_reason(data):
@@ -446,9 +458,12 @@ class ProcGroup:
         """The custody record (journal entry) of this group."""
         with self._track_lock:
             desc = [{"pid": p, "birth": b} for p, b in self.tracked.items() if p != self.pid]
-        return {"leader": {"pid": self.pid, "birth": self.birth}, "pgid": self.pid, "sid": self.sid,
-                "parent": self.parent, "boot": self.boot, "descendants": desc[:CUSTODY_DESCENDANTS_MAX],
-                "lost": self.lost}
+        out = {"leader": {"pid": self.pid, "birth": self.birth}, "pgid": self.pid, "sid": self.sid,
+               "parent": self.parent, "boot": self.boot, "descendants": desc[:CUSTODY_DESCENDANTS_MAX],
+               "lost": self.lost}
+        if len(desc) > CUSTODY_DESCENDANTS_MAX:     # A4T-6: the record says it leaves processes out
+            out["descendants_truncated"] = {"limit": CUSTODY_DESCENDANTS_MAX, "descendants": len(desc)}
+        return out
 
     # ---- leader and members, without reaping --------------------------------------------------------
     def exited(self):
@@ -753,6 +768,9 @@ class RecordedGroup:
             self.why = lost if lost.startswith("an earlier runner") else "an earlier runner lost track of it: " + lost
         if why is None and not ok:
             self.why = "its record has no verifiable identity"
+        self.cut = entry.get("descendants_truncated") if "descendants_truncated" in entry else None
+        if self.cut is not None and self.why is None:     # A4T-6: what the record leaves out can never be checked
+            self.why = _cut_group_reason(entry)
         self.released = False
         self._end_lock = threading.Lock()
 
@@ -761,9 +779,12 @@ class RecordedGroup:
             return None
         if self.why is not None and self.birth is None:
             return {"leader": {"pid": self.pid, "birth": None}, "unverified": self.why}
-        return {"leader": {"pid": self.pid, "birth": self.birth}, "pgid": self.pid, "sid": self.pid,
-                "boot": self.boot, "lost": self.why,
-                "descendants": [{"pid": p, "birth": b} for p, b in self.descendants.items()]}
+        out = {"leader": {"pid": self.pid, "birth": self.birth}, "pgid": self.pid, "sid": self.pid,
+               "boot": self.boot, "lost": self.why,
+               "descendants": [{"pid": p, "birth": b} for p, b in self.descendants.items()]}
+        if self.cut is not None:
+            out["descendants_truncated"] = self.cut     # A4T-6: the mark survives every restart
+        return out
 
     def _prior_boot(self):
         now = boot_id()
@@ -1023,6 +1044,8 @@ def release_check(data, legacy_pids=()):
                 else:
                     check_bare(pid, str(entry.get("unverified") or "an entry was recorded without an identity")[:200])
                 continue
+            if "descendants_truncated" in entry and not prior:   # A4T-6: what it leaves out cannot be checked
+                blockers.append((leader["pid"], "pid %d: %s" % (leader["pid"], _cut_group_reason(entry))))
             check(leader, prior)
             desc = entry.get("descendants")
             for d in (desc if isinstance(desc, list) else [])[:CUSTODY_DESCENDANTS_MAX]:

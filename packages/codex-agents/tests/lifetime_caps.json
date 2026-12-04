@@ -4199,6 +4199,12 @@
    "checks": 1,
    "kind": "validation",
    "ends": "A3X4-2: a kept receipt larger than MAX_RECEIPT_BYTES is reported as unsafe without being read (the same check as load); nothing is counted or kept."
+  },
+  "runner_proc.py::record": {
+   "checks": 1,
+   "kind": "count",
+   "ends": "A4T-6: one group's custody record lists at most CUSTODY_DESCENDANTS_MAX started processes; past it the group is marked (`descendants_truncated`), outstanding() counts its custody as unknown (no new session starts), a restored marked group stays unknown and release-custody refuses it. The tracked processes themselves end with their group.",
+   "test": "test_a_group_past_the_descendant_limit_is_marked_and_custody_is_unknown"
   }
  }
 }

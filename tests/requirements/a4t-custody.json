@@ -20,6 +20,11 @@
    "id": "A4T-5",
    "source": "tests/requirements/a4t-custody.json#A4T-5",
    "statement": "A truncated custody record never drops custody silently: when the runner owns more process groups than custody.json keeps (CUSTODY_GROUPS_MAX), the record says so (truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-3), a restarted runner restoring a cut record stays blocked, and release-custody refuses while the record is cut."
+  },
+  {
+   "id": "A4T-6",
+   "source": "tests/requirements/a4t-custody.json#A4T-6",
+   "statement": "A group record that lists only CUSTODY_DESCENDANTS_MAX of the processes the group started never drops them silently: the record marks that group (descendants_truncated), custody counts as unknown (every new session is blocked with a plain reason, as A4T-5), a restored marked group stays unknown across restarts, and release-custody refuses it."
   }
  ]
 }
