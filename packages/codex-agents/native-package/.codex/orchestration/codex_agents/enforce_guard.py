@@ -93,6 +93,9 @@ REASONS = {
     'input_invalid': 'CoCoLo guard refused the call: its hook input could not be read ({what}).',
     'guard_error': 'CoCoLo guard refused the call: the guard failed ({what}), so it fails closed.',
     'protected_path': "CoCoLo guard refused the call: it touches CoCoLo's enforcement state, which only the owner changes.",
+    'protected_settings': ('CoCoLo guard refused the call: it changes, moves or removes a Claude settings file (or the '
+                           '.claude folder or a folder above it), where hooks and disableAllHooks live, including the '
+                           'orchestration guard. Only the owner changes these files, in their own editor.'),
     'owner_tool': ('CoCoLo guard refused the call: exceptions are made and revoked only by the owner, in their own '
                    'terminal outside any agent session.'),
 }
@@ -106,6 +109,9 @@ MCP_LAUNCH_TOOLS = frozenset({'codex', 'codex-reply', 'codex_reply', 'Agent', 'T
 SHELL_TOOLS = frozenset({'Bash', 'shell', 'exec_command', 'local_shell', 'shell_command', 'unified_exec',
                          'container.exec'})
 STDIN_TOOLS = frozenset({'write_stdin'})
+# What may be typed into a running session (R2-M1): a poll, control keys, or a short answer. No client name can be
+# spelled from these letters, so pieces cannot be joined into a launch.
+STDIN_ANSWER = re.compile(r'[\r\n\t\x03\x04\x1b\x08\x7f]*|(?i:y|n|yes|no|q)[\r\n]*')
 FILE_TOOLS = frozenset({'Write', 'Edit', 'MultiEdit', 'NotebookEdit'})
 PATCH_TOOLS = frozenset({'apply_patch'})
 # Any other tool (MCP or not) whose name reads as running commands or code: its command is read, or it is refused.
@@ -125,6 +131,8 @@ RESERVED = frozenset({'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while',
                       '!', '{', '}', '((', '))', '[[', ']]', 'function', 'select', 'coproc'})
 OPENERS = frozenset({'if', 'while', 'until', 'for', 'select', 'case', '{'})
 CLOSERS = frozenset({'fi', 'done', 'esac', '}'})
+# Positional parameters: a script's own arguments.
+POSITIONAL_NAMES = frozenset('0123456789@*')
 # Variables read from the hook's own environment; any other variable not assigned in the same call is unknown.
 ENV_KNOWN = ('HOME', 'TMPDIR', 'TMP', 'TEMP', 'USER', 'LOGNAME', 'SHELL')
 # Environment variables whose value is a command some program runs (an editor, a pager, an ssh or askpass program).
@@ -497,13 +505,15 @@ def _dollar(text, i, quoted):
     if nxt == '{':
         end = _matching(text, i + 2, '{', '}')
         body = text[i + 2:end - 1]
-        if NAME.fullmatch(body):
+        if NAME.fullmatch(body) or body in POSITIONAL_NAMES:
             return [('var', '${' + body + '}', (body, quoted))], [], end
         return [('dyn', '${' + body + '}', None)], _double_quoted_substitutions(body), end
     match = NAME.match(text, i + 1)
     if match:
         return [('var', '$' + match.group(), (match.group(), quoted))], [], match.end()
-    if nxt in '0123456789@*#?$!-':
+    if nxt in POSITIONAL_NAMES:  # a script's arguments: known when the guard reads a script for a call that gives them
+        return [('var', text[i:i + 2], (nxt, quoted))], [], i + 2
+    if nxt in '#?$!-':
         return [('dyn', text[i:i + 2], None)], [], i + 2
     return None
 
@@ -963,6 +973,35 @@ BINARY_MAGIC = (b'\x7fELF', b'\xfe\xed\xfa\xce', b'\xfe\xed\xfa\xcf', b'\xce\xfa
                 b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca')
 
 
+POSITIONAL_USE = re.compile(r'\$(\{?[0-9@*])')
+
+
+def _is_native(path):
+    """True for a regular file that starts with a native executable header (read before any size limit)."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, 'O_CLOEXEC', 0))
+    except (OSError, ValueError):
+        return False
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return False
+        return os.read(fd, 8).startswith(BINARY_MAGIC)
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _names_a_client(words):
+    """True when argument words name a Claude or Codex client or read as a launch."""
+    for value in words:
+        base = _base(value)
+        if CODEX_NAME.match(base) or CLAUDE_NAME.match(base) or CODEX_PACKAGES.match(value) \
+                or CLAUDE_PACKAGES.match(value):
+            return True
+    return bool(TEXT_LAUNCH.search(' '.join(words)))
+
+
 # --- git: configuration that may be changed, hooks that may not -------------------------------------------------------
 GIT_GLOBAL_VALUE_OPTIONS = frozenset({'-C', '--namespace', '--super-prefix', '--attr-source'})
 GIT_ENV_GATE = re.compile(r'^(GIT_DIR|GIT_WORK_TREE|GIT_CONFIG_COUNT|GIT_CONFIG_PARAMETERS|GIT_CONFIG_KEY_[0-9]+)=(.*)$',
@@ -971,19 +1010,6 @@ GIT_PATH_SUBCOMMANDS = frozenset({'push', 'commit', 'merge', 'cherry-pick', 'rev
 GIT_NO_VERIFY_SUBCOMMANDS = frozenset({'push', 'commit', 'merge', 'cherry-pick', 'revert', 'rebase', 'am'})
 # Plumbing that writes history or pushes without the hooks a porcelain command runs.
 GIT_HOOKLESS = frozenset({'send-pack', 'commit-tree', 'update-ref', 'fast-import', 'filter-branch', 'http-push'})
-GIT_COMMIT_VALUE_LETTERS = frozenset('mFCctS')
-# Options whose next word is a value (so a run-time value there is not an option), per subcommand.
-GIT_VALUE_OPTIONS = {
-    'commit': {'-m', '-F', '-C', '-c', '-t', '-S', '--message', '--file', '--author', '--date', '--reuse-message',
-               '--reedit-message', '--template', '--cleanup', '--fixup', '--squash', '--pathspec-from-file',
-               '--trailer'},
-    'push': {'-o', '--push-option', '--repo'},
-    'merge': {'-m', '-F', '-s', '-X', '--strategy', '--strategy-option', '--into-name', '--file'},
-    'rebase': {'--onto', '-s', '-X', '--strategy', '--strategy-option'},
-    'cherry-pick': {'-m', '--mainline', '-X', '--strategy', '--strategy-option'},
-    'revert': {'-m', '--mainline', '-X', '--strategy', '--strategy-option'},
-    'am': {'--directory', '-p', '-C', '--exclude', '--include', '--patch-format', '--resolvemsg'},
-}
 # Options whose value is a program git runs.
 GIT_EXEC_OPTIONS = frozenset({'--upload-pack', '--receive-pack', '--exec', '-x', '--extcmd', '-O', '--open-files-in-pager'})
 GIT_EXEC_OPTION_SUBCOMMANDS = {
@@ -991,6 +1017,28 @@ GIT_EXEC_OPTION_SUBCOMMANDS = {
     'clone': {'--upload-pack', '-u'}, 'ls-remote': {'--upload-pack'}, 'archive': {'--exec'},
     'rebase': {'-x', '--exec'}, 'difftool': {'-x', '--extcmd'}, 'grep': {'-O', '--open-files-in-pager'},
 }
+# git's own commands (git 2.53 `--list-cmds=builtins,main`): never aliases, whatever the configuration says.
+GIT_BUILTINS = frozenset('''
+add am annotate apply archimport archive backfill bisect blame branch bugreport bundle cat-file check-attr
+check-ignore check-mailmap check-ref-format checkout checkout--worker checkout-index cherry cherry-pick clean
+clone column commit commit-graph commit-tree config count-objects credential credential-cache
+credential-cache--daemon credential-netrc credential-osxkeychain credential-store cvsexportcommit cvsimport
+cvsserver daemon describe diagnose diff diff-files diff-index diff-pairs diff-tree difftool difftool--helper
+fast-export fast-import fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo format-patch
+fsck fsck-objects fsmonitor--daemon gc get-tar-commit-id grep hash-object help hook http-backend http-fetch
+http-push imap-send index-pack init init-db instaweb interpret-trailers jump last-modified log ls-files
+ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file merge-index merge-octopus
+merge-one-file merge-ours merge-recursive merge-recursive-ours merge-recursive-theirs merge-resolve
+merge-subtree merge-tree mergetool mktag mktree multi-pack-index mv name-rev notes p4 pack-objects
+pack-redundant pack-refs patch-id pickaxe prune prune-packed pull push quiltimport range-diff read-tree rebase
+receive-pack reflog refs remote remote-ext remote-fd remote-ftp remote-ftps remote-http remote-https repack
+replace replay repo request-pull rerere reset restore rev-list rev-parse revert rm send-email send-pack
+sh-i18n--envsubst shell shortlog show show-branch show-index show-ref sparse-checkout stage stash status
+stripspace submodule submodule--helper subtree switch symbolic-ref tag unpack-file unpack-objects update-index
+update-ref update-server-info upload-archive upload-archive--writer upload-pack var verify-commit verify-pack
+verify-tag version web--browse whatchanged worktree write-tree
+'''.split())
+MAX_ALIAS_DEPTH = 8
 HOOKS_KEY = re.compile(r'core\.hookspath', re.I)
 # Configuration a call may set with `git -c`, GIT_CONFIG_* or `git config`; any other key (aliases, includes, hooks,
 # pagers, editors, helpers, filters, drivers, ssh and transport commands ...) is refused: it can run a program or
@@ -1045,46 +1093,65 @@ def _git_gate_assignments(assigns):
     return None
 
 
+CONFIG_READS = frozenset({'--get', '--get-all', '--get-regexp', '--list', '-l', '--get-urlmatch', '--get-color',
+                          '--get-colorbool'})
+CONFIG_WRITES = frozenset({'--unset', '--unset-all', '--replace-all', '--add'})
+CONFIG_SECTIONS = frozenset({'--remove-section', '--rename-section'})
+# `git config` options that take a value (the next word, or attached with '='); every other option is a flag.
+CONFIG_VALUE_OPTIONS = frozenset({'--file', '-f', '--blob', '--type', '--default', '--comment', '--value', '--url'})
+CONFIG_SUBCOMMANDS = {'get': 'read', 'list': 'read', 'get-color': 'read', 'get-colorbool': 'read', 'set': 'write',
+                      'unset': 'write', 'replace-all': 'write', 'add': 'write', 'rename-section': 'section',
+                      'remove-section': 'section', 'edit': 'edit'}
+
+
 def _git_config_decision(rest, strict):
-    """(kind, what) when `git config <rest>` writes configuration that is not allowed, else None."""
-    words = [word for word in rest if word != '--']
-    reads = {'--get', '--get-all', '--get-regexp', '--list', '-l', '--get-urlmatch', '--get-color', '--get-colorbool'}
-    writes = {'--unset', '--unset-all', '--replace-all', '--add'}
-    sections = {'--remove-section', '--rename-section'}
-    value_options = {'--file', '-f', '--blob', '--type', '-t', '--default', '--comment', '--value', '--fixed-value'}
-    operands, action = [], None
+    """(kind, what) when `git config <rest>` writes configuration that is not allowed, else None. Both forms are read:
+    the options (`--unset`, `--rename-section`, `--edit` ...) and the subcommands (`set`, `unset`, `rename-section`,
+    `edit` ...), wherever the scope options (`--global`, `--file x` ...) stand."""
+    words = list(rest)
+    operands, action, subcommand = [], None, None
     i = 0
-    if words and str(words[0]) in ('get', 'list'):
-        return None
-    if words and str(words[0]) in ('set', 'unset', 'replace-all', 'add'):
-        action = 'write'
-        i = 1
-    elif words and str(words[0]) in ('rename-section', 'remove-section'):
-        action = 'section'
-        i = 1
-    elif words and str(words[0]) == 'edit':
-        return 'git-gate', 'git config edit (an editor on the configuration)'
     while i < len(words):
         word = words[i]
         text = str(word)
-        if strict and word.dynamic and (text.startswith('-') or not operands):
+        if strict and isinstance(word, Word) and word.dynamic and (text.startswith('-') or subcommand is None
+                                                                   and not operands):
             return UNREADABLE, 'git config with a key or option known only when it runs'
-        if text in reads:
-            return None
-        if text in ('--edit', '-e'):
-            return 'git-gate', 'git config --edit (an editor on the configuration)'
-        if text in writes:
-            action = 'write'
-        elif text in sections:
-            action = 'section'
-        elif text.split('=', 1)[0] in value_options:
-            i += 1 if '=' not in text else 0
-        elif not text.startswith('-'):
-            operands.append(word)
+        if text == '--':
+            operands += words[i + 1:]
+            break
+        if text.startswith('-') and text != '-':
+            name = text.split('=', 1)[0]
+            if name in CONFIG_READS:
+                return None
+            if name in ('--edit', '-e'):
+                return 'git-gate', 'git config --edit (an editor on the configuration)'
+            if name in CONFIG_WRITES:
+                action = 'write'
+            elif name in CONFIG_SECTIONS:
+                action = 'section'
+            elif name in CONFIG_VALUE_OPTIONS and '=' not in text:
+                i += 1
+            i += 1
+            continue
+        if subcommand is None and not operands and action is None and text in CONFIG_SUBCOMMANDS:
+            subcommand = text
+            action = CONFIG_SUBCOMMANDS[text]
+            if action == 'read':
+                return None
+            if action == 'edit':
+                return 'git-gate', 'git config edit (an editor on the configuration)'
+            i += 1
+            continue
+        operands.append(word)
         i += 1
     if action == 'section':
-        section = str(operands[0]).split('.', 1)[0].strip().lower() if operands else ''
-        return None if section in SAFE_SECTIONS else ('git-gate', 'a removed or renamed git configuration section')
+        if strict and any(isinstance(word, Word) and word.dynamic for word in operands[:2]):
+            return UNREADABLE, 'git config with a section known only when it runs'
+        sections = [str(word).split('.', 1)[0].strip().lower() for word in operands[:2]] or ['']
+        if all(section in SAFE_SECTIONS for section in sections):
+            return None
+        return 'git-gate', 'a removed or renamed git configuration section (into or out of ' + sections[-1][:30] + ')'
     if not operands or (action is None and len(operands) < 2):
         return None  # `git config key` reads
     if strict and operands[0].dynamic:
@@ -1093,6 +1160,68 @@ def _git_config_decision(rest, strict):
         key = str(operands[0])
         return 'git-gate', ('a change of core.hooksPath with git config' if HOOKS_KEY.fullmatch(key.strip())
                             else 'a change of ' + key[:60] + ' with git config')
+    return None
+
+
+# git's option grammar (git 2.53 `git <sub> -h`) for the subcommands that run hooks: short letters and long names
+# that take a REQUIRED value (attached, or the next word) or an OPTIONAL value (attached only: `-Skey`,
+# `--gpg-sign=key`). Every other option is a flag. `-n` means --no-verify only where NO_VERIFY_SHORT says so (for push
+# it is --dry-run, for merge and rebase --no-stat, for cherry-pick and revert --no-commit).
+GIT_GRAMMAR = {
+    'commit': ('mFcCtU', 'Su', {'file', 'author', 'date', 'message', 'reedit-message', 'reuse-message', 'fixup',
+                               'squash', 'trailer', 'template', 'cleanup', 'unified', 'inter-hunk-context',
+                               'pathspec-from-file'}, {'gpg-sign', 'untracked-files'}),
+    'push': ('o', '', {'repo', 'receive-pack', 'exec', 'recurse-submodules', 'push-option'},
+             {'force-with-lease', 'signed'}),
+    'merge': ('sXmF', 'S', {'cleanup', 'strategy', 'strategy-option', 'message', 'file', 'into-name'},
+              {'log', 'gpg-sign'}),
+    'am': ('Cp', 'S', {'quoted-cr', 'whitespace', 'directory', 'exclude', 'include', 'patch-format', 'resolvemsg',
+                       'empty'}, {'show-current-patch', 'gpg-sign'}),
+    'rebase': ('CsXx', 'Sr', {'onto', 'whitespace', 'strategy', 'strategy-option', 'exec', 'empty'},
+               {'gpg-sign', 'rebase-merges'}),
+    'cherry-pick': ('mX', 'S', {'cleanup', 'mainline', 'strategy', 'strategy-option', 'empty'}, {'gpg-sign'}),
+    'revert': ('mX', 'S', {'cleanup', 'mainline', 'strategy', 'strategy-option'}, {'gpg-sign', 'reference'}),
+}
+NO_VERIFY_SHORT = frozenset({'commit', 'am'})
+
+
+def git_no_verify(sub, rest, strict=True):
+    """(kind, what) when `git <sub> <rest>` skips its hooks with --no-verify / -n (found by git's option grammar), or
+    holds a word known only at run time where an option may be; else None."""
+    short_required, short_optional, long_required, _long_optional = GIT_GRAMMAR[sub]
+    j = 0
+    while j < len(rest):
+        arg = rest[j]
+        text = str(arg)
+        if strict and isinstance(arg, Word) and arg.dynamic and (text.startswith('-') or not text):
+            return UNREADABLE, 'git ' + sub + ' with an argument known only when it runs'
+        if text == '--':
+            break
+        if text.startswith('--'):
+            name, equals, _value = text[2:].partition('=')
+            if _no_verify_flag('--' + name):
+                return 'git-gate', 'git ' + sub + ' --no-verify'
+            if name in long_required and not equals:
+                j += 2
+                continue
+            j += 1
+            continue
+        if text.startswith('-') and len(text) > 1:
+            k = 1
+            while k < len(text):
+                letter = text[k]
+                if letter == 'n' and sub in NO_VERIFY_SHORT:
+                    return 'git-gate', 'git ' + sub + ' -n (no-verify)'
+                if letter in short_optional:
+                    break  # the rest of the word is its value
+                if letter in short_required:
+                    if k == len(text) - 1:
+                        j += 1  # the value is the next word
+                    break
+                k += 1
+        elif strict and isinstance(arg, Word) and arg.dynamic:
+            return UNREADABLE, 'git ' + sub + ' with an argument known only when it runs'
+        j += 1
     return None
 
 
@@ -1164,30 +1293,7 @@ def git_decision(args, assigns=(), strict=True):
     if sub == 'config':
         return _git_config_decision(rest, strict)
     if sub in GIT_NO_VERIFY_SUBCOMMANDS:
-        values = GIT_VALUE_OPTIONS.get(sub, set())
-        j = 0
-        while j < len(rest):
-            arg = rest[j]
-            text = str(arg)
-            if text == '--':
-                break
-            if text in values:
-                j += 2
-                continue
-            if strict and arg.dynamic:
-                return UNREADABLE, 'git ' + sub + ' with an argument known only when it runs'
-            if text.startswith('--'):
-                if _no_verify_flag(text.split('=', 1)[0]):
-                    return 'git-gate', 'git ' + sub + ' --no-verify'
-            elif sub == 'commit' and text.startswith('-') and len(text) > 1:
-                for position, letter in enumerate(text[1:], 1):
-                    if letter == 'n':
-                        return 'git-gate', 'git commit -n (no-verify)'
-                    if letter in GIT_COMMIT_VALUE_LETTERS:
-                        if position == len(text) - 1:
-                            j += 1  # the value is the next word
-                        break
-            j += 1
+        return git_no_verify(sub, rest, strict)
     return None
 
 
@@ -1195,36 +1301,6 @@ def git_gate_bypass(args, assigns=()):
     """A short description when this git command (args after `git`) skips or replaces the publication gate, else None."""
     decision = git_decision(args, assigns)
     return decision[1] if decision and decision[0] == 'git-gate' else None
-
-
-def _config_hooks_paths(path, home, depth=0):
-    """core.hooksPath values in one git configuration file (and the files it includes), as written."""
-    status, data = _read_file(path, MAX_CONFIG_BYTES)
-    if status != 'ok':
-        return []
-    found, section = [], ''
-    for raw in data.decode('utf-8', 'replace').splitlines():
-        line = raw.strip()
-        if not line or line[0] in '#;':
-            continue
-        header = re.match(r'\[\s*([A-Za-z0-9.-]+)(\s+"[^"]*")?\s*\]', line)
-        if header:
-            section = header.group(1).lower() + ('.sub' if header.group(2) else '')
-            line = line[header.end():].strip()
-            if not line:
-                continue
-        key, _equals, value = line.partition('=')
-        key, value = key.strip().lower(), value.strip()
-        if len(value) >= 2 and value[0] == value[-1] == '"':
-            value = value[1:-1]
-        if section == 'core' and key == 'hookspath' and value:
-            found.append(value)
-        elif section in ('include', 'includeif.sub') and key == 'path' and value and depth < 2:
-            target = os.path.expanduser(value) if value.startswith('~') else value
-            if not os.path.isabs(target):
-                target = os.path.join(os.path.dirname(path), target)
-            found += _config_hooks_paths(target, home, depth + 1)
-    return found
 
 
 def _repository(start):
@@ -1253,43 +1329,228 @@ def _repository(start):
     return None
 
 
-def git_protected_paths(cwds, environ=None):
-    """[(path, how)] the publication gate depends on: the configured hooks folders (global and each repository's),
-    each repository's own hooks folder and configuration files. how: 'tree' (the path and everything below it)."""
+class ConfigUnsure(GuardError):
+    """A git configuration source the guard cannot read with certainty."""
+
+
+MAX_INCLUDE_DEPTH = 10
+CONFIG_ESCAPES = {'\\': '\\', '"': '"', 'n': '\n', 't': '\t', 'b': '\b'}
+
+
+def parse_git_config(text):
+    """[(name, value)] as git reads them (name lowercased `section.key` or `section.subsection.key`; a key with no `=`
+    is True). Raises ConfigUnsure on anything git would reject or the guard does not model."""
+    entries, section, i, n = [], None, 0, len(text)
+
+    def value_at(j):
+        out, spaces, quote, comment = [], 0, False, False
+        while j < n:
+            ch = text[j]
+            j += 1
+            if ch == '\n':
+                if quote:
+                    raise ConfigUnsure('a quoted git configuration value is not closed')
+                return ''.join(out), j
+            if comment:
+                continue
+            if ch in ' \t' and not quote:
+                if out:
+                    spaces += 1
+                continue
+            if not quote and ch in '#;':
+                comment = True
+                continue
+            out.append(' ' * spaces)
+            spaces = 0
+            if ch == '\\':
+                if j >= n:
+                    raise ConfigUnsure('a git configuration value ends in a backslash')
+                nxt = text[j]
+                j += 1
+                if nxt == '\n':
+                    continue
+                if nxt not in CONFIG_ESCAPES:
+                    raise ConfigUnsure('an escape git rejects in a configuration value')
+                out.append(CONFIG_ESCAPES[nxt])
+                continue
+            if ch == '"':
+                quote = not quote
+                continue
+            out.append(ch)
+        if quote:
+            raise ConfigUnsure('a quoted git configuration value is not closed')
+        return ''.join(out), j
+
+    while i < n:
+        ch = text[i]
+        if ch in ' \t\r\n':
+            i += 1
+            continue
+        if ch in '#;':
+            end = text.find('\n', i)
+            i = n if end < 0 else end + 1
+            continue
+        if ch == '[':
+            header = re.match(r'\[[ \t]*([A-Za-z0-9.-]+)(?:[ \t]+"((?:[^"\\\n]|\\.)*)")?[ \t]*\]', text[i:])
+            if not header:
+                raise ConfigUnsure('a git configuration section header the guard does not read')
+            name = header.group(1).lower()
+            if header.group(2) is not None:
+                name += '.' + re.sub(r'\\(.)', r'\1', header.group(2))
+            elif '.' in name:
+                head, _dot, sub = name.partition('.')
+                name = head + '.' + sub
+            section = name
+            i += header.end()
+            continue
+        key = re.match(r'([A-Za-z][A-Za-z0-9-]*)[ \t]*', text[i:])
+        if not key or section is None:
+            raise ConfigUnsure('a git configuration line the guard does not read')
+        name = section + '.' + key.group(1).lower()
+        i += key.end()
+        if i >= n or text[i] in '\r\n':
+            entries.append((name, True))
+            continue
+        if text[i] in '#;':
+            entries.append((name, True))
+            end = text.find('\n', i)
+            i = n if end < 0 else end + 1
+            continue
+        if text[i] != '=':
+            raise ConfigUnsure('a git configuration line the guard does not read')
+        value, i = value_at(i + 1)
+        entries.append((name, value))
+    return entries
+
+
+def _expand_config_path(value, base_dir, home):
+    """A path value as git expands it (`~/` is the home folder; relative to `base_dir`), or ConfigUnsure."""
+    if not isinstance(value, str) or not value:
+        raise ConfigUnsure('a git configuration path the guard cannot resolve')
+    if value.startswith('~'):
+        if value == '~' or value.startswith('~/'):
+            value = home + value[1:]
+        else:
+            raise ConfigUnsure('a git configuration path in another user\'s home')
+    if '%(prefix)' in value or '$' in value:
+        raise ConfigUnsure('a git configuration path the guard cannot resolve')
+    return value if os.path.isabs(value) or base_dir is None else os.path.join(base_dir, value)
+
+
+class GitConfiguration:
+    """Every configuration file git reads (system, global, XDG, repository, worktree and their includes), the
+    `core.hooksPath` values and aliases in them, and whether all of it was read with certainty."""
+
+    def __init__(self, home):
+        self.home = home
+        self.files = []  # every source and include target (existing or not)
+        self.hooks_paths = []  # (value, base folder of a relative value or None for "the repository top")
+        self.aliases = {}
+        self.unsure = None
+
+    def read(self, path, *, relative_hooks_base=None, depth=0):
+        path = os.path.normpath(path)
+        if path in self.files:
+            return
+        self.files.append(path)
+        if depth > MAX_INCLUDE_DEPTH:
+            self.unsure = self.unsure or 'git configuration includes nested too deeply'
+            return
+        status, data = _read_file(path, MAX_CONFIG_BYTES)
+        if status == 'missing':
+            return
+        if status != 'ok':
+            self.unsure = self.unsure or 'a git configuration file the guard cannot read'
+            return
+        try:
+            entries = parse_git_config(data.decode('utf-8'))
+        except (ConfigUnsure, UnicodeDecodeError) as exc:
+            self.unsure = self.unsure or (str(exc) if isinstance(exc, ConfigUnsure) else
+                                          'a git configuration file that is not UTF-8')
+            return
+        for name, value in entries:
+            if name == 'core.hookspath':
+                self.hooks_paths.append((value, relative_hooks_base))
+            elif name.startswith('alias.') and name.count('.') == 1:
+                self.aliases[name.split('.', 1)[1]] = value
+            elif name.endswith('.path') and (name == 'include.path' or name.startswith('includeif.')):
+                try:
+                    target = _expand_config_path(value, os.path.dirname(path), self.home)
+                except ConfigUnsure as exc:
+                    self.unsure = self.unsure or str(exc)
+                    continue
+                self.read(target, relative_hooks_base=relative_hooks_base, depth=depth + 1)
+
+
+SYSTEM_CONFIGS = ('/etc/gitconfig', '/opt/homebrew/etc/gitconfig', '/usr/local/etc/gitconfig',
+                  '/Library/Developer/CommandLineTools/usr/share/git-core/gitconfig',
+                  '/Applications/Xcode.app/Contents/Developer/usr/share/git-core/gitconfig')
+
+
+def git_configuration(cwds, environ=None):
+    """(GitConfiguration of every source git reads in these folders, [(top, git dir, common dir)])."""
     environ = os.environ if environ is None else environ
     home = environ.get('HOME') or os.path.expanduser('~')
-    globals_ = [os.path.join(environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config'), 'git', 'config'),
-                os.path.join(home, '.gitconfig'), '/etc/gitconfig', '/opt/homebrew/etc/gitconfig',
-                '/usr/local/etc/gitconfig']
-    paths = []
-    for config in globals_:
-        for value in _config_hooks_paths(config, home):
-            value = os.path.expanduser(value)
-            if os.path.isabs(value):
-                paths.append(os.path.normpath(value))
+    config = GitConfiguration(home)
+    system = [environ['GIT_CONFIG_SYSTEM']] if environ.get('GIT_CONFIG_SYSTEM') else list(SYSTEM_CONFIGS)
+    xdg = os.path.join(environ.get('XDG_CONFIG_HOME') or os.path.join(home, '.config'), 'git', 'config')
+    global_ = [environ['GIT_CONFIG_GLOBAL']] if environ.get('GIT_CONFIG_GLOBAL') else [xdg, os.path.join(home,
+                                                                                                         '.gitconfig')]
+    for path in [*system, *global_, xdg, os.path.join(home, '.gitconfig')]:
+        config.read(path)
+    repositories = []
     for cwd in cwds:
         if not cwd:
             continue
         repository = _repository(cwd)
-        if repository is None:
+        if repository is None or repository in repositories:
             continue
-        top, gitdir, common = repository
-        paths += [os.path.join(gitdir, 'hooks'), os.path.join(common, 'hooks'), os.path.join(common, 'config'),
-                  os.path.join(gitdir, 'config.worktree'), os.path.join(common, 'config.worktree')]
-        for config in {os.path.join(common, 'config'), os.path.join(gitdir, 'config.worktree')}:
-            for value in _config_hooks_paths(config, home):
-                value = os.path.expanduser(value)
-                paths.append(os.path.normpath(value if os.path.isabs(value) else os.path.join(top, value)))
+        repositories.append(repository)
+        _top, gitdir, common = repository
+        for path in (os.path.join(common, 'config'), os.path.join(gitdir, 'config.worktree'),
+                     os.path.join(common, 'config.worktree')):
+            config.read(path)
+    return config, repositories
+
+
+def git_protected_paths(cwds, environ=None):
+    """([path], unsure): what the publication gate depends on (each a tree: the path and everything below it): every
+    configuration source and include target, each repository's hooks folders and every configured hooks folder;
+    unsure is a reason when git's configuration could not be read with certainty, else None."""
+    config, repositories = git_configuration(cwds, environ)
+    paths = list(config.files)
+    for top, gitdir, common in repositories:
+        paths += [os.path.join(gitdir, 'hooks'), os.path.join(common, 'hooks')]
+    unsure = config.unsure
+    for value, _base in config.hooks_paths:
+        try:
+            expanded = _expand_config_path(value, None, config.home)
+        except ConfigUnsure as exc:
+            unsure = unsure or str(exc)
+            continue
+        if os.path.isabs(expanded):
+            paths.append(os.path.normpath(expanded))
+            continue
+        for top, _gitdir, _common in repositories:
+            paths.append(os.path.normpath(os.path.join(top, expanded)))
     unique = []
     for path in paths:
         for form in (path, os.path.realpath(path)):
             if form not in unique:
                 unique.append(form)
-    return unique
+    return unique, unsure
 
 
 def _inside(path, root):
     return path == root or path.startswith(root.rstrip('/') + '/')
+
+
+def _pattern_matches(component, pattern):
+    """A shell pattern against one name, with the shell's dot-file rule (`*` does not match `.git`)."""
+    import fnmatch
+    if component.startswith('.') and not pattern.startswith('.'):
+        return False
+    return fnmatch.fnmatchcase(component, pattern)
 
 
 def _affects(path, root, how, pattern=None):
@@ -1300,10 +1561,79 @@ def _affects(path, root, how, pattern=None):
             return True
         if not _inside(root, path):
             return False
-        import fnmatch
         component = root[len(path.rstrip('/')) + 1:].split('/', 1)[0] if path != root else ''
-        return path == root or fnmatch.fnmatchcase(component, pattern)
+        return path == root or _pattern_matches(component, pattern)
     return _inside(path, root) or (how == 'delete' and (_inside(root, path) or path == '/'))
+
+
+class _Unresolved(Exception):
+    """A path the kernel's lookup cannot be modelled for (a symlink loop or a folder that cannot be searched)."""
+
+
+MAX_SYMLINKS = 40
+
+
+def _resolve_path(raw, budget=None):
+    """(the path the kernel reaches for absolute `raw`, uncertain): each component is looked up in order and a symlink
+    is followed before a later '..' applies (the kernel's order, unlike normpath). Components that do not exist are
+    kept as written; uncertain is True when '..' follows one of them (the folder may be made, even as a link, before
+    the change runs). Raises _Unresolved for a loop or a folder that cannot be searched."""
+    budget = [MAX_SYMLINKS] if budget is None else budget
+    queue = raw.split('/')
+    current, missing, uncertain = '/', False, False
+    while queue:
+        part = queue.pop(0)
+        if part in ('', '.'):
+            continue
+        if part == '..':
+            uncertain = uncertain or missing
+            current = os.path.dirname(current) if current != '/' else '/'
+            continue
+        candidate = os.path.join(current, part)
+        if missing:
+            current = candidate
+            continue
+        try:
+            info = os.lstat(candidate)
+        except (FileNotFoundError, NotADirectoryError):
+            missing, current = True, candidate
+            continue
+        except (OSError, ValueError):
+            raise _Unresolved() from None
+        if stat.S_ISLNK(info.st_mode):
+            budget[0] -= 1
+            if budget[0] < 0:
+                raise _Unresolved()
+            try:
+                link = os.readlink(candidate)
+            except (OSError, ValueError):
+                raise _Unresolved() from None
+            if link.startswith('/'):
+                current = '/'
+            queue = link.split('/') + queue
+            continue
+        current = candidate
+    return current, uncertain
+
+
+def _path_forms(raw):
+    """({lexical form, the link itself, the fully resolved path}, None) for an absolute path a call changes, or
+    (None, why) when it cannot be resolved with certainty."""
+    lexical = os.path.normpath(raw)
+    try:
+        full, uncertain = _resolve_path(raw)
+        head, tail = os.path.split(raw.rstrip('/') or '/')
+        if tail in ('', '.', '..'):
+            itself = full
+        else:
+            parent, uncertain_parent = _resolve_path(head)
+            itself = os.path.join(parent, tail)
+            uncertain = uncertain or uncertain_parent
+    except _Unresolved:
+        return None, 'a file it changes cannot be resolved (a symlink loop or a folder the guard cannot search)'
+    if uncertain:
+        return None, "a file it changes is reached through '..' after a folder that does not exist yet"
+    return {lexical, os.path.normpath(full), os.path.normpath(itself)}, None
 
 
 def _git_component(path):
@@ -1320,9 +1650,100 @@ def _git_component(path):
     return False
 
 
+SETTINGS_NAMES = ('settings.json', 'settings.local.json')
+
+
 def _claude_settings(path):
     parts = path.rstrip('/').split('/')
-    return len(parts) >= 2 and parts[-2] == '.claude' and parts[-1] in ('settings.json', 'settings.local.json')
+    return len(parts) >= 2 and parts[-2] == '.claude' and parts[-1] in SETTINGS_NAMES
+
+
+MAX_HOOK_RECORDS = 64
+INSTALLED_MARKER = 'enforce.installed'
+
+
+def recorded_projects(state_dir):
+    """The project folders the installer recorded guard hooks for (`<state>/hooks-*.json`), at most MAX_HOOK_RECORDS."""
+    projects = []
+    try:
+        names = sorted(name for name in os.listdir(state_dir) if name.startswith('hooks-') and name.endswith('.json'))
+    except (OSError, ValueError, TypeError):
+        return projects
+    for name in names[:MAX_HOOK_RECORDS]:
+        status, data = _read_file(os.path.join(state_dir, name), 65536)
+        if status != 'ok':
+            continue
+        try:
+            record = json.loads(data)
+        except (ValueError, RecursionError, UnicodeDecodeError):
+            continue
+        project = record.get('project') if isinstance(record, dict) else None
+        if isinstance(project, str) and os.path.isabs(project):
+            projects.append(os.path.normpath(project))
+    return projects
+
+
+# What `find ... -delete` predicates the guard models: tests that only narrow by name or path (with their value), and
+# tests and actions that never widen what is deleted. Anything else (-o, !, parentheses, -regex, -exec ...) is not
+# modelled, and the whole start folder counts as deleted.
+FIND_NAME_TESTS = {'-name': False, '-iname': True, '-path': False, '-ipath': True, '-wholename': False,
+                   '-iwholename': True}
+FIND_VALUE_TESTS = frozenset({'-type', '-maxdepth', '-mindepth', '-mtime', '-mmin', '-atime', '-amin', '-ctime',
+                              '-cmin', '-newer', '-size', '-user', '-group', '-perm', '-links', '-uid', '-gid',
+                              '-xtype', '-fstype', '-inum'})
+FIND_FLAG_TESTS = frozenset({'-empty', '-print', '-print0', '-delete', '-depth', '-xdev', '-mount', '-a', '-and',
+                             '-true', '-readable', '-writable', '-executable', '-nouser', '-nogroup', '-follow',
+                             '-ls', '-quit'})
+MAX_FIND_ENTRIES = 512
+
+
+def find_predicates(texts):
+    """[(kind, pattern, ignore case)] when a find expression is a plain conjunction with at least one name or path
+    test the guard models, else None."""
+    predicates, k = [], 0
+    while k < len(texts):
+        token = texts[k]
+        if token in FIND_NAME_TESTS:
+            if k + 1 >= len(texts):
+                return None
+            predicates.append((token.lstrip('-').lstrip('i'), texts[k + 1], FIND_NAME_TESTS[token]))
+            k += 2
+        elif token in FIND_VALUE_TESTS:
+            k += 2
+        elif token in FIND_FLAG_TESTS:
+            k += 1
+        else:
+            return None
+    return predicates or None
+
+
+def _find_match(candidate, start_text, start, predicates):
+    import fnmatch
+    shown = start_text.rstrip('/') + candidate[len(start.rstrip('/')):] if candidate != start else start_text
+    for kind, pattern, fold in predicates:
+        subject = os.path.basename(candidate.rstrip('/')) if kind == 'name' else shown
+        if fold:
+            subject, pattern = subject.lower(), pattern.lower()
+        if not fnmatch.fnmatchcase(subject, pattern):
+            return False
+    return True
+
+
+def _find_can_delete(root, start, start_text, predicates):
+    """Whether `find <start> <predicates> -delete` can delete `root` or a file below it."""
+    if not (_inside(root, start) or _inside(start, root)):
+        return False
+    candidates = [root] if _inside(root, start) else [start]
+    base = root if _inside(root, start) else start
+    if os.path.isdir(base) and not os.path.islink(base):
+        count = 0
+        for folder, dirs, files in os.walk(base):
+            for name in dirs + files:
+                count += 1
+                if count > MAX_FIND_ENTRIES:
+                    return True  # too many to check: counted as deletable (fail closed)
+                candidates.append(os.path.join(folder, name))
+    return any(_find_match(candidate, start_text, start, predicates) for candidate in candidates)
 
 
 class Decision:
@@ -1332,6 +1753,8 @@ class Decision:
         self.cwd = cwd
         self.found = []  # (kind, what)
         self.protected = None  # 'protected_path' | 'owner_tool'
+        self.reason_key = None  # which REASONS text explains `protected`
+        self.scripts = 0  # scripts read (or not readable) for this call: a launch through one is never granted
         self.leaves = 0
         self.substitutions = 0
         self.pipes = 0
@@ -1345,6 +1768,8 @@ class Decision:
         """Why this call cannot be one granted launch, or None."""
         if len(self.found) != 1 or self.found[0][0] == UNREADABLE:
             return 'more than one launch, or one the guard cannot read'
+        if self.scripts:
+            return 'a launch reached through a script'
         if self.leaves > 1 or self.pipes or self.substitutions:
             return 'other commands, a pipe or a substitution in the same call'
         if self.repeating:
@@ -1367,7 +1792,10 @@ class _Analysis:
         self.aliases = {}
         self.assigned = []  # every NAME=value word of the call (the environment a later git command may see)
         self.contexts = [root_text]
+        self.positional = None  # a script's arguments ($1.., $@) when it is read for a call that gives them, else unknown
         self._git_paths = None
+        self._git_config = None
+        self._settings = None
 
     @property
     def found(self):
@@ -1377,12 +1805,24 @@ class _Analysis:
     def unreadable(self, what):
         self.decision.found.append((UNREADABLE, what))
 
-    def protect(self, code):
+    def protect(self, code, reason_key=None):
         if self.decision.protected is None or code == 'owner_tool':
             self.decision.protected = code
+        key = reason_key or code
+        if self.decision.reason_key in (None, 'protected_settings') or code == 'owner_tool':
+            self.decision.reason_key = key
 
     # --- values -----------------------------------------------------------------------------------------------------
     def lookup(self, name):
+        if name in POSITIONAL_NAMES:
+            if self.positional is None:
+                return None
+            if name in ('@', '*'):
+                return [' '.join(self.positional)]
+            index = int(name)
+            if index == 0:
+                return None
+            return [self.positional[index - 1] if index <= len(self.positional) else '']
         if name in self.scope:
             return self.scope[name]
         if name == 'PWD':
@@ -1418,6 +1858,20 @@ class _Analysis:
                 return None
         return results
 
+    def expand_arguments(self, words):
+        """Words with a whole-word "$@" (or $@ / $*) replaced by the script's own arguments when they are known."""
+        if self.positional is None:
+            return list(words)
+        expanded = []
+        for word in words:
+            parts = getattr(word, 'parts', ())
+            if len(parts) == 1 and parts[0][0] == 'var' and parts[0][2][0] in ('@', '*') and (
+                    parts[0][2][1] or parts[0][2][0] == '@'):
+                expanded.extend(literal(value) for value in self.positional)
+                continue
+            expanded.append(word)
+        return expanded
+
     def assign(self, word, definite):
         name, value, append = word.assignment()
         values = self.resolve(value)
@@ -1439,8 +1893,9 @@ class _Analysis:
             self.scope[name] = None
 
     # --- paths ------------------------------------------------------------------------------------------------------
-    def paths(self, word):
-        """(absolute paths the word can name, is a pattern), or (None, False) when it cannot be resolved."""
+    def paths(self, word, raw=False):
+        """(absolute paths the word can name, is a pattern), or (None, False) when it cannot be resolved. raw keeps
+        '..' as written (a change resolves it after symlinks, see _path_forms); otherwise the lexical form."""
         is_glob = isinstance(word, Word) and word.glob
         if is_glob:
             prefix_parts = []
@@ -1455,21 +1910,60 @@ class _Analysis:
             values = self.resolve(word)
         if values is None:
             return None, False
+        form = (lambda path: path) if raw else os.path.normpath
         result = []
         for value in values:
             if os.path.isabs(value):
-                result.append(os.path.normpath(value))
+                result.append(form(value))
                 continue
             for cwd in self.cwds:
                 if cwd is None:
                     return None, False
-                result.append(os.path.normpath(os.path.join(cwd, value)))
+                result.append(form(os.path.join(cwd, value) if value else cwd))
         return result, is_glob
 
     def git_paths(self):
         if self._git_paths is None:
             self._git_paths = git_protected_paths([cwd for cwd in self.cwds if cwd])
-        return self._git_paths
+        return self._git_paths[0]
+
+    def git_unsure(self):
+        self.git_paths()
+        return self._git_paths[1]
+
+    def git_config(self):
+        if self._git_config is None:
+            self._git_config = git_configuration([cwd for cwd in self.cwds if cwd])[0]
+        return self._git_config
+
+    def settings_paths(self):
+        """The Claude settings files whose hooks the guard lives in: this call's project (repository top or folder),
+        every project the installer recorded, and the user's own settings."""
+        if self._settings is None:
+            tops = []
+            for cwd in self.cwds:
+                if cwd:
+                    repository = _repository(cwd)
+                    tops.append(repository[0] if repository else cwd)
+            for root in self.state_roots[:1]:
+                tops += recorded_projects(root)
+            home = os.environ.get('HOME')
+            paths = [os.path.join(home, '.claude', 'settings.json')] if home else []
+            for top in dict.fromkeys(tops):
+                paths += [os.path.join(top, '.claude', name) for name in SETTINGS_NAMES]
+            unique = []
+            for path in paths:
+                for form in (os.path.normpath(path), os.path.realpath(path)):
+                    if form not in unique:
+                        unique.append(form)
+            self._settings = unique
+        return self._settings
+
+    def protected_roots(self):
+        """[(path, what)] every protected file or folder: the owner state ('state'), the Claude settings
+        ('settings') and what the publication gate depends on ('gate')."""
+        return ([(root, 'state') for root in self.state_roots] + [(path, 'settings') for path in self.settings_paths()]
+                + [(path, 'gate') for path in self.git_paths()])
 
     def mention(self, word):
         """The call names a path inside the enforcement state (any use, even a read)."""
@@ -1490,9 +1984,17 @@ class _Analysis:
                     self.protect('protected_path')
                     return
 
-    def target(self, word, how, strict):
+    def hit(self, what):
+        if what == 'state':
+            self.protect('protected_path')
+        elif what == 'settings':
+            self.protect('protected_path', 'protected_settings')
+        else:
+            self.found.append(('git-gate', 'a change to the git hooks or configuration'))
+
+    def target(self, word, how, strict, *, skip_git=False):
         """A file the call changes: 'delete' (it and everything below it) or 'write' (the path itself)."""
-        paths, is_glob = self.paths(word)
+        paths, is_glob = self.paths(word, raw=True)
         if paths is None:
             if strict:
                 self.unreadable('a file it changes is known only when it runs')
@@ -1503,23 +2005,55 @@ class _Analysis:
             text = str(word)
             cut = text.rfind('/', 0, next((k for k, ch in enumerate(text) if ch in '*?[{'), len(text))) + 1
             pattern = text[cut:].split('/', 1)[0] or '*'
-        for path in paths:
-            forms = {path}
-            try:
-                forms.add(os.path.realpath(path))
-            except (OSError, ValueError):
-                pass
+        if not skip_git and self.git_unsure():
+            self.unreadable('it changes files while git configuration cannot be read with certainty ('
+                            + self.git_unsure() + ')')
+        for raw in paths:
+            forms, problem = _path_forms(raw)
+            if forms is None:
+                self.unreadable(problem)
+                continue
+            hits = set()
             for form in forms:
-                for root in self.state_roots:
+                for root, what in self.protected_roots():
+                    if what == 'gate' and skip_git:
+                        continue
                     if _affects(form, root, how, pattern):
-                        self.protect('protected_path')
-                if _claude_settings(form) and pattern is None:
-                    self.protect('protected_path')
-                gate = (_git_component(form) and pattern is None) or any(
-                    _affects(form, root, how, pattern) for root in self.git_paths())
-                if gate:
-                    self.found.append(('git-gate', 'a change to the git hooks or configuration'))
-                    return
+                        hits.add(what)
+                if pattern is None and (_claude_settings(form) or (how == 'delete' and _base(form) == '.claude')):
+                    hits.add('settings')
+                if pattern is None and not skip_git and _git_component(form):
+                    hits.add('gate')
+            for what in sorted(hits):
+                self.hit(what)
+            if 'gate' in hits:
+                return
+
+    def link_targets(self, sources, destination, strict, symbolic):
+        """A link made (or a symlink moved into place) that points at a protected path or a folder above one."""
+        for source in sources:
+            values = self.resolve(source)
+            if values is None:
+                if strict:
+                    self.unreadable('a link target known only when it runs')
+                continue
+            bases = list(self.cwds)
+            if symbolic and destination is not None:
+                destination_paths, _glob = self.paths(destination)
+                bases += [os.path.dirname(path) for path in destination_paths or ()]
+            for value in values:
+                raws = [value] if os.path.isabs(value) else [os.path.join(folder, value) for folder in bases if folder]
+                for raw in raws:
+                    try:
+                        pointed, _uncertain = _resolve_path(raw)
+                    except _Unresolved:
+                        self.unreadable('a link target the guard cannot resolve')
+                        continue
+                    for form in {os.path.normpath(raw), os.path.normpath(pointed)}:
+                        for root, what in self.protected_roots():
+                            if _inside(form, root) or _inside(root, form):
+                                self.hit(what)
+                                break
 
     def copy_targets(self, operands, strict, moves=False):
         if not operands:
@@ -1529,6 +2063,9 @@ class _Analysis:
         if moves:
             for source in sources:
                 self.target(source, 'delete', strict)
+                for path in self.paths(source, raw=True)[0] or ():
+                    if os.path.islink(path):
+                        self.link_targets([literal(os.readlink(path))], literal(path), strict, True)
         self.target(destination, 'write', strict)
         destination_values = self.resolve(destination)
         for source in sources:
@@ -1597,7 +2134,7 @@ class _Analysis:
                 self.target(word, 'write', strict)
 
     def command(self, words, depth, command=None, strict=True, definite=False):
-        words = list(words)
+        words = self.expand_arguments(words)
         if command is not None:
             self._redirects(command, strict)
         for word in words:
@@ -1635,6 +2172,9 @@ class _Analysis:
                 if values is None:
                     if strict:
                         self.unreadable('a program name known only when it runs')
+                        return
+                    if any(kind == 'var' and extra[0] in POSITIONAL_NAMES for kind, _text, extra in first.parts):
+                        self.unreadable('a script runs a program named by arguments known only when it runs')
                         return
                     name = str(first)
                     context = self.contexts[-1] if self.contexts else ''
@@ -1766,6 +2306,14 @@ class _Analysis:
                 for arg in args:
                     self.forget(str(arg))
                 return
+            if name == 'shift':
+                count = str(args[0]) if args else '1'
+                if self.positional is not None:
+                    self.positional = self.positional[int(count):] if count.isdigit() else None
+                return
+            if name == 'set' and args and (str(args[0]) == '--' or not str(args[0]).startswith(('-', '+'))):
+                self.positional = None
+                return
             if name in ('read', 'mapfile', 'readarray', 'getopts'):
                 for arg in args:
                     self.forget(str(arg))
@@ -1811,7 +2359,7 @@ class _Analysis:
                 return
             if name in ('source', '.'):
                 if args:
-                    self.script(args[0], depth, strict=strict, command=command)
+                    self.script(args[0], depth, strict=strict, command=command, args=args[1:])
                 return
             if name == 'find':
                 self.find(args, depth, strict)
@@ -1856,7 +2404,7 @@ class _Analysis:
             self.writes(name, args, strict)
             self.owner_words(name, words, strict)
             if '/' in word0:
-                self.script(words[0], depth, strict=strict, direct=True, command=command)
+                self.script(words[0], depth, strict=strict, direct=True, command=command, args=args)
             return
         raise Unparseable('too many wrappers or aliases')
 
@@ -2069,6 +2617,11 @@ class _Analysis:
             for operand in operands:
                 self.target(operand, 'delete', strict)
         elif name in COPIERS:
+            if name == 'ln' and operands:
+                symbolic = any(str(arg) == '--symbolic' or re.fullmatch(r'-[a-zA-Z]*s[a-zA-Z]*', str(arg))
+                               for arg in args)
+                self.link_targets(operands[:-1] if len(operands) > 1 else operands,
+                                  operands[-1] if len(operands) > 1 else None, strict, symbolic)
             self.copy_targets(operands, strict, moves=name in ('mv', 'gmv'))
             if name == 'rsync' and any(str(arg).startswith('--delete') for arg in args) and operands:
                 self.target(operands[-1], 'delete', strict)
@@ -2126,17 +2679,55 @@ class _Analysis:
                 self.target(arg, 'write', strict)
 
     def owner_words(self, name, words, strict):
-        """The owner's exception tool, named by an agent outside a program that only reads."""
-        if name in READERS:
+        """The owner's tools run by an agent: enforce.py with an operation that changes exceptions (status and help
+        only read), enforce-rollback.sh, a copy of either, or an `exception-add` / `exception-revoke` argument word
+        given to any program but a reader or git (a renamed copy). Reading, linting or committing the tools passes."""
+        if name in READERS or name == 'git':
             return
-        for word in words:
-            values = self.resolve(word) if isinstance(word, Word) and word.dynamic else [str(word)]
-            for value in values or [str(word)]:
-                if _base(value) in OWNER_TOOLS or OWNER_WORDS.search(value):
+        args = list(words[1:])
+        program, rest = None, []
+        if _base(name) in OWNER_TOOLS:
+            program, rest = _base(name), args
+        elif name in SHELLS or _interpreter_family(name) is not None:
+            k = 0
+            while k < len(args):
+                text = str(args[k])
+                if text in ('-m', '-c') or not text.startswith('-') or text == '-':
+                    break
+                k += 2 if text in ('-X', '-W', '-o', '+o', '-O', '+O', '--rcfile', '--init-file') else 1
+            if k < len(args) and not str(args[k]).startswith('-'):
+                values = self.resolve(args[k])
+                if values is None:
+                    values = [str(args[k])]
+                if any(_base(value) in OWNER_TOOLS for value in values):
+                    program, rest = _base(next(v for v in values if _base(v) in OWNER_TOOLS)), args[k + 1:]
+        if program == 'enforce-rollback.sh':
+            self.protect('owner_tool')
+            return
+        if program == 'enforce.py':
+            resolved = [self.resolve(arg) for arg in rest]
+            if any(value is None or len(value) != 1 for value in resolved):
+                self.protect('owner_tool')
+                return
+            texts = [value[0] for value in resolved]
+            operation = next((text for text in texts if not text.startswith('-')), None)
+            if operation not in (None, 'status') or any(text not in ('-h', '--help') for text in texts
+                                                        if text.startswith('-')):
+                self.protect('owner_tool')
+                return
+        if name in COPIERS:
+            for arg in args:
+                values = self.resolve(arg) or [str(arg)]
+                if any(_base(value) in OWNER_TOOLS for value in values):
                     self.protect('owner_tool')
                     return
+        for arg in args:
+            values = self.resolve(arg) or [str(arg)]
+            if any(value in ('exception-add', 'exception-revoke') for value in values):
+                self.protect('owner_tool')
+                return
 
-    def git(self, args, env, depth, strict):
+    def git(self, args, env, depth, strict, aliases=0):
         assigns = [str(word) for word in env + self.assigned]
         decision = git_decision(args, assigns, strict)
         if decision is not None:
@@ -2150,6 +2741,9 @@ class _Analysis:
             return
         sub, rest = texts[sub_index], args[sub_index + 1:]
         rest_texts = texts[sub_index + 1:]
+        if sub not in GIT_BUILTINS:
+            self.git_alias(args, sub_index, env, depth, strict, aliases)
+            return
         for option in GIT_EXEC_OPTION_SUBCOMMANDS.get(sub, ()):
             for k, text in enumerate(rest_texts):
                 if text == option and k + 1 < len(rest):
@@ -2164,15 +2758,45 @@ class _Analysis:
                           'git submodule foreach text known only when it runs')
         if sub == 'bisect' and rest_texts[:1] == ['run'] and len(rest) > 1:
             self.command(rest[1:], depth, strict=strict)
-        if sub in ('rm', 'mv'):
+        if sub in ('rm', 'mv') and not (sub == 'rm' and '--cached' in rest_texts):
             operands = [arg for arg in rest if not str(arg).startswith('-')]
             for operand in operands:
-                self.target(operand, 'delete', strict)
+                self.target(operand, 'delete', strict, skip_git=True)  # git rm / mv never touch .git
         if sub in ('checkout', 'restore'):
             after = rest[rest_texts.index('--') + 1:] if '--' in rest_texts else (
                 [arg for arg in rest if not str(arg).startswith('-')] if sub == 'restore' else [])
             for operand in after:
                 self.target(operand, 'write', strict)
+
+    def git_alias(self, args, sub_index, env, depth, strict, aliases):
+        """`git <name>` for a name that is not a git command: a configured alias is expanded and decided again (a `!`
+        alias is shell text given the arguments); one whose definition cannot be read refuses."""
+        import shlex
+        sub = str(args[sub_index])
+        config = self.git_config()
+        if config.unsure:
+            self.unreadable('a git alias whose definition cannot be read with certainty (' + config.unsure + ')')
+            return
+        alias = config.aliases.get(sub.lower())
+        if alias is None:
+            return  # not an alias: an external git-<name> program (its own effects are the EN-2 residual)
+        if not isinstance(alias, str) or not alias.strip() or aliases >= MAX_ALIAS_DEPTH:
+            self.unreadable('a git alias the guard cannot read')
+            return
+        rest = args[sub_index + 1:]
+        if alias.startswith('!'):
+            values = [self.resolve(arg) for arg in rest]
+            if any(value is None or len(value) != 1 for value in values):
+                self.unreadable('a git alias given arguments known only when it runs')
+                return
+            self.code(literal(alias[1:] + ''.join(' ' + shlex.quote(value[0]) for value in values)), depth, strict,
+                      'a git alias known only when it runs')
+            return
+        commands, _subs = parse_shell(alias)
+        if len(commands) != 1:
+            self.unreadable('a git alias the guard cannot read')
+            return
+        self.git([*args[:sub_index], *commands[0].words, *rest], env, depth, strict, aliases + 1)
 
     def find(self, args, depth, strict):
         """find: its start folders, and the commands -exec / -execdir / -ok run for each file found."""
@@ -2191,8 +2815,12 @@ class _Analysis:
             values = self.resolve(start)
             start_values.extend(values if values is not None else [None])
         if '-delete' in texts:
+            predicates = find_predicates(texts[i:])
             for start in starts or [literal('.')]:
-                self.target(start, 'delete', strict)
+                if predicates is None:
+                    self.target(start, 'delete', strict)
+                    continue
+                self.find_delete(start, predicates, strict)
         for k, text in enumerate(texts):
             if text in ('-fprint', '-fprint0', '-fls', '-fprintf') and k + 1 < len(args):
                 self.target(args[k + 1], 'write', strict)
@@ -2217,6 +2845,26 @@ class _Analysis:
                 k = end + 1
                 continue
             k += 1
+
+    def find_delete(self, start, predicates, strict):
+        """`find <start> <name/path tests> -delete`: refused only when a protected path (or a file in a protected
+        folder) can match every test."""
+        paths, is_glob = self.paths(start, raw=True)
+        if paths is None or is_glob:
+            self.target(start, 'delete', strict)
+            return
+        if self.git_unsure():
+            self.unreadable('it changes files while git configuration cannot be read with certainty ('
+                            + self.git_unsure() + ')')
+        for raw in paths:
+            forms, problem = _path_forms(raw)
+            if forms is None:
+                self.unreadable(problem)
+                continue
+            for form in forms:
+                for root, what in self.protected_roots():
+                    if _find_can_delete(root, form, str(start), predicates):
+                        self.hit(what)
 
     def ssh(self, args, depth, strict):
         """ssh host command...: the command is shell text run on that host (which may be this one)."""
@@ -2304,10 +2952,10 @@ class _Analysis:
                 continue
             break
         if j < len(args) and not reads_stdin:
-            self.owner_words('sh', [args[j]], strict)
+            self.owner_words('sh', [literal('sh'), *args[j:]], strict)
             if strict:
                 self.decision.leaves -= 1
-            self.script(args[j], depth, strict=strict, command=command)
+            self.script(args[j], depth, strict=strict, command=command, args=args[j + 1:])
             return
         if command is not None:
             if strict and (command.pipe_from is not None or command.stdin_bodies or command.stdin_words
@@ -2412,9 +3060,10 @@ class _Analysis:
         if any(root in code for root in self.state_roots):
             self.protect('protected_path')
 
-    def script(self, word, depth, name='a shell', *, strict=True, direct=False, command=None):
-        """A script run by a shell or by path: read it. One it cannot read refuses (a missing one only when the same
-        call could have made it)."""
+    def script(self, word, depth, name='a shell', *, strict=True, direct=False, command=None, args=None):
+        """A script run by a shell or by path: read it, with the call's own arguments as its positional parameters.
+        One it cannot read refuses (a missing one only when the same call could have made it). Any script counts
+        for the grant rule: a launch reached through a script is never granted (R2-H3)."""
         if not isinstance(word, Word):
             word = literal(str(word))
         text = str(word)
@@ -2424,12 +3073,18 @@ class _Analysis:
             if command is not None:
                 self.fed(command, name, depth, strict)
             return
+        self.decision.scripts += 1
         paths, is_glob = self.paths(word)
         if paths is None or is_glob:
             if strict:
                 self.unreadable('a script known only when it runs')
             return
+        arguments = [self.resolve(arg) for arg in args or ()]  # a script fed on stdin has no arguments
+        positional = None if any(value is None or len(value) != 1 for value in arguments) \
+            else [value[0] for value in arguments]
         for full in paths:
+            if direct and _is_native(full):
+                continue  # a program, not a script: its own effects are the documented residual (EN-2)
             status, data = _read_file(full, MAX_SCRIPT_BYTES)
             if status == 'missing':
                 if strict:
@@ -2439,8 +3094,6 @@ class _Analysis:
                 if strict:
                     self.unreadable('a script the guard cannot read fully')
                 continue
-            if direct and data.startswith(BINARY_MAGIC):
-                continue  # a program, not a script: its own effects are the documented residual (EN-2)
             try:
                 content = data.decode('utf-8')
             except UnicodeDecodeError:
@@ -2459,9 +3112,21 @@ class _Analysis:
                 if program not in SHELLS:
                     interpreter = program or 'a script'
             if interpreter == 'a shell' and name == 'a shell':
-                self.text(content, depth + 1, strict=False)
+                if positional is None and POSITIONAL_USE.search(content):
+                    self.unreadable('a script given arguments known only when it runs')
+                    continue
+                # Read strictly (anything unreadable refuses) when the call's own arguments name a client.
+                launching = strict and positional is not None and _names_a_client(positional)
+                saved = self.positional
+                self.positional = positional
+                try:
+                    self.text(content, depth + 1, strict=launching)
+                finally:
+                    self.positional = saved
             else:
                 self.inline_text(content, interpreter if interpreter != 'a shell' else name)
+                if positional:
+                    self.inline_text(' '.join(positional), interpreter if interpreter != 'a shell' else name)
 
 
 def shell_launches(text, cwd=None):
@@ -2490,7 +3155,8 @@ def _state_roots(state_dir):
             roots.append(real)
     except (OSError, ValueError):
         pass
-    return tuple(roots)
+    # The marker beside the folder that tells the health check setup installed the guard here (R2-M2).
+    return tuple(roots + [os.path.join(os.path.dirname(root), INSTALLED_MARKER) for root in roots])
 
 
 def analyse(tool_name, tool_input, cwd=None, state_dir=None):
@@ -2538,11 +3204,20 @@ def analyse(tool_name, tool_input, cwd=None, state_dir=None):
             decision.found.append((UNREADABLE, 'a patch for files in a folder the guard cannot resolve'))
         _drop_unreadable(decision, keep_folder=True)
         return decision
-    if tool_name in SHELL_TOOLS or tool_name in STDIN_TOOLS:
-        command = tool_input.get('command', tool_input.get('cmd', tool_input.get('chars')))
-        if command is None and tool_name in STDIN_TOOLS:
+    if tool_name in STDIN_TOOLS:
+        chars = tool_input.get('chars', tool_input.get('input'))
+        if chars is None:
             return decision
-        _shell_input(analysis, command, tool_name in STDIN_TOOLS)
+        if not isinstance(chars, str):
+            raise GuardError('typed text is not text')
+        if not STDIN_ANSWER.fullmatch(chars):
+            decision.found.append((UNREADABLE, 'text typed into a running session (each piece is read alone, so a '
+                                               'command split across pieces cannot be seen); run commands with '
+                                               'exec_command, and type only y/n/yes/no/q or control keys'))
+        return decision
+    if tool_name in SHELL_TOOLS:
+        command = tool_input.get('command', tool_input.get('cmd'))
+        _shell_input(analysis, command)
         return decision
     if EXEC_TOOL.search(tool_name):
         _exec_tool(analysis, tool_name, tool_input)
@@ -2550,9 +3225,11 @@ def analyse(tool_name, tool_input, cwd=None, state_dir=None):
 
 
 def _drop_unreadable(decision, keep_folder=False):
-    """File tools name their file literally; only a relative path without a known folder stays unreadable."""
+    """File tools name their file literally: a run-time value cannot occur, so only a target that cannot be resolved
+    (R2-H1), uncertain git configuration and, for patches, a relative path without a known folder stay unreadable."""
     decision.found[:] = [item for item in decision.found if item[0] != UNREADABLE or (
-        keep_folder and 'folder' in item[1])]
+        keep_folder and 'folder' in item[1]) or 'resolved' in item[1] or "'..'" in item[1]
+        or 'git configuration' in item[1]]
 
 
 def _shell_input(analysis, command, stdin=False):
@@ -2585,10 +3262,10 @@ def _shell_input(analysis, command, stdin=False):
 
 
 def _raw_owner(analysis, text):
+    """A call that names the enforcement state anywhere in its text (the owner tool itself is decided structurally,
+    in owner_words, so reading or committing its source passes)."""
     if any(root in text for root in analysis.state_roots):
         analysis.protect('protected_path')
-    if re.search(r'enforce\.py|enforce-rollback', text) and OWNER_WORDS.search(text):
-        analysis.protect('owner_tool')
 
 
 def _exec_tool(analysis, tool, tool_input):
@@ -2732,25 +3409,31 @@ def use_exception(state_dir, grants, kind, cwd, *, now_ms, session):
     return None
 
 
-def _count_lines(path):
-    """Lines in a log file (0 when absent)."""
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0))
-    except FileNotFoundError:
-        return 0
-    try:
-        count = 0
-        while True:
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                return count
-            count += chunk.count(b'\n')
-    finally:
-        os.close(fd)
+SEQ_FIELDS = frozenset({'log', 'old', 'head', 'old_head', 'rebuilt'})
+
+
+def chain(head, line):
+    """The log's hash chain (R2-M2): the head after one more line (bytes, without its newline)."""
+    return hashlib.sha256(head.encode('ascii') + line).hexdigest()
+
+
+def chain_of(data):
+    """(lines, head) of a log file's bytes: its complete lines chained from the empty head."""
+    head, count = '', 0
+    for line in data.split(b'\n')[:-1]:
+        head = chain(head, line)
+        count += 1
+    return count, head
+
+
+def empty_seq():
+    return {'log': 0, 'old': 0, 'head': '', 'old_head': '', 'rebuilt': False}
 
 
 def read_seq(state_dir):
-    """{'log': lines in the log, 'old': lines in the previous log} as last written, or None when there is no record."""
+    """The log's record as last written: {'log', 'old' (lines in each file), 'head', 'old_head' (their hash chains),
+    'rebuilt' (the record was missing and was rebuilt from the files)}; None when there is no record, {} when it is
+    not one this release writes."""
     try:
         status, data = _read_file(os.path.join(state_dir, SEQ_NAME), 4096)
     except OSError:
@@ -2761,12 +3444,15 @@ def read_seq(state_dir):
         record = json.loads(data)
     except (ValueError, RecursionError, UnicodeDecodeError):
         return {}
-    if not isinstance(record, dict) or any(type(record.get(key)) is not int for key in ('log', 'old')):
+    if (not isinstance(record, dict) or set(record) != SEQ_FIELDS
+            or any(type(record.get(key)) is not int for key in ('log', 'old'))
+            or any(not isinstance(record.get(key), str) for key in ('head', 'old_head'))
+            or type(record.get('rebuilt')) is not bool):
         return {}
     return record
 
 
-def _write_seq(state_dir, record):
+def write_seq(state_dir, record):
     path = os.path.join(state_dir, SEQ_NAME)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | getattr(os, 'O_CLOEXEC', 0), 0o600)
     try:
@@ -2777,27 +3463,36 @@ def _write_seq(state_dir, record):
         os.close(fd)
 
 
+def _file_chain(path):
+    status, data = _read_file(path, 4 * LOG_ROTATE_BYTES)
+    return chain_of(data) if status == 'ok' else (0, '')
+
+
 def append_log(state_dir, record):
     """One log line (digests and codes only); rotated at LOG_ROTATE_BYTES. Failures are the caller's.
 
-    Beside the log, log.seq counts the lines each file should hold (written after the line), so the health check sees a
-    log that was truncated or had lines removed."""
+    Beside the log, log.seq counts the lines each file holds and their hash chains (written after the line), so the
+    health check sees a log that was truncated or edited. A missing log.seq (setup writes one) is rebuilt from the files
+    and marked `rebuilt`, which the health check reports until setup runs again: deleting it does not hide an edit."""
     path = os.path.join(state_dir, LOG_NAME)
     fd = _open_append(path)
     try:
         _lock(fd)
         seq = read_seq(state_dir)
         if not seq:
-            seq = {'log': _count_lines(path), 'old': _count_lines(os.path.join(state_dir, OLD_LOG_NAME))}
+            lines, head = _file_chain(path)
+            old_lines, old_head = _file_chain(os.path.join(state_dir, OLD_LOG_NAME))
+            seq = {'log': lines, 'old': old_lines, 'head': head, 'old_head': old_head, 'rebuilt': True}
         if os.fstat(fd).st_size > LOG_ROTATE_BYTES:
             os.replace(path, os.path.join(state_dir, OLD_LOG_NAME))
             locked = fd
             fd = _open_append(path)
             _lock(fd)
             os.close(locked)
-            seq = {'log': 0, 'old': seq['log']}
-        os.write(fd, (json.dumps(record, sort_keys=True, separators=(',', ':')) + '\n').encode())
-        _write_seq(state_dir, {'log': seq['log'] + 1, 'old': seq['old']})
+            seq = {**seq, 'log': 0, 'old': seq['log'], 'head': '', 'old_head': seq['head']}
+        line = json.dumps(record, sort_keys=True, separators=(',', ':')).encode()
+        os.write(fd, line + b'\n')
+        write_seq(state_dir, {**seq, 'log': seq['log'] + 1, 'head': chain(seq['head'], line)})
     finally:
         os.close(fd)
 
@@ -2835,7 +3530,8 @@ def decide(payload, *, host, state_dir, now_ms, ancestry=None):
         guarded = decision.protected
         launch = decision.found[0] if decision.found else None
         if guarded and not launch:
-            return 2, REASONS[guarded], _record(host, 'pre-tool-use', guarded, session, now_ms, None, tool_name)
+            return 2, REASONS[decision.reason_key or guarded], _record(host, 'pre-tool-use', guarded, session, now_ms,
+                                                                       None, tool_name)
         if launch is None:
             return 0, None, None
         kind, what = launch
@@ -3030,23 +3726,52 @@ def _quoted(value):
     return "'" + value + "'"
 
 
-def hook_command(interpreter, guard, state_dir, host, event):
-    """The shell text a host runs; a blocking event refuses (exit 2) on any non-zero exit, even a missing interpreter."""
+# The hook runs this launcher (R2-H5): it reads the guard file, compares its sha256 with the digest recorded at install
+# and only then runs exactly those bytes. A missing or changed guard refuses (exit 1, turned into 2 by `|| exit 2`).
+# It is one line of Python with no single quote, so it fits the single-quoted shell word.
+LAUNCHER_REFUSAL = ('CoCoLo guard refused the call: the orchestration guard file is missing or is not the one setup '
+                    'installed, so it fails closed. The owner runs setup again (Update the install), or rolls the '
+                    'guard back from a plain terminal outside any agent session: sh scripts/enforce-rollback.sh '
+                    '<project> (docs/troubleshooting.md).')
+LAUNCHER = ('import hashlib,os,sys;p,d=sys.argv[1:3];'
+            'b=open(p,"rb").read() if os.path.isfile(p) and os.access(p,os.R_OK) else b"";'
+            'sys.exit(%s) if hashlib.sha256(b).hexdigest()!=d else None;'
+            'sys.argv=[p]+sys.argv[3:];'
+            'exec(compile(b,p,"exec"),{"__name__":"__main__","__file__":p,"__builtins__":__builtins__})'
+            % json.dumps(LAUNCHER_REFUSAL))
+GUARD_HANDLER = re.compile(r"--host (claude|codex) --event (pre-tool-use|subagent-start|session-start) --state '")
+
+
+def guard_digest(guard):
+    """The sha256 of a guard file as it is now ('0' * 64, which never matches, when it cannot be read)."""
+    status, data = _read_file(str(guard), 4 << 20)
+    return hashlib.sha256(data).hexdigest() if status == 'ok' else '0' * 64
+
+
+def hook_command(interpreter, guard, state_dir, host, event, sha256=None):
+    """The shell text a host runs; a blocking event refuses (exit 2) on any non-zero exit, even a missing interpreter.
+    The launcher checks the guard against `sha256` (by default the guard file's digest now) before running it."""
     if host not in HOSTS or event not in EVENTS:
         raise ValueError('unknown host or event')
-    command = ' '.join([_quoted(interpreter), '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', _quoted(guard),
-                        '--host', host, '--event', event, '--state', _quoted(state_dir)])
+    digest = guard_digest(guard) if sha256 is None else str(sha256)
+    if not re.fullmatch(r'[0-9a-f]{64}', digest):
+        raise ValueError('a guard digest is 64 hex characters')
+    if "'" in LAUNCHER:
+        raise ValueError('the launcher cannot be quoted')
+    command = ' '.join([_quoted(interpreter), '-I', '-B', '-S', '-X', 'pycache_prefix=/dev/null', '-c',
+                        "'" + LAUNCHER + "'", _quoted(guard), digest, '--host', host, '--event', event, '--state',
+                        _quoted(state_dir)])
     return command + (' || exit 2' if event == 'pre-tool-use' else ' || true')
 
 
 HOST_EVENTS = (('PreToolUse', 'pre-tool-use'), ('SubagentStart', 'subagent-start'), ('SessionStart', 'session-start'))
 
 
-def hook_groups(interpreter, guard, state_dir, host):
+def hook_groups(interpreter, guard, state_dir, host, sha256=None):
     """{event: [group]} for one host: the guard on every tool, records on SubagentStart and SessionStart."""
     groups = {}
     for name, event in HOST_EVENTS:
-        handler = {'type': 'command', 'command': hook_command(interpreter, guard, state_dir, host, event),
+        handler = {'type': 'command', 'command': hook_command(interpreter, guard, state_dir, host, event, sha256),
                    'timeout': HOOK_TIMEOUT_SECONDS}
         groups[name] = [{'matcher': '*', 'hooks': [handler]}] if event == 'pre-tool-use' else [{'hooks': [handler]}]
     return groups
@@ -3066,13 +3791,43 @@ def blocking_handler_present(hooks, command):
     return False
 
 
-def render_claude_managed(interpreter, guard, state_dir):
-    """Claude Code managed settings (installed by the owner with admin rights): only managed hooks run."""
-    data = {'allowManagedHooksOnly': True, 'hooks': hook_groups(interpreter, guard, state_dir, 'claude')}
+def render_claude_managed(interpreter, guard, state_dir, sha256=None, existing=None):
+    """Claude Code managed settings (installed by the owner with admin rights): only managed hooks run.
+
+    With `existing` (the managed settings file there now), it is merged structurally (R2-M3): every key and every
+    hook handler is kept, except an earlier guard handler, which this guard replaces; so turning managed-only hooks on
+    does not drop the managed hooks already there. Managed-only still turns project and user hooks off (status says
+    so). An existing file that is not a JSON object of hooks lists is refused (ValueError)."""
+    data = {}
+    if existing is not None:
+        try:
+            data = json.loads(existing)
+        except (ValueError, RecursionError, UnicodeDecodeError) as exc:
+            raise ValueError('the existing managed settings are not JSON') from exc
+        if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict) or not all(
+                isinstance(groups, list) for groups in data.get('hooks', {}).values()):
+            raise ValueError('the existing managed settings have an unknown shape')
+    hooks = {}
+    for event, groups in data.get('hooks', {}).items():
+        kept = []
+        for group in groups:
+            if isinstance(group, dict) and isinstance(group.get('hooks'), list):
+                handlers = [handler for handler in group['hooks'] if not (
+                    isinstance(handler, dict) and isinstance(handler.get('command'), str)
+                    and GUARD_HANDLER.search(handler['command']))]
+                if not handlers:
+                    continue
+                group = {**group, 'hooks': handlers}
+            kept.append(group)
+        if kept:
+            hooks[event] = kept
+    for event, groups in hook_groups(interpreter, guard, state_dir, 'claude', sha256).items():
+        hooks.setdefault(event, []).extend(groups)
+    data = {**data, 'allowManagedHooksOnly': True, 'hooks': hooks}
     return (json.dumps(data, indent=2, sort_keys=True) + '\n').encode()
 
 
-def render_codex_requirements(interpreter, guard, state_dir):
+def render_codex_requirements(interpreter, guard, state_dir, sha256=None):
     """Codex managed requirements (installed by the owner with admin rights) declaring the guard as a managed hook.
 
     ASSUMPTION TO VERIFY (live probe before claiming Codex enforcement): the key names follow the Codex hook config
@@ -3082,7 +3837,7 @@ def render_codex_requirements(interpreter, guard, state_dir):
              '# Install as the system Codex requirements file with admin rights (see `scripts/enforce.py status`).',
              'allow_managed_hooks_only = true', '', '[features]', 'hooks = true', '']
     for name, event in HOST_EVENTS:
-        command = hook_command(interpreter, guard, state_dir, 'codex', event)
+        command = hook_command(interpreter, guard, state_dir, 'codex', event, sha256)
         lines += [f'[[hooks.{name}]]'] + (['matcher = "*"'] if event == 'pre-tool-use' else []) + [
             f'hooks = [{{ type = "command", command = {json.dumps(command)}, timeout = {HOOK_TIMEOUT_SECONDS} }}]', '']
     return ('\n'.join(lines)).encode()

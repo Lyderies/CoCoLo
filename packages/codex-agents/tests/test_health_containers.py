@@ -458,7 +458,8 @@ class CollectorWiringTests(unittest.TestCase):
         names = [check.name for check in server.health_monitor._checks]
         # S11 wiring adds the workspaces check and S10 the resources check; S8's holds check needs a ledger owner,
         # which this collector lacks
-        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm'], names)  # S19b-3: HM-5
+        # S53g fix round 2 (R2-M2): the enforcement check is always registered (quiet here: setup never installed it)
+        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm', 'enforcement'], names)  # S19b-3
         check = server.health_monitor._checks[1]
         self.assertIsInstance(check, hc.ContainerCheck)
         self.assertEqual(store.ledger.state.root / 'projects', check.projects)
@@ -467,7 +468,8 @@ class CollectorWiringTests(unittest.TestCase):
         server._run_health_pass()
         view = server.health_monitor.view(store.project_a_id)
         self.assertEqual([], view['findings'])
-        self.assertEqual({'self_check': 'ok', 'containers': 'ok', 'workspaces': 'ok', 'resources': 'ok', 'vm': 'ok'},
+        self.assertEqual({'self_check': 'ok', 'containers': 'ok', 'workspaces': 'ok', 'resources': 'ok', 'vm': 'ok',
+                          'enforcement': 'ok'},
                          {c['check']: c['state'] for c in view['checks']})
 
 

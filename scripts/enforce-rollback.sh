@@ -20,6 +20,20 @@ marker="/enforce/guard-"
 changed=0
 
 if [ -f "$settings" ] && grep -q "$marker" "$settings"; then
+    # Keep the backup out of commits before it is written: it names this machine's paths (setup adds the same line).
+    common=$(git -C "$project" rev-parse --git-common-dir 2>/dev/null) || common=""
+    if [ -n "$common" ]; then
+        case "$common" in /*) ;; *) common="$project/$common" ;; esac
+        exclude="$common/info/exclude"
+        line="/.claude/settings.local.json.cocolo-off-*"
+        if ! grep -qxF "$line" "$exclude" 2>/dev/null; then
+            if [ -s "$exclude" ] && [ -n "$(tail -c 1 "$exclude")" ]; then printf '\n' >> "$exclude"; fi
+            mkdir -p "$common/info" && printf '%s\n' "$line" >> "$exclude" || {
+                echo "refused: $exclude cannot be written, so the backup could be committed" >&2
+                exit 2
+            }
+        fi
+    fi
     stamp=$(date +%Y%m%d-%H%M%S)
     backup="$settings.cocolo-off-$stamp"
     if [ -e "$backup" ]; then

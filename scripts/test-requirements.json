@@ -1468,7 +1468,21 @@
    "root:test_s53g_enforce.Round1BypassTests.test_ordinary_work_still_passes",
    "root:test_s53g_enforce.Round1BypassTests.test_refusal_text_does_not_repeat_a_prompt",
    "root:test_s53g_enforce.Round1BypassTests.test_scripts_run_directly_or_that_cannot_be_read_are_refused_when_they_could_launch",
-   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample"
+   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_a_commented_hooks_path_is_parsed_as_git_parses_it",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_a_global_only_gate_and_its_configuration_files_are_protected",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_a_relative_global_hooks_path_is_resolved_in_the_repository",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_configuration_the_guard_cannot_parse_refuses_a_writing_call",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_configured_aliases_are_expanded_or_refused",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_every_git_config_form_that_changes_the_gate_is_refused",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_no_verify_is_found_by_the_option_grammar",
+   "root:test_s53g_enforce_r2.R2GitConfigurationTests.test_the_real_hook_refuses_the_whole_batch_review_reproducers",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_a_large_native_executable_is_recognised_by_its_header",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_ordinary_repository_work_passes",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_link_to_a_protected_folder_made_in_the_same_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_symlink_before_dotdot_into_the_state_is_protected",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_target_that_cannot_be_resolved_in_a_writing_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_ordinary_links_and_writes_pass"
   ],
   "source": "tests/requirements/s53g.json#EN-10",
   "statement": "In an agent session the guard refuses, with a plain reason, any git command that skips or replaces the publication gate: --no-verify (and -n on commit), a core.hooksPath override by -c, --config-env, GIT_CONFIG_* variables or git config, and a different git dir or work tree (--git-dir, --work-tree, GIT_DIR, GIT_WORK_TREE) for push or commit, in any shell syntax (quoting, options before the subcommand, env prefixes, wrappers, sh -c). Ordinary git commands and text that only mentions the flags are not refused. An owner grant for the git-gate kind still allows one such command and is recorded."
@@ -1489,7 +1503,10 @@
    "root:test_s53g_enforce.Round1BypassTests.test_ordinary_work_still_passes",
    "root:test_s53g_enforce.Round1BypassTests.test_refusal_text_does_not_repeat_a_prompt",
    "root:test_s53g_enforce.Round1BypassTests.test_scripts_run_directly_or_that_cannot_be_read_are_refused_when_they_could_launch",
-   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample"
+   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample",
+   "root:test_s53g_enforce_r2.R2ForwardingScriptTests.test_a_script_forwarding_its_arguments_is_read_with_them",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_a_large_native_executable_is_recognised_by_its_header",
+   "root:test_s53g_enforce_r2.R2NormalWorkTests.test_ordinary_repository_work_passes"
   ],
   "source": "tests/requirements/s53g.json#EN-2",
   "statement": "The guard finds launches structurally: Claude Agent/Task, Codex spawn_agent and multi-agent tools, renamed spawn tools and agent-launching MCP tools, and codex exec / claude -p in any shell syntax (quoted, global options first, wrappers, substitutions, sh -c, eval, heredocs and piped text, scripts run by path, npx/node, inline interpreter code); text that only mentions the commands is not blocked; unreadable shell text naming an agent is refused; interpreters stay usable in a primary (separate primary policy); CoCoLo's own children carry no spawn tools."
@@ -1501,7 +1518,16 @@
    "root:test_s53g_enforce_install.InstalledGuardTests.test_project_settings_that_turn_hooks_off_are_reported_not_enforced",
    "root:test_s53g_enforce_install.InstalledGuardTests.test_untrusted_nested_and_linked_worktree_folders_decide_the_same",
    "root:test_s53g_enforce_install.ReadinessRound1Tests.test_managed_policies_are_read_structurally",
-   "root:test_s53g_enforce_install.ReadinessRound1Tests.test_project_hooks_must_be_the_synchronous_handler_for_every_tool"
+   "root:test_s53g_enforce_install.ReadinessRound1Tests.test_project_hooks_must_be_the_synchronous_handler_for_every_tool",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_a_committed_settings_file_is_refused_with_an_accurate_reason",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_deleting_or_moving_an_ancestor_of_a_protected_file_is_refused",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_every_recorded_project_is_protected_from_anywhere",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_folders_beside_the_settings_stay_usable",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_codex_probe_evidence_is_bound_to_the_installed_host",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_install_repairs_a_wrong_event_async_or_disabled_guard_handler",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_managed_rendering_merges_an_existing_managed_file",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_owner_recovery_with_the_guard_missing_and_a_managed_policy_present",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_verify_reads_the_codex_project_level_from_the_project_hooks"
   ],
   "source": "tests/requirements/s53g.json#EN-3",
   "statement": "Setup installs the guard outside every project (owner state, read-only, by digest), puts the blocking PreToolUse guard and the SubagentStart/SessionStart records in the project's local Claude settings, and renders managed Claude settings and a managed Codex requirements file for the owner to install with admin rights; verify reports managed, project or not_enforced per host with the reason and never claims what it cannot see; the guard decides the same in untrusted, nested and linked-worktree folders."
@@ -1521,7 +1547,9 @@
    "root:test_s53g_enforce.Round1BypassTests.test_ordinary_work_still_passes",
    "root:test_s53g_enforce.Round1BypassTests.test_refusal_text_does_not_repeat_a_prompt",
    "root:test_s53g_enforce.Round1BypassTests.test_scripts_run_directly_or_that_cannot_be_read_are_refused_when_they_could_launch",
-   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample"
+   "root:test_s53g_enforce.Round1BypassTests.test_the_real_hook_process_refuses_a_sample",
+   "root:test_s53g_enforce_r2.R2GuardIntegrityTests.test_an_explicit_digest_is_what_the_launcher_checks",
+   "root:test_s53g_enforce_r2.R2GuardIntegrityTests.test_the_launcher_checks_the_guard_digest_before_running_it"
   ],
   "source": "tests/requirements/s53g.json#EN-4",
   "statement": "The guard fails closed: bad, oversized or unknown input, an unreadable policy, any exception, a signal and its own deadline (below the hook timeout) refuse with exit 2; the hook command ends in || exit 2, so a missing interpreter or guard file refuses too; record hooks never block."
@@ -1536,7 +1564,16 @@
    "root:test_s53g_enforce.StateProtectionRound1Tests.test_a_change_whose_target_cannot_be_resolved_is_refused",
    "root:test_s53g_enforce.StateProtectionRound1Tests.test_an_agent_cannot_make_or_revoke_an_exception_in_any_spelling",
    "root:test_s53g_enforce.StateProtectionRound1Tests.test_every_spelling_of_a_change_to_the_state_is_refused",
-   "root:test_s53g_enforce.StateProtectionRound1Tests.test_the_owner_tool_refuses_inside_an_agent_session"
+   "root:test_s53g_enforce.StateProtectionRound1Tests.test_the_owner_tool_refuses_inside_an_agent_session",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_a_committed_settings_file_is_refused_with_an_accurate_reason",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_deleting_or_moving_an_ancestor_of_a_protected_file_is_refused",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_every_recorded_project_is_protected_from_anywhere",
+   "root:test_s53g_enforce_r2.R2AncestorTests.test_folders_beside_the_settings_stay_usable",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_link_to_a_protected_folder_made_in_the_same_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_symlink_before_dotdot_into_the_state_is_protected",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_a_target_that_cannot_be_resolved_in_a_writing_call_is_refused",
+   "root:test_s53g_enforce_r2.R2PathResolutionTests.test_ordinary_links_and_writes_pass",
+   "root:test_s53g_enforce_r2.R2ScriptGrantTests.test_a_launch_through_a_script_never_spends_or_satisfies_a_grant"
   ],
   "source": "tests/requirements/s53g.json#EN-5",
   "statement": "Exceptions are owner-made in the owner's own terminal (scripts/enforce.py exception-add), stored as digests in owner state with kinds, reason, owner, expiry, end condition, use limit and optional folder; a launch is allowed only with a matching unexpired, unrevoked grant with uses left, each use recorded first; markers, made-up, expired, revoked, used-up and mismatched grants are refused, and an agent cannot make an exception or edit the enforcement state."
@@ -1552,7 +1589,14 @@
    "root:test_s53g_enforce_lifecycle.LifecycleTests.test_an_interrupted_update_keeps_the_previous_guard_on",
    "root:test_s53g_enforce_lifecycle.LifecycleTests.test_an_update_from_0885_adds_the_guard_and_keeps_rules_user_hooks_and_exceptions",
    "root:test_s53g_enforce_lifecycle.LifecycleTests.test_remove_from_a_project_without_settings_leaves_none",
-   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_remove_takes_out_only_its_hooks_and_keeps_the_policy_and_log"
+   "root:test_s53g_enforce_lifecycle.LifecycleTests.test_remove_takes_out_only_its_hooks_and_keeps_the_policy_and_log",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_codex_probe_evidence_is_bound_to_the_installed_host",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_install_repairs_a_wrong_event_async_or_disabled_guard_handler",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_managed_rendering_merges_an_existing_managed_file",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_owner_recovery_with_the_guard_missing_and_a_managed_policy_present",
+   "root:test_s53g_enforce_r2.R2InstalledTests.test_verify_reads_the_codex_project_level_from_the_project_hooks",
+   "root:test_s53g_enforce_r2.R2InterpreterTests.test_unreadable_parent_processes_refuse_with_the_way_out",
+   "root:test_s53g_enforce_r2.R2InterpreterTests.test_versioned_interpreters_of_version_managers_are_refused"
   ],
   "source": "tests/requirements/s53g.json#EN-6",
   "statement": "Install, update and remove of the guard are part of setup: a re-run changes nothing; an update from 0.8.85 adds the guard and keeps deny rules, user hooks and settings and owner exceptions; an interrupted update keeps the previous guard referenced and present; remove takes out only recorded hooks and keeps the policy and audit log; a failed guard step rolls the install back."
@@ -1573,6 +1617,11 @@
    "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_exception_uses_excuse_only_the_matching_nested_session_once",
    "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_hooks_taken_out_or_turned_off_are_degraded",
    "codex:tests.test_s53g_health_enforce.EnforcementHealthRound1Tests.test_the_guard_records_the_parent_agent_of_a_nested_session",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_a_managed_policy_that_does_not_hold_the_guard_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_a_missing_rebuilt_or_rewritten_log_record_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_a_sub_agent_start_is_excused_only_by_a_use_of_its_kind_and_host",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_an_empty_or_unreadable_project_inventory_is_degraded",
+   "codex:tests.test_s53g_health_enforce.EnforcementHealthRound2Tests.test_the_collector_check_reports_a_lost_guard_folder_where_setup_installed_it",
    "root:test_s53g_enforce.RecordTests.test_a_session_started_inside_another_agent_session_is_recorded_nested",
    "root:test_s53g_enforce.RecordTests.test_log_readers_accept_current_and_legacy_codes_only",
    "root:test_s53g_enforce.RecordTests.test_records_hold_codes_and_digests_only"
@@ -1594,7 +1643,8 @@
    "root:test_s53g_enforce.CodexPayloadShapeTests.test_codex_payload_shapes_through_the_real_hook",
    "root:test_s53g_enforce.RecordTests.test_a_session_started_inside_another_agent_session_is_recorded_nested",
    "root:test_s53g_enforce.RecordTests.test_log_readers_accept_current_and_legacy_codes_only",
-   "root:test_s53g_enforce.RecordTests.test_records_hold_codes_and_digests_only"
+   "root:test_s53g_enforce.RecordTests.test_records_hold_codes_and_digests_only",
+   "root:test_s53g_enforce_r2.R2WriteStdinTests.test_only_polls_control_keys_and_answers_are_typed_into_a_session"
   ],
   "source": "tests/requirements/s53g.json#EN-8",
   "statement": "The S53g test matrix covers both providers' payloads, untrusted/nested/worktree folders, hook crash, signal and deadline through the real hook command, upgrade from 0.8.85, forged, replayed, expired and alternate-syntax bypass attempts and false positives; stored log codes follow the shrinking-vocabulary rule (current and LEGACY_* readable, anything else counted unreadable)."

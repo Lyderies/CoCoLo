@@ -53,8 +53,14 @@ DEFAULT_KINDS = ('agent-tool', 'codex-launch', 'claude-launch')
 # A recorded live probe of the installed Codex with the managed requirement (written by the owner's probe step). Until a
 # probe matching this guard and this requirements file exists, Codex is reported 'managed-unprobed', never 'managed'.
 PROBE_NAME = 'codex-probe.json'
-PROBE_FIELDS = frozenset({'format', 'guard_sha256', 'managed_sha256', 'codex_version', 'result', 'probed_at_ms'})
+PROBE_FIELDS = frozenset({'format', 'guard_sha256', 'managed_sha256', 'codex_path', 'codex_version', 'result',
+                          'probed_at_ms'})
 PROBE_RESULT = 'refused-before-run'
+CODEX_VERSION_SECONDS = 5
+# Interpreters a version manager keeps under a versioned folder: an upgrade or cleanup removes them, and every guarded
+# call would then refuse.
+VERSIONED_INTERPRETERS = re.compile(r'/(\.pyenv/versions|uv/python|\.asdf/installs|mise/installs|\.rye/py|'
+                                    r'\.local/share/rtx/installs)/')
 # Environment variables an agent session sets in the shells it runs.
 AGENT_ENVIRONMENT = ('CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_THREAD_ID', 'CODEX_SANDBOX',
                      'CODEX_SANDBOX_NETWORK_DISABLED', 'CODEX_MANAGED_BY_NPM')
@@ -139,6 +145,12 @@ def stable_interpreter(executable: str) -> str:
     (every guarded call would then refuse). A Cellar path becomes its `opt` alias when that alias resolves to the same
     file; without one, the guard cannot be installed safely."""
     real = os.path.realpath(executable)
+    manager = VERSIONED_INTERPRETERS.search(real)
+    if manager is not None:
+        raise EnforceError('the Python setup runs on is a versioned interpreter of a version manager '
+                           f'({manager.group(1).lstrip(".").split("/")[0]}); an upgrade or cleanup removes it and the '
+                           'guard would then stop every agent call. Run setup with a Python whose path survives '
+                           'upgrades (Homebrew or python.org)')
     match = re.match(r'^(?P<prefix>.*)/Cellar/(?P<formula>[^/]+)/(?P<version>[^/]+)/(?P<rest>.+)$', real)
     if match is None:
         return real
@@ -156,7 +168,9 @@ def agent_session_reason(ancestry=None) -> str | None:
             return f'it runs inside an agent session ({name} is set)'
     chain = (ancestry or guard.default_ancestry)()
     if not chain:
-        return 'its parent processes cannot be read, so an agent session cannot be ruled out'
+        return ('its parent processes cannot be read (/bin/ps gave nothing), so an agent session cannot be ruled out. '
+                'Owner: open a new Terminal window (not one an agent started) and run it there; if it still '
+                'refuses, check that /bin/ps works')
     for _pid, args in chain:
         if guard.AGENT_PROCESS.search(args.split(' --', 1)[0]):
             return 'it runs inside an agent session (a Claude or Codex process started it)'
@@ -221,10 +235,29 @@ def install_guard(interpreter: str, *, now_ms: int | None = None) -> dict:
     if _read(folder / guard.POLICY_NAME, guard.MAX_POLICY_BYTES) is None:
         _write_atomic(folder, guard.POLICY_NAME, (json.dumps({'format': guard.FORMAT, 'exceptions': []}, indent=2)
                                                   + '\n').encode())
+    seq = guard.read_seq(str(folder))
+    if seq is None or seq.get('rebuilt'):
+        # A fresh log record (R2-M2); a rebuilt one is acknowledged by the owner running setup again.
+        lines, head = guard._file_chain(str(folder / guard.LOG_NAME))
+        old_lines, old_head = guard._file_chain(str(folder / guard.OLD_LOG_NAME))
+        guard.write_seq(str(folder), {'log': lines, 'old': old_lines, 'head': head, 'old_head': old_head,
+                                      'rebuilt': False})
+    marker = folder.parent / guard.INSTALLED_MARKER
+    if _read(marker, 4096) is None:
+        _write_atomic(folder.parent, guard.INSTALLED_MARKER, b'the CoCoLo orchestration guard was installed here\n')
+    digest = hashlib.sha256(data).hexdigest()
     managed = _private_dir(folder / MANAGED_FOLDER, True)
+    try:
+        existing = _read(CLAUDE_MANAGED, MAX_MANAGED_BYTES)
+    except EnforceError:
+        existing = None
+    try:
+        claude_fragment = guard.render_claude_managed(interpreter, target, folder, digest, existing)
+    except ValueError:
+        claude_fragment = guard.render_claude_managed(interpreter, target, folder, digest)
     fragments = {
-        'claude-managed-settings.json': guard.render_claude_managed(interpreter, target, folder),
-        'codex-requirements.toml': guard.render_codex_requirements(interpreter, target, folder),
+        'claude-managed-settings.json': claude_fragment,
+        'codex-requirements.toml': guard.render_codex_requirements(interpreter, target, folder, digest),
     }
     for fragment, content in fragments.items():
         if _read(managed / fragment, MAX_MANAGED_BYTES) != content:
@@ -234,7 +267,7 @@ def install_guard(interpreter: str, *, now_ms: int | None = None) -> dict:
 
 def claude_hooks(interpreter: str, folder: Path) -> dict:
     """The Claude hook groups the project settings get for this release's guard."""
-    return guard.hook_groups(interpreter, planned_guard(folder), folder, 'claude')
+    return guard.hook_groups(interpreter, planned_guard(folder), folder, 'claude', hashlib.sha256(guard_bytes()).hexdigest())
 
 
 def _managed_policy(host: str, raw: bytes) -> dict | None:
@@ -288,19 +321,56 @@ def managed_level(host: str, folder: Path | None, install: dict | None) -> str |
         return None
     if raw is None:
         return None
-    command = guard.hook_command(install['interpreter'], folder / install['guard'], folder, host, 'pre-tool-use')
+    command = guard.hook_command(install['interpreter'], folder / install['guard'], folder, host, 'pre-tool-use',
+                                 install['sha256'])
     if not managed_policy_holds(host, raw, command):
         return None
     if host == 'claude':
         return 'managed'
+    return 'managed' if probe_problem(folder, install, raw) is None else 'managed-unprobed'
+
+
+def codex_host() -> tuple[str, str] | None:
+    """(resolved path, reported version) of the `codex` the owner's PATH finds now, or None."""
+    import shutil
+    import subprocess
+    found = shutil.which('codex')
+    if not found:
+        return None
+    path = os.path.realpath(found)
+    try:
+        result = subprocess.run([path, '--version'], capture_output=True, text=True, timeout=CODEX_VERSION_SECONDS,
+                                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    version = result.stdout.strip() if result.returncode == 0 else ''
+    return (path, version) if version else None
+
+
+def probe_problem(folder: Path, install: dict, raw: bytes) -> str | None:
+    """Why the recorded Codex probe does not show that this Codex runs this guard from this requirements file, or
+    None. The probe is bound to the host as it is now: its executable path and the version it reports (R2-H6)."""
     try:
         probe = read_probe(folder)
     except EnforceError:
         probe = None
-    if (probe is not None and probe['result'] == PROBE_RESULT and probe['guard_sha256'] == install['sha256']
-            and probe['managed_sha256'] == hashlib.sha256(raw).hexdigest()):
-        return 'managed'
-    return 'managed-unprobed'
+    if probe is None:
+        return 'no live probe of this Codex is recorded'
+    if (probe['result'] != PROBE_RESULT or probe['guard_sha256'] != install['sha256']
+            or probe['managed_sha256'] != hashlib.sha256(raw).hexdigest()):
+        return 'the recorded probe was made with another guard or requirements file'
+    if not isinstance(probe['codex_version'], str) or not probe['codex_version'].strip() \
+            or not isinstance(probe['codex_path'], str) or type(probe['probed_at_ms']) is not int \
+            or probe['probed_at_ms'] <= 0:
+        return 'the recorded probe names no Codex executable, version or time'
+    host = codex_host()
+    if host is None:
+        return 'the installed Codex cannot be found or does not report its version'
+    if host[0] != probe['codex_path']:
+        return 'the recorded probe was made with another Codex executable'
+    if host[1] != probe['codex_version']:
+        return 'the recorded probe was made with another Codex version (the host was upgraded); probe again'
+    return None
 
 
 def host_status(host: str, *, project_level: str | None, project_reason: str | None = None) -> dict:
@@ -318,11 +388,20 @@ def host_status(host: str, *, project_level: str | None, project_reason: str | N
         return {'level': 'not_enforced', 'reason': 'the interpreter the guard runs on is gone; run setup again'}
     level = managed_level(host, folder, install)
     if level == 'managed':
-        return {'level': 'managed', 'reason': 'the managed policy holds the guard; workspace trust and project '
-                                              'settings cannot turn it off'}
+        return {'level': 'managed', 'reason': (
+            'the managed policy holds the guard; workspace trust and project settings cannot turn it off'
+            + (' (managed-only hooks also turn project and user hooks off; keep the hooks you need in the managed '
+               'file)' if host == 'claude' else
+               ' (a live probe of this Codex executable and version is recorded; a hook the host kills at its timeout '
+               'still runs the call)'))}
     if level == 'managed-unprobed':
+        try:
+            raw = _read(CODEX_MANAGED, MAX_MANAGED_BYTES) or b''
+        except EnforceError:
+            raw = b''
+        why = probe_problem(folder, install, raw) or 'no live probe of this Codex is recorded'
         return {'level': 'managed-unprobed',
-                'reason': ('the managed requirement names the guard, but no live probe of this Codex has shown that it '
+                'reason': ('the managed requirement names the guard, but ' + why + ': nothing shows that this Codex '
                            'runs the hook and refuses before a call runs (and a hook the host kills at its timeout '
                            'is not refused); record the probe before relying on it')}
     managed_path = CLAUDE_MANAGED if host == 'claude' else CODEX_MANAGED

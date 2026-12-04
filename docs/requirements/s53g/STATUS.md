@@ -120,3 +120,25 @@ test_s53g_enforce_lifecycle (LifecycleTests; 2 fragments ~20 s / ~19 s), all sce
 test-stages and test-timings; the moved check names replaced in the catalogue (regenerated twice, byte-identical).
 `parallel_tests.py --module ... --enforce-budgets`: budget_failures [], metadata_errors [], failed_units [];
 root test_s1_launch_metadata + test_generate_test_metadata 9 OK; ruff clean.
+
+## Fix round 2 (branch fix/s53g-r2, base 1263498a; the last round, decision 1037)
+Requirements R2-REQUIREMENTS.md, evidence and decisions R2-STATUS.md, changed assertions assertions.md ("Fix round 2").
+- Guard: paths resolved in the kernel's order (symlinks before `..`), unresolvable targets and `..` after a new folder
+  refused; ancestors of protected files (project `.claude`, `.git`, state, recorded projects, install marker); same-call
+  links to protected folders; every git configuration source and include protected and parsed as git does (uncertain
+  configuration refuses writing calls); `git config` forms by a real option parser (`--global edit`, `rename-section`
+  targets, `--fixed-value` a flag); `--no-verify`/`-n` by git's option grammar; configured aliases expanded; scripts
+  read with the call's arguments (`"$@"`, `shift`) and never granted; write_stdin limited to answers; owner-tool check
+  structural (status/help, reading and committing pass); find -delete predicates, dot-file globs, `git rm --cached`;
+  native executables by header; accurate settings refusal reason; hook launcher checks the guard digest before running
+  it; log.seq with a hash chain, rebuilt-record marking; managed Claude rendering merges an existing file.
+- enforce.py: probe bound to the installed codex (path + version now), version-manager interpreters refused, way out
+  for unreadable parents, install writes log.seq and the `enforce.installed` marker.
+- install.py: wrong-event/async/disabled/other-matcher guard handlers repaired; verify passes the install digest and
+  reads Codex's project level from `.codex/hooks.json`; the rollback backup pattern is git-excluded.
+- enforce-rollback.sh: excludes the backup before writing it.
+- health_enforce.py: always registered by the collector (`register_always`), lost folder, project inventory, log
+  record and chain, legacy uses, managed policies.
+Round-1 follow-ups now closed: write_stdin chunks (refused unless answers), the find -delete false refusal. Still open
+(LOW): TEXT_LAUNCH backtracking, broad SPAWN_NAME, `open -a`/`launchctl`/`crontab`/`osascript` by path, `python3 file.py`
+content, no Codex probe writer.
