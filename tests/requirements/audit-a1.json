@@ -1,0 +1,45 @@
+{
+ "authority": "docs/requirements/audit-a1/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "AUDA1-R4",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R4",
+   "statement": "Preparation never replaces or edits an existing .cocolo/staging/.gitignore: an absent file is published without replacing anything, an existing exact '*' file is kept, any other existing file refuses with workspace_ignore_conflict before any reservation and stays byte-identical."
+  },
+  {
+   "id": "AUDA1-R1",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R1",
+   "statement": "The project folder is opened one path part at a time with O_NOFOLLOW before any Git read and is the only route for writes; if the path no longer names that pinned folder (device + inode) after the snapshot, preparation refuses with workspace_moved and writes nothing anywhere."
+  },
+  {
+   "id": "AUDA1-R1b",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R1b",
+   "statement": "A staging reservation is written into only after it is proven an empty owner-only folder of this user still named by the same device + inode; otherwise preparation refuses and never writes into or removes it; a failed reservation is rmdir'd only by that verified identity and an rmdir error never hides the original error."
+  },
+  {
+   "id": "AUDA1-R3",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R3",
+   "statement": "Write-workspace owner markers (version 2) bind child id, a random allocation id, the staging container and the wrapper device + inode; retry cleanup and HM-2b removal refuse a copied, relocated or legacy (version 1) marker, which stays readable but is never ownership proof."
+  },
+  {
+   "id": "AUDA1-R2",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R2",
+   "statement": "The remover re-checks before every unlink, rmdir and chmod that each level from the pinned container down is still named by the same device + inode; a folder moved away mid-removal keeps its remaining contents."
+  },
+  {
+   "id": "AUDA1-R5",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R5",
+   "statement": "Live and pending records protect a folder by resolved NFC case-folded spelling (equal or inside) or device + inode; a record that cannot be resolved removes nothing that pass and is reported."
+  },
+  {
+   "id": "AUDA1-R6",
+   "source": "tests/requirements/audit-a1.json#AUDA1-R6",
+   "statement": "No folder mode is changed once a removal pass's budget or deadline is spent, including the unlistable-folder fallback."
+  },
+  {
+   "id": "AUDA1-M3",
+   "source": "tests/requirements/audit-a1.json#AUDA1-M3",
+   "statement": "The patch temporary repository is refused when it or any parent is the project folder by device + inode or NFC case-folded spelling."
+  }
+ ]
+}

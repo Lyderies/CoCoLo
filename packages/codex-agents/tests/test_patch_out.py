@@ -624,3 +624,31 @@ class PatchOutTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AuditA1PatchOutTests(unittest.TestCase):
+    """Audit A1 (docs/requirements/audit-a1/REQUIREMENTS.md, AUDA1-M3)."""
+
+    __why_not_scenario__ = ('One boundary check of the private temporary repository against the real project '
+                            'folder; the extraction scenario is PatchOutTests.')
+
+    setUp = PatchOutTests.setUp
+
+    @requirements('AUDA1-M3')
+    def test_AUDA1_M3_case_variant_temporary_folder_inside_project_refused(self):
+        module = patch_out()
+        variant = Path(str(self.project.parent) + '/' + self.project.name.upper())
+        if not variant.exists():
+            self.skipTest('this disk is case-sensitive: no case-variant spelling of the project exists')
+        inside = variant / 'tmp-inside'
+        inside.mkdir()
+        project_fd = os.open(self.project, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            with mock.patch.object(tempfile, 'tempdir', str(inside)):
+                with self.assertRaises(module._Stop) as stopped:
+                    with module._base_repository(self.project, project_fd, self.base):
+                        pass
+        finally:
+            os.close(project_fd)
+        self.assertEqual('patch_unsafe', stopped.exception.refusal.reason)
+        self.assertEqual([], list((self.project / 'tmp-inside').iterdir()))

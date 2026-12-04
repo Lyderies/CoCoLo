@@ -351,12 +351,25 @@ def _materialize(folder, blobs, deadline):
         _file(git, 'index', bytes(index) + hashlib.sha1(index).digest())
 
 
+_IGNORE = b'*\n'
+
+
 def _ignore_staging(parent):
-    """Publish the local ignore atomically, like the existing library staging folders."""
+    """AUDA1-R4: never replace or edit an existing ignore file. An absent one is published complete through a hard
+    link, which fails if the name exists; an existing one is used only when it is exactly CoCoLo's rule. Anything
+    else (other rules, a link, not a regular file) refuses before any reservation and stays byte-identical."""
+    if _control_matches(parent, '.gitignore', _IGNORE):
+        return
     temporary = '.gitignore-' + os.urandom(12).hex()
     try:
-        _file(parent, temporary, b'*\n')
-        os.replace(temporary, '.gitignore', src_dir_fd=parent, dst_dir_fd=parent)
+        _file(parent, temporary, _IGNORE)
+        try:
+            os.link(temporary, '.gitignore', src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+        except FileExistsError:
+            if not _control_matches(parent, '.gitignore', _IGNORE):
+                raise _Stop('workspace_ignore_conflict',
+                            "The project's .cocolo/staging/.gitignore has content CoCoLo did not write, so it was "
+                            "left unchanged. Make it contain only the line '*' (or remove it), then try again.") from None
         os.fsync(parent)
     finally:
         with contextlib.suppress(FileNotFoundError):
@@ -442,11 +455,40 @@ def _cleanup_failed_build(parent, child_id, ident, marker):
             os.close(folder)
 
 
-def _retry_failed_build(parent, child_id, marker):
+def _bound_marker(folder, parent, child_id, ident, expected):
+    """AUDA1-R3: the folder's own marker bytes when it is a version 2 write marker of this owner (state root,
+    project, instance) bound to exactly this child id, staging container and wrapper (device + inode); else None.
+    A copied, relocated or version 1 marker is never ownership proof."""
+    try:
+        fd = os.open(hw.MARKER, hw._MARKER_READ, dir_fd=folder)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_size > hw.MAX_MARKER_BYTES:
+            return None
+        data = os.read(fd, hw.MAX_MARKER_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    try:
+        value = json.loads(data)
+    except (ValueError, RecursionError):
+        return None
+    container = os.fstat(parent)
+    if (not hw.write_marker_bound(value, (container.st_dev, container.st_ino), child_id, ident, exact=True)
+            or any(value[key] != expected[key] for key in ('instance', 'kind', 'project_id', 'state_root'))):
+        return None
+    return data
+
+
+def _retry_failed_build(parent, child_id, expected):
     """Only an unfinished, never-returned build can be reclaimed by preparation.
 
     The exclusive staging flock excludes any active builder. Successful preparation
     removes .building before returning; duplicate completed ids stay unavailable.
+    AUDA1-R3: its marker must be bound to this very wrapper, container and child id.
     """
     try:
         info = os.stat(child_id, dir_fd=parent, follow_symlinks=False)
@@ -457,8 +499,8 @@ def _retry_failed_build(parent, child_id, marker):
     folder = _open_directory(parent, child_id)
     try:
         pinned = os.fstat(folder)
-        if ((pinned.st_dev, pinned.st_ino) != (info.st_dev, info.st_ino)
-                or not _control_matches(folder, hw.MARKER, marker)
+        marker = _bound_marker(folder, parent, child_id, (info.st_dev, info.st_ino), expected)
+        if ((pinned.st_dev, pinned.st_ino) != (info.st_dev, info.st_ino) or marker is None
                 or not _control_matches(folder, '.building', b'1\n')):
             raise FileExistsError('workspace already reserved')
     finally:
@@ -469,6 +511,45 @@ def _retry_failed_build(parent, child_id, marker):
     except FileNotFoundError:
         return
     raise OSError('failed build cleanup still pending')
+
+
+def _open_pinned(path):
+    """AUDA1-R1: a directory descriptor reached one path part at a time from '/', each opened O_NOFOLLOW, so no
+    link anywhere in the path (not only its last part) can redirect it."""
+    descriptor = os.open('/', _DIRECTORY)
+    try:
+        for part in Path(path).parts[1:]:
+            child = os.open(part, _DIRECTORY, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _still_named(path, descriptor):
+    try:
+        named, pinned = os.stat(path), os.fstat(descriptor)
+    except OSError:
+        return False
+    return (named.st_dev, named.st_ino) == (pinned.st_dev, pinned.st_ino) and os.path.realpath(path) == str(path)
+
+
+def _reserve(parent, child_id):
+    """AUDA1-R1b: the folder just reserved, opened O_NOFOLLOW, proven empty, owner-only, ours, on the staging
+    device and still named by the same identity, before anything is written into it. Raises otherwise; whatever
+    stands at the name is then never written into or removed here."""
+    folder = _open_directory(parent, child_id)
+    try:
+        info, named = os.fstat(folder), os.stat(child_id, dir_fd=parent, follow_symlinks=False)
+        if ((named.st_dev, named.st_ino) != (info.st_dev, info.st_ino) or info.st_dev != os.fstat(parent).st_dev
+                or stat.S_IMODE(info.st_mode) & 0o077 or os.listdir(folder)):
+            raise OSError('reservation is not the folder just made')
+    except BaseException:
+        os.close(folder)
+        raise
+    return folder, info
 
 
 def prepare_workspace(*, project_root, base_commit, child_id, state_root, project_id, instance,
@@ -495,16 +576,18 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
     deadline = min(deadline, ceiling)
     if history is not None and (type(history) is not HistoryContext or history._seal is not _HISTORY_SEAL):
         return hg.Refusal('history_record_required', 'History context needs approval and a saved record before it can be shared.')
+    pinned_root = None
     try:
         marker_value = json.loads(host_paths.preparation_owner_marker(state_root, project_id, instance))
         marker_value['kind'] = hw.WriteWorkspaceCheck.owner_kind
         marker_value['state_root'] = 'sha256:' + hashlib.sha256(os.fsencode(marker_value['state_root'])).hexdigest()
-        marker = _json(marker_value)
         _deadline(deadline)
         executable = hg.git_executable() if executable is None else executable
         problem = hg.git_version_problem(executable, deadline=deadline)
         if problem is not None:
             return problem
+        # AUDA1-R1: pin the project before any read; every write goes through this descriptor only.
+        pinned_root = _open_pinned(project)
         owner = hg._owner_repository(executable, project, deadline)
         if isinstance(owner, hg.Refusal):
             return owner
@@ -518,17 +601,18 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
         if sum(e.size for e, _ in blobs) * 3 + len(blobs) * 4096 + 65_536 > memory_bytes:
             return hg.Refusal('workspace_too_large', 'The workspace does not fit the selected memory folder size.')
         _deadline(deadline)
+        if not _still_named(project, pinned_root):
+            return hg.Refusal('workspace_moved', 'The project folder moved or changed while the workspace was '
+                              'prepared, so nothing was written. Try again.')
         with contextlib.ExitStack() as stack:
-            root = os.open(project, _DIRECTORY)
-            stack.callback(os.close, root)
-            parent = root
+            parent = pinned_root
             for name in ('.cocolo', 'staging'):
                 parent = _open_directory(parent, name, create=True)
                 stack.callback(os.close, parent)
             # One preparation per project at a time; the descriptor is already pinned.
             fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
             _ignore_staging(parent)
-            _retry_failed_build(parent, child_id, marker)
+            _retry_failed_build(parent, child_id, marker_value)
             reserve = sum(e.size for e, _ in blobs) * 3 + len(blobs) * 4096 + 65_536
             if history is not None:
                 reserve += len(history.text)
@@ -538,8 +622,12 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
             folder = None
             marker_written = False
             try:
-                folder = _open_directory(parent, child_id)
-                info = os.fstat(folder)
+                folder, info = _reserve(parent, child_id)
+                staging = os.fstat(parent)
+                # AUDA1-R3: bound to this child id, allocation, staging container and wrapper identity.
+                marker = _json(marker_value | {
+                    'version': 2, 'child_id': child_id, 'allocation': os.urandom(16).hex(),
+                    'container': [staging.st_dev, staging.st_ino], 'wrapper': [info.st_dev, info.st_ino]})
                 _file(folder, hw.MARKER, marker)
                 marker_written = True
                 _file(folder, '.building', b'1\n')
@@ -563,12 +651,16 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
                 if marker_written and isinstance(error, (OSError, ValueError, _Stop, subprocess.SubprocessError)):
                     with contextlib.suppress(OSError):
                         _cleanup_failed_build(parent, child_id, (info.st_dev, info.st_ino), marker)
-                elif not marker_written:
-                    # Nothing but a possibly partial marker can precede publication.
-                    if folder is not None:
-                        with contextlib.suppress(FileNotFoundError):
-                            os.unlink(hw.MARKER, dir_fd=folder)
-                    os.rmdir(child_id, dir_fd=parent)
+                elif not marker_written and folder is not None:
+                    # Nothing but a possibly partial marker can precede publication. AUDA1-R1b: only the verified
+                    # reservation is touched, by identity; an unverified folder at the name is left as it is, and
+                    # an rmdir error never hides the original one.
+                    with contextlib.suppress(OSError):
+                        os.unlink(hw.MARKER, dir_fd=folder)
+                    with contextlib.suppress(OSError):
+                        named = os.stat(child_id, dir_fd=parent, follow_symlinks=False)
+                        if (named.st_dev, named.st_ino) == (info.st_dev, info.st_ino):
+                            os.rmdir(child_id, dir_fd=parent)
                 raise
             finally:
                 if folder is not None:
@@ -581,6 +673,9 @@ def prepare_workspace(*, project_root, base_commit, child_id, state_root, projec
         return hg.Refusal('workspace_deadline', 'Preparing the workspace took too long; try again.')
     except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         return hg.Refusal('workspace_unavailable', 'The workspace could not be prepared safely; any recorded leftover was kept for cleanup.')
+    finally:
+        if pinned_root is not None:
+            os.close(pinned_root)
 
 
 def remove_workspace(workspace, *, stopped=False, deadline=None, owner_journal=None):

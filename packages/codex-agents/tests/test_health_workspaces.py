@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import unittest
@@ -96,6 +97,18 @@ def ordered_scandir(key):
             return Listing(sorted(listing, key=lambda entry: key(entry.name)))
 
     return scandir
+
+
+def bind_write_marker(path, container):
+    """AUDA1-R3 fixture: turn a folder's marker into a version 2 write marker bound to this wrapper, its child id
+    and its staging container, keeping the marker's time."""
+    marker = path / MARKER
+    value, old = json.loads(marker.read_bytes()), marker.stat().st_mtime
+    staging, wrapper = os.stat(container), os.stat(path)
+    value.update(kind='cocolo_write_workspace', version=2, child_id=path.name, allocation=os.urandom(16).hex(),
+                 container=[staging.st_dev, staging.st_ino], wrapper=[wrapper.st_dev, wrapper.st_ino])
+    marker.write_text(json.dumps(value))
+    os.utime(marker, (old, old))
 
 
 class Case(unittest.TestCase):
@@ -167,11 +180,7 @@ class WriteWorkspaceTests(Case):
     def folder(self, name=None, **options):
         path = super().folder(name=name or 'child-' + os.urandom(4).hex(), **options)
         if (path / MARKER).exists():
-            value = json.loads((path / MARKER).read_bytes())
-            value['kind'] = 'cocolo_write_workspace'
-            old = (path / MARKER).stat().st_mtime
-            (path / MARKER).write_text(json.dumps(value))
-            os.utime(path / MARKER, (old, old))
+            bind_write_marker(path, self.container)
         return path
 
     def check(self, **options):
@@ -256,6 +265,101 @@ class WriteWorkspaceTests(Case):
         self.assertTrue(path.exists())
 
 
+
+class AuditA1RemovalTests(Case):
+    """Audit A1 (docs/requirements/audit-a1/REQUIREMENTS.md): the remover stays bound to the folder it proved, and
+    live/pending records protect a folder whatever spelling they use. Races are simulated through test seams."""
+
+    @requirements('AUDA1-R2')
+    def test_AUDA1_R2_folder_moved_away_mid_removal_keeps_its_files(self):
+        path = self.folder(contents=False)
+        (path / 'export').mkdir(mode=0o700)
+        for index in range(5):
+            (path / 'export' / f'file-{index}.txt').write_text('user data')
+        moved = self.outside / 'moved'
+        real_unlink, calls = os.unlink, []
+
+        def unlink(name, *args, **kwargs):
+            real_unlink(name, *args, **kwargs)
+            if not calls:
+                calls.append(name)
+                os.rename(path, moved)  # the user moves the folder out while cleanup runs
+
+        with mock.patch.object(os, 'unlink', side_effect=unlink):
+            found = self.run_check()
+        self.assertEqual(1, len(calls))
+        self.assertEqual(1, len(found))  # gone from the container (the proof rule), but nothing more was deleted:
+        self.assertEqual(4, len(list((moved / 'export').iterdir())))
+        self.assertTrue((moved / MARKER).is_file())
+
+    @requirements('AUDA1-R5')
+    def test_AUDA1_R5_case_link_and_inner_spellings_protect_the_folder(self):
+        alias = self.outside / 'alias'
+        alias.symlink_to(self.container, target_is_directory=True)
+        spellings = {
+            'case variant': lambda p: str(p.parent.parent) + '/' + p.parent.name.upper() + '/' + p.name,
+            'link alias': lambda p: str(alias / p.name),
+            'inside the folder': lambda p: str(p / 'repo'),
+        }
+        for label, spelling in spellings.items():
+            for which in ('live', 'pending'):
+                with self.subTest(label, records=which):
+                    path = self.folder()
+                    self.live, self.pending = set(), set()
+                    setattr(self, which, {spelling(path)})
+                    found = self.run_check()
+                    self.assertNotIn('orphan_removed', self.reasons(found))
+                    self.assertTrue((path / 'export' / 'file.txt').is_file())
+                    self.live, self.pending = set(), set()
+                    self.assertIn('orphan_removed', self.reasons(self.run_check()))  # removable once unrecorded
+                    self.assertFalse(path.exists())
+
+    @requirements('AUDA1-R5')
+    def test_AUDA1_R5_unresolvable_record_removes_nothing(self):
+        path = self.folder()
+        locked = self.outside / 'locked'
+        locked.mkdir(mode=0o700)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.live = {str(locked / path.name)}
+        found = self.run_check()
+        self.assertIn('records_unreadable', self.reasons(found))
+        self.assertNotIn('orphan_removed', self.reasons(found))
+        self.assertTrue((path / 'export' / 'file.txt').is_file())
+
+    @requirements('AUDA1-R3')
+    def test_AUDA1_R3_version_1_write_marker_is_read_but_never_proof(self):
+        path = self.folder(name='child-legacy')
+        value = json.loads((path / MARKER).read_bytes())
+        value['kind'] = 'cocolo_write_workspace'
+        (path / MARKER).write_text(json.dumps(value))
+        old = time.time() - 2 * DAY_SECONDS
+        os.utime(path / MARKER, (old, old))
+        os.utime(path, (old, old))
+        check = workspaces().WriteWorkspaceCheck(container=self.container, state_root=self.state,
+                                                 live=lambda: set(), pending=lambda: set())
+        self.assertEqual(['owner_unknown'], self.reasons(self.run_check(check)))
+        self.assertTrue((path / 'export' / 'file.txt').is_file())
+
+    @requirements('AUDA1-R6')
+    def test_AUDA1_R6_spent_budget_changes_no_mode(self):
+        hw = workspaces()
+        for mode in (0o500, 0o300):
+            with self.subTest(mode=oct(mode)):
+                path = self.folder()
+                path.chmod(mode)
+                self.addCleanup(os.chmod, path, 0o700)
+                info = os.lstat(path)
+                container = os.open(self.container, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    done = hw._remove_tree(container, path.name, (info.st_dev, info.st_ino), os.geteuid(),
+                                           hw._Budget(CountedContext(0)))
+                finally:
+                    os.close(container)
+                self.assertFalse(done)
+                self.assertEqual(mode, stat.S_IMODE(os.lstat(path).st_mode))
+
+
 class MountBoundaryTests(Case):
     @requirements('S21-10a')
     def test_S21_10a_mount_device_refused_and_reported(self):
@@ -265,9 +369,7 @@ class MountBoundaryTests(Case):
             with self.subTest(write=write, top=top):
                 path = self.folder()
                 if write:
-                    value = json.loads((path / MARKER).read_bytes())
-                    value['kind'] = 'cocolo_write_workspace'
-                    (path / MARKER).write_text(json.dumps(value))
+                    bind_write_marker(path, self.container)
                     old = time.time() - 2 * DAY_SECONDS
                     os.utime(path / MARKER, (old, old))
                 mount = path if top else path / 'export'

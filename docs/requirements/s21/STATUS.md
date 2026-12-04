@@ -68,9 +68,13 @@ conservative reservation before creating a new wrapper; completion rechecks actu
 bytes. Unknown leftovers count. Child edits are measured on the next admission;
 this does not replace S28's runtime memory quota. Removal releases capacity.
 
-The staging-local .gitignore is fsynced and atomically replaced, following the
-existing library staging pattern. New markers replace the absolute state-root
-text with a sha256 digest; HM-2b reads both new digests and old absolute markers.
+The staging-local .gitignore is published without replacement (hard link of a
+complete temporary file) and never edited: an existing exact '*' file is kept,
+anything else refuses with workspace_ignore_conflict (audit A1, AUDA1-R4). New
+markers replace the absolute state-root text with a sha256 digest; since audit A1
+(AUDA1-R3) write markers are version 2, bound to child id, allocation id, staging
+container and wrapper device + inode; version 1 write markers are read but are no
+ownership proof (see docs/requirements/audit-a1/REQUIREMENTS.md).
 No trusted database record/schema or API op-set changed. New refusal reason
 workspace_staging_full is local to workspace admission (no closed reply union).
 

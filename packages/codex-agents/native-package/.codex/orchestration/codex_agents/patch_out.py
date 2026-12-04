@@ -218,6 +218,25 @@ def _scan_tree(root, verifier_inputs, max_files, max_file_bytes, max_total_bytes
     return files
 
 
+def _inside_project(store, project, project_fd):
+    """AUDA1-M3: whether `store` is the project folder or inside it, by device + inode of it and every parent, or by
+    case-folded spelling (a case-insensitive disk names one folder many ways). Unsure means inside."""
+    def folded(path):
+        return unicodedata.normalize('NFC', str(path)).casefold()
+
+    if store.is_relative_to(project) or folded(store) == folded(project) or folded(store).startswith(folded(project) + '/'):
+        return True
+    try:
+        pinned = os.fstat(project_fd)
+        for path in (store, *store.parents):
+            info = os.stat(path)
+            if (info.st_dev, info.st_ino) == (pinned.st_dev, pinned.st_ino):
+                return True
+    except OSError:
+        return True
+    return False
+
+
 @contextlib.contextmanager
 def _base_repository(project, project_fd, base_commit):
     """Never open owner config either: an include there could name child config.
@@ -251,7 +270,7 @@ def _base_repository(project, project_fd, base_commit):
                 _unsafe()
         temporary = stack.enter_context(tempfile.TemporaryDirectory(prefix='cocolo-patch-'))
         store = Path(os.path.realpath(temporary))
-        if store.is_relative_to(project):
+        if _inside_project(store, project, project_fd):
             _unsafe()
         for name in ('objects', 'refs'):
             (store / name).mkdir(mode=0o700)

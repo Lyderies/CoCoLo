@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import stat
 import tempfile
 import time
@@ -640,3 +641,184 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual('history_too_large', reply.reason)
         reply = module.history_context([{'subject': 'bad\x00text'}], approved=True, record=lambda _: True)
         self.assertEqual('history_unsafe', reply.reason)
+
+
+class AuditA1Tests(unittest.TestCase):
+    """Audit A1 (docs/requirements/audit-a1/REQUIREMENTS.md): preparation and cleanup never touch user files
+    outside CoCoLo's own staging records. Races are simulated deterministically through test seams."""
+
+    __why_not_scenario__ = ('Each finding is one filesystem race or record forgery reproduced at one seam of real '
+                            'preparation over a real disposable Git repository; no write child is enabled yet.')
+
+    setUp = WorkspaceTests.setUp
+    prepare = WorkspaceTests.prepare
+    good = WorkspaceTests.good
+
+    @property
+    def staging(self):
+        return self.options['project_root'] / '.cocolo' / 'staging'
+
+    def crashed_build(self, child_id='child-1'):
+        """A build that stopped before its cleanup finished: wrapper, marker and .building stay."""
+        from codex_agents import health_workspaces as hw
+        module = workspace()
+
+        def expire(folder, blobs, deadline):
+            module._file(folder, 'partial', b'partial bytes')
+            module._deadline(time.monotonic() - 1)
+
+        with mock.patch.object(module, '_materialize', side_effect=expire), \
+                mock.patch.object(hw, '_remove_tree', return_value=False):
+            self.assertEqual('workspace_deadline', self.prepare(child_id=child_id).reason)
+        path = self.staging / child_id
+        self.assertTrue((path / '.building').is_file())
+        return path
+
+    @requirements('AUDA1-R4')
+    def test_AUDA1_R4_existing_ignore_rules_are_kept(self):
+        ignore = self.staging / '.gitignore'
+        mine = b'# my own rules\nbuild/\n'
+        ignore.write_bytes(mine)
+        reply = self.prepare()
+        self.assertFalse(reply.ok)
+        self.assertEqual('workspace_ignore_conflict', reply.reason)
+        self.assertIn('.gitignore', reply.message)
+        self.assertEqual(mine, ignore.read_bytes())
+        self.assertEqual(['.gitignore'], sorted(p.name for p in self.staging.iterdir()))
+        # A refused preparation for another reason leaves it alone too.
+        with mock.patch.object(workspace(), 'MAX_STAGING_WORKSPACES', 0, create=True):
+            self.assertFalse(self.prepare().ok)
+        self.assertEqual(mine, ignore.read_bytes())
+        # A link standing at the name is never followed or replaced.
+        target = self.root / 'target-rules'
+        target.write_bytes(b'kept\n')
+        ignore.unlink()
+        ignore.symlink_to(target)
+        self.assertEqual('workspace_ignore_conflict', self.prepare().reason)
+        self.assertTrue(ignore.is_symlink())
+        self.assertEqual(b'kept\n', target.read_bytes())
+        # Exactly CoCoLo's own rule is used as it is; an absent file is created.
+        ignore.unlink()
+        ignore.write_bytes(b'*\n')
+        before = ignore.stat().st_ino
+        self.good(self.prepare(child_id='kept-rule'))
+        self.assertEqual((b'*\n', before), (ignore.read_bytes(), ignore.stat().st_ino))
+        ignore.unlink()
+        self.good(self.prepare(child_id='new-rule'))
+        self.assertEqual(b'*\n', ignore.read_bytes())
+
+    @requirements('AUDA1-R1')
+    def test_AUDA1_R1_ancestor_swapped_for_a_link_writes_nothing_elsewhere(self):
+        module = workspace()
+        outer = self.root / 'outer'
+        outer.mkdir()
+        os.rename(self.project, outer / 'project')
+        project = outer / 'project'
+        decoy = self.root / 'decoy'
+        shutil.copytree(project, decoy / 'project', symlinks=True, ignore=shutil.ignore_patterns('.cocolo'))
+        real_snapshot = module._snapshot
+
+        def snapshot_then_swap(*args, **kwargs):
+            blobs = real_snapshot(*args, **kwargs)
+            os.rename(outer, self.root / 'outer-real')
+            outer.symlink_to(decoy, target_is_directory=True)
+            return blobs
+
+        with mock.patch.object(module, '_snapshot', side_effect=snapshot_then_swap):
+            reply = self.prepare(project_root=project)
+        self.assertFalse(reply.ok)
+        self.assertEqual('workspace_moved', reply.reason)
+        self.assertFalse((decoy / 'project' / '.cocolo').exists())
+        real_staging = self.root / 'outer-real' / 'project' / '.cocolo' / 'staging'
+        self.assertEqual([], [p.name for p in real_staging.iterdir() if p.name != '.gitignore'])
+
+    def substitute_reservation(self, make):
+        """os.mkdir that, right after creating the reservation, moves it away and lets `make` put another folder
+        at its name (a same-user process racing the mkdir/open pair)."""
+        real_mkdir = os.mkdir
+        swapped = []
+
+        def mkdir(path, *args, **kwargs):
+            real_mkdir(path, *args, **kwargs)
+            if path == 'child-1' and not swapped:
+                swapped.append(True)
+                os.rename(self.staging / 'child-1', self.root / 'taken-away')
+                make(self.staging / 'child-1')
+
+        return mock.patch.object(os, 'mkdir', side_effect=mkdir), swapped
+
+    @requirements('AUDA1-R1b')
+    def test_AUDA1_R1b_substituted_reservation_is_never_written_or_deleted(self):
+        module = workspace()
+
+        def users_folder(path):
+            path.mkdir(mode=0o700)
+            (path / 'keep.txt').write_text('user data')
+
+        patched, swapped = self.substitute_reservation(users_folder)
+        with patched, mock.patch.object(module, '_materialize', side_effect=OSError('build failed')):
+            reply = self.prepare()
+        self.assertTrue(swapped)
+        self.assertFalse(reply.ok)
+        substitute = self.staging / 'child-1'
+        self.assertEqual('user data', (substitute / 'keep.txt').read_text())
+        self.assertEqual(['keep.txt'], sorted(p.name for p in substitute.iterdir()))
+
+    @requirements('AUDA1-R1b')
+    def test_AUDA1_R1b_failed_open_never_removes_a_replacement(self):
+        def unsafe_folder(path):
+            path.mkdir()
+            path.chmod(0o777)
+
+        patched, swapped = self.substitute_reservation(unsafe_folder)
+        with patched:
+            reply = self.prepare()
+        self.assertTrue(swapped)
+        self.assertEqual('workspace_unavailable', reply.reason)
+        self.assertTrue((self.staging / 'child-1').is_dir())
+
+    @requirements('AUDA1-R3')
+    def test_AUDA1_R3_copied_wrapper_is_never_reclaimed_by_retry(self):
+        crashed = self.crashed_build()
+        copy = self.staging / 'child-2'
+        shutil.copytree(crashed, copy, symlinks=True)
+        (copy / 'notes.txt').write_text('my backup notes')
+        reply = self.prepare(child_id='child-2')
+        self.assertFalse(reply.ok)
+        self.assertEqual('my backup notes', (copy / 'notes.txt').read_text())
+        self.assertTrue((copy / 'partial').is_file())
+        # The genuine crashed build is still reclaimed by its own retry.
+        self.good(self.prepare())
+
+    @requirements('AUDA1-R3')
+    def test_AUDA1_R3_copied_or_moved_wrapper_is_never_removed_by_hm2b(self):
+        from codex_agents import health_workspaces as hw
+        from codex_agents.health_monitor import CheckContext
+        first = self.good(self.prepare())
+        copy = self.staging / 'child-copy'
+        shutil.copytree(first.path, copy, symlinks=True)
+        other = self.root / 'other-project' / '.cocolo' / 'staging'
+        other.mkdir(parents=True, mode=0o700)
+        second = self.good(self.prepare(child_id='child-2'))
+        moved = other / 'child-2'
+        os.rename(second.path, moved)
+        old = time.time() - 2 * hw.MIN_ORPHAN_AGE_SECONDS
+        for path in (first.path, copy, moved):
+            os.utime(path / hw.MARKER, (old, old))
+        now = CheckContext(time.monotonic() + 5, int(time.time() * 1000), None)
+        check = hw.WriteWorkspaceCheck(container=self.staging, state_root=self.state,
+                                       live=lambda: {str(first.path)}, pending=lambda: set())
+        found = check.run(now)
+        self.assertNotIn('orphan_removed', [f.reason_code for f in found])
+        self.assertTrue((copy / 'manifest.json').is_file())
+        check = hw.WriteWorkspaceCheck(container=other, state_root=self.state,
+                                       live=lambda: set(), pending=lambda: set())
+        found = check.run(now)
+        self.assertNotIn('orphan_removed', [f.reason_code for f in found])
+        self.assertTrue((moved / 'manifest.json').is_file())
+        # The genuine wrapper, once not live, is still removed.
+        check = hw.WriteWorkspaceCheck(container=self.staging, state_root=self.state,
+                                       live=lambda: set(), pending=lambda: set())
+        self.assertIn('orphan_removed', [f.reason_code for f in check.run(now)])
+        self.assertFalse(first.path.exists())
+        self.assertTrue(copy.exists())
