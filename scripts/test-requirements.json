@@ -3771,6 +3771,15 @@
   "source": "tests/requirements/publish-gate.json#PG-16",
   "statement": "The pre-push gate runs only a protected copy (P1): `scripts/install-publish-hook.py` copies the reviewed scanner, policy and runner to an owner-only folder outside the repository named by their manifest digest and installs owner-only hooks (`--set-hooks-path` sets core.hooksPath to them); every run verifies the digest and ownership, runs only that copy with `--require-denylist` and stdin closed; a working-tree scanner or policy is never executed or read; a missing or mismatched copy, or a missing or empty term list, refuses (exit 2); the tracked `.githooks/pre-push` only forwards and refuses when the gate is not installed."
  },
+ "PG-17": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_pg17_new_ref_scans_only_commits_the_remote_lacks",
+   "root:test_publish_gate.PublishGateTests.test_pg17_scanner_not_option_excludes_known_commits_only",
+   "root:test_publish_gate.PublishGateTests.test_pg17_unreadable_remote_refs_refuse_a_new_ref"
+  ],
+  "source": "tests/requirements/publish-gate.json#PG-17",
+  "statement": "A new branch or tag scans exactly the commits the remote does not already have: pre-push lists the remote's advertised refs (`git ls-remote --refs`) and scans `new --not <those commits>` (`check_identifiers.py --not COMMIT`); unreadable remote refs refuse (exit 2, fail closed); CI on a new ref (all-zero base) excludes the trusted default-branch tip. Public commits are never rescanned, a new bad commit or raw-evidence file is still refused, a deletion scans nothing."
+ },
  "PG-2": {
   "checks": [
    "root:test_ci_stages.CiStageTests.test_pg2_publish_hygiene_scans_full_event_range"

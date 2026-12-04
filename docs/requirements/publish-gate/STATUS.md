@@ -90,8 +90,10 @@ Catalogue twice byte-identical; ruff and `sh -n` clean.
 Owner step (once, from a reviewed checkout of the publishing repository):
 `python3 -I scripts/install-publish-hook.py --set-hooks-path`.
 
-Still open (not in this round's findings; for the primary/owner): new refs scan all reachable history, so
-legacy raw-evidence additions refuse any new branch or tag until the history is cleaned; GitHub-created
+PG-17 (decision 1036): new refs scan only commits the remote lacks (pre-push via `git ls-remote --refs`, fail closed;
+CI via the default-branch tip); `check_identifiers.py --not COMMIT`.
+
+Still open (not in this round's findings; for the primary/owner): GitHub-created
 commits (merge dialog messages, web edits, UI tags) never pass the local gate; raw-evidence path policy covers
 `docs/` only; actions are pinned to tags, not SHAs (LOW); the tracked forwarder is editable by a checked-out
 branch unless `--set-hooks-path` is used; a pull_request run uses the candidate's workflow file, so

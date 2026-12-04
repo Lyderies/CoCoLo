@@ -25,3 +25,6 @@ deleted `AO_IDENTIFIER_DENYLIST` secret (decision 1023, superseded) changed; eve
 - Helper `PublishGateTests.hook` now installs the protected gate (temporary HOME) before running the tracked
   hook; no assertion in the PG-3/PG-8 hook tests changed.
 - Policy schema: optional `known_case_variant_exceptions` list; matching is case-insensitive (description updated).
+- PG-17: `PublishGateTests.hook` takes an optional remote argument pair (default unchanged `origin unused`); no
+  existing assertion changed. `test_pg3_new_refs_scan_history_...` still passes: with no readable remote the new ref
+  is refused (fail closed) rather than scanning all history.

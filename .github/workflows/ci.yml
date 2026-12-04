@@ -67,7 +67,11 @@ jobs:
               git cat-file -e "$head^{commit}" 2>/dev/null || git fetch --no-tags --no-recurse-submodules origin "$head" ;;
             *) echo 'REFUSED: unsupported publish event.' >&2; exit 2 ;;
           esac
-          python scripts/check_identifiers.py --range "$base..$head" --ref "$REF_NAME" --policy scripts/publish-policy.json --general-only </dev/null
+          # PG-17: a new branch or tag (all-zero base) scans only commits the default branch (the trusted
+          # checkout, HEAD) does not already have; commits already public are never rescanned.
+          known=""
+          case "$base" in *[!0]*) ;; *) known="$(git rev-parse HEAD)" ;; esac
+          python scripts/check_identifiers.py --range "$base..$head" ${known:+--not "$known"} --ref "$REF_NAME" --policy scripts/publish-policy.json --general-only </dev/null
 
   checks:
     runs-on: ubuntu-latest

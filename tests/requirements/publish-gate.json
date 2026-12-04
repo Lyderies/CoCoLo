@@ -1,5 +1,5 @@
 {
- "authority": "Owner decision 1017 items 4 and 5; AUDIT A1; security review 040-0885fast (H1, H2, H3, M1); owner decision 1034 (design A) after CoCoLo re-review 040-pubgate-r2 (S1, S2, C1-C4, P1)",
+ "authority": "Owner decision 1017 items 4 and 5; AUDIT A1; security review 040-0885fast (H1, H2, H3, M1); owner decision 1034 (design A) after CoCoLo re-review 040-pubgate-r2 (S1, S2, C1-C4, P1); owner decision 1036 (new refs)",
  "requirements": [
   {
    "id": "PG-1",
@@ -80,6 +80,11 @@
    "id": "PG-16",
    "statement": "The pre-push gate runs only a protected copy (P1): `scripts/install-publish-hook.py` copies the reviewed scanner, policy and runner to an owner-only folder outside the repository named by their manifest digest and installs owner-only hooks (`--set-hooks-path` sets core.hooksPath to them); every run verifies the digest and ownership, runs only that copy with `--require-denylist` and stdin closed; a working-tree scanner or policy is never executed or read; a missing or mismatched copy, or a missing or empty term list, refuses (exit 2); the tracked `.githooks/pre-push` only forwards and refuses when the gate is not installed.",
    "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-16"
+  },
+  {
+   "id": "PG-17",
+   "statement": "A new branch or tag scans exactly the commits the remote does not already have: pre-push lists the remote's advertised refs (`git ls-remote --refs`) and scans `new --not <those commits>` (`check_identifiers.py --not COMMIT`); unreadable remote refs refuse (exit 2, fail closed); CI on a new ref (all-zero base) excludes the trusted default-branch tip. Public commits are never rescanned, a new bad commit or raw-evidence file is still refused, a deletion scans nothing.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-17"
   }
  ]
 }

@@ -90,16 +90,40 @@ def _environment() -> dict[str, str]:
     return env
 
 
-def scan(copy: Path, revision: str, ref: str | None) -> int:
+def scan(copy: Path, revision: str, ref: str | None, known: tuple[str, ...] = ()) -> int:
     """Run the protected scanner, always with the owner's private terms, never reading stdin."""
     command = [sys.executable, "-I", "-B", "-S", str(copy / "check_identifiers.py"),
                "--policy", str(copy / "publish-policy.json"), "--range", revision, "--require-denylist"]
+    for oid in known:
+        command += ["--not", oid]
     if ref is not None:
         command += ["--ref", ref]
     return subprocess.run(command, stdin=subprocess.DEVNULL, env=_environment(), check=False).returncode
 
 
-def pre_push(copy: Path, records: str) -> int:
+def remote_commits(remote: str) -> tuple[str, ...]:
+    """Commits the remote advertises that this repository also has (PG-17). Refuses if the remote's refs
+    cannot be read: a new ref is then never scanned against a guessed baseline."""
+    try:
+        listing = subprocess.run(["git", "ls-remote", "--refs", "--", remote], stdin=subprocess.DEVNULL,
+                                 capture_output=True, timeout=120, check=False)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("the remote's refs cannot be read, so the new commits cannot be determined") from None
+    if listing.returncode:
+        raise Refused("the remote's refs cannot be read, so the new commits cannot be determined")
+    known: set[str] = set()
+    for line in listing.stdout.decode("ascii", "replace").splitlines():
+        oid = line.split("\t")[0]
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", oid):
+            raise Refused("the remote's refs cannot be read, so the new commits cannot be determined")
+        have = subprocess.run(["git", "cat-file", "-e", oid + "^{commit}"], stdin=subprocess.DEVNULL,
+                              capture_output=True, check=False)
+        if have.returncode == 0:
+            known.add(oid)  # a commit the remote has but this clone lacks cannot be in the new history
+    return tuple(sorted(known))
+
+
+def pre_push(copy: Path, records: str, remote: str) -> int:
     for record in records.splitlines():
         fields = record.split()
         if len(fields) != 4:
@@ -107,7 +131,8 @@ def pre_push(copy: Path, records: str) -> int:
         _local_ref, local_oid, remote_ref, remote_oid = fields
         if ZERO.fullmatch(local_oid):
             continue  # a deletion adds nothing
-        status = scan(copy, f"{remote_oid}..{local_oid}", remote_ref)
+        known = remote_commits(remote) if ZERO.fullmatch(remote_oid) else ()
+        status = scan(copy, f"{remote_oid}..{local_oid}", remote_ref, known)
         if status:
             return status
     return 0
@@ -121,7 +146,7 @@ def main(argv: list[str]) -> int:
         copy = Path(os.path.realpath(os.path.dirname(os.path.abspath(__file__))))
         verify(copy, digest)
         if mode == "pre-push" and len(rest) <= 2:
-            return pre_push(copy, sys.stdin.read())
+            return pre_push(copy, sys.stdin.read(), rest[1] if len(rest) == 2 else rest[0] if rest else "")
         if mode == "range" and len(rest) in (1, 2):
             return scan(copy, rest[0], rest[1] if len(rest) == 2 else None)
         raise Refused("usage: publish_gate_hook.py DIGEST pre-push|range ...")

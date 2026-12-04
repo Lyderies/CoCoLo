@@ -71,7 +71,7 @@ class PublishGateTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-I', '-B', str(INSTALLER), '--repo', str(self.repo), *extra],
                               cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=60)
 
-    def hook(self, lines):
+    def hook(self, lines, remote=('origin', 'unused')):
         if not HOOK.exists():
             self.fail('PG-3 pre-push hook missing')
         self.write('scripts/check_identifiers.py', SCRIPT.read_text())
@@ -79,7 +79,7 @@ class PublishGateTests(unittest.TestCase):
             installed = self.install_gate()
             self.assertEqual(0, installed.returncode, installed.stderr)
             self.gate_installed = True
-        return subprocess.run([str(HOOK), 'origin', 'unused'], input=lines, cwd=self.repo,
+        return subprocess.run([str(HOOK), *remote], input=lines, cwd=self.repo,
                               env=self.env, capture_output=True, text=True, timeout=30)
 
     @requirements('PG-1')
@@ -211,6 +211,61 @@ class PublishGateTests(unittest.TestCase):
         self.assertEqual(0, self.hook('').returncode)
         self.assertNotEqual(0, self.hook(f'refs/heads/a {head} refs/heads/a {"f" * 40}\n').returncode)
         self.assertNotEqual(0, self.hook('malformed\n').returncode)
+
+    def public_remote(self):
+        bare = Path(self.temp.name) / 'remote.git'
+        subprocess.run(['git', 'init', '-q', '--bare', str(bare)], env=self.env, check=True, timeout=20)
+        self.git('push', '-q', str(bare), 'HEAD:refs/heads/main')
+        return str(bare)
+
+    @requirements('PG-17')
+    def test_pg17_new_ref_scans_only_commits_the_remote_lacks(self):
+        self.write('docs/requirements/old/raw.log', SECRET + '\n')
+        self.write('legacy.md', SECRET + '\n')
+        public = self.commit()
+        remote = self.public_remote()
+        self.write('new.md', 'clean\n')
+        clean = self.commit()
+        record = f'refs/heads/batch {clean} refs/heads/batch {ZERO}\n'
+        result = self.hook(record, ('origin', remote))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotIn(public, result.stderr)
+        self.write('bad.md', SECRET + '\n')
+        bad = self.commit()
+        result = self.hook(f'refs/heads/batch {bad} refs/heads/batch {ZERO}\n', ('origin', remote))
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn(bad, result.stderr)
+        self.assertNotIn(public, result.stderr)
+        self.write('docs/requirements/new/raw.log', 'scrubbed\n')
+        raw = self.commit()
+        result = self.hook(f'refs/heads/batch {raw} refs/heads/batch {ZERO}\n', ('origin', remote))
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertIn('raw-evidence', result.stderr)
+        self.assertEqual(0, self.hook(f'(delete) {ZERO} refs/heads/batch {raw}\n', ('origin', remote)).returncode)
+
+    @requirements('PG-17')
+    def test_pg17_unreadable_remote_refs_refuse_a_new_ref(self):
+        self.write('new.md', 'clean\n')
+        clean = self.commit()
+        missing = str(Path(self.temp.name) / 'nowhere.git')
+        result = self.hook(f'refs/tags/v1 {clean} refs/tags/v1 {ZERO}\n', ('origin', missing))
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn('REFUSED', result.stderr)
+
+    @requirements('PG-17')
+    def test_pg17_scanner_not_option_excludes_known_commits_only(self):
+        self.write('old.md', SECRET + '\n')
+        old = self.commit()
+        self.write('new.md', 'clean\n')
+        self.commit()
+        def run(*args):
+            return subprocess.run([sys.executable, '-B', str(SCRIPT), *args], cwd=self.repo, env=self.env,
+                                  capture_output=True, text=True, timeout=30)
+        zero_range = f'{ZERO}..HEAD'
+        self.assertEqual(1, run('--range', zero_range).returncode)
+        self.assertEqual(0, run('--range', zero_range, '--not', old).returncode)
+        self.assertEqual(2, run('--range', zero_range, '--not', 'nonexistent').returncode)
+        self.assertEqual(2, run('--staged', '--not', old).returncode)
 
     @requirements('PG-3')
     def test_pg3_last_ref_without_newline_is_still_scanned(self):

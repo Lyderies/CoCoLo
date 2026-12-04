@@ -645,11 +645,13 @@ def scan_refs(names: list[str], denylist: tuple[str, ...]) -> list[Finding]:
     return findings
 
 
-def scan_range(revision: str, denylist: tuple[str, ...], policy_path: Path = DEFAULT_POLICY) -> list[Finding]:
+def scan_range(revision: str, denylist: tuple[str, ...], policy_path: Path = DEFAULT_POLICY,
+               exclude: tuple[str, ...] = ()) -> list[Finding]:
     """Scan each commit against EACH parent (root commits against the empty tree).
 
     Intermediate leaks remain findings after a scrub/delete. Rename detection is disabled so
     paths cannot launder raw evidence. Missing objects, timeouts and truncated output refuse.
+    ``exclude`` lists commits the remote already has (PG-17): everything they reach is never rescanned.
     """
     if revision.count('..') != 1 or '...' in revision:
         raise ScanRefused('the publish range must have two endpoints')
@@ -678,7 +680,9 @@ def scan_range(revision: str, denylist: tuple[str, ...], policy_path: Path = DEF
     else:
         raise ScanRefused('the published tag chain is too deep')
     start = None if re.fullmatch(r'0{40}|0{64}', base) else _commit_oid(base)
-    listed = _range_git('rev-list', '--reverse', end, *(['^' + start] if start else []), '--')
+    skipped = ['^' + start] if start else []
+    skipped += ['^' + _commit_oid(known) for known in exclude]
+    listed = _range_git('rev-list', '--reverse', end, *skipped, '--')
     commits = listed.splitlines()
     if any(not re.fullmatch(rb'[0-9a-f]{40}|[0-9a-f]{64}', c) for c in commits):
         raise ScanRefused('git produced an unreadable publish commit list')
@@ -742,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--identity", action="store_true", help="check the configured commit identity")
     parser.add_argument("--commits", metavar="REV", help="check commit identities reachable from REV")
     parser.add_argument("--range", metavar="BASE..HEAD", help="scan every commit added to a pushed range")
+    parser.add_argument("--not", dest="known", action="append", default=[], metavar="COMMIT",
+                        help="a commit the remote already has; with --range it and its history are not scanned")
     parser.add_argument("--ref", action="append", default=[], metavar="NAME", help="a ref name being published")
     parser.add_argument("--policy", metavar="PATH", help="the publish policy for --range (default scripts/publish-policy.json)")
     parser.add_argument("--general-only", action="store_true",
@@ -765,8 +771,10 @@ def main(argv: list[str] | None = None) -> int:
             raise ScanRefused('the publish range cannot be combined with other scan modes')
         if (args.ref or args.policy) and args.range is None:
             raise ScanRefused('ref names and a policy are used only with a publish range')
+        if args.known and args.range is None:
+            raise ScanRefused('known commits are used only with a publish range')
         policy = Path(args.policy) if args.policy else DEFAULT_POLICY
-        findings = (scan_range(args.range, denylist, policy) if args.range is not None
+        findings = (scan_range(args.range, denylist, policy, tuple(args.known)) if args.range is not None
                     else scan_paths(args.staged, denylist))
         findings += scan_refs(args.ref, denylist)
         if args.identity:
