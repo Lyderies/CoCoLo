@@ -28,3 +28,16 @@ deleted `AO_IDENTIFIER_DENYLIST` secret (decision 1023, superseded) changed; eve
 - PG-17: `PublishGateTests.hook` takes an optional remote argument pair (default unchanged `origin unused`); no
   existing assertion changed. `test_pg3_new_refs_scan_history_...` still passes: with no readable remote the new ref
   is refused (fail closed) rather than scanning all history.
+
+## Decision 1040 (PG-18..PG-21)
+- `test_pg5_both_hooks_documented_and_precommit_still_blocks`: added one line first, `assertEqual(0, self.install_gate().returncode)`;
+  the tracked `.githooks/pre-commit` is now a forwarder to the protected copy, so the working-tree scanner write was
+  dropped from its path. Every assertion (home-path blocks, safe passes, non-noreply-email blocks) is unchanged.
+- `test_pg9_raw_evidence_lines_added_to_legacy_files_are_refused`, final deletion-only step: the added
+  `docs/requirements/unit/STATUS.md` line `Ran 12 tests in 3.210s` -> `twelve tests passed in about three seconds`, because PG-19 now
+  refuses transcript lines in every file outside `transcript_allowlist` (that exact line in STATUS.md is now refused: covered by
+  `test_pg19_...` with the same text in `notes/outside-docs.md`). The assertion `assertEqual(0, scan(...))` is unchanged.
+- Policy schema: `forbidden_additions` patterns may now be outside `docs/` (the `startswith('docs/')` check is removed);
+  `transcript_added_lines` and `transcript_allowlist` are required keys. New patterns: `*.log`, `*.run.json`, `evidence/*`,
+  `*/evidence/*`; `known_exceptions` unchanged (no other tracked file matches).
+- Installed `pre-commit` hook: now runs the protected copy (`publish_gate_hook.py DIGEST pre-commit`) instead of `.githooks/pre-commit`.

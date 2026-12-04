@@ -104,11 +104,11 @@ This copies `scripts/check_identifiers.py`, `scripts/publish-policy.json` and `s
 into `~/.config/codex-claude-agent-orchestration/publish-gate/<digest>/` (owner-only, read-only, named by the
 SHA-256 of their manifest) and writes owner-only hooks in `~/.config/codex-claude-agent-orchestration/publish-gate/hooks/`.
 `--set-hooks-path` points this repository's `core.hooksPath` there, so no branch can replace the pre-push hook;
-its `pre-commit` runs the repository's `.githooks/pre-commit`. On every push the gate checks the copy against
+its `pre-commit` runs the same protected copy with `--staged --identity` (never the working-tree scanner). On every push the gate checks the copy against
 its digest and refuses if it is missing or changed, and it always requires your private term list
 (`~/.config/codex-claude-agent-orchestration/identifier-denylist.txt` or `$AO_IDENTIFIER_DENYLIST`): no list, or
 an empty one, refuses the push. Without `--set-hooks-path`, `git config core.hooksPath .githooks` uses the tracked
-`.githooks/pre-push`, a thin forwarder that refuses when the protected gate is not installed. Re-run the install
+`.githooks/pre-push` and `.githooks/pre-commit`, thin forwarders that refuse when the protected gate is not installed. Re-run the install
 after a reviewed change to the scanner or policy.
 
 Before merging any pull request on GitHub (fork pull requests included), scan it with your private terms:
@@ -117,6 +117,18 @@ Before merging any pull request on GitHub (fork pull requests included), scan it
 git fetch origin pull/N/head:refs/publish-gate/pr-N
 ~/.config/codex-claude-agent-orchestration/publish-gate/hooks/scan-range origin/main..refs/publish-gate/pr-N
 ```
+
+**What this gate is, and is not.** It protects against ACCIDENTAL publication: a mistaken commit or push from a
+checkout that has the gate installed. It is a local, client-side check, so a deliberate publisher can skip it:
+`git commit` or `git push` with `--no-verify`, overriding `core.hooksPath`, other checkouts without the hooks, or
+commits made on GitHub itself (GitHub web edits, merge dialogs, tags made in the UI). It is not a guarantee
+against someone who means to publish. Agents working in this repository are blocked from skipping it by
+CoCoLo's guard (S53g), which refuses an agent's `git push --no-verify` and `core.hooksPath` overrides.
+
+The raw-evidence path rules (`*.log`, `*.run.json`, `evidence/` folders) and the test-run transcript line rules
+apply to every path in the repository, not only `docs/`; `transcript_allowlist` in `scripts/publish-policy.json`
+names the tests that intentionally contain such text. When the remote advertises a tip this clone lacks, the
+pre-push gate fetches it before excluding it, and refuses the push if it cannot.
 
 ### What CI checks, and what it does not
 

@@ -93,8 +93,14 @@ Owner step (once, from a reviewed checkout of the publishing repository):
 PG-17 (decision 1036): new refs scan only commits the remote lacks (pre-push via `git ls-remote --refs`, fail closed;
 CI via the default-branch tip); `check_identifiers.py --not COMMIT`.
 
+Decision 1040 (CoCoLo r3): PG-18 installed pre-commit runs only the protected scanner copy (`--staged --identity
+--require-denylist`), `.githooks/pre-commit` is a forwarder; PG-19 raw-evidence paths and transcript lines apply to every
+path (`transcript_allowlist` in the policy); PG-20 a missing advertised remote tip is fetched into a temporary ref before
+excluding, failure refuses; PG-21 CONTRIBUTING and the CI message state the gate is ACCIDENT protection that a deliberate
+publisher can skip, with agents blocked by S53g. Closed from the list below: raw-evidence docs/-only, the editable pre-commit
+forwarder scanning the working tree.
+
 Still open (not in this round's findings; for the primary/owner): GitHub-created
-commits (merge dialog messages, web edits, UI tags) never pass the local gate; raw-evidence path policy covers
-`docs/` only; actions are pinned to tags, not SHAs (LOW); the tracked forwarder is editable by a checked-out
+commits (merge dialog messages, web edits, UI tags) never pass the local gate; actions are pinned to tags, not SHAs (LOW); the tracked forwarder is editable by a checked-out
 branch unless `--set-hooks-path` is used; a pull_request run uses the candidate's workflow file, so
 `publish-hygiene` is a backstop, not an authority.

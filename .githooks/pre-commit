@@ -1,3 +1,11 @@
 #!/bin/sh
-# Block personal and machine identifiers and non-noreply commit identities.
-exec python3 scripts/check_identifiers.py --staged --identity
+# Thin forwarder to the owner's protected pre-commit gate (decision 1040). This tracked file never scans: it runs the
+# digest-verified copy installed outside the repository by scripts/install-publish-hook.py. Missing copy: refused.
+# It protects against ACCIDENTAL publication; a deliberate publisher can skip it (--no-verify).
+set -eu
+hook="${HOME:?}/.config/codex-claude-agent-orchestration/publish-gate/hooks/pre-commit"
+if [ ! -x "$hook" ]; then
+    echo "REFUSED: the protected publish gate is not installed. From a reviewed checkout run once: python3 -I scripts/install-publish-hook.py --set-hooks-path" >&2
+    exit 2
+fi
+exec "$hook" "$@"

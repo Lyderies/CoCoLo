@@ -12,7 +12,7 @@ SHA-256 of a manifest of the three files) and writes owner-only hooks in ``.../p
 
 - ``pre-push`` runs ONLY that protected copy, with ``--require-denylist``; the copy is checked against its
   digest on every push, and a missing or changed copy refuses the push;
-- ``pre-commit`` runs the repository's own ``.githooks/pre-commit`` (staged content and identity);
+- ``pre-commit`` runs the same protected copy with ``--staged --identity`` (never the working-tree scanner);
 - ``scan-range BASE..HEAD`` scans a range by hand with the protected copy (for example a pull request,
   fork pull requests included, before you merge it on GitHub).
 
@@ -99,9 +99,9 @@ def install(repo: Path, set_hooks_path: bool) -> int:
                                 + f'exec {python} -I -B -S {runner} {digest} pre-push "$@"\n').encode(), 0o500)
     _write(hooks / "scan-range", (header + "# Usage: scan-range BASE..HEAD [REF], at the top of the repository.\n"
                                   + check + f'exec {python} -I -B -S {runner} {digest} range "$@"\n').encode(), 0o500)
-    _write(hooks / "pre-commit", (header + "# Staged content and identity: the repository's own pre-commit hook.\n"
-                                  '[ -x .githooks/pre-commit ] || { echo "REFUSED: .githooks/pre-commit is missing." '
-                                  '>&2; exit 2; }\nexec .githooks/pre-commit "$@"\n').encode(), 0o500)
+    _write(hooks / "pre-commit", (header + "# Staged content and identity: only the protected, digest-checked copy "
+                                  "(never the working-tree scanner).\n" + check
+                                  + f'exec {python} -I -B -S {runner} {digest} pre-commit\n').encode(), 0o500)
     if set_hooks_path:
         subprocess.run(["git", "-C", str(repo), "config", "core.hooksPath", str(hooks)], check=True)
     print(f"Installed the protected publish gate {digest[:12]} in {root}.")

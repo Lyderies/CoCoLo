@@ -85,6 +85,26 @@
    "id": "PG-17",
    "statement": "A new branch or tag scans exactly the commits the remote does not already have: pre-push lists the remote's advertised refs (`git ls-remote --refs`) and scans `new --not <those commits>` (`check_identifiers.py --not COMMIT`); unreadable remote refs refuse (exit 2, fail closed); CI on a new ref (all-zero base) excludes the trusted default-branch tip. Public commits are never rescanned, a new bad commit or raw-evidence file is still refused, a deletion scans nothing.",
    "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-17"
+  },
+  {
+   "id": "PG-18",
+   "statement": "The installed pre-commit hook runs only the protected, digest-verified scanner copy with `--staged --identity --require-denylist` (never the working-tree `scripts/check_identifiers.py`); the tracked `.githooks/pre-commit` only forwards to it and refuses (exit 2) when the protected copy is missing.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-18"
+  },
+  {
+   "id": "PG-19",
+   "statement": "The raw-evidence policy applies to every path, not only docs/: `*.log`, `*.run.json`, `evidence/` folders anywhere are raw-evidence paths, and test-run transcript lines (`Ran N tests in`, `OK`/`FAILED`, `Traceback`) added anywhere are refused unless the file matches `transcript_allowlist` in `publish-policy.json` (tests that intentionally contain such text).",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-19"
+  },
+  {
+   "id": "PG-20",
+   "statement": "PG-17 is exact: when an advertised remote tip is missing locally it is fetched (`git fetch --no-tags REMOTE SHA` into a temporary ref) before being excluded; if the fetch fails the push is refused (exit 2, fail closed) rather than rescanning public history.",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-20"
+  },
+  {
+   "id": "PG-21",
+   "statement": "Honest claims: CONTRIBUTING.md and the publish-hygiene CI message say plainly that the gate protects against ACCIDENTAL publication and can be skipped by a deliberate publisher (--no-verify, another checkout, GitHub web edits); agents are blocked from skipping it by CoCoLo's guard (S53g).",
+   "source": "docs/requirements/publish-gate/REQUIREMENTS.md#PG-21"
   }
  ]
 }
