@@ -20,7 +20,8 @@ Decision: fixed review-fix policy of two, separate from the validated
 review_round_limit setting (default three reviews). Initial review plus two
 confirmations can be three reviews; the existing alarm stays unchanged.
 
-State: complete, uncommitted. No install, push, merge, or commit performed.
+State: original implementation and round 1 corrections complete, validated on
+fix/goal-evidence at 63b9138c. No install, push, merge, or commit performed.
 
 ## Requirement citations
 
@@ -86,3 +87,52 @@ All launched commands and test workers completed; no owned run remains in
 flight. Machine-wide orphan inspection was unavailable in the sandbox:
 ps returned "operation not permitted" and pgrep could not get the process list.
 No process was killed and no live service was touched.
+
+## Fix round 1 (owner 993)
+
+Merge bar: fix the MED on GOAL-EVIDENCE-CAP and both LOWs requested in the brief;
+no HIGH findings. Existing tests and assertions remain unchanged.
+Rules reloaded from the control worktree: BUILDER-RULES-0.4.0.md and
+PROCESS-0.4.0-builds.md, including Memory and load. Work stays in this worktree;
+the brief's no-commit and sequential named-module scope take precedence.
+
+- MED: count review fixes identified by fixes_evidence or review_fix. For old
+  untagged summaries, exclude escalated_check. New fix units carry an explicit
+  true/false review_fix marker; compaction preserves that marker, fixes_evidence,
+  and escalated_check so proposed/check fixes cannot consume later review rounds.
+  Legacy summary matching cannot steal a summary linked to different findings.
+- LOW (DONE): skip DONE only for findings. A ready cross-provider review still
+  queues its merge unit on a DONE step, as before the original goal-evidence work.
+- LOW (full block cap): persist review_fix_reason independently of allocating a
+  block, including recovery of an old owner block missing its reason. The block
+  rechecker retains BLOCKED while that reason is pending; only the matching owner
+  answer clears the reason. Clearing unrelated external holds cannot release it.
+
+Red: round1-red.log records seven expected regression failures in 12 tests
+(0.278 s unittest, 0.351 s process). The new DONE test setup was corrected to
+provide required test evidence before recording this red run; no old assertion
+was edited. The other five original GoalEvidence tests passed during red.
+
+Validation complete. round1-results.json records each process and elapsed
+seconds; round1-*.log holds module output. All 21 named modules passed, 481 tests
+in 65.238 s total process time (round1-summary.json). The engine module passed
+49 tests in 1.856 s unittest / 1.926 s process; lifetime_cap_guard passed 7 tests
+in 0.838 s process. Includes all original goal modules, goal record/archive
+consumers and required count audits; see the manifest for the complete list.
+Each ran one process at a time with the requested Python, PYTHONPATH, TMPDIR and
+Podman skip. No heavy or full run was started.
+
+Catalogue generated twice byte-identically, SHA-256
+03756ced070416564fb47055ae3494e071db2bf626669f428b6dfc79cd35f055
+(round1-catalogue.sha256). Direct parallel_tests.metadata() validation reports
+metadata_errors=[] in 13.220 s (round1-metadata.json); no additional tests were
+launched for this inventory check. No new module or requirement ID was introduced.
+All 46 pre-existing test/helper methods match HEAD as ASTs. Pinned
+~/Code/temp/cocolo-lintvenv/bin/ruff check . passed; git diff --check passed.
+
+All launched test, generator, and metadata subprocesses completed and all tool
+sessions closed. No owned command remains in flight; no commit, install, push,
+merge or live-service operation was performed. Machine-wide process inspection
+is sandbox-denied (ps: operation not permitted), so global orphan state could not
+be inspected. No process was killed. Branch/head remain fix/goal-evidence at
+63b9138c.
