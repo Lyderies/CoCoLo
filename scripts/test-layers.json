@@ -649,6 +649,7 @@
  "root:test_e2e_dupd1_upgrade_journey_busy": "scenario",
  "codex:tests.test_audit_a2": "scenario",
  "codex:tests.test_audit_a3_records": "scenario",
+ "codex:tests.test_a2a3_followups": "scenario",
  "codex:tests.test_s1_child_launch": "unit",
  "codex:tests.test_s1_launch_inventory": "component",
  "root:test_s1_launch_metadata": "scenario",

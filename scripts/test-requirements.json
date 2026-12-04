@@ -49,6 +49,15 @@
   "source": "tests/requirements/audit-a2.json#A2-P3",
   "statement": "Runtime copy verification and bytecode launch recording errors carry fixed, path-free reasons, never exception text."
  },
+ "A2M2-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_app_server_children_never_load_the_owners_rules_or_config",
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_every_codex_child_that_is_not_the_primary_carries_the_marker",
+   "codex:tests.test_a2a3_followups.ChildSessionMarkerTests.test_the_protected_copy_refuses_every_primary_host_command_from_a_child"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A2M2-1",
+  "statement": "A CoCoLo child session cannot run any primary-host command through the protected runtime copy the owner's rule runs: every Codex model child that is not the primary carries COCOLO_CHILD_SESSION (set by child_launch) and the copy refuses a primary-host command from a caller that has it; app-server Codex children run a turn only on the gate path with an isolated CODEX_HOME (never the account's own) or read rate limits only (observation), so no Codex child loads the owner's rules or config."
+ },
  "A3-LITERAL-CAP": {
   "checks": [
    "codex:tests.test_audit_a3_records.LiteralCapTests.test_an_oversized_declared_literal_is_refused_before_decompression"
@@ -106,6 +115,34 @@
   ],
   "source": "tests/requirements/audit-a3.json#A3-USAGE-SEAL",
   "statement": "Launch-authorising plan usage written by a runner with an account state folder is sealed (HMAC key and retained generation outside the project, bound to the records folder); an edited, replayed, removed, unsealed or foreign record stops launches, and unsealed writers cannot lower a sealed reading."
+ },
+ "A3X3-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_entry_is_unknown_or_stop_whatever_its_reset",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_observed_reading_is_refused_by_note_usage",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_future_snapshot_is_refused_by_write_project",
+   "codex:tests.test_a2a3_followups.FutureUsageTests.test_a_stored_future_reading_never_freezes_a_later_stop_reading"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X3-1",
+  "statement": "A usage reading dated more than USAGE_CLOCK_SKEW_MS after the caller's clock is refused by note_usage and by write_project with now_ms; a stored future-dated reading never outranks a genuine reading and reads as unknown, or stop at the stop percentage, whatever its reset time."
+ },
+ "A3X4-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.LaunchHistoryTests.test_a_corrupt_runner_state_is_not_read_as_absent",
+   "codex:tests.test_a2a3_followups.LaunchHistoryTests.test_corrupt_or_duplicate_launch_rows_are_refused_and_never_rewritten",
+   "codex:tests.test_a2a3_followups.LaunchHistoryTests.test_older_rows_and_bounded_truncation_still_read",
+   "codex:tests.test_a2a3_followups.RecordingStatusTests.test_a_lease_binding_failure_is_counted_not_hidden",
+   "codex:tests.test_a2a3_followups.TamperedReceiptTests.test_a_tampered_stored_receipt_is_kept_aside_and_reported"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X4-1",
+  "statement": "Malformed, invalid-field or duplicate launch rows and a corrupt runner state.json are refused (reported by the spiral health check) and never silently dropped or rewritten; recording_status counts an unreadable lease binding as binding_unreadable; a stored receipt that did not load soundly is kept aside (bounded) and reported by the fresh receipt, never overwritten."
+ },
+ "A3X5-1": {
+  "checks": [
+   "codex:tests.test_a2a3_followups.RefusalTextTests.test_a_runner_refusal_copies_no_runner_text"
+  ],
+  "source": "tests/requirements/a2a3-followups.json#A3X5-1",
+  "statement": "A runner refusal becomes test_run_refused with a fixed message naming only an allowlisted runner reason code (otherwise other); no runner-supplied text is copied."
  },
  "AP3": {
   "checks": [

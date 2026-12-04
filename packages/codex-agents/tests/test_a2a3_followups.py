@@ -1,0 +1,378 @@
+"""A2/A3 follow-ups (docs/requirements/a2a3-followups/REQUIREMENTS.md, decision 1047).
+
+A CoCoLo child session cannot run the primary-host commands through the protected runtime copy, and app-server
+children never load the owner's rules (A2M2-1); future-dated usage readings are refused and can never freeze later
+readings (A3X3-1); corrupt or duplicate stored records are reported, never silently dropped or overwritten
+(A3X4-1); a runner refusal copies no runner text into the receipt refusal (A3X5-1).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import tests.support  # noqa: F401
+from test_framework import requirements
+from tests.support import TEMP_ROOT
+from tests.test_test_receipt import Candidate
+
+NOW = 1_800_000_000_000
+HOUR = 3_600_000
+DAY = 24 * HOUR
+PROV = 'prov-a'
+WHY = 'Real stores in disposable folders and the real child boundary; each finding is exercised where it lives.'
+PRIVATE = 'PRIVATE-runtime-text-marker-41c9'
+
+
+def sr():
+    from codex_agents import spiral_records as module
+    return module
+
+
+def launch_profile():
+    from codex_agents import child_launch as module
+    return module
+
+
+# A2M2-1 -------------------------------------------------------------------------------------------------------------
+
+class ChildSessionMarkerTests(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    CHILD_PATHS = {
+        'restricted': (['codex', 'exec', '-'], {}),
+        'bridge': (['codex', 'exec', '--ignore-user-config', '--ignore-rules', '-'], {}),
+        'container': (['codex', 'exec', '--sandbox', 'read-only', '--json', '-'], {}),
+        'gate': (['codex', 'app-server', '--listen', 'stdio://'], {'CODEX_HOME': '/isolated/codex-home'}),
+        'billing': (['codex', 'exec', '--ignore-user-config', '--ignore-rules', '-'], {}),
+    }
+
+    @requirements('A2M2-1', why_not_scenario=WHY)
+    def test_every_codex_child_that_is_not_the_primary_carries_the_marker(self):
+        module = launch_profile()
+        marker = module.CHILD_SESSION_MARKER
+        for path, (argv, extra) in self.CHILD_PATHS.items():
+            with self.subTest(path=path):
+                given = {'HOME': '/fixture-home', 'PATH': '/usr/bin', **extra}
+                built = module.child_launch('codex', argv, given, path=path)
+                self.assertEqual('1', built.environment.get(marker))
+                self.assertNotIn(marker, given, 'the caller environment is not changed')
+                self.assertEqual(built, module.child_launch('codex', built.argv, built.environment, path=path))
+        # The runner drives the primary session itself: it is not a child.
+        runner = module.child_launch('codex', ['codex', 'exec', '--json', '-'], {'HOME': '/fixture-home'},
+                                     path='runner')
+        self.assertNotIn(marker, runner.environment)
+        # Diagnostics and observation run no turn and keep their exact contracts.
+        for argv, path, purpose in ((['codex', '--version'], 'restricted', 'diagnostic'),
+                                    (['codex', 'app-server', '--listen', 'stdio://'], 'observation', 'model')):
+            built = module.child_launch('codex', argv, {'HOME': '/fixture-home'}, path=path, purpose=purpose)
+            self.assertEqual({'HOME': '/fixture-home'}, built.environment)
+
+    def protected_cli(self):
+        import cli
+        stack = [mock.patch.object(cli, 'PROTECTED_RUNTIME', True),
+                 mock.patch.object(cli, '_RUNTIME_BINDING_ERROR', None),
+                 mock.patch.object(cli, '_BINDING', None),
+                 mock.patch.object(cli, 'runtime_copy_problem', return_value=None),
+                 mock.patch.object(cli, 'check_current_session', return_value=None)]
+        for patcher in stack:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return cli
+
+    @requirements('A2M2-1', why_not_scenario=WHY)
+    def test_the_protected_copy_refuses_every_primary_host_command_from_a_child(self):
+        cli = self.protected_cli()
+        from codex_agents.host_commands import PRIMARY_HOST_COMMANDS
+        marker = launch_profile().CHILD_SESSION_MARKER
+        for value in ('1', '', '0'):
+            with mock.patch.dict(os.environ, {marker: value}):
+                for command in PRIMARY_HOST_COMMANDS:
+                    with self.subTest(command=command, value=value), \
+                            self.assertRaises(cli.HostCommandError) as raised:
+                        cli._require_protected_runtime(argparse.Namespace(command=command))
+                    self.assertIn('child session', str(raised.exception))
+                    self.assertNotIn('/', str(raised.exception))
+        # The primary (no marker) still runs every primary-host command through the copy.
+        environment = {key: value for key, value in os.environ.items() if key != marker}
+        with mock.patch.dict(os.environ, environment, clear=True):
+            for command in ('learning-review', 'learning-cancel-run', 'learning-record-host-result'):
+                self.assertIsNone(cli._require_protected_runtime(argparse.Namespace(command=command)))
+
+    @requirements('A2M2-1', why_not_scenario=WHY)
+    def test_app_server_children_never_load_the_owners_rules_or_config(self):
+        module = launch_profile()
+        app = ['codex', 'app-server', '--listen', 'stdio://']
+        # codex app-server 0.169 has no --ignore-rules / --ignore-user-config (REQUIREMENTS.md probe): a model turn
+        # through app-server runs only on the gate path with an isolated CODEX_HOME (whose rules layer the gate refuses).
+        for environment in ({'HOME': '/fixture-home'},
+                            {'HOME': '/fixture-home', 'CODEX_HOME': '/fixture-home/.codex'},
+                            {'HOME': '/fixture-home', 'CODEX_HOME': '/fixture-home/.codex/'},
+                            {'HOME': '/fixture-home', 'CODEX_HOME': 'relative/home'},
+                            {'HOME': '/fixture-home', 'CODEX_HOME': ''}):
+            with self.subTest(environment=environment), self.assertRaises(ValueError):
+                module.child_launch('codex', app, environment, path='gate')
+        built = module.child_launch('codex', app, {'HOME': '/fixture-home', 'CODEX_HOME': '/isolated'}, path='gate')
+        self.assertEqual('app-server', built.argv[1])
+        for path in ('restricted', 'runner', 'container', 'bridge', 'billing'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                module.child_launch('codex', app + ['--ignore-rules'] if path == 'bridge' else app,
+                                    {'HOME': '/fixture-home', 'CODEX_HOME': '/isolated'}, path=path)
+        # Every exec child off the bridge still gets both switches (the bridge carries them itself).
+        for path in ('restricted', 'runner', 'container'):
+            argv = module.child_launch('codex', ['codex', 'exec', '-'], {}, path=path).argv
+            self.assertIn('--ignore-rules', argv)
+            self.assertIn('--ignore-user-config', argv)
+
+
+# A3X3-1 -------------------------------------------------------------------------------------------------------------
+
+class SpiralCase(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(os.path.realpath(temp.name))
+        self.records = self.root / 'project' / '.orch' / 'records'
+        self.state = self.root / 'account-state'
+        self.state.mkdir(mode=0o700)
+
+    def note(self, used, observed_ms=NOW, now_ms=NOW, **options):
+        sr().note_usage(self.records, PROV, dict(primary=dict(used_percent=used, resets_at=(now_ms + HOUR) / 1000),
+                                                 observed=observed_ms / 1000), now_ms, **options)
+
+    def block(self, now_ms=NOW, live=0):
+        return sr().launch_block(self.records, now_ms, PROV, sr().limits(), live, seal_root=self.state)
+
+    def snapshot(self, used, checked_ms):
+        return dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
+                    usage={PROV: dict(used_pct=used, checked_ms=checked_ms, handoff_planned=False)})
+
+    def entry(self):
+        return sr().read_usage(self.records).get(PROV)
+
+
+class FutureUsageTests(SpiralCase):
+    @requirements('A3X3-1', why_not_scenario=WHY)
+    def test_a_future_observed_reading_is_refused_by_note_usage(self):
+        self.note(10, observed_ms=NOW + HOUR, seal_root=self.state)
+        entry = self.entry()
+        self.assertIsNone(entry['checked_ms'], entry)
+        self.assertEqual(NOW, entry['unknown_ms'])
+        # Within the small skew a reading is still taken.
+        self.note(10, observed_ms=NOW + sr().USAGE_CLOCK_SKEW_MS, seal_root=self.state)
+        self.assertEqual(NOW + sr().USAGE_CLOCK_SKEW_MS, self.entry()['checked_ms'])
+
+    @requirements('A3X3-1', why_not_scenario=WHY)
+    def test_a_future_snapshot_is_refused_by_write_project(self):
+        for seal in (None, self.state):
+            with self.subTest(sealed=seal is not None):
+                self.setUp()
+                if seal is not None:
+                    self.note(10, seal_root=seal)
+                before = self.entry()
+                sr().write_project(self.records, self.snapshot(50, NOW + HOUR), seal_root=seal, now_ms=NOW)
+                after = self.entry()
+                self.assertEqual(None if before is None else before['checked_ms'], after['checked_ms'])
+                self.assertNotEqual(50, after['used_pct'])
+                # A current, newer snapshot is still taken.
+                sr().write_project(self.records, self.snapshot(50, NOW + 1000), seal_root=seal, now_ms=NOW + 1000)
+                self.assertEqual((50, NOW + 1000), (self.entry()['used_pct'], self.entry()['checked_ms']))
+
+    @requirements('A3X3-1', why_not_scenario=WHY)
+    def test_a_stored_future_reading_never_freezes_a_later_stop_reading(self):
+        # A snapshot dated a day ahead (written before this fix, or by a caller without a clock) at the same level.
+        self.note(10, seal_root=self.state)
+        sr().write_project(self.records, self.snapshot(10, NOW + DAY), seal_root=self.state)
+        self.assertEqual(NOW + DAY, self.entry()['checked_ms'])
+        later = NOW + 1000
+        self.note(99, observed_ms=later, now_ms=later, seal_root=self.state)
+        reason = self.block(now_ms=later)
+        self.assertIsNotNone(reason)
+        self.assertTrue(reason.startswith('USAGE LIMIT'), reason)
+        # The same through a snapshot with a clock.
+        self.setUp()
+        self.note(10, seal_root=self.state)
+        sr().write_project(self.records, self.snapshot(10, NOW + DAY), seal_root=self.state)
+        sr().write_project(self.records, self.snapshot(99, later), seal_root=self.state, now_ms=later)
+        self.assertTrue((self.block(now_ms=later) or '').startswith('USAGE LIMIT'))
+
+    @requirements('A3X3-1', why_not_scenario=WHY)
+    def test_a_future_entry_is_unknown_or_stop_whatever_its_reset(self):
+        limits = sr().limits()
+        for resets in (None, NOW + 2 * HOUR):
+            entry = dict(used_pct=10, checked_ms=NOW + HOUR, handoff_planned=False, resets_ms=resets, unknown_ms=None)
+            with self.subTest(resets=resets):
+                self.assertEqual('unknown', sr().usage_state(entry, limits, NOW))
+                self.assertEqual('stop', sr().usage_state(dict(entry, used_pct=99), limits, NOW))
+        # A current reading is unchanged.
+        entry = dict(used_pct=10, checked_ms=NOW, handoff_planned=False, resets_ms=NOW + HOUR, unknown_ms=None)
+        self.assertEqual('known', sr().usage_state(entry, limits, NOW))
+
+
+# A3X4-1 -------------------------------------------------------------------------------------------------------------
+
+class LaunchHistoryTests(SpiralCase):
+    def launch(self, launch_id, started, ended=None, **extra):
+        sr().write_launch(self.records, launch_id=launch_id, step_id='S35', started_ms=started, ended_ms=ended, **extra)
+
+    def history(self):
+        return self.records / 'launches.jsonl'
+
+    def assert_reported(self):
+        from codex_agents import health_spiral
+        from codex_agents.health_monitor import CheckContext
+        found = health_spiral.SpiralCheck(self.records, 'prj_' + 'a' * 32).run(
+            CheckContext(time.monotonic() + 2, NOW, None))
+        self.assertIn('spiral_input_invalid', [f.reason_code for f in found])
+
+    @requirements('A3X4-1', why_not_scenario=WHY)
+    def test_corrupt_or_duplicate_launch_rows_are_refused_and_never_rewritten(self):
+        self.launch('L1', NOW - HOUR, NOW - 1000)
+        self.launch('L2', NOW - 1000, runner_pid=999_999)
+        good = self.history().read_bytes()
+        first = good.splitlines(keepends=True)[0]
+        bad_rows = (b'not json\n', first,
+                    json.dumps(dict(v=1, launch_id='L9', step_id='S35', started_ms=NOW, ended_ms=None,
+                                    usage_checked=False, provider='NOT A PROVIDER', runner_pid=None)).encode() + b'\n',
+                    json.dumps(dict(v=1, launch_id='L8', step_id='S35', started_ms=NOW, ended_ms=None,
+                                    usage_checked=False, provider=None, runner_pid=-4)).encode() + b'\n',
+                    json.dumps(dict(v=1, launch_id='L7', step_id='S35', started_ms=NOW, ended_ms=None,
+                                    usage_checked='yes', provider=None, runner_pid=None)).encode() + b'\n',
+                    json.dumps(dict(v=2, launch_id='L6', step_id='S35', started_ms=NOW, ended_ms=None)).encode() + b'\n')
+        for bad in bad_rows:
+            with self.subTest(bad=bad[:40]):
+                self.history().write_bytes(good + bad)
+                before = self.history().read_bytes()
+                with self.assertRaises(ValueError):
+                    sr().read_launches(self.records)
+                with self.assertRaises(ValueError):
+                    self.launch('L3', NOW)
+                with self.assertRaises(ValueError):
+                    sr().close_orphans(self.records, os.getpid(), NOW)
+                self.assertEqual(before, self.history().read_bytes(), 'the corrupt history is kept as evidence')
+                self.assert_reported()
+        self.history().write_bytes(good)
+        self.assertEqual(['L1', 'L2'], [row['launch_id'] for row in sr().read_launches(self.records)])
+
+    @requirements('A3X4-1', why_not_scenario=WHY)
+    def test_older_rows_and_bounded_truncation_still_read(self):
+        self.records.mkdir(parents=True, mode=0o700)
+        # An S34 row without the later optional fields (upgrade) reads with their defaults.
+        old = json.dumps(dict(v=1, launch_id='L1', step_id='S35', started_ms=NOW - HOUR, ended_ms=NOW)) + '\n'
+        self.history().write_text(old)
+        os.chmod(self.history(), 0o600)
+        (row,) = sr().read_launches(self.records)
+        self.assertEqual((False, None, None), (row['usage_checked'], row['provider'], row['runner_pid']))
+        from codex_agents import health_spiral_drift as drift
+        with mock.patch.object(drift, 'MAX_HISTORY_BYTES', 600):
+            for number in range(10):
+                self.launch('done-%d' % number, NOW - HOUR, NOW - 1000)
+            self.assertLessEqual(self.history().stat().st_size, 600)
+            self.assertTrue(sr().read_launches(self.records))
+
+    @requirements('A3X4-1', why_not_scenario=WHY)
+    def test_a_corrupt_runner_state_is_not_read_as_absent(self):
+        self.records.mkdir(parents=True, mode=0o700)
+        self.assertIsNone(sr().read_runner_state(self.records))
+        state = self.records / 'state.json'
+        state.write_text(json.dumps({'updated': '2027-01-15T08:00:00', 'step': 'S35'}))
+        self.assertEqual('S35', sr().read_runner_state(self.records)[1])
+        for bad in ('not json', '[]', json.dumps({'updated': 5}), json.dumps({'updated': 'yesterday'})):
+            with self.subTest(bad=bad):
+                state.write_text(bad)
+                with self.assertRaises(ValueError):
+                    sr().read_runner_state(self.records)
+                self.assert_reported()
+
+
+class RecordingStatusTests(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    @requirements('A3X4-1', why_not_scenario=WHY)
+    def test_a_lease_binding_failure_is_counted_not_hidden(self):
+        from codex_agents import project_result_contexts as contexts
+        from codex_agents import service_record
+        from codex_agents.history_contracts import HistoryError
+        history = mock.Mock(project_id='p')
+        history._connection.execute.return_value.fetchall.return_value = [('run-1', 1, 'committed', 'd' * 64),
+                                                                           ('run-2', 1, 'recorded', 'e' * 64)]
+        authority = mock.Mock()
+        with mock.patch.object(contexts, '_row', return_value=object()), \
+                mock.patch.object(contexts, '_lease_binding', side_effect=HistoryError('history_conflict')):
+            for handle in (None, 'orch-1'):
+                with self.subTest(orchestration=handle):
+                    status = service_record.recording_status(history, authority, handle)
+                    self.assertEqual({'binding_unreadable': 2}, status['unrecordable'])
+                    self.assertTrue(any('2 finished result(s) cannot be recorded' in line
+                                        and 'binding' in line for line in status['lines']), status['lines'])
+        authority.check.assert_not_called()
+
+
+class TamperedReceiptTests(Candidate):
+    @requirements('A3X4-1', why_not_scenario=WHY)
+    def test_a_tampered_stored_receipt_is_kept_aside_and_reported(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        envelope = self.envelope()
+        key = self.good(self.ensure(envelope)).body['key']
+        path = self.store_root / (key + '.json')
+        raw = json.loads(path.read_bytes())
+        raw['exit_code'] = 7
+        tampered = json.dumps(raw, sort_keys=True, separators=(',', ':')).encode()
+        path.write_bytes(tampered)
+        fresh = self.good(self.ensure(envelope))
+        self.assertEqual('receipt_tampered', fresh.replaced_unsound)
+        aside = sorted(self.store_root.glob(key + '.unsound-*'))
+        self.assertEqual(1, len(aside))
+        self.assertEqual(tampered, aside[0].read_bytes(), 'the tampered bytes are kept as evidence')
+        self.assertTrue(self.store().load(key).ok)
+        self.assertIsNone(self.good(self.ensure(envelope)).replaced_unsound)  # a sound receipt is simply reused
+        # The evidence is bounded: when it is full nothing is overwritten and no receipt is issued.
+        from codex_agents import test_receipt
+        for number in range(test_receipt.MAX_UNSOUND_KEPT - 1):
+            filler = self.store_root / ('%s.unsound-%016x' % ('c' * 64, number))
+            filler.write_bytes(b'{}')
+            os.chmod(filler, 0o600)
+        path.write_bytes(tampered)
+        self.refused(self.ensure(envelope), 'receipt_not_stored')
+        self.assertEqual(tampered, path.read_bytes())
+        self.assertEqual(test_receipt.MAX_UNSOUND_KEPT, len(list(self.store_root.glob('*.unsound-*'))))
+
+
+# A3X5-1 -------------------------------------------------------------------------------------------------------------
+
+class RefusingRunner:
+    def __init__(self, reason):
+        self.reason, self.requests = reason, []
+
+    def run(self, request):
+        from codex_agents import container_runtime as cr
+        self.requests.append(request)
+        return cr.Refusal(self.reason, 'podman said: %s/private/run.log %s token=sk-%s' % (
+            os.path.expanduser('~'), PRIVATE, 'Q' * 24))
+
+
+class RefusalTextTests(Candidate):
+    @requirements('A3X5-1', why_not_scenario=WHY)
+    def test_a_runner_refusal_copies_no_runner_text(self):
+        from codex_agents import test_receipt
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        for reason, shown in (('podman_failed', 'podman_failed'), ('journal_missing', 'journal_missing'),
+                              ('made_up_reason', 'other'), ('x' * 300, 'other')):
+            with self.subTest(reason=reason[:20]):
+                self.assertEqual(reason in test_receipt.RUNNER_REFUSAL_CODES, shown == reason)
+                refused = self.refused(self.ensure(runner=RefusingRunner(reason)), 'test_run_refused')
+                for text in (PRIVATE, os.path.expanduser('~'), 'sk-', 'podman said'):
+                    self.assertNotIn(text, refused.message)
+                self.assertIn('(' + shown + ')', refused.message)
+                self.assertNotIn('made_up_reason', refused.message)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -131,6 +131,7 @@
     "cwd": "/work/export",
     "deadline_seconds": 11,
     "environment": {
+      "COCOLO_CHILD_SESSION": "1",
       "HOME": "/trusted/account",
       "LANG": "C.UTF-8",
       "LOGNAME": "fixture",

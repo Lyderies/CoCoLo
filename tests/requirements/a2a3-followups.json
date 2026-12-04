@@ -1,0 +1,25 @@
+{
+ "authority": "docs/requirements/a2a3-followups/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A2M2-1",
+   "source": "tests/requirements/a2a3-followups.json#A2M2-1",
+   "statement": "A CoCoLo child session cannot run any primary-host command through the protected runtime copy the owner's rule runs: every Codex model child that is not the primary carries COCOLO_CHILD_SESSION (set by child_launch) and the copy refuses a primary-host command from a caller that has it; app-server Codex children run a turn only on the gate path with an isolated CODEX_HOME (never the account's own) or read rate limits only (observation), so no Codex child loads the owner's rules or config."
+  },
+  {
+   "id": "A3X3-1",
+   "source": "tests/requirements/a2a3-followups.json#A3X3-1",
+   "statement": "A usage reading dated more than USAGE_CLOCK_SKEW_MS after the caller's clock is refused by note_usage and by write_project with now_ms; a stored future-dated reading never outranks a genuine reading and reads as unknown, or stop at the stop percentage, whatever its reset time."
+  },
+  {
+   "id": "A3X4-1",
+   "source": "tests/requirements/a2a3-followups.json#A3X4-1",
+   "statement": "Malformed, invalid-field or duplicate launch rows and a corrupt runner state.json are refused (reported by the spiral health check) and never silently dropped or rewritten; recording_status counts an unreadable lease binding as binding_unreadable; a stored receipt that did not load soundly is kept aside (bounded) and reported by the fresh receipt, never overwritten."
+  },
+  {
+   "id": "A3X5-1",
+   "source": "tests/requirements/a2a3-followups.json#A3X5-1",
+   "statement": "A runner refusal becomes test_run_refused with a fixed message naming only an allowlisted runner reason code (otherwise other); no runner-supplied text is copied."
+  }
+ ]
+}
