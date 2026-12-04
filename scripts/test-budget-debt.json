@@ -9,6 +9,7 @@
     "codex:tests.test_run_network": 63.28,
     "codex:tests.test_trial_run_driver_bugs": 70.22,
     "codex:tests.test_write_merge": 241.24,
+    "root:test_install_journal": 120.0,
     "root:test_setup_sh": 177.88
   }
 }

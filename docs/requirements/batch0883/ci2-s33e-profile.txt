@@ -1,0 +1,34 @@
+Fri Dec  4 14:27:13 2026    <scratch>
+
+         25378260 function calls (25369768 primitive calls) in 3.919 seconds
+
+   Ordered by: cumulative time
+   List reduced from 2783 to 24 due to restriction <24>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+    649/1    0.037    0.000    3.919    3.919 {built-in method builtins.exec}
+        1    0.000    0.000    3.919    3.919 <frozen runpy>:206(run_module)
+      4/1    0.000    0.000    3.910    3.910 <frozen runpy>:65(_run_code)
+        1    0.000    0.000    3.910    3.910 __main__.py:1(<module>)
+        1    0.000    0.000    3.910    3.910 main.py:66(__init__)
+        1    0.000    0.000    3.878    3.878 main.py:244(runTests)
+        1    0.000    0.000    3.878    3.878 runner.py:241(run)
+      6/1    0.000    0.000    3.878    3.878 suite.py:83(__call__)
+      6/1    0.000    0.000    3.878    3.878 suite.py:102(run)
+       16    0.000    0.000    3.878    0.242 case.py:724(__call__)
+       16    0.000    0.000    3.878    0.242 case.py:634(run)
+       16    0.000    0.000    3.877    0.242 case.py:614(_callTestMethod)
+        1    0.000    0.000    3.859    3.859 test_s33e_wizard.py:161(test_real_entry_reaches_existing_wizard_with_update_and_setup)
+        7    0.000    0.000    3.829    0.547 terminal_actions.py:86(dispatch)
+        2    0.000    0.000    3.829    1.915 setup-wizard.py:378(main)
+        2    0.000    0.000    3.829    1.915 setup-wizard.py:304(_wizard_main)
+        2    0.000    0.000    3.828    1.914 inproc.py:430(preload)
+        2    0.000    0.000    3.444    1.722 inproc.py:501(_load_lazy_imports)
+        2    0.459    0.230    3.198    1.599 inproc.py:457(_lazy_modules)
+  1734564    0.311    0.000    1.853    0.000 ast.py:386(walk)
+  1734082    0.235    0.000    1.472    0.000 {method 'extend' of 'collections.deque' objects}
+  3467682    0.609    0.000    1.237    0.000 ast.py:280(iter_child_nodes)
+      799    1.137    0.001    1.137    0.001 {built-in method builtins.compile}
+   406/78    0.001    0.000    0.674    0.009 <frozen importlib._bootstrap_external>:753(exec_module)
+
+

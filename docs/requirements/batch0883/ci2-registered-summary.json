@@ -1,0 +1,25 @@
+{
+  "metadata_errors": [],
+  "job_seconds": 8.583732916973531,
+  "budget_failures": [],
+  "budgets_enforced": false,
+  "profile": "ci",
+  "workers": [
+    {
+      "suite": "root",
+      "unit": "test_generate_test_metadata",
+      "tests": 5,
+      "seconds": 7.269715124974027,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "suite": "root",
+      "unit": "test_test_framework",
+      "tests": 38,
+      "seconds": 1.314017791999504,
+      "returncode": 0,
+      "timed_out": false
+    }
+  ]
+}

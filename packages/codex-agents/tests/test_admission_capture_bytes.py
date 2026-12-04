@@ -210,6 +210,12 @@ class AdmissionCaptureBytesTests(unittest.TestCase):
         day = runpy.run_path(str(REPOSITORY_ROOT / "scripts/measure_s14_admission_day.py"))
         envelope = dict(day["ENVELOPES"]["double_peak"], codex_accounts=2, claude_accounts=2, headroom_windows=16)
         day["populate"](self, envelope)
+        # S14A-1 measures retained rows/bytes, not runner scheduling latency.
+        # Keep the installed callback/value limits; the deadline has separate
+        # clock-driven coverage in test_sql_read_budget. A slow CI runner must
+        # not turn this capacity check into a wall-clock benchmark.
+        from codex_agents import sql_read_budget
+        self.enterContext(mock.patch.object(sql_read_budget, "_clock_ns", return_value=0))
         report = self.tool(self.ledger._clock_ms())
         self.assertLessEqual(report["job_charged_bytes"]["total"], int(0.8 * 2 * MIB))
         self.assertLess(report["job_combined"]["rows"], 4096)

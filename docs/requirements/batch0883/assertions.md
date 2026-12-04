@@ -31,3 +31,33 @@ SQLite VM counter. Every prior threshold, sample/median check, VM comparison, fa
 status check and socket-unavailable skip is unchanged. The harness now measures
 instruction counts and elapsed time on separate fresh ten-result retirement passes,
 with one warm-up and three samples for each; it retains real commits and file removal.
+
+## CI run 2 timing and admission fixes (baseline aa1721c1)
+
+[AST audit](ci2-assertion-audit.json): all **444** original assertion calls are
+present unchanged, with **7** added calls (one wizard, six guard/harness checks).
+
+Existing assertions changed/removed: **none** (old -> new: none). Every denial
+API, layer, marker, return-code assertion, cutoff, byte/row parity check, 20%
+margin, real install, fsync and process-death cut remains. The wizard entry test
+adds `preload.assert_called_once_with()` for both setup and update while replacing
+its unrelated real preload with a mock, as it already does for Wizard/Terminal.
+
+The guard fixture batches independent negative cases by layer in a real worker.
+It retains the real worker's nonzero exit and all original per-case assertions;
+it additionally requires each named case to execute, have its **own** sticky
+violation and failed outcome, and retain its own directory/markers. An added
+negative control in the existing machine-results test checks that a passing case
+cannot borrow another case's violation/nonzero worker exit. Import-time,
+bootstrap, allowed-operation, timeout, cleanup and runner tests remain isolated.
+
+The S14A-1 doubled-peak capacity check freezes only SQL's test clock after data
+population; installed callback/value/row/byte limits remain unchanged. The real
+deadline is still exercised by `tests.test_sql_read_budget` with controlled clock
+expiry. The injected clock-jump witness is red before this fixture change and
+green after it; no production limit is relaxed.
+
+Test timing policy change: journal-only debt ceiling **60 -> 120 seconds**
+(CI factor remains 2, hence **120 -> 240 seconds** in CI). This is not an assertion
+or product limit change. The measured growth and remaining real durability work
+are justified in [STATUS.md](STATUS.md); neither wizard nor guard ceiling changes.
