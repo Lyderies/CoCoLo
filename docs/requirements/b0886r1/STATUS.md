@@ -13,7 +13,7 @@ reviews/040-batch0886-fix-r1/brief.md in the control project; verifier additions
 | R6 B0886R1-UPGRADE | todo | |
 | V1 CHANGELOG | todo | |
 | V2 skipped legacy receipts | done | codex:tests.test_audit_a3_records `test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw` and `test_the_upgrade_marker_is_not_written_while_an_older_receipt_remains_unrewritten` red -> green; test_receipt `_migrate_locked` removes an unloadable older receipt (a failed removal raises, so no marker) |
-| V3 reviews.jsonl lockout | todo | |
+| V3 reviews.jsonl lockout | done (proof + owner repair entry, no code) | see "V3 proof" below; docs/troubleshooting.md entry `spiral_input_invalid` (move the file aside, never delete) |
 | V4 seal root | done | codex:tests.test_audit_a3_records `SealRootTests` red (a snapshot with another --state-root sealed first; the runner then answered USAGE LIMIT) -> green; write_project never starts the seal (only the runner, whose `run` requires --state-root); another root after the seal fails verification and writes no usage |
 
 ## R2: the owner's current installed copy (0c867d7b), read only
@@ -27,3 +27,16 @@ protected scanner and does not come back. No loop, no refusal. Only the design-A
 ## Not defects (no code)
 - Runtime digest: see the end of this file (checked after the last change).
 - Full run on 1263498a passed 812/0 (primary).
+
+## V3 proof: no 0.8.85 (or earlier) CoCoLo writes a row the strict reader refuses
+reviews.jsonl was introduced in e9eda0c8 (S35 round 2, 2026-12-03). Its only writer is `spiral_records.write_review`
+(called only from review_runner.record_round). The bytes of `_review_row`, `write_review`, `MAX_REVIEW_*`, `_version`,
+`_identifier` and `_publish` are identical at e9eda0c8 and 7ef0adf5 (0.8.85) (same md5 of the extracted functions), and
+health_spiral_drift.py (STEP_ID, _is_ms, MAX_ROW_BYTES, _read_bounded) is unchanged from e9eda0c8 to HEAD.
+write_review keeps only rows that `_review_row` accepted plus a new row that `_review_row` accepted, caps the file under
+MAX_REVIEW_BYTES (so the reader never cuts it), and publishes the whole file by temp + fsync + rename under the lock.
+The strict reader now uses the same `_review_row`. So every history any CoCoLo version wrote reads strictly; a refused
+row can only come from an edit outside CoCoLo or disk damage, which A3-REVIEW-CORRUPT refuses by design. Also,
+record_round never stops a review when its record cannot be written (it returns False); only the history stops growing
+and the health check reports spiral_input_invalid. The owner repair (move aside, never delete) is in
+docs/troubleshooting.md. B0886R1-REVIEW-REPAIR in tests/requirements/b0886r1.json is therefore removed (no code).

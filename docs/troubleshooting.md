@@ -627,3 +627,20 @@ that survives Homebrew upgrades (the `opt` alias, never a versioned `Cellar` pat
 
 The guard refuses an agent that runs the rollback script or `scripts/enforce.py exception-add` / `exception-revoke`:
 only you, outside any agent session, can switch it off or make an exception.
+
+## The health monitor reports `spiral_input_invalid` and review rounds stop being recorded
+
+Since 0.8.86 the project's review history (`.orch/records/reviews.jsonl`) is read strictly: one malformed row, or a
+row of an unknown version, refuses the whole history (audit A3). The health check reports `spiral_input_invalid`,
+and new review rounds are not added (the reviews themselves still run). CoCoLo itself never writes such a row: every
+version that kept this file (0.8.7x to 0.8.85 and later) rewrites it whole, from checked rows only, with an atomic
+replace. So a bad row means the file was edited outside CoCoLo or damaged on disk; look at it before you repair it.
+
+To repair, in a plain terminal (not inside Claude or Codex), move the file aside; nothing is deleted:
+
+```sh
+mv /path/to/project/.orch/records/reviews.jsonl "/path/to/project/.orch/records/reviews.jsonl.bad-$(date +%Y%m%d-%H%M%S)"
+```
+
+The next review round starts a new history. The moved file stays for you to inspect; copy good rows back by hand
+only if you need them counted (one JSON object per line, as the other rows show).
