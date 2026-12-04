@@ -51,7 +51,8 @@ def main():
                     catalogue[requirement] = {**row, 'checks': []}
                 for field in row.keys() - {'statement', 'source', 'checks', 'status', 'lifecycle_checks', 'performance_checks'}:
                     catalogue[requirement][field] = row[field]
-                catalogue[requirement]['checks'] = sorted(set(catalogue[requirement]['checks']) | set(row['checks']))
+                catalogue[requirement]['checks'] = sorted(set(catalogue[requirement]['checks']) |
+                                                         (set() if catalogue[requirement].get('status') == 'retired' else set(row['checks'])))
                 for key, rec in tests.items():
                     if requirement in rec.get('requirements', []) and key not in catalogue[requirement]['checks']:
                         catalogue[requirement]['checks'].append(key)

@@ -280,6 +280,7 @@ RUNTIME_FILES = (
     "codex_agents/sql_read_budget.py",
     "codex_agents/store_fence.py",
     "codex_agents/stored_providers.py",
+    "codex_agents/strict_schema.py",
     "codex_agents/supervision.py",
     "codex_agents/takeover_journal.py",
     "codex_agents/takeover_owner.py",

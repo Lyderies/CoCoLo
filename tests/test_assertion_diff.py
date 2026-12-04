@@ -11,7 +11,7 @@ import assertion_diff as diff
 from test_framework import requirements
 
 
-@requirements('TF-7', why_not_scenario='Real collection in isolated interpreters proves inheritance and load_tests filtering; AST comparison alone cannot establish which tests execute.')
+@requirements('TF-3', why_not_scenario='Real collection in isolated interpreters proves inheritance and load_tests filtering; AST comparison alone cannot establish which tests execute.')
 class AssertionDiffTests(unittest.TestCase):
     def test_owner_977_collection_detects_none_shadow_and_load_tests_filter(self):
         source = ('import unittest\nclass Parent(unittest.TestCase):\n'

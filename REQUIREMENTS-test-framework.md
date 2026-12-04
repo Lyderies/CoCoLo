@@ -80,14 +80,14 @@ assertion-diff make their edits reviewable without a frozen grandfather list.
 IDs, exact source statements, and valid reciprocal check links. Empty statements, bad source
 links, unknown IDs, duplicate checks and dangling links fail metadata validation. Requirements
 with no execution evidence are `no_evidence`: report their count and IDs, and those of
-`only_skipped`, in run records and the runner summary. Normal runs report these states;
-release mode rejects either state for an active requirement (owner 977).
+`only_skipped` and `partly_skipped`, in run records and the runner summary. Normal runs report these states;
+release mode rejects all three states for an active requirement (owner 977).
 Report product and test-machinery requirements separately. Catalogue membership alone never claims passing coverage.
 Registered planned checks remain declarations, not evidence that a test ran.
 
 
 **TF-5 — Coverage metadata is not a passing outcome.** Requirements without evidence are reported as `no_evidence`. A full gate reports a requirement `demonstrated` only when
-every registered required check has run and passed. A requirement whose only results are passes and skips is reported as `only_skipped` (not proved here). Owner 977 supersedes decision 126.2 for releases: active `no_evidence` and `only_skipped` requirements block release; normal runs report them. Planned requirements still block release. Retired, superseded and deferred requirements are exempt only with an explicit status in their authored source; prose is not a status. Lifecycle links alone prove nothing: a lifecycle-only requirement needs its checks' executed outcomes in the evidence being judged, with the same invocation identity. Missing, errored, assertion-free lifecycle checks,
+every registered required check has run and passed. A requirement with both pass and skip results is `partly_skipped`; an all-skipped proof is `only_skipped` (neither is proved here). Owner 977 supersedes decision 126.2 for releases: active `no_evidence`, `only_skipped` and `partly_skipped` requirements block release; normal runs report them. Planned requirements still block release. Retired, superseded and deferred requirements are exempt only with an explicit status in their authored source; prose is not a status. Lifecycle links alone prove nothing: a lifecycle-only requirement needs its checks' executed outcomes in the evidence being judged, with the same invocation identity. Missing, errored, assertion-free lifecycle checks,
 and unexpected successes cannot establish a passing requirement. Partial runs report unselected requirements
 as not run, never green; global structural validation still runs, and the selected checks determine runtime
 results. Expected failures also cannot count as a passing proof. Preserve `Phase.expect` assertion counting and requirement-level AND across all scenario parts,

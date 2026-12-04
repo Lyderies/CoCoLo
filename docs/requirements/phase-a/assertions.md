@@ -265,3 +265,15 @@ Fixtures: the mocked successful combiner report changes `passed` -> `demonstrate
 B1 and its measured slowdown control keep their collected identities and assertions, but carry `@performance`; ordinary runner selection omits them, and the performance stage selects both. Direct unittest still collects all methods.
 
 Existing assertion changes: 20; removed assertions: 0; deleted test methods: 0. Added negative controls and integration checks are listed in STATUS.md.
+
+## Review round 1 (head 8ad5ee13)
+
+Three existing assertion expressions change, all required by this fix brief; none are removed or weakened:
+
+| Test | Old | New | Reason |
+|---|---|---|---|
+| `test_test_framework.ReviewRunnerPolicyTests.test_review_B5_workflow_has_validated_merge_base_and_no_parent_fallback` | `self.assertIn('needs: [unit, integration, full, pr-e2e]', text)` | `self.assertIn('needs: [unit, integration, full, pr-e2e, release-evidence]', text)` | M2 adds the tag evidence producer to the gate's dependencies, retaining every previous producer. The new CI-stage test also checks its artifact wiring and shared run ID. |
+| `test_test_framework_r2.RequirementGateProfiles.test_skipped_does_not_hide_a_check_that_never_ran` | `self.assertEqual('only_skipped', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'passed'})['M'])` | `self.assertEqual('partly_skipped', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'passed'})['M'])` | L2 explicitly requests the mixed pass+skip label. New tests prove that normal aggregation still succeeds and release still fails, for both mixed and all-skipped evidence. |
+| Same test | `self.assertEqual('only_skipped', report['requirements']['M'])` | `self.assertEqual('partly_skipped', report['requirements']['M'])` | Same L2 change at the combined-report boundary; all-skipped remains `only_skipped`. |
+
+L1 removes only the retired TF-7/TF-24 tags from live tests, preserving their other active tags and all bodies/assertions. The assertion-diff class (including X2's real collection test) now claims active TF-3, whose statement explicitly covers assertion-diff reviewability. Its TF-7 links and the four TF-24 links are removed from the generated catalogue. The isolated discovery fixture's tag changes TF-24 -> TF-1 to match its qualified-import proof. The generator does not resurrect historic retired links from the previous catalogue.

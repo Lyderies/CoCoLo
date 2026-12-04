@@ -29,6 +29,39 @@ class MetadataTests(unittest.TestCase):
         options.update(changes)
         return self.fw.validate_metadata(**options)
 
+    @requirements('TF-4', why_not_scenario='Review L1: retired rows cannot claim live checks.')
+    def test_review_l1_retired_requirements_reject_checks(self):
+        self.catalogue['TF-2']['status'] = 'retired'
+        self.assertTrue(any('retired requirement lists checks' in e for e in self.errors()))
+
+    @requirements('TF-5', why_not_scenario='Review L2: mixed skips remain unproved and block release.')
+    def test_review_l2_partly_skipped_keeps_gate_semantics(self):
+        catalogue = {'M': {'checks': ['root:m.a', 'root:m.b']}}
+        for second, expected in [('passed', 'partly_skipped'), ('skipped', 'only_skipped')]:
+            with self.subTest(second=second):
+                outcomes = {'root:m.a': 'skipped', 'root:m.b': second}
+                row = dict(suite='root', unit='m', seconds=.01, names=['m.a', 'm.b'],
+                           returncode=0, outcomes=outcomes)
+                report = self.fw.measurements([row], {'root:m': 'unit'}, {'root:m': 'unit'}, jobs=1,
+                                              elapsed=.01, selection=['root:m'], catalogue=catalogue)
+                combined = self.fw.combine_run_records([report])
+                self.assertEqual(expected, combined['requirements']['M'])
+                self.assertEqual(['M'], combined[expected + '_requirement_ids'])
+                with self.assertRaisesRegex(ValueError, expected):
+                    self.fw.combine_run_records([report], release=True)
+                import contextlib
+                import io
+                import json
+                import parallel_tests as runner
+                with tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder) / 'run.json'
+                    path.write_text(json.dumps(report))
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                        self.assertEqual(0, runner.main(['--requirement-gate', str(path)]))
+                        self.assertEqual(1, runner.main(['--requirement-gate', str(path), '--release']))
+                    self.assertIn(expected + ' requirements (1): M', output.getvalue())
+
     @requirements('TF-5', why_not_scenario='Owner 977: synthetic outcomes distinguish evidence from catalogue links.')
     def test_owner_977_honest_states_and_release_blockers(self):
         self.assertEqual('no_evidence', self.fw.coverage({'UNRUN': {'checks': ['root:m.unrun']}}, {})['UNRUN'])
@@ -378,7 +411,7 @@ class BudgetDebtTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    @requirements('TF-7', 'TF-8', 'TF-16', why_not_scenario='Verify ci prepares hashed dependencies and combines complete shards using isolated framework fixtures.')
+    @requirements('TF-8', 'TF-16', why_not_scenario='Verify ci prepares hashed dependencies and combines complete shards using isolated framework fixtures.')
     def test_ci_prepares_hashed_dependencies_and_combines_complete_shards(self):
         text = (ROOT / '.github/workflows/ci.yml').read_text()
         from test_ci_stages import jobs
@@ -395,7 +428,7 @@ class WorkflowTests(unittest.TestCase):
 
 
 class ReviewCoreTests(unittest.TestCase):
-    __requirements__ = ('TF-4', 'TF-5', 'TF-7', 'TF-8', 'TF-9', 'TF-14', 'TF-16')
+    __requirements__ = ('TF-4', 'TF-5', 'TF-8', 'TF-9', 'TF-14', 'TF-16')
     __why_not_scenario__ = 'Negative framework fixtures verify metadata and evidence rejection without a product lifecycle.'
 
     def setUp(self):
@@ -534,11 +567,11 @@ class ReviewRunnerPolicyTests(unittest.TestCase):
         self.assertIn('git merge-base "$PR_BASE" HEAD', text)
         self.assertIn('exit 1', text)
         self.assertIn('--requirement-gate', text)
-        self.assertIn('needs: [unit, integration, full, pr-e2e]', text)
+        self.assertIn('needs: [unit, integration, full, pr-e2e, release-evidence]', text)
 
 
 class ReviewEvidenceTests(unittest.TestCase):
-    __requirements__ = ('TF-1', 'TF-3', 'TF-4', 'TF-5', 'TF-7', 'TF-9', 'TF-14')
+    __requirements__ = ('TF-1', 'TF-3', 'TF-4', 'TF-5', 'TF-9', 'TF-14')
     __why_not_scenario__ = 'Direct negative controls prove framework discovery, source integrity and evidence enforcement.'
 
 
@@ -603,7 +636,7 @@ class ReviewEvidenceTests(unittest.TestCase):
 
 
 class ReviewLifecycleTests(unittest.TestCase):
-    __requirements__ = ('TF-5', 'TF-7', 'TF-9')
+    __requirements__ = ('TF-5', 'TF-9')
     __why_not_scenario__ = 'Execute the lifecycle assertion counter and cross-module dependency controls in isolated fixtures.'
 
     def test_C9_assertion_free_lifecycle_check_fails_the_real_gate(self):

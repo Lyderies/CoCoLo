@@ -748,8 +748,10 @@ def run(jobs: int, suites: list[str], save: Path | None, keep: bool,
                       "logs": str(base)}, indent=1))
     if not failed and not keep and not metadata_errors and not blocking_budgets and not requirement_failures:
         shutil.rmtree(base, ignore_errors=True)
-    for state in ('no_evidence', 'only_skipped'):
+    for state in ('no_evidence', 'only_skipped', 'partly_skipped'):
         ids = detail[state + '_requirement_ids']
+        if state == 'partly_skipped' and not ids:
+            continue
         print(f'{state} requirements ({len(ids)}): ' + ', '.join(ids), flush=True)
     # A module now under its budget is a note to shrink the debt file, not a failed run (decision 126.3).
     return 1 if failed or metadata_errors or blocking_budgets or requirement_failures else 0
@@ -842,15 +844,17 @@ def main(argv: list[str] | None = None) -> int:
         if strikes or suite_over:
             return 1
         # Owner 977: neither absent evidence nor a skip is described as proof.
-        for state in ('no_evidence', 'only_skipped'):
+        for state in ('no_evidence', 'only_skipped', 'partly_skipped'):
             ids = sorted(key for key, value in report.get('requirements', {}).items() if value == state)
+            if state == 'partly_skipped' and not ids:
+                continue
             print(f'{state} requirements ({len(ids)}): ' + ', '.join(ids), flush=True)
         for key in ('awaiting_soak', 'planned'):
             if report.get(key):
                 print(f'Requirements {key.replace("_", " ")} ({len(report[key])}): ' + ', '.join(report[key]), flush=True)
         return int(not report.get('requirements') or any(
-            value not in ('demonstrated', 'no_evidence', 'only_skipped', 'awaiting_soak', 'planned', 'retired', 'superseded', 'deferred')
-            or args.release and value in ('no_evidence', 'only_skipped', 'planned')
+            value not in ('demonstrated', 'no_evidence', 'only_skipped', 'partly_skipped', 'awaiting_soak', 'planned', 'retired', 'superseded', 'deferred')
+            or args.release and value in ('no_evidence', 'only_skipped', 'partly_skipped', 'planned')
             for value in report['requirements'].values()))
     if args.combine_timings:
         report = framework.combine_measurements([framework.decode_json(path.read_text()) for path in args.combine_timings])
@@ -858,7 +862,7 @@ def main(argv: list[str] | None = None) -> int:
         for entry in report['budget_failures']:
             print(f'{"OVER BUDGET" if enforce_budgets else "OVER BUDGET (report-only)"}: {entry["module"]} '
                   f'{entry["seconds"]:.3f}s > {entry["budget"]:.3f}s', flush=True)
-        return 1 if (enforce_budgets and report['budget_failures']) or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('demonstrated', 'no_evidence', 'only_skipped', 'planned', 'retired', 'superseded', 'deferred') for value in report['requirements'].values())) else 0
+        return 1 if (enforce_budgets and report['budget_failures']) or report['metadata_errors'] or any(row['returncode'] for row in report['workers']) or (not args.budgets_only and any(value not in ('demonstrated', 'no_evidence', 'only_skipped', 'partly_skipped', 'planned', 'retired', 'superseded', 'deferred') for value in report['requirements'].values())) else 0
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     suites = args.suite or sorted(SUITES)

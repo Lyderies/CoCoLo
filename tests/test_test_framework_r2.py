@@ -173,7 +173,7 @@ class RequirementGateProfiles(unittest.TestCase):
         self.CATALOGUE = {'M': {'checks': ['root:u.a', 'root:u.b']}, 'S': {'checks': ['root:s.a', 'root:s.b']}}
         self.assertEqual('no_evidence', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped'})['M'])
         self.assertEqual('failed', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'failed'})['M'])
-        self.assertEqual('only_skipped', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'passed'})['M'])
+        self.assertEqual('partly_skipped', fw.coverage(self.CATALOGUE, {'root:u.a': 'skipped', 'root:u.b': 'passed'})['M'])
         with self.assertRaisesRegex(ValueError, 'requirements failed/not_run.*M'):
             fw.combine_run_records([self.record('ci', {'u': {'a': 'skipped'}}, None)])
         with self.assertRaisesRegex(ValueError, 'requirements failed/not_run.*S'):
@@ -181,7 +181,7 @@ class RequirementGateProfiles(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requirements failed/not_run.*M'):
             fw.combine_run_records([self.record('ci', {'u': {'a': 'failed', 'b': 'skipped'}}, None)])
         report = fw.combine_run_records([self.record('ci', {'u': {'a': 'skipped', 'b': 'passed'}}, None)])
-        self.assertEqual('only_skipped', report['requirements']['M'])
+        self.assertEqual('partly_skipped', report['requirements']['M'])
 
     @fw.requirements('TF-5')
     def test_gate_cli_reports_planned_and_release_mode_fails_on_them(self):
