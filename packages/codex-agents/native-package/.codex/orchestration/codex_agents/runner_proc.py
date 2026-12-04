@@ -433,6 +433,7 @@ class ProcGroup:
         self._abandon = threading.Event()
         self._reader = False
         self._wlock = threading.Lock()
+        self.feed_error = None          # A4-R fix round 1: why a feed() write failed (the prompt is not whole)
         self.stdout = _Lines(self, linger)
         # A4T-2: identity at launch. The leader is this process's unreaped child (a zombie too), so the pid cannot pass
         # to another process yet and its record, checked by its parent, is its own: start time, group, session.
@@ -718,14 +719,21 @@ class ProcGroup:
         finally:
             self._wlock.release()
 
-    def feed(self, text, timeout=None):
+    def feed(self, text, timeout=None, cancel=None, on_error=None):
         """Write `text` then close stdin, in a thread of its own (a child that never reads cannot block the caller;
-        the write itself is bounded by `timeout`, A4R-4)."""
+        the write itself is bounded by `timeout` and stopped by `cancel`, A4R-4). A failed write is never swallowed
+        (A4-R fix round 1): it is kept in `feed_error` and `on_error(error)` runs BEFORE stdin is closed, so the
+        caller can end the group before the child could take a partial prompt as a whole one."""
         def run():
             try:
-                self.write(text, timeout)
-            except (OSError, ValueError):
-                pass
+                self.write(text, timeout, cancel)
+            except (OSError, ValueError) as error:
+                self.feed_error = error
+                if on_error is not None:
+                    try:
+                        on_error(error)
+                    except Exception:   # noqa: BLE001 - the error stays recorded in feed_error for the reader
+                        pass
             finally:
                 self.close_stdin()
         threading.Thread(target=run, daemon=True).start()

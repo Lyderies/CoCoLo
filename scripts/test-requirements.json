@@ -228,7 +228,8 @@
   "checks": [
    "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_handoff_text_and_child_status_reach_the_next_session_only_quoted",
    "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_helper_runs_isolated_with_a_minimal_environment_and_fixed_answers",
-   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_policy_files_name_only_the_installed_helper"
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_policy_files_name_only_the_installed_helper",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_quoted_handoff_escapes_unicode_line_breaks"
   ],
   "source": "tests/requirements/audit-a4r.json#A4R-2",
   "statement": "children_check runs only the installed CLI's read-only child check with fixed arguments, isolated and with an explicit minimal environment; policy files naming any other argv are refused; its answer becomes a fixed string, and it and the child-written hand-off text reach the next session only as quoted untrusted data."
@@ -242,6 +243,7 @@
    "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_finished_handoff",
    "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_session_died_after_responses",
    "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_start_timeout",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_an_unknown_close_answer_is_not_confirmed_cleanup",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_early_eof_with_a_live_descendant_is_emptied_before_the_retry",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails"
   ],
@@ -250,6 +252,7 @@
  },
  "A4R-4": {
   "checks": [
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_codex_feed_that_fails_ends_the_session",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_a_child_that_never_reads_cannot_block_a_write",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_claude_send_to_a_non_reading_child_ends_the_session_and_stop_cancels"
   ],
@@ -265,13 +268,21 @@
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_events_log_past_its_bound_keeps_its_newest_lines",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_lifetime_record_is_size_checked_before_reading_and_never_a_fifo",
    "codex:tests.test_audit_a4r_runner.BoundedReads.test_orch_records_that_are_fifos_never_block",
-   "codex:tests.test_audit_a4r_runner.BoundedReads.test_rollout_reads_are_bounded_and_a_fifo_never_blocks"
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_rollout_reads_are_bounded_and_a_fifo_never_blocks",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_the_command_stream_is_never_read_through_a_linked_records_folder"
   ],
   "source": "tests/requirements/audit-a4r.json#A4R-5",
   "statement": "Every read of child-controlled data is bounded before allocation: stdout lines, adapter event queues, retained Codex agent text, the rollout tail, lifetime.json and the .orch records (size checked before reading; links, FIFOs and other non-regular files refused, never blocking)."
  },
  "A4R-6": {
   "checks": [
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_an_anchored_write_outside_its_anchor_is_refused",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_handoff_file_pruning_never_unlinks_through_a_linked_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_handoff_pruning_never_unlinks_through_a_swapped_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_inbox_compaction_never_writes_through_a_swapped_state_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_inbox_compaction_refuses_a_linked_state_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_report_publishing_never_locks_through_a_swapped_records_folder",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_the_command_stream_is_never_read_through_a_linked_records_folder",
    "codex:tests.test_audit_a4r_runner.SafeWrites.test_a_linked_records_or_state_folder_is_refused",
    "codex:tests.test_audit_a4r_runner.SafeWrites.test_a_linked_state_folder_stops_the_runner_before_any_change",
    "codex:tests.test_audit_a4r_runner.SafeWrites.test_appends_refuse_links_and_hard_links",
@@ -293,19 +304,24 @@
   "checks": [
    "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_or_textless_result_never_answers_a_query",
    "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_result_keeps_the_owner_question_pending",
-   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_requeue_count_ends_with_its_answered_question"
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_requeue_count_ends_with_its_answered_question",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_queued_turn_is_never_answered_with_the_previous_turns_text",
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_truthy_is_error_is_a_failed_result"
   ],
   "source": "tests/requirements/audit-a4r.json#A4R-8",
   "statement": "A failed or is_error provider result, or one whose turn produced no new text, is never reported as an answer: API queries stay replayable and owner questions stay pending (re-sent at most once)."
  },
  "A4R-9": {
   "checks": [
+   "codex:tests.test_audit_a4r_runner.FixRound1.test_a_codex_feed_that_fails_ends_the_session",
    "codex:tests.test_audit_a4r_runner.HandoffRetryCap.test_a_retried_handoff_never_launches_past_a_real_hourly_cap",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_a_child_that_never_reads_cannot_block_a_write",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_claude_send_to_a_non_reading_child_ends_the_session_and_stop_cancels",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_codex_turn_descendants_end_before_the_result_and_a_dead_turn_ends_the_session",
    "codex:tests.test_audit_a4r_runner.RealChildren.test_early_eof_with_a_live_descendant_is_emptied_before_the_retry",
-   "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails"
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails",
+   "codex:tests.test_s32_round2.Corrections.test_compact_keeps_audit_bytes_inode_and_id_history",
+   "codex:tests.test_s32_runner_git.RunnerGitHardeningTests.test_a_filter_defined_after_every_check_still_never_runs"
   ],
   "source": "tests/requirements/audit-a4r.json#A4R-9",
   "statement": "Runner tests prove the boundaries they claim: compaction reaches the real full condition, a retried hand-off is refused at a real exceeded cap, the git race is injected at a function that exists, and process control is exercised with real disposable fake children (blocked stdin, early EOF, descendants, failed cleanup, no replacement on cleanup failure)."
