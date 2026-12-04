@@ -109,7 +109,7 @@ class EnforcementCheck(Check):
         if install:
             try:
                 record = json.loads(install)
-            except ValueError:
+            except (ValueError, RecursionError):
                 record = None
         if not isinstance(record, dict) or not isinstance(record.get('interpreter'), str) \
                 or not isinstance(record.get('guard'), str):

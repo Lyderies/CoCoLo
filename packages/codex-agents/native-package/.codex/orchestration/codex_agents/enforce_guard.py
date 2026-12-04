@@ -1098,7 +1098,7 @@ def use_exception(state_dir, grants, kind, cwd, *, now_ms, session):
                 try:
                     if json.loads(line).get('exception') == grant_id:
                         used += 1
-                except (ValueError, AttributeError):
+                except (ValueError, AttributeError, RecursionError):
                     raise GuardError('uses record unreadable') from None
             if used >= item['max_uses']:
                 continue
