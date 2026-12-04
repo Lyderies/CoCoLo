@@ -21,6 +21,7 @@
  },
  "A2-P1": {
   "checks": [
+   "codex:tests.test_audit_a2.LeaderlessGroupTests.test_an_exited_leader_with_a_live_group_member_keeps_custody_and_the_slot_and_is_never_signalled",
    "codex:tests.test_audit_a2.LedgerBirthTests.test_A2_P1_a_ledger_from_before_the_column_gains_it_and_its_shape_stays_readable",
    "codex:tests.test_audit_a2.LedgerBirthTests.test_A2_P1_the_claim_keeps_the_child_s_pid_and_birth_and_a_new_claim_clears_them",
    "codex:tests.test_audit_a2.RestartRecoveryIdentityTests.test_A2_P1_a_pid_reused_during_the_grace_gets_no_sigkill",
@@ -77,8 +78,10 @@
  "A3-RECEIPT-PRIVACY": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_new_receipt_keeps_only_redacted_summary_and_command",
-   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt"
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_is_not_written_while_an_older_receipt_remains_unrewritten"
   ],
   "source": "tests/requirements/audit-a3.json#A3-RECEIPT-PRIVACY",
   "statement": "Test receipts never durably store raw output or literal private arguments: output_tail keeps only fixed-shape runner summary lines, the stored command has credential-shaped text and the home folder redacted (the binding key still covers the exact command), older receipts are rewritten redacted before use, and shown or exported receipts are redacted."
@@ -100,15 +103,23 @@
  "A3-UPGRADE": {
   "checks": [
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw",
    "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_first_save_after_upgrade_rewrites_every_older_receipt",
    "codex:tests.test_audit_a3_records.ReviewHistoryTests.test_corrupt_review_history_is_refused_reported_and_never_rewritten",
-   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write"
+   "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_ledger_backs_up_opens_and_its_outstanding_claim_is_settled",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_receipt_is_rewritten_redacted_verified_and_reused",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_usage_and_review_history_read_and_are_extended",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_data_was_made_by_0885"
   ],
   "source": "tests/requirements/audit-a3.json#A3-UPGRADE",
   "statement": "Records written by 0.8.85 (receipts without redaction, unsealed usage.json, review history) still read after the upgrade; new fields are optional."
  },
  "A3-USAGE-SEAL": {
   "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner",
    "codex:tests.test_audit_a3_records.UsageSealTests.test_a_0885_usage_record_reads_until_the_first_sealed_write",
    "codex:tests.test_audit_a3_records.UsageSealTests.test_a_replayed_removed_downgraded_or_foreign_record_stops_launches",
    "codex:tests.test_audit_a3_records.UsageSealTests.test_an_edited_usage_record_stops_launches",
@@ -421,6 +432,55 @@
   ],
   "source": "tests/requirements/audit-a1.json#AUDA1-R6",
   "statement": "No folder mode is changed once a removal pass's budget or deadline is spent, including the unlistable-folder fallback."
+ },
+ "B0886R1-GROUP": {
+  "checks": [
+   "codex:tests.test_audit_a2.LeaderlessGroupTests.test_an_exited_leader_with_a_live_group_member_keeps_custody_and_the_slot_and_is_never_signalled"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-GROUP",
+  "statement": "An exited group leader is not completed cleanup while any member of its process group may live: custody and the capacity reservation are held until the group is proven empty, and an absent leader never authorises signalling a possibly reused group number."
+ },
+ "B0886R1-HOME": {
+  "checks": [
+   "codex:tests.test_result_diagnostics.AccountHomeAliasTests.test_a_symlinked_account_home_and_a_different_home_both_become_a_tilde_in_a_stored_result"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-HOME",
+  "statement": "Home redaction includes the account database's raw home spelling before realpath, so a differing HOME or a home alias never survives into stored results."
+ },
+ "B0886R1-HOOK-UPGRADE": {
+  "checks": [
+   "root:test_publish_gate.PublishGateTests.test_an_older_installed_forwarding_hook_never_loops_with_the_new_tracked_hook"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-HOOK-UPGRADE",
+  "statement": "An older installed protected pre-commit hook that forwards to the checkout's .githooks/pre-commit never loops with the new tracked hook: the tracked hook detects re-entry or the legacy installed format and refuses at once with one plain line naming python3 -I scripts/install-publish-hook.py --set-hooks-path."
+ },
+ "B0886R1-RECEIPT-SKIPPED": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_an_older_receipt_the_upgrade_cannot_rewrite_is_removed_never_kept_raw",
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_the_upgrade_marker_is_not_written_while_an_older_receipt_remains_unrewritten"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-RECEIPT-SKIPPED",
+  "statement": "An older receipt the redaction upgrade cannot rewrite (not a private regular file, or oversized) is removed, never kept with raw output; the upgrade marker is written only once every older receipt was rewritten or removed, so a failed removal is retried on the next save."
+ },
+ "B0886R1-SEAL": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interrupted_first_sealed_write_cannot_be_undone_by_removal_or_an_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealCrashTests.test_an_interruption_between_any_two_writes_never_authorises_a_lower_removed_or_unsealed_record",
+   "codex:tests.test_audit_a3_records.SealRootTests.test_a_snapshot_with_another_or_no_state_root_never_locks_out_the_runner"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-SEAL",
+  "statement": "usage.json and the account generation are published crash-safely: a pending generation is recorded durably before usage is published; after an interruption between any two writes verification fails closed or recovery completes before any launch is authorised; restoring the previous lower-usage record, removing it, or substituting an unsealed record after the first sealed write all fail verification."
+ },
+ "B0886R1-UPGRADE": {
+  "checks": [
+   "codex:tests.test_audit_a3_records.ReceiptPrivacyTests.test_a_0885_receipt_still_reads_and_is_rewritten_redacted",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_ledger_backs_up_opens_and_its_outstanding_claim_is_settled",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_receipt_is_rewritten_redacted_verified_and_reused",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_0885_usage_and_review_history_read_and_are_extended",
+   "codex:tests.test_upgrade_0885_preservation.Upgrade0885PreservationTests.test_the_data_was_made_by_0885"
+  ],
+  "source": "tests/requirements/b0886r1.json#B0886R1-UPGRADE",
+  "statement": "Data produced by real 0.8.85 code (ledger with backup and open, receipts and published bundles, usage, review history, an outstanding claim) is opened by 0.8.86 and verified and reused, not only loaded; the A3 legacy receipt fixture keeps a consistent original command and binding key and is verified and reused after migration."
  },
  "B2-OUTCOME": {
   "checks": [

@@ -633,7 +633,7 @@ only you, outside any agent session, can switch it off or make an exception.
 Since 0.8.86 the project's review history (`.orch/records/reviews.jsonl`) is read strictly: one malformed row, or a
 row of an unknown version, refuses the whole history (audit A3). The health check reports `spiral_input_invalid`,
 and new review rounds are not added (the reviews themselves still run). CoCoLo itself never writes such a row: every
-version that kept this file (0.8.7x to 0.8.85 and later) rewrites it whole, from checked rows only, with an atomic
+version that keeps this file rewrites it whole, from checked rows only, with an atomic
 replace. So a bad row means the file was edited outside CoCoLo or damaged on disk; look at it before you repair it.
 
 To repair, in a plain terminal (not inside Claude or Codex), move the file aside; nothing is deleted:
