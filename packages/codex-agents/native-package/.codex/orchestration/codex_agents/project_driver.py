@@ -96,7 +96,7 @@ from . import codex_preparation, container_launch, health_resources, user_settin
 from .container_recovery import ContainerRecovery
 from .recovery_report import EXPIRY_SECONDS, RECOVERY_REASONS
 from .control_api import ControlScope
-from .dispatch_api import dispatch_request_digest
+from .dispatch_api import DISPATCH_SETTLED_SUFFIX, DISPATCH_STOPPED_MESSAGE, dispatch_request_digest
 from .execution_grant import ExecutionRegistrationInput, checked_execution_grant
 from .history_contracts import AttemptBinding, HistoryError, _DIGEST, _ID, matches
 from .project_holds_schema import attempt_identity
@@ -375,6 +375,9 @@ REASON_CODES = frozenset({
     'result_capacity_full', 'result_capacity_busy',
     # O0c M1: its child's cleanup could not be confirmed; its slot stays held until its service is replaced.
     'run_cleanup_unconfirmed',
+    # D-CAP-1: its dispatch ended without a result (or was never sent); this service settles it, and its view's
+    # message names the fixed cause.
+    'run_dispatch_failed',
 }) | PREPARATION_STAGE_REASONS
 _REGISTER_FIELDS = {'purpose', 'orchestration_handle', 'run_id', 'host_client', 'assignment', 'task', 'route',
                     'parent_grant'}
@@ -388,6 +391,11 @@ _CAPACITY_REASONS = {'history_result_capacity': 'result_capacity_full',
                      'history_result_capacity_busy': 'result_capacity_busy'}
 _AFTER = frozenset({'ready', 'reporting', 'terminal', 'acknowledging', 'cleanup', 'releasing', 'retiring', 'released',
                     'cleanup_unconfirmed'})
+# D-CAP-1: the result lane's states of a bound run before its result was handed over for publication; only the
+# dispatch job hands it over, so a run in one of these whose job ended can never publish.
+_UNPUBLISHED = frozenset({'reserved', 'execution_consumed', 'execution_issued', 'execution_unknown'})
+SETTLE_RETRY_SECONDS = 1.0
+SETTLE_RETRY_MAX_SECONDS = 10.0
 # O0c M1: a recorded result whose child's cleanup can never be confirmed in this service. It keeps every
 # slot (a child may still be alive) and is no longer under way, so the host can be replaced once idle;
 # the stopping service settles it on the kernel's evidence, or the next one does.
@@ -465,6 +473,9 @@ class _Run:
     own_reply: dict | None = None  # B4s r1: the account's answer, kept until the workspace is confirmed gone
     own_workspace: str | None = None
     usage_cutoff: bool = False
+    # D-CAP-1: when it became `ready`, and why its dispatch can no longer publish (a fixed identifier).
+    ready_at: float | None = None
+    dispatch_cause: str | None = None
 
 
 class _Call(local):
@@ -1101,8 +1112,13 @@ class RunDriver:
     @staticmethod
     def _view(run):
         run.failed_viewed = run.failed_viewed or run.state == 'failed'
-        return {'state': 'failed' if run.state == 'failed' else ('ready' if run.state in _AFTER else 'preparing'),
+        view = {'state': 'failed' if run.state == 'failed' else ('ready' if run.state in _AFTER else 'preparing'),
                 'reason_code': run.reason}
+        if run.state == 'failed' and run.reason == 'run_dispatch_failed' and run.dispatch_cause is not None:
+            # D-CAP-1: a fixed identifier only, and whether this service has settled it yet.
+            view['message'] = (DISPATCH_STOPPED_MESSAGE + run.dispatch_cause
+                               + (DISPATCH_SETTLED_SUFFIX if run.own_settled else ''))
+        return view
 
     @staticmethod
     def _reply(connection, value):
@@ -1445,7 +1461,11 @@ class RunDriver:
         if self._usage_cancelled((request.run_handle, request.attempt)):
             return None
         run = self._runs.get((request.run_handle, request.attempt))
-        if run is None or run.context is None or run.state not in _AFTER - {'released'}:
+        # D-CAP-1: a run whose dispatch ended keeps answering status reads of its job (which says `unknown`), never a
+        # submit: nothing of it can be launched again.
+        stopped = run is not None and run.state == 'failed' and run.reason == 'run_dispatch_failed'
+        if (run is None or run.context is None or (run.state not in _AFTER - {'released'} and not stopped)
+                or (stopped and request.operation != 'dispatch.status')):
             return None
         digest = dispatch_request_digest(request)
         # The submit's own token is pinned for as long as the driver holds the run;
@@ -1462,7 +1482,8 @@ class RunDriver:
                     run.dispatch_tokens.pop(next(iter(run.dispatch_tokens)))
                 run.dispatch_tokens[token] = digest
         return DispatchAuthorization(self._control_scope(), digest, run.context,
-                                     frozenset({'dispatch.submit', 'dispatch.status'}))
+                                     frozenset({'dispatch.status'}) if stopped
+                                     else frozenset({'dispatch.submit', 'dispatch.status'}))
 
     def _control_scope(self):
         return ControlScope(**self._scope.as_data())
@@ -2008,6 +2029,7 @@ class RunDriver:
         self._forget_retired()
         self._sweep_lost()
         self._settle_own_ended()
+        self._settle_dispatch_failed()
         self._fence_earlier()
         self._expire_results()
         self._send_reports()
@@ -2475,7 +2497,7 @@ class RunDriver:
                 self._runtime.pool.attach_recorder(inputs.worker, run.recorder)
             run.context = PreparedDispatchContext(run.binding, run.persistence, inputs.worker,
                                                   lane.prepared_inputs_digest(run.persistence), inputs.export_info)
-            run.state = 'ready'
+            run.state, run.ready_at = 'ready', self._clock()
         elif run.state == 'ready':
             snapshot = lane.snapshot(run.persistence)
             if snapshot['state'] == 'unknown':
@@ -2485,6 +2507,14 @@ class RunDriver:
                 self._retry_publication(run, snapshot['reason_code'])
                 return
             if snapshot['state'] != 'committed':
+                if snapshot['state'] in _UNPUBLISHED:
+                    stopped = self._dispatch_stopped(run)
+                    if stopped is not None:
+                        # D-CAP-1 (DCAP1-2): nothing can publish this run any more; it fails with its cause, and this
+                        # service settles it (`_settle_dispatch_failed`) instead of holding it until a restart.
+                        run.dispatch_cause = stopped
+                        self._last_dispatch_failure = ('run_dispatch_failed', stopped, self._clock())
+                        self._fail(run, 'run_dispatch_failed')
                 return
             run.state = 'reporting'
             self._advance(run)
@@ -2918,6 +2948,95 @@ class RunDriver:
             if notes is not None:
                 notes.own_gone(run.key[0])
             run.own_settle = self._sweeper.submit(self._settle_entry, entry)
+
+    def _dispatch_stopped(self, run):
+        """D-CAP-1: why a `ready` run's dispatch can no longer publish its result, or None while it still may.
+
+        Its job went `unknown` (the dispatch service keeps the fixed cause), or no dispatch was ever accepted for it
+        within PREPARE_WAIT_SECONDS of it becoming ready (its client gave up before submitting)."""
+        try:
+            cause = self._dispatch.failure(run.key[0], run.key[1])
+            if cause is not None:
+                return cause
+            if (run.ready_at is not None and not self._dispatch.submitted(run.key[0], run.key[1])
+                    and self._clock() - run.ready_at >= PREPARE_WAIT_SECONDS):
+                return 'dispatch_never_submitted'
+        except Exception:
+            pass  # Not known: the run keeps waiting, as before.
+        return None
+
+    def dispatch_failure(self):
+        """D-CAP-1: (reason, cause, ms since) of the last dispatch this service ended without a result, or None."""
+        last = self._last_dispatch_failure
+        if last is None:
+            return None
+        return last[0], last[1], max(0, int((self._clock() - last[2]) * 1000))
+
+    _last_dispatch_failure = None
+
+    def _settle_dispatch_failed(self):
+        """Owner step, D-CAP-1 (DCAP1-2, DCAP1-3): settle, in this service, each admitted run whose dispatch ended.
+
+        A run failed `run_dispatch_failed` holds its account slot, result reservation and lease; nothing in this
+        service would free them (its claim was admitted, so `_fail` keeps them), and before D-CAP-1 only a new
+        service did. It is settled with exactly the steps that service takes for a lost run (`_settle_entry`): the
+        launch journal's process proof (a `claimed` entry never spawned; a `watched` one needs `process_gone`, the
+        two-sample kernel proof), the account's settlement, then the store's closure. It is tried only once its
+        dispatch job can never run again (`unknown`, or never accepted and no longer accepted) and its worker is
+        not queued or running; an entry with no proof yet (`spawning`, `launched`, or a tree not proven empty) is
+        asked again later, never released on age. Container runs keep C3's own path (`_settle_own_ended`).
+        """
+        now = self._clock()
+        for run in self._runs.values():
+            if (run.state != 'failed' or run.reason != 'run_dispatch_failed' or run.own_settled
+                    or run.receipt is None or run.launch_token is not None or run.future is not None):
+                continue
+            if run.own_settle is not None:
+                if not run.own_settle.done():
+                    continue
+                future, run.own_settle = run.own_settle, None
+                try:
+                    reply = future.result()
+                except Exception:
+                    reply = None
+                if reply is None:
+                    run.own_settle_failures += 1
+                    run.own_settle_at = now + min(SETTLE_RETRY_MAX_SECONDS,
+                                                  SETTLE_RETRY_SECONDS * 2 ** min(run.own_settle_failures - 1, 16))
+                    continue
+                try:
+                    self._journal.settled(run.receipt['bridge_run_id'], reply['state'])
+                except JournalError:
+                    pass  # The account and the store settled it; a later service asks again and gets the same answer.
+                self._settled_own(run)
+                continue
+            if run.own_settle_at is not None and now < run.own_settle_at:
+                continue
+            try:
+                worker = self._runtime.pool.snapshot(run.prepared_inputs.worker)['state']
+            except Exception:
+                worker = None  # Retired or unknown to the pool: nothing of it is queued or running here.
+            if worker in {'queued', 'active', 'finishing'}:
+                continue  # Its stop was asked; the worker returns first.
+            try:
+                entry = self._journal.entry(run.receipt['bridge_run_id'])
+            except JournalError:
+                continue
+            if entry is None or entry.get('version') != 1:
+                continue
+            if entry['state'] == 'settled':
+                self._settled_own(run)
+                continue
+            if entry['state'] not in {'claimed', 'watched', 'gone'}:
+                continue  # No proof can be read yet (spawning, launched): asked again on the next step.
+            run.own_settle = self._sweeper.submit(self._settle_dispatch_entry, entry)
+
+    def _settle_dispatch_entry(self, entry):
+        """Helper thread, D-CAP-1: one run's settlement (the lost-run steps of `_settle_entry`); None if not now."""
+        try:
+            return self._settle_entry(entry)
+        except Exception:
+            return None  # No proof yet, the account unreachable or the writer busy: asked again later.
 
     def _settled_own(self, run):
         """The account no longer holds the run: its preparation goes back, as a run never admitted's does."""

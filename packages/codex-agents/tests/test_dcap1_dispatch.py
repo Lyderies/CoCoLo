@@ -8,13 +8,15 @@ own steps. The service is never restarted in these tests (`self.replacements` st
 """
 import sqlite3
 import time
+import unittest
 from unittest import mock
 
 from test_framework import requirements
 
+from tests import test_review_runner
 from tests.test_host_slots import HostSlotHarness
 
-from codex_agents import client_runtime, codex_worker, launch_journal, project_driver
+from codex_agents import client_runtime, codex_worker, launch_journal, project_driver, review_runner
 
 
 def child_returns_no_result():
@@ -60,13 +62,15 @@ class DispatchRefusalSequenceTests(DcapHarness):
         first, refused = self.refused_review()
         # DCAP1-1: the refusal says why: the dispatch stopped, because the child's worker returned no result.
         self.assertEqual(('dispatch_stopped', 'worker_failed'), (refused.get('cause'), refused.get('detail')), refused)
+        # DCAP1-2: by the time the refusal is answered this service has settled the run, so the orchestration the
+        # caller opened closes at once (tools/cocolo-review.sh's close-after-refusal, refused on the base).
+        self.close(first[2])
         second, refused = self.refused_review()  # the retry, as tools/cocolo-review.sh's next review did
         self.assertEqual(('dispatch_stopped', 'worker_failed'), (refused.get('cause'), refused.get('detail')), refused)
-        # DCAP1-2: both refused runs are settled by this service: account slots, the store's reservations and
-        # their orchestrations are free, with no service restart.
-        self.wait_for(lambda: self.account_slots() == 0, seconds=60)
-        for run in (first, second):
-            self.close(run[2])
+        self.close(second[2])
+        # Account slots and the store's reservations are free, with no service restart (in flight once the store's
+        # expiry pass retires the settled reservations).
+        self.assertEqual(0, self.account_slots())
         self.wait_for(lambda: self.in_flight() == 0, seconds=60)
         # The third review is admitted and returns its result (on the base: result_capacity_busy).
         self.succeed()
@@ -166,3 +170,38 @@ class ClientCauseTests(DcapHarness):
         _, status = self.attempt('learning-run-status', '--orchestration-handle', run[2], '--run-handle', run[3])
         self.assertEqual({'reason_code': 'run_dispatch_failed', 'cause': 'dispatch_never_submitted'},
                          status.get('run_failure'), status)
+
+
+class ReviewReplyCauseTests(unittest.TestCase):
+    """The learning-review reply (tools/cocolo-review.sh saves it as worker-reply.txt) carries the step's cause.
+    The review runner's own fixture (its setUp and step runner), without running its tests again here."""
+    setUp = test_review_runner.ReviewRunnerTests.setUp
+    guard_real_state = test_review_runner.ReviewRunnerTests.guard_real_state
+    state_kw = test_review_runner.ReviewRunnerTests.state_kw
+    run_step = test_review_runner.ReviewRunnerTests.run_step
+
+    @requirements('DCAP1-1', why_not_scenario='Unit: the review runner with its CLI replaced, the refusal placed exactly.')
+    def test_DCAP1_1_a_refused_dispatch_step_stops_the_review_with_its_cause(self):
+        class Refusing(test_review_runner.FakeCli):
+            def __call__(self, name, *args):
+                if name == 'dispatch':
+                    self.calls.append(name)
+                    return {'ready': False, 'reason_code': 'dispatch_unavailable', 'cause': 'dispatch_stopped',
+                            'detail': 'worker_failed', 'next_step': 'run learning-run-status'}
+                return super().__call__(name, *args)
+        with self.assertRaises(review_runner.ReviewError) as stopped:
+            self.run_step('worker', Refusing())
+        self.assertEqual(('dispatch_unavailable', 'dispatch'), (stopped.exception.reason_code, stopped.exception.detail))
+        self.assertEqual({'cause': 'dispatch_stopped', 'detail': 'worker_failed'}, stopped.exception.cause)
+
+    @requirements('DCAP1-1', why_not_scenario='Unit: a reply with free text in its cause fields, placed exactly.')
+    def test_DCAP1_1_free_text_in_a_reply_never_becomes_the_cause(self):
+        class Refusing(test_review_runner.FakeCli):
+            def __call__(self, name, *args):
+                if name == 'dispatch':
+                    return {'ready': False, 'reason_code': 'dispatch_unavailable', 'cause': '/Users/x/secret path',
+                            'detail': 'Traceback (most recent call last)'}
+                return super().__call__(name, *args)
+        with self.assertRaises(review_runner.ReviewError) as stopped:
+            self.run_step('worker', Refusing())
+        self.assertIsNone(stopped.exception.cause)

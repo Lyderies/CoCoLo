@@ -1035,7 +1035,9 @@
    "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_1_a_prepare_refusal_keeps_the_drivers_code",
    "codex:tests.test_dcap1_dispatch.ClientCauseTests.test_DCAP1_2_a_ready_run_never_dispatched_is_failed_and_settled",
    "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_1_run_status_and_learning_status_name_the_cause",
-   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart"
+   "codex:tests.test_dcap1_dispatch.DispatchRefusalSequenceTests.test_DCAP1_4_two_refused_reviews_then_a_third_is_admitted_without_a_restart",
+   "codex:tests.test_dcap1_dispatch.ReviewReplyCauseTests.test_DCAP1_1_a_refused_dispatch_step_stops_the_review_with_its_cause",
+   "codex:tests.test_dcap1_dispatch.ReviewReplyCauseTests.test_DCAP1_1_free_text_in_a_reply_never_becomes_the_cause"
   ],
   "source": "tests/requirements/dcap1.json#DCAP1-1",
   "statement": "Every dispatch refusal records its specific cause (a fixed reason code plus a scrubbed detail) in the reply, the run status and learning-status; dispatch_unavailable is never returned without a cause."

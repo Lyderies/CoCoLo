@@ -45,11 +45,41 @@ _USAGE = {'codex': {'input_tokens', 'cached_input_tokens', 'output_tokens', 'rea
 _RATE_LIMIT_FIELDS = {'rate_limit_events', 'rate_limit_records_kept', 'rate_limit_record_failed'}
 
 
+# D-CAP-1 (DCAP1-1): why a dispatch was `dispatch_unavailable`, one of these fixed causes, with a fixed `detail`
+# identifier (a transport refusal, the run driver's code or the dispatch job's own cause). Never free text.
+DISPATCH_CAUSES = frozenset({
+    'service_unreachable',  # the project service's saved connection details could not be used
+    'prepare_unreachable',  # the exchange with the run driver failed (transport refusal, timeout, unreadable reply)
+    'prepare_refused',  # the run driver refused or failed the run with a code that is not a start reason
+    'prepare_timed_out',  # the run was still being prepared when the wait for it ended
+    'submit_unreachable', 'status_unreachable',  # a dispatch exchange failed other than by a timeout
+    'service_refused',  # the dispatch service itself answered dispatch_unavailable
+    'dispatch_stopped',  # the dispatch job ended without a result (`unknown`, `retired`): detail is why
+    'wait_timed_out',  # the run's own time bound plus the margin passed before its result was published
+    'result_unreadable',  # the published result could not be read or parsed
+    'interrupted',  # the waiting command was interrupted; a cancel was sent
+    'unclassified',  # a refusal no step above named (kept so no refusal is ever without a cause)
+})
+_CAUSE_DETAIL = re.compile(r'[a-z][a-z0-9_]{0,63}')
+# The run driver's view of a run whose dispatch it ended (`run_dispatch_failed`) says why in this one fixed line.
+DISPATCH_STOPPED_MESSAGE = 'the dispatch stopped: '
+DISPATCH_SETTLED_SUFFIX = '; its reservations are released'  # added once this service settled the run
+
+
+def cause_detail(value):
+    """A fixed identifier for `detail`, or None: never exception text, paths or input."""
+    return value if type(value) is str and _CAUSE_DETAIL.fullmatch(value) is not None else None
+
+
 class DispatchError(RuntimeError):
-    def __init__(self, reason='dispatch_unavailable', *, known=frozenset()):
-        """`known` adds the fixed codes a caller may pass on, such as why a run could not start."""
+    def __init__(self, reason='dispatch_unavailable', *, known=frozenset(), cause=None, detail=None):
+        """`known` adds the fixed codes a caller may pass on, such as why a run could not start.
+
+        D-CAP-1: `cause` (DISPATCH_CAUSES) and `detail` (a fixed identifier) say why, for `dispatch_unavailable`."""
         allowed = type(reason) is str and (reason in DISPATCH_REASONS or reason in known)
         self.reason_code = reason if allowed else 'dispatch_unavailable'
+        self.cause = cause if cause in DISPATCH_CAUSES else None
+        self.detail = cause_detail(detail) if self.cause is not None else None
         super().__init__(self.reason_code)
 
 
@@ -217,11 +247,18 @@ class DispatchClient:
             raw = exchange_frame(self._endpoint, encode_dispatch_request(request), timeout=self._timeout if timeout is None else timeout,
                                  request_limit=MAX_DISPATCH_FRAME_BYTES, response_limit=MAX_DISPATCH_FRAME_BYTES)
         except ServiceTransportError as transport:
-            error = DispatchError('dispatch_unavailable')
+            error = DispatchError('dispatch_unavailable', detail=transport.reason_code,
+                                  cause='submit_unreachable' if operation == 'dispatch.submit' else 'status_unreachable')
             # O10 DR-1: a service that did not answer in time is slow, not gone; only that is retried.
             error.timed_out = transport.reason_code == 'deadline_exceeded'
             raise error from None
-        return decode_dispatch_response(raw, request)
+        try:
+            return decode_dispatch_response(raw, request)
+        except DispatchError as refused:
+            if refused.reason_code == 'dispatch_unavailable' and refused.cause is None:
+                raise DispatchError('dispatch_unavailable', cause='service_refused',
+                                    detail=operation.replace('dispatch.', 'dispatch_')) from None
+            raise
 
     def _status(self, view, run_handle, attempt, inputs_digest, expected_export_commit, timeout):
         """One status check. O10 DR-1: a check the service was too slow to answer keeps the last view, so
@@ -242,18 +279,20 @@ class DispatchClient:
                          expected_export_commit=expected_export_commit, timeout=min(self._timeout, wait_seconds))
         self.last_binding = AttemptBinding(**view['binding'])
         while view['state'] != 'published':
-            if view['state'] in {'unknown', 'retired'} or time.monotonic() >= deadline:
-                raise DispatchError('dispatch_unavailable')
+            if view['state'] in {'unknown', 'retired'}:
+                raise DispatchError('dispatch_unavailable', cause='dispatch_stopped', detail=view['state'])
+            if time.monotonic() >= deadline:
+                raise DispatchError('dispatch_unavailable', cause='wait_timed_out', detail=view['state'])
             time.sleep(min(.05, max(0, deadline-time.monotonic())))
             remaining = min(self._timeout, deadline-time.monotonic())
             if remaining <= 0:
-                raise DispatchError('dispatch_unavailable')
+                raise DispatchError('dispatch_unavailable', cause='wait_timed_out', detail=view['state'])
             view = self._status(view, run_handle, attempt, inputs_digest, expected_export_commit, remaining)
         binding = AttemptBinding(**view['binding'])
         while True:
             remaining = min(self._timeout, deadline-time.monotonic())
             if remaining <= 0:
-                raise DispatchError('dispatch_unavailable')
+                raise DispatchError('dispatch_unavailable', cause='wait_timed_out', detail='published')
             try:
                 body = ResultReadClient(self._result_endpoint, timeout=remaining).read_result(
                     binding, view['delivery']['result_digest'])
@@ -265,14 +304,15 @@ class DispatchClient:
                     time.sleep(min(.05, max(0, deadline-time.monotonic())))
                     remaining = min(self._timeout, deadline-time.monotonic())
                     if remaining <= 0:
-                        raise DispatchError('dispatch_unavailable') from None
+                        raise DispatchError('dispatch_unavailable', cause='result_unreadable',
+                                            detail='read_failed') from None
                     fresh = self._status(None, run_handle, attempt, inputs_digest, expected_export_commit, remaining)
                 view = fresh
                 if view['state'] != 'published':
-                    raise DispatchError('dispatch_unavailable') from None
+                    raise DispatchError('dispatch_unavailable', cause='dispatch_stopped', detail=view['state']) from None
                 continue
             try:
                 result = parse_bounded_json(body, max_bytes=MAX_RESULT_BODY_BYTES)
             except Exception:
-                raise DispatchError('dispatch_unavailable') from None
+                raise DispatchError('dispatch_unavailable', cause='result_unreadable', detail='unparseable') from None
             return {'result': result, 'bridge_report': view['report']}
