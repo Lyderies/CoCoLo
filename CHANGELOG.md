@@ -4,6 +4,10 @@ What changed in each release of COCOLO (Claude Orchestrator, Codex Orchestrator,
 
 ## 0.4.0 (in progress)
 
+- Package 0.8.85:
+  - CoCoLo review results require an explicit, non-null verdict in the schema sent to Codex and Claude (decisions 1017/1021). A live Codex probe accepted the schema and returned a verdict; result validation remains unchanged.
+  - Publish gate (decisions 1017/1022/1023): every commit in a push range is scanned, with a publish-hygiene CI job and pre-push hook. The raw-evidence policy refuses new evidence and timing logs on public product branches; CI reads the private term list from an encrypted secret. Making publish-hygiene a required check follows its first CI run.
+
 - Package 0.8.84:
   - Test architecture Phase A1 (decisions 977/999): bounded discovery, memory-aware workers, one budget authority and reliable CI timing/attempt checks.
   - Test architecture Phase A2 (decisions 977/999): requirement reports distinguish demonstrated, missing and skipped evidence, and release gates require active evidence. Codex schema checks share the strict supported subset.
