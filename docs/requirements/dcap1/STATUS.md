@@ -42,3 +42,20 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   303 tests OK 136 s (b2_service_outcome, b2_service_outcome_hosts, lost_run_settlement a/b/c, crashed_settlement,
   crashed_settlement_socket, s26_container_dispatch, s33c_core_reads, health_hygiene, holds_report,
   account_settlement_driver, audit_a4d_driver, s35_health_spiral, b7b_recovery).
+- tests.test_project_driver in two class chunks (whole module, the brief's 5-min cap): Codex-primary classes 56 OK
+  162 s; Claude classes 54 OK 140 s.
+- root: test_e2e_recovery, test_e2e_run_control, test_s53g_enforce, test_generate_test_metadata 123 tests 12 s with
+  3 subtest failures in test_s53g_enforce FailClosedTests (signal deadline timing under load, module unrelated to this
+  unit: no dispatch code); test_s53g_enforce alone twice: 40 OK, 40 OK.
+- Not run here: the whole affected set (`parallel_tests.py --affected 9e3c1693`): for the primary before merge.
+
+## Open points for the primary / owner
+- DCAP1-3 for TODAY's stuck runs: the two runs held by the live 0.8.85 service can only be settled by code running in
+  that service, so D1052 (restart) or the 0.8.87 install is still needed once. From 0.8.87 on, such a run is settled
+  by its own service within seconds of its dispatch ending (with the journal's process proof).
+- The exact exception inside the child path of tonight's runs is unknown (nothing recorded it). The next one will be
+  named in the reply (`cause: dispatch_stopped`, `detail: worker_failed|worker_input_invalid|...`), in run status and
+  learning-status; `codex_worker._execute` still keeps no deeper reason (by design: no exception text).
+- tools/cocolo-review.sh's close-after-refusal now succeeds right after a `dispatch_stopped` refusal (the reply waits
+  for the settlement, at most 30 s); its next_step text for history_orchestration_pending still says "the next service
+  settles a lost one" (refusal_steps.py, unchanged: not an assertion this unit owns).
