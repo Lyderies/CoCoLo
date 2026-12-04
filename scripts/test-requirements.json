@@ -11261,6 +11261,7 @@
    "root:test_test_framework_guards.RunnerIntegrationTests.test_T_FAST_strikes_use_combined_shard_totals_per_platform_and_profile",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_enforced_over_budget_module_fails_the_run",
    "root:test_test_framework_guards.RunnerIntegrationTests.test_local_over_budget_module_is_reported_without_failing_the_run",
+   "root:test_test_framework_integration.PhaseA1RunnerDefects.test_debt_has_one_authority_and_never_lowered_ceilings",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_debt_has_one_authority_and_strict_ceilings",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_full_ci_rerun_can_still_start",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_partial_ci_rerun_fails_before_discovery",
