@@ -86,11 +86,13 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   surviving descendant, job unknown partway through publication, late submission, settlement cut + restart.
 - GREEN with the code below: tests.test_dcap1_dispatch 25/25 OK (107 s).
 - Regression so far (tools/run-tests.sh, one module at a time): test_lifetime_cap_guard 7 OK, test_service_ownership_audit
-  34 OK, test_refusal_steps 15 OK, test_s14g_hold_queries 11 OK. Stopped there (a 0.8.86 full run started; the primary
-  holds all tests). Still to run when allowed: test_publication_retry, test_run_driver_retries,
-  test_dispatch_client_runtime, test_reply_shape_compatibility, test_result_lifetime_b, test_holds_report,
-  test_health_hygiene, test_host_slots, test_host_slots_2, test_s38_usage_recovery, test_project_driver (two class
-  chunks), root test_generate_test_metadata and test_s1_launch_metadata.
+  34 OK, test_refusal_steps 15 OK, test_s14g_hold_queries 11 OK; after the 0.8.86 confirm review: publication_retry 9 OK
+  9 s, run_driver_retries 34 OK 1 s, dispatch_client_runtime 5 OK 13 s, reply_shape_compatibility 3 OK, result_lifetime_b
+  8 OK 21 s, holds_report 27 OK, health_hygiene 18 OK 5 s, host_slots 5 OK 19 s, host_slots_2 7 OK 32 s,
+  s38_usage_recovery 46 OK, test_project_driver Codex-primary classes 56 OK 166 s and Claude classes 54 OK 144 s; root
+  test_generate_test_metadata 8 OK, test_s1_launch_metadata 1 OK. parallel_tests --module
+  codex:tests.test_dcap1_dispatch: failed_units [], metadata_errors [], requirement_failures [] (62 s).
+  Not run here: the affected set (`parallel_tests.py --affected 9e3c1693`), for the primary before merge.
 - New evidence (primary, 10:22, installed 0.8.85, reviews/040-a4t1-design-r2b-run-20261205-101955 in the control
   repo): a child ran about 2m45s, then dispatch_unavailable with no cause; status cleanup_confirmed, terminal_observed,
   stop_requested false; close refused history_orchestration_pending. Same signature as D1044/D1057: the job went
@@ -120,4 +122,3 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
     writer, so only the next service's lost-run sweep settles it.
   - `worker_failed`'s deeper exception category (still not recorded; no exception text by design).
 - Done elsewhere: tools/cocolo-review.sh now closes or collects after a refusal at any stage (primary, control repo).
-- Regression modules still to run are held until the primary says load is off (0.8.86 confirm review running).
