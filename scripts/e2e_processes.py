@@ -58,8 +58,18 @@ def identity(pid):
     if sys.platform.startswith('linux'):
         try:
             fields = Path(f'/proc/{pid}/stat').read_text().rpartition(') ')[2].split()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return None
+        except PermissionError:
+            # Inspection may race exit, or a live process may deny access (e.g. hidepid).
+            # Only ESRCH proves it is gone; never grant signalling custody without a birth identity.
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return None
+            except PermissionError:
+                pass
+            return UNINSPECTABLE
         return None if not fields or fields[0] == 'Z' else fields[19]
     raise RuntimeError('e2e process identity requires macOS or Linux')
 

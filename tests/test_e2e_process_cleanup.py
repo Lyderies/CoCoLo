@@ -13,6 +13,25 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from test_framework import requirements  # noqa: E402
 
+
+class IdentityRaceTests(unittest.TestCase):
+    __why_not_scenario__ = 'Kernel inspection races use injected process records without launching product code.'
+
+    @requirements('E2ELEAK-2')
+    def test_linux_identity_tolerates_vanished_stat_and_preserves_live_permission_denial(self):
+        from unittest import mock
+        import e2e_processes as owned
+        for error in (ProcessLookupError, FileNotFoundError, PermissionError):
+            with self.subTest(error=error.__name__), mock.patch.object(owned.sys, 'platform', 'linux'), \
+                    mock.patch.object(owned.Path, 'read_text', side_effect=error('gone')), \
+                    mock.patch.object(owned.os, 'kill', side_effect=ProcessLookupError):
+                self.assertIsNone(owned.identity(101))
+        for probe in (None, PermissionError):
+            with self.subTest(probe=probe), mock.patch.object(owned.sys, 'platform', 'linux'), \
+                    mock.patch.object(owned.Path, 'read_text', side_effect=PermissionError), \
+                    mock.patch.object(owned.os, 'kill', side_effect=probe):
+                self.assertEqual(owned.UNINSPECTABLE, owned.identity(101))
+
 # The stand-in builds no product files and uses only the test's writable scratch root.
 FLOW = r'''
 import os, sys, time, subprocess, json

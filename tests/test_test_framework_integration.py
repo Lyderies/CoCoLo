@@ -235,6 +235,84 @@ class PhaseA1RunnerDefects(unittest.TestCase):
         run.assert_called_once()
 
     @requirements('TF-1')
+    def test_sampling_skips_pids_vanishing_during_identity_or_environment_reads(self):
+        resources = runner.runner_resources
+        for platform in ('linux', 'darwin'):
+            for point in ('birth', 'environment', 'recheck'):
+                for error in (ProcessLookupError, FileNotFoundError, PermissionError):
+                    with self.subTest(platform=platform, point=point, error=error.__name__):
+                        def birth(pid):
+                            if pid == 101 and point == 'birth':
+                                raise error('vanished')
+                            if pid == 101 and point == 'recheck' and seen:
+                                raise error('vanished')
+                            return f'birth-{pid}'
+
+                        seen = []
+                        def environment(pid):
+                            seen.append(pid)
+                            if pid == 101 and point == 'environment':
+                                raise error('vanished')
+                            return {'COCOLO_TEST_CUSTODY': 'ours'}
+
+                        def read(path):
+                            env = environment(int(path.parent.name))
+                            return b'\0'.join(f'{key}={value}'.encode() for key, value in env.items())
+
+                        class Lib:
+                            def proc_listpids(self, kind, unused, buffer, size):
+                                if buffer is not None:
+                                    buffer[0], buffer[1] = 101, 102
+                                return 8
+
+                        with mock.patch.object(resources.sys, 'platform', platform), \
+                                mock.patch.object(resources.Path, 'iterdir', return_value=iter([Path('/proc/101'), Path('/proc/102')])), \
+                                mock.patch.object(resources.ctypes, 'CDLL', return_value=Lib()), \
+                                mock.patch.object(resources, 'identity', side_effect=birth), \
+                                mock.patch.object(resources, '_darwin_environment', side_effect=environment), \
+                                mock.patch.object(resources.Path, 'read_bytes', read):
+                            self.assertEqual({102: ('birth-102', {'COCOLO_TEST_CUSTODY': 'ours'})},
+                                             resources.process_samples())
+
+    @requirements('TF-1')
+    def test_sweep_tolerates_exit_at_each_identity_check_and_stops_real_leaks(self):
+        resources = runner.runner_resources
+        import e2e_processes as owned
+        for point in range(1, 6):  # sample birth/recheck, sweep match, stop precheck/poll
+            for error in (ProcessLookupError, FileNotFoundError, PermissionError):
+                with self.subTest(point=point, error=error.__name__):
+                    reads = 0
+                    stopped = set()
+                    def stat(path):
+                        nonlocal reads
+                        pid = int(path.parent.name)
+                        if pid == 101:
+                            reads += 1
+                            if reads >= point:
+                                raise error('vanished')
+                        if pid in stopped:
+                            raise ProcessLookupError('stopped')
+                        return '101 (fixture) ' + ' '.join(['S'] + ['0'] * 18 + [f'birth-{pid}'])
+
+                    def kill(pid, sig):
+                        if sig == 0:  # A permission failure after exit must resolve to gone.
+                            raise ProcessLookupError('vanished')
+                        stopped.add(pid)
+
+                    with mock.patch.object(resources.sys, 'platform', 'linux'), \
+                            mock.patch.object(resources.Path, 'iterdir', side_effect=lambda: iter([Path('/proc/101'), Path('/proc/102')])), \
+                            mock.patch.object(resources, 'identity', owned.identity), \
+                            mock.patch.object(resources.Path, 'read_text', stat), \
+                            mock.patch.object(resources.Path, 'read_bytes', return_value=b'COCOLO_TEST_CUSTODY=ours\0'), \
+                            mock.patch.object(resources.os, 'kill', side_effect=kill), \
+                            mock.patch.object(resources.os, 'waitpid', side_effect=ChildProcessError), \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        leaks = resources.reap_marked_processes('ours')
+                    self.assertIn(102, stopped)
+                    self.assertIn(102, [row['pid'] for row in leaks])
+                    self.assertIn('pid=102 identity=birth-102 unit=run-end; stopped', output.getvalue())
+
+    @requirements('TF-1')
     def test_marker_custody_checks_birth_identity_and_leaves_unrelated_pid(self):
         import runner_resources as custody
         samples = {101: ('birth-a', {'COCOLO_TEST_CUSTODY': 'ours', 'COCOLO_TEST_UNIT_TOKEN': 'unit'}),

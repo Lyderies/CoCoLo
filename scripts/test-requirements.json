@@ -921,6 +921,7 @@
  },
  "E2ELEAK-2": {
   "checks": [
+   "root:test_e2e_process_cleanup.IdentityRaceTests.test_linux_identity_tolerates_vanished_stat_and_preserves_live_permission_denial",
    "root:test_e2e_process_cleanup.WorldCleanupTests.test_boot_owned_popen_prunes_record_after_wait_and_poll",
    "root:test_e2e_process_cleanup.WorldCleanupTests.test_concurrent_world_spawns_and_boot_registration_do_not_serialize",
    "root:test_e2e_process_cleanup.WorldCleanupTests.test_confined_helper_spawned_by_tracked_popen_is_recorded_by_parent_and_stopped",
@@ -11079,7 +11080,9 @@
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_linux_memavailable_controls_admission_without_swap",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_marker_custody_checks_birth_identity_and_leaves_unrelated_pid",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_memory_caps_jobs_and_swap_blocks_only_heavy_runs",
+   "root:test_test_framework_integration.PhaseA1RunnerDefects.test_sampling_skips_pids_vanishing_during_identity_or_environment_reads",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_stale_swap_with_healthy_pressure_is_allowed_and_threshold_is_inclusive",
+   "root:test_test_framework_integration.PhaseA1RunnerDefects.test_sweep_tolerates_exit_at_each_identity_check_and_stops_real_leaks",
    "root:test_test_framework_integration.PhaseA1RunnerDefects.test_unreadable_memory_probe_skips_heavy_run_and_bypasses_do_not_probe",
    "root:test_test_framework_integration.ReleaseIntegration.test_discovery_imports_framework_and_preserves_package_names",
    "root:test_test_framework_r3.RoundThree.test_p04_shard_witness_rejects_duplicate_original_worker_records",
