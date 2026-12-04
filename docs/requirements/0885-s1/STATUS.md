@@ -1,5 +1,70 @@
 # S-1 status
 
+## Fix round 1 on the merged head
+
+Worktree branch: `fix/0885-result-fields`, starting HEAD `5c7a365d`. No commit,
+version bump, digest-pin refresh, install, or `NATIVE-LAUNCHES.md` creation.
+The user authorized the code-writing builder exception and required exact
+preservation of existing launch argv/config/environment, with the S-1 runner
+security additions. The earlier build summary below is historical.
+
+| Native affected unit | Cause -> fix | Named-module result |
+| --- | --- | --- |
+| `test_bridge#0` (96) | Codex restrictions moved ahead of effort -> shared bridge profile inserts them immediately after the original `--ignore-rules` position, without rebuilding existing options | Exact Codex launch transcript green in catalogue; full bridge blocked here by OS process/socket restrictions |
+| `test_bridge#14` (113) | Claude profile added traffic environment variables -> existing path profiles preserve the checked environment and argv | Exact Claude launch transcript green in catalogue; full bridge blocked here by OS process/socket restrictions |
+| `root:test_s1_launch_metadata` (352) | Discovery spawns processes under a unit guard -> integration stage / scenario resource layer | 1 test green, 12.640 s; `metadata_errors: []` |
+| `tests.test_s18_security_corrections` (491) | Shared profile changed the checked Claude launch environment -> gated path preserves it | 22 tests green, 2.966 s |
+| `tests.test_s32_runner_lifetime` (530) | Fixed diagnostic validation assumed one executable -> validate the configured command prefix and exact diagnostic suffix, with no child flags or environment changes | 11 tests green, 1.871 s; fake CLI unchanged |
+| `tests.test_s15_contract_caps` (637) | Prepared probe executor rejected a mocked empty argv before its run boundary -> billing profile retains that existing executor contract; builders still supply real command vectors | 26 tests green, 0.549 s |
+| `tests.test_review_verdict_required` (682) | Fake CLI/discovery subprocesses ran under a unit guard -> integration stage / scenario resource layer and rationale | 11 tests green, 13.254 s; `metadata_errors: []`; all existing assertions unchanged |
+| `tests.test_s17c_installed_catalogue` (661) | Reordered Codex argv and added Claude options/environment broke stored transcripts -> path-specific exact preservation | All 31 tests green, 0.409 s, including both unchanged full transcript equalities |
+| `tests.test_runtime_release` (709) | `child_launch.py` was registered out of sort order -> move its existing entry to the sorted position | 3 tests, 0.010 s; only current-version digest pin fails as expected pending the version bump; file-set/digest-computation checks pass |
+| `root:test_linux_limits_check` (719) | Merged publish-hygiene job missing from expected inventory -> add that job to the exact set | 61 tests green, 0.248 s; authorized old -> new mapping in `assertions.md` |
+
+The full bridge module was run alone through the required wrapper: 173 tests,
+195.396 s, 180 failure subcases and 132 errors. This sandbox refuses `ps` and
+collector socket creation; process-tracking refusal then prevents model-fixture
+launches. These are not claimed green and no process/security guard was bypassed.
+The primary must rerun `tests.test_bridge` natively through `tools/run-tests.sh`.
+Its two reported assertion contracts are independently covered by the passing
+unchanged catalogue transcripts, including argv order, control-file bytes and env.
+
+Two added pure regressions first failed with five unexpected-keyword errors
+(9-test module, 16.778 s), then pass: preserved existing argv/environment and the
+fixed wrapper-command diagnostic. Runner initial/resume restriction capture and
+the structural inventory also pass. The remaining S1 module failure is the
+unchanged `test_phase_b_contracts_every_path`, with 16 subcases demanding new argv
+items on preserved paths (9-test module, 16.604 s). The user was asked about this
+incompatibility; no authorization to change those assertions has been received.
+
+Real Codex 0.169.0 accepted plugin/multi-agent disables and the native-collaboration
+table on `--version` and `exec resume --help` (exit 0; no model/provider calls).
+The runner diagnostic remains flag-free; initial/resumed task options retain their
+original ordering, including the `exec resume` prefix. Runner environment scrubbing
+retains each provider's original single-variable rule; other existing paths retain
+their exact supplied environment. The existing S1 Codex gate restriction equality
+and the structural/profile coverage are retained.
+
+Only the CI job-set assertion was changed; see [assertions.md](assertions.md).
+Final verification: the Codex gate module passes all 13 tests (0.084 s). The final
+S1 module run has 9 tests (17.153 s), with only the same 16 universal-path subcases
+red; both added regressions, runner capture and structural checks pass. The root
+metadata generator passes all 8 tests (6.909 s), proving two generated catalogues
+are byte-identical and equal to the committed catalogue. No registry regeneration
+diff is needed. Pinned repository-wide ruff and `git diff --check` pass. No
+full/affected run was started and no test run remains in flight.
+
+Changed runtime files: `child_launch.py`, `runner.py`, `runtime_files.py`,
+`billing_probe_worker.py`, `login_store.py`, and adapter files `app_server.py`,
+`claude.py`, `claude_runner.py`, `codex.py`, `codex_gate.py`, `codex_runner.py`.
+Test/harness changes: `test_s1_child_launch.py` (two added regressions only),
+`test_review_verdict_required.py` (resource rationale only),
+`test_linux_limits_check.py` (authorized job-set expectation), `test-stages.json`,
+and `test-layers.json`. Updated requirement docs: `STATUS.md`, `assertions.md`,
+and `LAUNCH-PATHS.md`.
+
+## Original S-1 build evidence
+
 Build implemented and unit-verified on `fix/0885-result-fields`, unchanged HEAD
 `9ce13781`. No commit, VERSION change, install, provider call, or real-CLI recording.
 This is the named code-writing builder exception, logged in `NATIVE-LAUNCHES.md`.

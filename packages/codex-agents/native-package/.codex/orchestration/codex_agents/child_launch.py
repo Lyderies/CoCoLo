@@ -1,7 +1,7 @@
 """S-1: the sole provider-child configuration boundary, with no import-time I/O.
 
 Callers retain their task arguments, sandbox, credentials and process custody.
-Every model child gets the same provider restrictions, including resumed turns.
+Existing launch contracts remain stable, including resumed turns.
 Diagnostics and interactive owner login cannot execute a model turn.
 """
 from typing import NamedTuple
@@ -24,29 +24,45 @@ class ChildLaunch(NamedTuple):
     environment: dict[str, str]
 
 
-def child_launch(provider, argv, environ=None, *, purpose='model'):
+def child_launch(provider, argv, environ=None, *, purpose='model', path='restricted', command_prefix=None):
     """Build argv/config/environment once, independently of the launch path.
 
-    Reapplying the profile is idempotent, so prepared launches can also seal their
-    environment immediately before spawn. Caller-provided conflicting Codex
-    feature overrides fail closed rather than depending on CLI precedence.
+    Existing paths retain their exact launch contract. The Codex bridge's
+    restrictions occupy their original position; the runner adds the S-1
+    restrictions without changing its task arguments. Prepared launches can be
+    sealed again without reordering options or changing checked environments.
     """
     if provider not in {'codex', 'claude'} or purpose not in {'model', 'diagnostic', 'login'}:
         raise ValueError('unknown provider child profile')
+    if path not in {'restricted', 'bridge', 'runner', 'billing', 'container', 'gate', 'observation'}:
+        raise ValueError('unknown provider child path')
     arguments, environment = list(argv), dict(environ or {})
-    if not arguments or not all(isinstance(arg, str) and '\0' not in arg for arg in arguments):
+    # The billing execution helper accepts already-prepared argv; its callers
+    # construct the command. Keep its mocked empty-argv contract as well.
+    if (not arguments and path != 'billing') or not all(isinstance(arg, str) and '\0' not in arg for arg in arguments):
         raise ValueError('invalid provider child argv')
-    for key in ('CODEX_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'):
-        environment.pop(key, None)
     if purpose != 'model':
         # Keep diagnostic argv stable, but never let the exemption run a task.
         tails = (('--version',), ('exec', '--help'), ('auth', 'status', '--json')) if purpose == 'diagnostic' else (
             ('login', '--device-auth'), ('auth', 'login'))
-        if not any(tuple(arguments[1:]) == tail for tail in tails):
+        prefix = list(command_prefix) if command_prefix is not None else arguments[:1]
+        if not prefix or arguments[:len(prefix)] != prefix or not any(tuple(arguments[len(prefix):]) == tail for tail in tails):
             raise ValueError('non-model child must be a fixed diagnostic or login command')
+        return ChildLaunch(arguments, environment)
+    if command_prefix is not None:
+        raise ValueError('command prefix is only supported for fixed diagnostics or login')
+    if path == 'restricted':
+        for key in ('CODEX_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'):
+            environment.pop(key, None)
+    elif path == 'runner':
+        environment.pop('CODEX_EFFORT' if provider == 'codex' else 'CLAUDE_CODE_EFFORT_LEVEL', None)
+    if path not in {'restricted', 'runner'} and not (provider == 'codex' and path in {'bridge', 'gate'}):
+        return ChildLaunch(arguments, environment)
+    if provider == 'claude' and path == 'runner':
         return ChildLaunch(arguments, environment)
     if provider == 'codex':
         settings = (CODEX_SUBAGENT_TOOLS_SETTING, CODEX_WEB_SEARCH_SETTING)
+        # Inspect alternate spellings without rewriting the caller's argv.
         expanded = []
         for part in arguments:
             if part.startswith(('--enable=', '--disable=', '--config=')):
@@ -55,11 +71,10 @@ def child_launch(provider, argv, environ=None, *, purpose='model'):
                 expanded.extend(('-c', part[2:]))
             else:
                 expanded.append(part)
-        arguments = expanded
-        clean, index = [], 0
-        while index < len(arguments):
-            part = arguments[index]
-            value = arguments[index+1] if index+1 < len(arguments) else None
+        index = 0
+        while index < len(expanded):
+            part = expanded[index]
+            value = expanded[index+1] if index+1 < len(expanded) else None
             if part == '--enable' and value in CODEX_DISABLED_FEATURES:
                 raise ValueError('child feature cannot be enabled')
             if part in {'-c', '--config'} and value is not None:
@@ -67,32 +82,29 @@ def child_launch(provider, argv, environ=None, *, purpose='model'):
                 if key == 'features' or key.startswith('features.') and key.split('.')[1] in CODEX_DISABLED_FEATURES:
                     if value not in settings and value not in {f'features.{f}=false' for f in CODEX_DISABLED_FEATURES}:
                         raise ValueError('child feature override conflicts with profile')
-                    # Rebuild allowed disables canonically. In particular a scalar
-                    # multi_agent_v2=false must not overwrite disable_native_tools.
-                    index += 2
-                    continue
-                if value in settings:
-                    index += 2
-                    continue
                 if key == 'web_search' and value != CODEX_WEB_SEARCH_SETTING:
                     raise ValueError('child web search cannot be enabled')
-            if part == '--disable' and value in CODEX_DISABLED_FEATURES:
-                index += 2
-                continue
-            clean.append(part)
             index += 1
-        # Global options before exec's resume subcommand apply to initial/resumed
-        # turns alike; never place an option after the stdin prompt sentinel.
-        command = next((i for i, arg in enumerate(clean[1:], 1) if arg in {'exec', 'app-server'}), None)
+        # A scalar false must not overwrite the table that disables native tools.
+        for index in range(len(arguments)-1, -1, -1):
+            if arguments[index] == 'features.multi_agent_v2=false' and index and arguments[index-1] in {'-c', '--config'}:
+                del arguments[index-1:index+1]
+            elif arguments[index] in {'-cfeatures.multi_agent_v2=false', '--config=features.multi_agent_v2=false'}:
+                del arguments[index]
+        # Keep the original command/subcommand prefix and the stdin prompt
+        # sentinel intact on both initial and resumed turns.
+        command = next((i for i, arg in enumerate(arguments[1:], 1) if arg in {'exec', 'app-server'}), None)
         if command is None:
             raise ValueError('unsupported Codex model child command')
-        controls = [part for feature in CODEX_DISABLED_FEATURES for part in ('--disable', feature)]
-        controls += [part for setting in settings for part in ('-c', setting)]
-        if clean[command] == 'exec':
-            for flag in ('--ignore-user-config', '--ignore-rules'):
-                if flag not in clean:
-                    controls.append(flag)
-        arguments = clean[:command+1] + controls + clean[command+1:]
+        pairs = set(zip(expanded, expanded[1:]))
+        controls = [part for feature in CODEX_DISABLED_FEATURES if ('--disable', feature) not in pairs
+                    for part in ('--disable', feature)]
+        controls += [part for setting in settings if not any((flag, setting) in pairs for flag in ('-c', '--config'))
+                     for part in ('-c', setting)]
+        boundary = arguments.index('--ignore-rules') + 1 if path == 'bridge' else command + 1
+        if path == 'runner' and arguments[command+1:command+2] == ['resume']:
+            boundary += 1
+        arguments[boundary:boundary] = controls
     else:
         environment.update(DISABLE_AUTOUPDATER='1', DISABLE_NON_ESSENTIAL_MODEL_CALLS='1',
                            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')

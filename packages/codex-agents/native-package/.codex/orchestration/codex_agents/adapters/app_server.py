@@ -10,7 +10,7 @@ class ReadOnlyAppServerSession:
         executable, self.client_sha256 = self._runtime.resolve_client('codex', untrusted=untrusted)
         self.client_path = executable
         environment = self._runtime.client_environment(environ, tmpdir)
-        launch = child_launch('codex', [executable, 'app-server', '--listen', 'stdio://'], environment)
+        launch = child_launch('codex', [executable, 'app-server', '--listen', 'stdio://'], environment, path='observation')
         self._timeout = timeout
         self._next_id = 0
         self._buffer = b''

@@ -565,7 +565,7 @@ def open_session(gate, *, executable, cwd, environ, model, effort, prompt, popen
             if executable != resolved:
                 raise ValueError('app-server executable differs from trusted adapter client')
         check_codex_config_layers(environ, cwd, system=not injected)  # again, immediately before the spawn
-        launch = child_launch('codex', [executable, 'app-server', '--listen', 'stdio://'], environ)
+        launch = child_launch('codex', [executable, 'app-server', '--listen', 'stdio://'], environ, path='gate')
         process = (popen or subprocess.Popen)(launch.argv, cwd=cwd,
                     env=launch.environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     start_new_session=True, bufsize=0, close_fds=True)

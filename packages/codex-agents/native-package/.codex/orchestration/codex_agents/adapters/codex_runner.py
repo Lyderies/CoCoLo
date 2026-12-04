@@ -69,13 +69,13 @@ class CodexTransport(Adapter):
                                                                "-c", "model_reasoning_effort=" + effort,
                                                                "-c", 'sandbox_mode="%s"' % pol.get("codex_sandbox", "workspace-write"),
                                                                "-c", 'approval_policy="never"']
-        return child_launch('codex', argv + ([thread_id] if thread_id else []) + ["-"]).argv
+        return child_launch('codex', argv + ([thread_id] if thread_id else []) + ["-"], path='runner').argv
 
     def start(self, model, effort, cwd, extra_env=None):
         self._model, self._effort, self._cwd = model, effort, str(cwd)
         self._env = self.env()
         self._env.update(extra_env or {})
-        self._env = child_launch('codex', self.argv_for(model, effort), self._env).environment
+        self._env = child_launch('codex', self.argv_for(model, effort), self._env, path='runner').environment
         self._closed = self._dead = False
 
     def is_alive(self):

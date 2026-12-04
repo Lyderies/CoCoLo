@@ -27,12 +27,12 @@ class ClaudeTransport(Adapter):
                  "--autocompact", str(pol.get("autocompact_tokens", 320000))]
         if pol.get("session_budget_usd"):
             argv += ["--max-budget-usd", str(pol["session_budget_usd"])]
-        return child_launch('claude', argv).argv
+        return child_launch('claude', argv, path='runner').argv
 
     def start(self, model, effort, cwd, extra_env=None):
         env = self.env()
         env.update(extra_env or {})
-        launch = child_launch('claude', self.argv_for(model, effort), env)
+        launch = child_launch('claude', self.argv_for(model, effort), env, path='runner')
         self.proc = orch_proc.ProcGroup(launch.argv, cwd=str(cwd), env=launch.environment,
                                         linger=self.policy.get("exit_linger_s", 10))
         threading.Thread(target=self._read, args=(self.proc, self.events), daemon=True).start()

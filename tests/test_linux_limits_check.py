@@ -1122,7 +1122,7 @@ class WorkflowTests(unittest.TestCase):
     @requirements("S29a-8")
     def test_S29a_8_existing_job_names_are_unchanged_and_the_new_job_is_not_required_yet(self):
         expected = {"checks", "unit", "integration", "full", "release-replay", "integration-budget", "pr-e2e",
-                    "lifecycle-e2e", "requirements", "assertion-diff", "release-evidence", "terminal-build"}
+                    "lifecycle-e2e", "requirements", "assertion-diff", "release-evidence", "terminal-build", "publish-hygiene"}
         self.assertEqual(expected | {"linux-limits"}, set(self.jobs))
         for name in expected - {"requirements"}:
             self.assertNotIn("linux-limits", self.jobs[name], name)

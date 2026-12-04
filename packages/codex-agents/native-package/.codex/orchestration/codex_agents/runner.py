@@ -1370,7 +1370,8 @@ class Runner:
             cmd = tuple(pol.get("codex_command") or ["codex"])
             if self._codex_version is None or self._codex_version[0] != cmd:
                 try:
-                    launch = child_launch('codex', list(cmd) + ["--version"], os.environ, purpose='diagnostic')
+                    launch = child_launch('codex', list(cmd) + ["--version"], os.environ,
+                                          purpose='diagnostic', command_prefix=cmd)
                     r = orch_proc.run(launch.argv, env=launch.environment, cwd=self.project, timeout=pol.get("git_timeout_s", 10),
                                       limit=4096)
                     text = r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else ""

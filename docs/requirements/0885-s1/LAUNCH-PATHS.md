@@ -1,9 +1,19 @@
 # Launch coverage
 
-`child_launch(provider, argv, environ, purpose=...)` returns the final argv and
-environment. Task arguments and process custody remain with the existing adapter;
-provider restrictions live in the shared function. Reapplying it is idempotent.
-Fixed diagnostics and owner login use explicit, validated non-model purposes.
+`child_launch(provider, argv, environ, purpose=..., path=...)` returns the final
+argv and environment. Task arguments and process custody remain with the existing
+adapter. The path selects its existing byte-for-byte contract: bridge restrictions
+retain their original position and checked environments are copied unchanged.
+The Codex runner adds the shared S-1 restrictions while retaining its initial or
+resume command prefix and its original provider-specific environment scrub.
+The existing Codex gate restriction assertion is retained. Reapplying a profile
+is idempotent. Fixed diagnostics and owner login use explicit non-model purposes;
+wrapper diagnostics validate their configured executable prefix plus fixed suffix.
+
+Fix-round instruction precedence and remaining test conflict are recorded in
+[STATUS.md](STATUS.md). The original universal flag contract described below is
+not green: 16 subcases demand extra argv items on paths whose launch vectors must
+be preserved. Those assertions have not been changed or skipped.
 
 | Entry path | Shared-profile boundary | Unit evidence |
 | --- | --- | --- |

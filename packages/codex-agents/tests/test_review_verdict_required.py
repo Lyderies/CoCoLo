@@ -84,6 +84,7 @@ class ReviewVerdictRequiredTests(unittest.TestCase):
 
 
 class ReviewLaunchFieldsTests(unittest.TestCase):
+    __why_not_scenario__ = 'Provider launch/schema contracts use a local fake CLI and metadata discovery subprocesses, without a service journey.'
     """R0885: actual fake-client output through the bridge parser and result fence."""
     __why_not_scenario__ = 'Fake Codex and Claude clients with the real schema builder and validator prove the result contract; the live provider probe is recorded separately (LIVE-PROBE-review-verdict.md).'
 

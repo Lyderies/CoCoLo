@@ -215,7 +215,7 @@ def _prepare(payload):
             return hashlib.sha256(label.encode()+value['request_key'].encode()).hexdigest()
         key = OwnedExecutionKey(value['project_id'], digest('probe-handle-v1'),
             'run:'+digest('probe-run-v1'), 'brg_'+digest('probe-bridge-v1')[:32])
-        launch = child_launch(billing_probe_provider(), arguments, client_environment(environment, workspace/'tmp'))
+        launch = child_launch(billing_probe_provider(), arguments, client_environment(environment, workspace/'tmp'), path='billing')
         prepared = PreparedBillingProbe(workspace, tuple(launch.argv),
             tuple(sorted(launch.environment.items())), client,
             canonical_json(identity), key, 'hrn_'+digest('probe-native-v1')[:48], value['deadline_ns'],

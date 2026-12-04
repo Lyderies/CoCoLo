@@ -35,7 +35,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
     def container_command(self, request):
         """S20: fixed in-image command, never the host client's credential environment."""
         self.container_stdin(request)
-        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-']).argv)
+        return tuple(child_launch('codex', ['/usr/local/bin/codex', 'exec', '--sandbox', 'read-only', '--json', '-'], path='container').argv)
 
     def container_stdin(self, request):
         from ..bridge import prompt_stdin
@@ -182,7 +182,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
             "-",
         ]
         stdin_data = runtime.prompt_stdin(runtime.child_prompt(assignment, worker_result_path=worker_result_path))
-        return child_launch('codex', arguments).argv, stdin_data, original_schema
+        return child_launch('codex', arguments, path='bridge').argv, stdin_data, original_schema
 
     def bridge_run_codex(self, runtime, *, ledger, project_id, route, assignment, export, control, schema, environ, deadline_seconds, executable, worker_result_path, role_prompt, _execution, raw_answer):
         CODEX_ALLOWED_EVENTS = runtime.CODEX_ALLOWED_EVENTS
@@ -261,7 +261,7 @@ class CodexAdapter(GateAdapter, ReadOnlyAdapter):
 
         shapes = runtime.event_shapes.recorder("codex", requested=route["model"], effort=route["effort"])
         started = runtime.time.monotonic()
-        launch = child_launch('codex', arguments, runtime.client_environment(environ, control.parent / "tmp"))
+        launch = child_launch('codex', arguments, runtime.client_environment(environ, control.parent / "tmp"), path='bridge')
         try:
             outcome = runtime.run_child(
                 launch.argv,

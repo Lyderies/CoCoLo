@@ -107,6 +107,32 @@ def launches(root):
 class ChildLaunchTests(unittest.TestCase):
     __why_not_scenario__ = 'Pure built-argv contracts and mocked process boundaries, with no services or provider calls.'
 
+    def test_existing_launch_contract_preserves_arguments_and_environment(self):
+        profile = importlib.import_module('codex_agents.child_launch').child_launch
+        environment = {'HOME': '/fixture', 'CODEX_EFFORT': 'high',
+                       'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS': '0'}
+        for provider, arguments, path in (
+                ('claude', ['claude', '-p', '--settings', '/settings'], 'bridge'),
+                ('claude', ['claude', '-p', '--', 'probe'], 'billing'),
+                ('codex', ['codex', 'exec', '--sandbox', 'read-only', '--json', '-'], 'container'),
+                ('codex', ['codex', 'app-server', '--listen', 'stdio://'], 'observation')):
+            with self.subTest(provider=provider, path=path):
+                launch = profile(provider, arguments, environment, path=path)
+                self.assertEqual(arguments, launch.argv)
+                self.assertEqual(environment, launch.environment)
+                self.assertEqual(launch, profile(provider, launch.argv, launch.environment, path=path))
+
+    def test_version_diagnostic_accepts_a_fixed_command_prefix_without_child_flags(self):
+        profile = importlib.import_module('codex_agents.child_launch').child_launch
+        prefix = ['python', '-I', '-B', '/fixture/fake_codex.py']
+        environment = {'CODEX_EFFORT': 'high'}
+        launch = profile('codex', [*prefix, '--version'], environment,
+                         purpose='diagnostic', command_prefix=prefix)
+        self.assertEqual([*prefix, '--version'], launch.argv)
+        self.assertEqual(environment, launch.environment)
+        with self.assertRaises(ValueError):
+            profile('codex', [*prefix, 'exec', '-'], purpose='diagnostic', command_prefix=prefix)
+
     @requirements('S1-1')
     def test_single_profile_and_environment(self):
         profile = importlib.import_module('codex_agents.child_launch').child_launch

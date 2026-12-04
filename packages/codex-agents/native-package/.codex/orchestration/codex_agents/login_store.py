@@ -308,7 +308,7 @@ class LoginStore:
             command = adapter.container_login_command() if login else adapter.container_command(request)
             stdin_data = None if login else adapter.container_stdin(request)
             launch = child_launch(selected.provider, command, child_environment(selected.provider),
-                                  purpose='login' if login else 'model')
+                                  purpose='login' if login else 'model', path='container')
             plan = ChildPlan(tuple(launch.argv), launch.environment, login_mount(selected), selected, stdin_data)
             handle = run(plan)
         except BaseException as error:
