@@ -886,7 +886,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     try:
-        runner_resources.check_heavy_run(not args.module, args.ignore_swap)
+        runner_resources.check_heavy_run(not args.module, args.ignore_swap or os.environ.get('GITHUB_ACTIONS') == 'true')
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 1
