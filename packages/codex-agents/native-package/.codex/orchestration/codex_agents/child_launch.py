@@ -65,11 +65,10 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
         return ChildLaunch(arguments, environment)
     if command_prefix is not None:
         raise ValueError('command prefix is only supported for fixed diagnostics or login')
-    if path == 'restricted':
+    if path in {'restricted', 'runner'}:
+        # A4R-1: the runner path drops the same variables as the restricted path (agent teams included).
         for key in ('CODEX_EFFORT', 'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS'):
             environment.pop(key, None)
-    elif path == 'runner':
-        environment.pop('CODEX_EFFORT' if provider == 'codex' else 'CLAUDE_CODE_EFFORT_LEVEL', None)
     # Paths with an existing exact contract keep it; the runner and the fixed
     # in-image container commands lacked the S-1 restrictions and receive them.
     if path not in {'restricted', 'runner', 'container'} and not (provider == 'codex' and path in {'bridge', 'gate'}):
@@ -124,8 +123,8 @@ def child_launch(provider, argv, environ=None, *, purpose='model', path='restric
             boundary += 1
         arguments[boundary:boundary] = controls
     else:
-        if path == 'restricted':
-            # The runner keeps its original single-variable environment rule.
+        if path in {'restricted', 'runner'}:
+            # A4R-1: the runner sets the same switches as the restricted path.
             environment.update(DISABLE_AUTOUPDATER='1', DISABLE_NON_ESSENTIAL_MODEL_CALLS='1',
                                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
         # Preserve each path's narrower --tools allowlist and gated hook settings.

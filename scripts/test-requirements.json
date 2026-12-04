@@ -165,6 +165,137 @@
   "source": "tests/requirements/audit-a4d.json#A4D-5",
   "statement": "Driver tests prove the product path: the committed-but-unrecorded result is recovered once by the next service, the route-resolution read-path refusal is told apart, the real host refuses a changed digested body, and the Claude-primary variants of the inherited driver tests run."
  },
+ "A4R-1": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_canaries_never_reach_a_real_claude_child",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_canaries_never_reach_a_real_codex_child",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_extra_env_passes_the_same_allowlist",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_per_transport_scrubs_are_live_and_named_once",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_runner_launch_path_drops_agent_teams_and_sets_the_restricted_switches",
+   "codex:tests.test_audit_a4r_runner.ChildEnvironment.test_the_test_seam_adds_only_fake_variables"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-1",
+  "statement": "Runner provider children get only an allowlisted environment per provider, named in one place (runner_transport.child_environment); extra_env passes the same rule; the per-transport scrubs are live; the runner launch path drops CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS and sets the restricted path's DISABLE_* switches; synthetic canaries (COCOLO_TOKEN, SSH_AUTH_SOCK, tokens) never reach either provider's child."
+ },
+ "A4R-2": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_handoff_text_and_child_status_reach_the_next_session_only_quoted",
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_helper_runs_isolated_with_a_minimal_environment_and_fixed_answers",
+   "codex:tests.test_audit_a4r_runner.ChildrenCheck.test_policy_files_name_only_the_installed_helper"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-2",
+  "statement": "children_check runs only the installed CLI's read-only child check with fixed arguments, isolated and with an explicit minimal environment; policy files naming any other argv are refused; its answer becomes a fixed string, and it and the child-written hand-off text reach the next session only as quoted untrusted data."
+ },
+ "A4R-3": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_codex_window_block",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_confirmed_cleanup_closes_the_launch_record",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_eof_before_any_response",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_failed_begin_session",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_finished_handoff",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_session_died_after_responses",
+   "codex:tests.test_audit_a4r_runner.CloseBeforeReplace.test_start_timeout",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_early_eof_with_a_live_descendant_is_emptied_before_the_retry",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-3",
+  "statement": "One close-before-replace step: no session is replaced, retried or restarted (early EOF, start timeout, death after responses, Codex window block, failed start, finished hand-off) until the old adapter's close confirmed its process group empty; the launch record closes only after that confirmation; unconfirmed cleanup stops the runner instead of starting another session."
+ },
+ "A4R-4": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_a_child_that_never_reads_cannot_block_a_write",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_claude_send_to_a_non_reading_child_ends_the_session_and_stop_cancels"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-4",
+  "statement": "Writes to a child's stdin are non-blocking, bounded by a deadline and cancelled by STOP; a child that stops reading cannot block the runner, and a failed write ends the session through the close-before-replace step."
+ },
+ "A4R-5": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_an_over_long_stdout_line_is_dropped_not_buffered",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_an_oversize_records_file_is_refused_before_reading",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_codex_keeps_a_bounded_amount_of_agent_text",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_event_queues_are_bounded_with_reader_backpressure",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_lifetime_record_is_size_checked_before_reading_and_never_a_fifo",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_orch_records_that_are_fifos_never_block",
+   "codex:tests.test_audit_a4r_runner.BoundedReads.test_rollout_reads_are_bounded_and_a_fifo_never_blocks"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-5",
+  "statement": "Every read of child-controlled data is bounded before allocation: stdout lines, adapter event queues, retained Codex agent text, the rollout tail, lifetime.json and the .orch records (size checked before reading; links, FIFOs and other non-regular files refused, never blocking)."
+ },
+ "A4R-6": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_a_linked_records_or_state_folder_is_refused",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_a_linked_state_folder_stops_the_runner_before_any_change",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_appends_refuse_links_and_hard_links",
+   "codex:tests.test_audit_a4r_runner.SafeWrites.test_control_markers_never_write_through_links"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-6",
+  "statement": "Every runner write under the project refuses links: appends open O_NOFOLLOW and refuse non-regular, foreign or hard-linked files; markers and records are replaced atomically; lock files are never opened through a link; folders below the project are walked without following links, so nothing outside the project is written or truncated."
+ },
+ "A4R-7": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.DailyCap.test_a_result_is_accounted_before_queued_work_is_released",
+   "codex:tests.test_audit_a4r_runner.DailyCap.test_codex_never_starts_a_queued_turn_before_the_runner_takes_the_result",
+   "codex:tests.test_audit_a4r_runner.DailyCap.test_the_shared_gate_holds_every_dispatch_at_the_daily_cap"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-7",
+  "statement": "The daily cost cap is part of the shared dispatch gate (sends, deliver_safe_point, send_first and adapters' queued work); a provider result is accounted by the runner before any queued work is released."
+ },
+ "A4R-8": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_or_textless_result_never_answers_a_query",
+   "codex:tests.test_audit_a4r_runner.FailedResults.test_a_failed_result_keeps_the_owner_question_pending"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-8",
+  "statement": "A failed or is_error provider result, or one whose turn produced no new text, is never reported as an answer: API queries stay replayable and owner questions stay pending (re-sent at most once)."
+ },
+ "A4R-9": {
+  "checks": [
+   "codex:tests.test_audit_a4r_runner.HandoffRetryCap.test_a_retried_handoff_never_launches_past_a_real_hourly_cap",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_a_child_that_never_reads_cannot_block_a_write",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_claude_send_to_a_non_reading_child_ends_the_session_and_stop_cancels",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_codex_turn_descendants_end_before_the_result_and_a_dead_turn_ends_the_session",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_early_eof_with_a_live_descendant_is_emptied_before_the_retry",
+   "codex:tests.test_audit_a4r_runner.RealChildren.test_no_replacement_when_cleanup_fails"
+  ],
+  "source": "tests/requirements/audit-a4r.json#A4R-9",
+  "statement": "Runner tests prove the boundaries they claim: compaction reaches the real full condition, a retried hand-off is refused at a real exceeded cap, the git race is injected at a function that exists, and process control is exercised with real disposable fake children (blocked stdin, early EOF, descendants, failed cleanup, no replacement on cleanup failure)."
+ },
+ "A4T-2": {
+  "checks": [
+   "codex:tests.test_a4t_custody.Identity.test_launch_records_pid_start_time_parent_and_session",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_restarted_runner_stops_a_crashed_runners_live_child_before_any_session",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_is_found_by_descent_and_stopped_after_its_leader_exits",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-2",
+  "statement": "Runner session processes are identified by pid plus kernel start time and by descent (parent chain and session id recorded at launch); a setsid descendant is found by descent while it lives and is signalled only after its identity is re-verified; unfinished custody is saved at launch and restored after a runner crash, and a restarted runner starts no session while any recorded process of an earlier session may live (unknown counts as live)."
+ },
+ "A4T-3": {
+  "checks": [
+   "codex:tests.test_a4t_custody.RunnerCrash.test_a_mismatched_recorded_identity_blocks_every_session_and_is_never_signalled",
+   "codex:tests.test_a4t_custody.RunnerCrash.test_an_unreadable_custody_record_blocks_and_a_reboot_retires_old_records",
+   "codex:tests.test_a4t_custody.SetsidDescendant.test_a_setsid_descendant_of_a_live_leader_is_stopped_before_end_reports_empty",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_externally_reaped_leader_is_unknown_and_never_reported_ended",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_unknown_group_blocks_the_next_session_with_a_plain_reason",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_an_unreadable_process_list_is_unknown",
+   "codex:tests.test_a4t_custody.UnknownIsNotEmpty.test_permission_error_at_the_enumeration_seam_is_unknown"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-3",
+  "statement": "Custody results are live, empty or unknown with a plain reason; an externally reaped leader, a PermissionError at the enumeration seam, an unreadable process list or a mismatched identity is unknown, never empty; unknown blocks replacement and new sessions; ProcGroup.end() is True only when emptiness is proven."
+ },
+ "A4T-4": {
+  "checks": [
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_recorded_process_may_live_and_changes_nothing",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_a_runner_holds_the_project",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_refuses_while_an_absent_leaders_process_group_still_has_a_process",
+   "codex:tests.test_a4t_custody.OwnerRelease.test_release_with_proof_records_what_it_released_and_lets_the_runner_start"
+  ],
+  "source": "tests/requirements/a4t-custody.json#A4T-4",
+  "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
+ },
  "AP3": {
   "checks": [
    "codex:tests.test_candidate_evidence_lookup.CandidateEvidenceLookupTests.test_AP3_digest_index_is_additive_on_first_open",

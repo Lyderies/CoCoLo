@@ -4,19 +4,24 @@ import json
 import queue
 import threading
 from .. import runner_proc as orch_proc
-from .runner_transport import Adapter
-SCRUBBED_ENV = ("CLAUDE_CODE_EFFORT_LEVEL",)
+from .runner_transport import Adapter, offer
+
+
 class ClaudeTransport(Adapter):
     """One long-lived `claude -p` stream-json process. One turn at a time: a message sent while a turn runs is
-    queued here and written when that turn's result is polled, so every send has exactly one result and the
-    adapter is never idle while a message waits (r4 F4)."""
+    queued here and written by pump() once the runner has accounted that turn's result (A4R-7), so every send has
+    exactly one result and the adapter is never idle while a message waits (r4 F4). A stdin write is bounded and a
+    failed one ends the session (A4R-4)."""
     provider = "claude"
+    SCRUBBED_ENV = ("CLAUDE_CODE_EFFORT_LEVEL", "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS")
 
     def __init__(self, policy):
         super().__init__(policy)
         self._lock = threading.Lock()
         self._queued = []       # accepted while a turn runs, not yet written
         self._inflight = 0      # written to the process, result not yet polled
+        self._write_failed = False
+        self._eof_sent = False
 
     def argv_for(self, model, effort):
         pol = self.policy
@@ -30,15 +35,16 @@ class ClaudeTransport(Adapter):
         return child_launch('claude', argv, path='runner').argv
 
     def start(self, model, effort, cwd, extra_env=None):
-        env = self.env()
-        env.update(extra_env or {})
-        launch = child_launch('claude', self.argv_for(model, effort), env, path='runner')
+        launch = child_launch('claude', self.argv_for(model, effort), self.env(extra_env), path='runner')
         self.proc = orch_proc.ProcGroup(launch.argv, cwd=str(cwd), env=launch.environment,
                                         linger=self.policy.get("exit_linger_s", 10))
         threading.Thread(target=self._read, args=(self.proc, self.events), daemon=True).start()
 
     @staticmethod
     def _read(proc, q):
+        """Parsed events onto the bounded queue (A4R-5: the reader waits while it is full; once the group is ended
+        nothing more is queued)."""
+        abandoned = getattr(proc, "_abandon", None)
         try:
             for line in proc.stdout:
                 line = line.strip()
@@ -48,20 +54,28 @@ class ClaudeTransport(Adapter):
                     ev = json.loads(line)
                 except (ValueError, RecursionError):
                     continue
-                if isinstance(ev, dict):
-                    q.put(ev)
+                if isinstance(ev, dict) and not offer(q, ev, abandoned):
+                    return
         except (OSError, ValueError):   # includes UnicodeDecodeError; the stream ends either way
             pass
         finally:
-            q.put({"type": "_eof"})
+            offer(q, {"type": "_eof"}, abandoned)
 
     def _write(self, text):
+        """A4R-4: a bounded, STOP-cancellable write. Any failure (a child that stopped reading, a partial write)
+        ends this session: poll() reports `_eof` next, so the runner retires it through its close-before-replace step."""
         msg = {"type": "user", "message": {"role": "user", "content": text}}
-        self.proc.write(json.dumps(msg) + "\n")
+        try:
+            self.proc.write(json.dumps(msg) + "\n", self.policy.get("stdin_write_timeout_s", 10),
+                            cancel=self.stopping)
+        except (OSError, ValueError):
+            self._write_failed = True       # poll() reports the end first (never a blocking put on the runner's thread)
+            self._inflight = 0
+            raise
 
     def send(self, text):
         with self._lock:
-            if self.proc is None:
+            if self.proc is None or self._write_failed:
                 raise OSError("claude session is not running")
             self._busy = True
             if self._inflight or not self.may_dispatch():
@@ -72,7 +86,7 @@ class ClaudeTransport(Adapter):
 
     def _next(self):
         """Write the next queued message (the lock is held) when no turn runs and the gate is open."""
-        if self._queued and not self._inflight and self.may_dispatch():
+        if self._queued and not self._inflight and not self._write_failed and self.may_dispatch():
             try:
                 self._write(self._queued[0])
                 self._queued.pop(0)
@@ -86,15 +100,18 @@ class ClaudeTransport(Adapter):
             self._busy = bool(self._inflight or self._queued)
 
     def poll(self, timeout=0.2):
+        with self._lock:
+            if self._write_failed and not self._eof_sent:
+                self._eof_sent, self._busy = True, False
+                return {"type": "_eof", "reason": "stdin_write_failed"}
         try:
             ev = self.events.get(timeout=timeout)
         except queue.Empty:
             return None
         t = ev.get("type")
         with self._lock:
-            if t == "result":
+            if t == "result":       # queued work waits for pump(): the runner accounts this result first (A4R-7)
                 self._inflight = max(0, self._inflight - 1)
-                self._next()
             elif t == "_eof":
                 self._inflight = 0
             self._busy = bool(self._inflight or self._queued) and t != "_eof"

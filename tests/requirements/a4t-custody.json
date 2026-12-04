@@ -1,0 +1,20 @@
+{
+ "authority": "docs/requirements/a4t-custody/REQUIREMENTS.md",
+ "requirements": [
+  {
+   "id": "A4T-2",
+   "source": "tests/requirements/a4t-custody.json#A4T-2",
+   "statement": "Runner session processes are identified by pid plus kernel start time and by descent (parent chain and session id recorded at launch); a setsid descendant is found by descent while it lives and is signalled only after its identity is re-verified; unfinished custody is saved at launch and restored after a runner crash, and a restarted runner starts no session while any recorded process of an earlier session may live (unknown counts as live)."
+  },
+  {
+   "id": "A4T-3",
+   "source": "tests/requirements/a4t-custody.json#A4T-3",
+   "statement": "Custody results are live, empty or unknown with a plain reason; an externally reaped leader, a PermissionError at the enumeration seam, an unreadable process list or a mismatched identity is unknown, never empty; unknown blocks replacement and new sessions; ProcGroup.end() is True only when emptiness is proven."
+  },
+  {
+   "id": "A4T-4",
+   "source": "tests/requirements/a4t-custody.json#A4T-4",
+   "statement": "A plain owner command in the runner CLI (release-custody) releases recorded custody only after proving every recorded process is gone (pid absent, or start time different; an absent leader's process group and session also empty); while any recorded process may still live it refuses with a plain reason and changes nothing, it never signals anything, it refuses while a runner holds the project, and it records what it released. It replaces deleting custody.json by hand."
+  }
+ ]
+}
