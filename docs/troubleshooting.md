@@ -601,9 +601,11 @@ A run of the orchestration has not finished, or its result was never recorded.
 
 ## Every agent call is refused by "CoCoLo guard refused the call" (the guard's Python or file is gone)
 
-The orchestration guard fails closed: when the Python its hooks name or the guard file is gone (for example after a
-Python upgrade), every call in a guarded Claude session is refused, even reading a file. Setup names a Python path
-that survives Homebrew upgrades (the `opt` alias, never a versioned `Cellar` path), so this should be rare. To recover:
+The orchestration guard fails closed: when the Python its hooks name or the guard file is gone or changed (for example
+after a Python upgrade), every call in a guarded Claude session is refused, even reading a file; a missing or changed
+guard file says so and names this page. Setup names a Python path that survives Homebrew upgrades (the `opt` alias,
+never a versioned `Cellar` path) and refuses a pyenv, uv, asdf, mise or rye interpreter (their versioned folders go
+away on upgrade), so this should be rare. To recover:
 
 1. Quit the agent session. In a plain terminal (not inside Claude or Codex), run setup again:
 
@@ -621,7 +623,8 @@ that survives Homebrew upgrades (the `opt` alias, never a versioned `Cellar` pat
    ```
 
    It moves the project's `.claude/settings.local.json` (which holds the guard hooks) aside to
-   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing, and tells you when an installed managed policy
+   `.claude/settings.local.json.cocolo-off-<time>`, deleting nothing (and first keeps that copy out of commits through
+   the repository's `.git/info/exclude`, since it names this machine's paths), and tells you when an installed managed policy
    names the guard; that one needs admin rights: `sudo mv` it aside as printed. Then fix Python and run setup again to
    put the guard back. Copy any other local settings back from the moved file if you need them.
 
@@ -690,3 +693,20 @@ file lives in the project folder, where an agent session can write, so it can al
 
    Keep the moved copy: it may show what happened to it.
 5. Start the runner again. It starts with an empty record and writes a new one from its first session on.
+
+## The health monitor reports `spiral_input_invalid` and review rounds stop being recorded
+
+Since 0.8.86 the project's review history (`.orch/records/reviews.jsonl`) is read strictly: one malformed row, or a
+row of an unknown version, refuses the whole history (audit A3). The health check reports `spiral_input_invalid`,
+and new review rounds are not added (the reviews themselves still run). CoCoLo itself never writes such a row: every
+version that keeps this file rewrites it whole, from checked rows only, with an atomic
+replace. So a bad row means the file was edited outside CoCoLo or damaged on disk; look at it before you repair it.
+
+To repair, in a plain terminal (not inside Claude or Codex), move the file aside; nothing is deleted:
+
+```sh
+mv /path/to/project/.orch/records/reviews.jsonl "/path/to/project/.orch/records/reviews.jsonl.bad-$(date +%Y%m%d-%H%M%S)"
+```
+
+The next review round starts a new history. The moved file stays for you to inspect; copy good rows back by hand
+only if you need them counted (one JSON object per line, as the other rows show).

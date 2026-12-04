@@ -5,6 +5,10 @@ the independent verifier (vresult.json: all eight real; corrections a-f below ar
 Each requirement has an observable criterion and at least one red test committed before the code
 (tests/test_s53g_enforce.py, packages/codex-agents/tests/test_s53g_health_enforce.py).
 
+Fix round 2 (the last round): R2-REQUIREMENTS.md refines EN-2..EN-10 (paths resolved before comparison, ancestors,
+script-mediated grants, git configuration sources and option grammar, guard integrity before it runs, honest readiness,
+scripts forwarding arguments, write_stdin, health, normal-work false refusals); evidence in R2-STATUS.md.
+
 Scope of this unit: the PRIMARY session on the owner's host (the session an owner works in). CoCoLo's own children already
 run without spawn tools (Claude `--tools Read,Glob,Grep` and hooks off; Codex multi-agent tools disabled), which EN-2 pins.
 

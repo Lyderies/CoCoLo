@@ -661,5 +661,7 @@
  "codex:tests.test_audit_a4d_driver": "scenario",
  "codex:tests.test_audit_a4r_runner": "scenario",
  "codex:tests.test_a4t_custody": "scenario",
- "codex:tests.test_dcap1_dispatch": "scenario"
+ "codex:tests.test_dcap1_dispatch": "scenario",
+ "codex:tests.test_upgrade_0885_preservation": "scenario",
+ "root:test_s53g_enforce_r2": "scenario"
 }

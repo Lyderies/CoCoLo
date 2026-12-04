@@ -150,9 +150,16 @@ class ReadinessRound1Tests(base._InstalledBase):
         self.assertNotIn('cannot turn it off', status['reason'])
         state = enforce.state_dir()
         install = enforce.read_install(state)
+        # S53g fix round 2 (R2-H6): the probe is bound to the installed host, so the fixture names a codex on PATH
+        # (its resolved path and the version it reports now) instead of an unchecked '0.0.0-test' record.
+        codex_binary = self.base / 'bin' / 'codex'
+        codex_binary.parent.mkdir(exist_ok=True)
+        codex_binary.write_text('#!/bin/sh\necho "codex-cli 0.0.0-test"\n')
+        os.chmod(codex_binary, 0o755)
+        os.environ['PATH'] = f'{codex_binary.parent}:/usr/bin:/bin'
         probe = {'format': 1, 'guard_sha256': install['sha256'], 'managed_sha256': __import__('hashlib').sha256(
-            xpath.read_bytes()).hexdigest(), 'codex_version': '0.0.0-test', 'result': 'refused-before-run',
-            'probed_at_ms': 1}
+            xpath.read_bytes()).hexdigest(), 'codex_path': os.path.realpath(codex_binary),
+            'codex_version': 'codex-cli 0.0.0-test', 'result': 'refused-before-run', 'probed_at_ms': 1}
         (state / enforce.PROBE_NAME).write_text(json.dumps(probe))
         self.assertEqual('managed', self.levels(cpath, xpath)[1]['level'])
         xpath.write_text(codex + '\n# changed after the probe\n')

@@ -302,7 +302,8 @@ class CollectorWiringTests(StateCase):
     def test_the_collector_wires_its_checks_to_the_stored_machine(self):
         store, server, checks = self.collector()
         root = store.ledger.state.root
-        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm'],
+        # S53g fix round 2 (R2-M2): the enforcement check is always registered (quiet: setup never installed it here)
+        self.assertEqual(['self_check', 'containers', 'workspaces', 'resources', 'vm', 'enforcement'],
                          [check.name for check in server.health_monitor._checks])
         self.assertIsInstance(checks['vm'], health_vm.VmCheck)
         with mock.patch.object(container_launch, 'sys', SimpleNamespace(platform='darwin')):
