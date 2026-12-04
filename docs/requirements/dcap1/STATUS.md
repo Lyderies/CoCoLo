@@ -65,3 +65,12 @@ Requirements: REQUIREMENTS.md; analysis: ANALYSIS.md; assertion changes: asserti
   Runs: test_refusal_steps + test_dcap1_dispatch + test_trial_run_driver_bugs + test_reply_shape_compatibility 47 OK
   86 s; root test_e2e_recovery 39 OK. test_s37_r8b_close_after_update errored twice (R8b_10, ledger writer lock) only
   when run in one process with other modules; alone 111 OK three times, with and without this change.
+- Affected-run follow-up (primary, 2026-12-05): (1) test_service_ownership_audit: the real runtime passed the audit's
+  MAX_AST_NODES (1,001,529 > 1,000,000) so the full report was audit_source_limit; the ceiling is doubled to 2,000,000
+  in scripts/audit_service_ownership.py (as MAX_MODULES/MAX_CALLS were; test unchanged). (2) test_lifetime_cap_guard:
+  `client_runtime.py::_dispatch_stop_cause` and `project_driver.py::_dispatch_stopped` are time bounds (30 s/5 s wait;
+  PREPARE_WAIT_SECONDS since ready): listed in tests/lifetime_caps.json as kind `time` with past-the-limit tests
+  (TimeLimitTests in test_dcap1_dispatch, fake clocks at limit-epsilon and at the limit). Guard unchanged.
+  S15-O0C-GUARD (the guard's requirement) clears with (2). Runs: ownership_audit + lifetime_cap_guard + dcap1_dispatch
+  52 OK 34 s; root test_generate_test_metadata + test_s1_launch_metadata 9 OK; parallel_tests --module on the three:
+  failed_units [], metadata_errors [], requirement_failures [], S15-O0C-GUARD demonstrated; catalogue twice identical.

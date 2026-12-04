@@ -220,3 +220,60 @@ class PendingCloseStepTests(unittest.TestCase):
             self.assertIn(words, step)
         self.assertNotIn('the next service settles a lost one', step)
         self.assertNotIn('restart', step)
+
+
+class TimeLimitTests(unittest.TestCase):
+    """Past-the-limit checks of D-CAP-1's two time bounds (lifetime_caps.json, kind `time`)."""
+
+    @requirements('DCAP1-2', why_not_scenario='Unit: the driver step with a fake clock, placed exactly at the limit.')
+    def test_DCAP1_2_a_ready_run_counts_as_never_submitted_only_from_the_prepare_wait_on(self):
+        from types import SimpleNamespace
+        now = [1000.0]
+        dispatch = SimpleNamespace(failure=lambda handle, attempt: None, submitted=lambda handle, attempt: False)
+        driver = SimpleNamespace(_dispatch=dispatch, _clock=lambda: now[0])
+        run = SimpleNamespace(key=('hrn_x', 1), ready_at=1000.0)
+        stopped = project_driver.RunDriver._dispatch_stopped
+        now[0] = 1000.0 + project_driver.PREPARE_WAIT_SECONDS - 0.001
+        self.assertIsNone(stopped(driver, run))
+        now[0] = 1000.0 + project_driver.PREPARE_WAIT_SECONDS
+        self.assertEqual('dispatch_never_submitted', stopped(driver, run))
+        dispatch.submitted = lambda handle, attempt: True  # a dispatch was accepted: never this cause
+        self.assertIsNone(stopped(driver, run))
+        dispatch.failure = lambda handle, attempt: 'worker_failed'  # its job ended: at once, whatever the time
+        now[0] = 1000.0
+        self.assertEqual('worker_failed', stopped(driver, run))
+
+    @requirements('DCAP1-1', why_not_scenario='Unit: the client wait with a fake clock and driver replies.')
+    def test_DCAP1_1_the_wait_for_a_stopped_dispatchs_cause_ends_at_its_limits(self):
+        import tempfile
+        from pathlib import Path
+
+        class Clock:
+            now = 0.0
+
+            def monotonic(self):
+                return self.now
+
+            def sleep(self, seconds):
+                self.now += seconds
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        (Path(directory.name) / 'run.sock').touch()
+        endpoint = str(Path(directory.name) / 'control.sock')
+        unsettled = {'protocol': 1, 'state': 'failed', 'reason_code': 'run_dispatch_failed',
+                     'message': client_runtime.DISPATCH_STOPPED_MESSAGE + 'worker_failed'}
+        silent = {'protocol': 1, 'state': 'ready', 'reason_code': None}
+        for reply, limit, expected in ((unsettled, client_runtime.DISPATCH_STOP_WAIT_SECONDS, 'worker_failed'),
+                                       (silent, client_runtime.DISPATCH_CAUSE_WAIT_SECONDS, None)):
+            clock = Clock()
+            with self.subTest(limit=limit), mock.patch.object(client_runtime, 'time', clock), \
+                    mock.patch.object(client_runtime, '_run_driver', return_value=reply):
+                self.assertEqual(expected, client_runtime._dispatch_stop_cause({}, endpoint, 'hrn_x', 1, 'a' * 64))
+                self.assertGreaterEqual(clock.now, limit)  # never given up before its limit
+                self.assertLess(clock.now, limit + 0.2)  # and not waited past it
+        clock = Clock()
+        settled = {**unsettled, 'message': unsettled['message'] + client_runtime.DISPATCH_SETTLED_SUFFIX}
+        with mock.patch.object(client_runtime, 'time', clock), mock.patch.object(client_runtime, '_run_driver',
+                                                                                 return_value=settled):
+            self.assertEqual('worker_failed', client_runtime._dispatch_stop_cause({}, endpoint, 'hrn_x', 1, 'a' * 64))
+        self.assertEqual(0.0, clock.now)  # settled: answered at once
