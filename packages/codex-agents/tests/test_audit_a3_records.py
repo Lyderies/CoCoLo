@@ -1,0 +1,334 @@
+"""Audit A3 (stored records and privacy): docs/requirements/audit-a3/REQUIREMENTS.md.
+
+Receipts keep no raw output or private arguments (A3-RECEIPT-PRIVACY), launch-authorising usage is sealed outside
+the project (A3-USAGE-SEAL), an oversized literal is refused before decompression (A3-LITERAL-CAP), corrupt review
+history is refused (A3-REVIEW-CORRUPT), an unknown recorder is shown as unknown (A3-RECORDER-UNKNOWN) and crash
+leftovers in the receipt store are bounded (A3-RECEIPT-LEFTOVERS). Older (0.8.85) records still read (A3-UPGRADE).
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from test_framework import requirements
+from tests.support import TEMP_ROOT
+from tests.test_test_receipt import COMMAND, IMAGE, Candidate, FakeRunner
+
+NOW = 1_800_000_000_000
+PROV = 'prov-a'
+WHY = 'Real stores in disposable folders; each finding is exercised at the storage boundary it concerns.'
+SECRET_LINE = 'PRIVATE-FILE-CONTENT-marker-7f3a'
+TOKEN = 'sk-' + 'Q' * 24
+
+
+def tr():
+    from codex_agents import test_receipt as module
+    return module
+
+
+def sr():
+    from codex_agents import spiral_records as module
+    return module
+
+
+class ReceiptPrivacyTests(Candidate):
+    __why_not_scenario__ = WHY
+
+    def private_run(self):
+        home = os.path.expanduser('~')
+        stdout = ('%s\n%s/project/src/app.py line 3\napi_key = %s\n...\n' % (SECRET_LINE, home, TOKEN)).encode()
+        stderr = ('Traceback: %s\n%s\n----------------------------------------------------------------------\n'
+                  'Ran 3 tests in 0.001s\n\nOK\n' % (home, SECRET_LINE)).encode()
+        command = COMMAND + ('--token=supersecretvalue123', home + '/private/fixture.json')
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        return self.ensure(runner=FakeRunner(output=stdout, stderr=stderr), command=command), command, home
+
+    def assert_private_free(self, raw, home):
+        for text in (SECRET_LINE, TOKEN, 'supersecretvalue123', home):
+            self.assertNotIn(text.encode(), raw)
+
+    @requirements('A3-RECEIPT-PRIVACY', why_not_scenario=WHY)
+    def test_new_receipt_keeps_only_redacted_summary_and_command(self):
+        module = tr()
+        issued, command, home = self.private_run()
+        self.assertTrue(issued.ok, repr(issued))
+        self.assert_private_free(issued.to_bytes(), home)
+        self.assert_private_free((self.store_root / (issued.body['key'] + '.json')).read_bytes(), home)
+        self.assertEqual('Ran 3 tests in 0.001s\nOK', issued.body['output_tail'])
+        self.assertEqual(module.REDACTION, issued.body['redaction'])
+        self.assertTrue(issued.passed)
+        # The key still binds the exact command: the same command verifies, a different one does not.
+        verified = module.verify_envelope(self.envelope())
+        self.assertTrue(self.store().verify(issued, verified, command, IMAGE).ok)
+        other = command[:-1] + (home + '/private/other.json',)
+        self.assertFalse(self.store().verify(issued, verified, other, IMAGE).ok)
+        # Reuse goes through the redacted, reloaded receipt.
+        self.assertTrue(self.ensure(command=command, runner=FakeRunner()).reused)
+
+    def legacy(self, store, issued, home):
+        """A 0.8.85 receipt: no `redaction`, the raw tail and the literal command, sealed with the store's key."""
+        body = {k: v for k, v in issued.body.items() if k != 'redaction'}
+        body.update(output_tail='%s\n%s\nRan 3 tests in 0.001s\nOK' % (SECRET_LINE, home),
+                    command=list(COMMAND) + ['--token=supersecretvalue123'])
+        return store.sign(body)
+
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', why_not_scenario=WHY)
+    def test_a_0885_receipt_still_reads_and_is_rewritten_redacted(self):
+        module = tr()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        old = self.legacy(store, issued, home)
+        self.assertTrue(store.parse(old.to_bytes()).ok, 'an older receipt still parses')
+        path = self.store_root / (issued.body['key'] + '.json')
+        path.write_bytes(old.to_bytes())
+        self.assertIn(SECRET_LINE.encode(), path.read_bytes())
+        # Not usable or exportable as it is.
+        verified = module.verify_envelope(self.envelope())
+        self.assertEqual('receipt_not_redacted', store.verify(old, verified, COMMAND, IMAGE).reason)
+        loaded = store.load(issued.body['key'])
+        self.assertTrue(loaded.ok, repr(loaded))
+        self.assertEqual(module.REDACTION, loaded.body['redaction'])
+        self.assertEqual('Ran 3 tests in 0.001s\nOK', loaded.body['output_tail'])
+        self.assert_private_free(path.read_bytes(), home)
+        self.assert_private_free(loaded.to_bytes(), home)
+        # Shown records are redacted too (a review bundle published before the audit).
+        shown = module.redacted_body(json.loads(old.to_bytes()))
+        self.assert_private_free(json.dumps(shown).encode(), home)
+
+    @requirements('A3-RECEIPT-PRIVACY', 'A3-UPGRADE', why_not_scenario=WHY)
+    def test_the_first_save_after_upgrade_rewrites_every_older_receipt(self):
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        issued = self.ensure()
+        store, home = self.store(), os.path.expanduser('~')
+        old = self.legacy(store, dict_receipt(issued, key='e' * 64), home)
+        path = self.store_root / ('e' * 64 + '.json')
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(old.to_bytes())
+        (self.store_root / 'receipt.redacted').unlink()  # the store as 0.8.85 left it
+        self.ensure(command=COMMAND + ('-v',))
+        self.assert_private_free(path.read_bytes(), home)
+        self.assertEqual(tr().REDACTION, json.loads(path.read_bytes())['redaction'])
+
+
+def dict_receipt(receipt, **changes):
+    return tr().Receipt({**receipt.body, **changes}, receipt.seal)
+
+
+class ReceiptLeftoverTests(Candidate):
+    __why_not_scenario__ = WHY
+
+    @requirements('A3-RECEIPT-LEFTOVERS', why_not_scenario=WHY)
+    def test_crash_leftovers_are_removed_under_the_lock_and_bounded(self):
+        module = tr()
+        self.edit('src/app.py', b'def add(a, b):\n    return b + a\n')
+        self.assertTrue(self.ensure().ok)
+        leftovers = [self.store_root / ('.tmp-%016x' % number) for number in range(3)]
+        for path in leftovers:
+            path.write_bytes(b'{"output_tail":"half a receipt"}')
+        unrelated = self.store_root / '.tmp-notours'
+        unrelated.write_bytes(b'x')
+        with mock.patch.object(module, 'MAX_LEFTOVERS_SWEPT', 2):
+            refused = self.ensure(command=COMMAND + ('-a',))
+            self.assertEqual('receipt_not_stored', refused.reason)  # capacity: more than one save removes
+            self.assertEqual(1, sum(path.exists() for path in leftovers))
+            self.assertTrue(self.ensure(command=COMMAND + ('-b',)).ok)
+        self.assertFalse(any(path.exists() for path in leftovers))
+        self.assertTrue(unrelated.exists())
+
+
+class LiteralCapTests(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    @requirements('A3-LITERAL-CAP', why_not_scenario=WHY)
+    def test_an_oversized_declared_literal_is_refused_before_decompression(self):
+        from codex_agents import patch_out as po
+        module = tr()
+        lines = po._literal(b'x' * 64, 1 << 20).split(b'\n')
+        lines[0] = b'literal %d' % (po.MAX_FILE_BYTES + 1)
+        calls = []
+        real = module.zlib.decompressobj
+
+        def recording():
+            calls.append(1)
+            return real()
+        with mock.patch.object(module.zlib, 'decompressobj', recording):
+            with self.assertRaises(ValueError):
+                module._literal_bytes(lines, 0)
+        self.assertEqual([], calls, 'nothing is decompressed for a size over the file cap')
+        # A literal within the cap still decodes.
+        good = po._literal(b'x' * 64, 1 << 20).split(b'\n')
+        self.assertEqual(b'x' * 64, module._literal_bytes(good, 0)[0])
+
+
+class SpiralCase(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=TEMP_ROOT)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(os.path.realpath(temp.name))
+        self.records = self.root / 'project' / '.orch' / 'records'
+        self.state = self.root / 'account-state'
+        self.state.mkdir(mode=0o700)
+
+    def note(self, used, records=None, observed_ms=NOW, **options):
+        sr().note_usage(records or self.records, PROV, dict(primary=dict(used_percent=used,
+                        resets_at=NOW / 1000 + 3600), observed=observed_ms / 1000), NOW, **options)
+
+    def block(self, records=None):
+        return sr().launch_block(records or self.records, NOW, PROV, sr().limits(), 0, seal_root=self.state)
+
+    def usage_file(self, records=None):
+        return (records or self.records) / 'usage.json'
+
+
+class UsageSealTests(SpiralCase):
+    def assert_stopped(self, reason):
+        self.assertIsNotNone(reason)
+        self.assertTrue(reason.startswith('USAGE LIMIT'), reason)
+
+    @requirements('A3-USAGE-SEAL', why_not_scenario=WHY)
+    def test_an_edited_usage_record_stops_launches(self):
+        self.note(99, seal_root=self.state)
+        self.assert_stopped(self.block())
+        record = json.loads(self.usage_file().read_text())
+        record['providers'][PROV]['used_pct'] = 0  # only the value; the time and the seal stay
+        self.usage_file().write_text(json.dumps(record))
+        self.assert_stopped(self.block())
+        self.assertNotIn('usage.key', os.listdir(self.records))  # the key is kept outside the project
+        self.assertTrue((self.state / 'usage-seal' / 'usage.key').is_file())
+
+    @requirements('A3-USAGE-SEAL', why_not_scenario=WHY)
+    def test_a_replayed_removed_downgraded_or_foreign_record_stops_launches(self):
+        self.note(10, seal_root=self.state)
+        self.assertIsNone(self.block())
+        earlier = self.usage_file().read_bytes()
+        self.note(99, observed_ms=NOW + 1, seal_root=self.state)
+        self.assert_stopped(self.block())
+        self.usage_file().write_bytes(earlier)  # replay of the earlier, lower reading
+        self.assert_stopped(self.block())
+        self.usage_file().unlink()  # removed
+        self.assert_stopped(self.block())
+        self.usage_file().write_text(json.dumps(dict(v=1, providers={PROV: dict(
+            used_pct=0, checked_ms=NOW, handoff_planned=False, resets_ms=None, unknown_ms=None)})))  # unsealed
+        self.assert_stopped(self.block())
+        other = self.root / 'other' / '.orch' / 'records'
+        other.mkdir(parents=True, mode=0o700)
+        (other / 'usage.json').write_bytes(earlier)  # another project's sealed record
+        self.assert_stopped(self.block(other))
+
+    @requirements('A3-USAGE-SEAL', why_not_scenario=WHY)
+    def test_unsealed_writers_cannot_lower_a_sealed_record(self):
+        self.note(95, seal_root=self.state)
+        with self.assertRaises(ValueError):
+            self.note(5, observed_ms=NOW + 5)  # no seal: refused, nothing written
+        snapshot = dict(v=1, steps=[], reviews=[], runs=[], last_merge_ms=None,
+                        usage={PROV: dict(used_pct=1, checked_ms=NOW + 9, handoff_planned=True)})
+        sr().write_project(self.records, snapshot)  # the primary's snapshot without the seal
+        self.assertEqual(95, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+        sr().write_project(self.records, snapshot, seal_root=self.state)  # with it: may raise, never lower
+        self.assertEqual(95, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+        self.assert_stopped(self.block())
+
+    @requirements('A3-USAGE-SEAL', why_not_scenario=WHY)
+    def test_the_runner_seals_with_its_account_state_folder(self):
+        from codex_agents.runner import Runner, load_policy
+        project = self.records.parent.parent
+        runner = Runner(project, load_policy(), out=io.StringIO(), clock=lambda: NOW / 1000,
+                        settings_root=self.state)
+        runner.session.provider = PROV
+        runner._note_window(dict(primary=dict(used_percent=97, resets_at=NOW / 1000 + 3600), observed=NOW / 1000))
+        self.assertIn('seal', json.loads(self.usage_file().read_text()))
+        self.assert_stopped(runner._launch_usage_block(PROV))
+        record = json.loads(self.usage_file().read_text())
+        record['providers'][PROV]['used_pct'] = 1
+        self.usage_file().write_text(json.dumps(record))
+        self.assert_stopped(runner._launch_usage_block(PROV))
+
+    @requirements('A3-USAGE-SEAL', 'A3-UPGRADE', why_not_scenario=WHY)
+    def test_a_0885_usage_record_reads_until_the_first_sealed_write(self):
+        self.records.mkdir(parents=True, mode=0o700)
+        self.usage_file().write_text(json.dumps(dict(v=1, providers={PROV: dict(
+            used_pct=96, checked_ms=NOW, handoff_planned=False, resets_ms=None, unknown_ms=None)})))
+        os.chmod(self.usage_file(), 0o600)
+        self.assertEqual(96, sr().read_usage(self.records, seal_root=self.state)[PROV]['used_pct'])
+        self.assert_stopped(self.block())
+        self.note(20, observed_ms=NOW + 1, seal_root=self.state)
+        self.assertIn('seal', json.loads(self.usage_file().read_text()))
+        self.assertIsNone(self.block())
+        # Unsealed readers (the health display) still read the sealed shape.
+        self.assertEqual(20, sr().read_usage(self.records)[PROV]['used_pct'])
+
+
+class ReviewHistoryTests(SpiralCase):
+    @requirements('A3-REVIEW-CORRUPT', 'A3-UPGRADE', why_not_scenario=WHY)
+    def test_corrupt_review_history_is_refused_reported_and_never_rewritten(self):
+        module = sr()
+        for number in range(2):
+            module.write_review(self.records, review_id='r%d' % number, step_id='S35', ended_ms=NOW + number,
+                                severity=2)
+        self.assertEqual(['r0', 'r1'], [row['review_id'] for row in module.read_reviews(self.records)])
+        path = self.records / 'reviews.jsonl'
+        for bad in ('not json\n', json.dumps(dict(v=2, review_id='r9', step_id=None, ended_ms=NOW, severity=1)) + '\n'):
+            with self.subTest(bad=bad[:12]):
+                good = path.read_bytes()
+                path.write_bytes(good + bad.encode())
+                with self.assertRaises(ValueError):
+                    module.read_reviews(self.records)
+                before = path.read_bytes()
+                with self.assertRaises(ValueError):
+                    module.write_review(self.records, review_id='r2', step_id='S35', ended_ms=NOW + 2, severity=1)
+                self.assertEqual(before, path.read_bytes(), 'the corrupt history is kept as evidence')
+                from codex_agents import health_spiral
+                from codex_agents.health_monitor import CheckContext
+                found = health_spiral.SpiralCheck(self.records, 'prj_' + 'a' * 32).run(
+                    CheckContext(time.monotonic() + 2, NOW, None))
+                self.assertIn('spiral_input_invalid', [f.reason_code for f in found])
+                path.write_bytes(good)
+        self.assertEqual(2, len(module.read_reviews(self.records)))
+
+
+class RecorderAttributionTests(unittest.TestCase):
+    __why_not_scenario__ = WHY
+
+    def history(self, records=(), recorders=()):
+        connection = sqlite3.connect(':memory:')
+        connection.execute('CREATE TABLE records(project_id TEXT, record_id TEXT, ingested_at_ms INTEGER)')
+        connection.execute('CREATE TABLE project_result_recorders(project_id TEXT, record_id TEXT, recorded_by TEXT,'
+                           ' recorded_at_ms INTEGER)')
+        connection.executemany('INSERT INTO records VALUES("p",?,?)', records)
+        connection.executemany('INSERT INTO project_result_recorders VALUES("p",?,?,?)', recorders)
+        self.addCleanup(connection.close)
+        return mock.Mock(_connection=connection, project_id='p')
+
+    @requirements('A3-RECORDER-UNKNOWN', why_not_scenario=WHY)
+    def test_missing_attribution_is_unknown_and_never_counted_as_the_primary(self):
+        from codex_agents import service_record
+        rid = 'host_result_admission:' + 'a' * 64
+        # The receipt's own record is missing: no evidence of its age, so not "before B2".
+        self.assertEqual('unknown', service_record._legacy_label(self.history(), rid))
+        self.assertEqual('unknown', service_record._legacy_label(
+            self.history(recorders=[('host_result_admission:' + 'b' * 64, 'service', 5)]), rid))
+        # Older than the first recorder row: before B2; newer with no row: unknown (unchanged).
+        self.assertEqual('primary (before B2)', service_record._legacy_label(
+            self.history(records=[(rid, 1)], recorders=[('host_result_admission:' + 'b' * 64, 'service', 5)]), rid))
+        self.assertEqual('unknown', service_record._legacy_label(
+            self.history(records=[(rid, 9)], recorders=[('host_result_admission:' + 'b' * 64, 'service', 5)]), rid))
+        status = {'recorded': [dict(recorded_by='unknown', automatic=False), dict(recorded_by='primary', automatic=False),
+                               dict(recorded_by='service', automatic=True)], 'awaiting_record': 0, 'unrecordable': {}}
+        lines = service_record._lines(status)
+        self.assertIn('1 result(s) recorded by the primary.', lines)
+        self.assertTrue(any('1 result(s) recorded by an unknown recorder' in line for line in lines), lines)
+
+
+if __name__ == '__main__':
+    unittest.main()

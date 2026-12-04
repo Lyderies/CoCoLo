@@ -66,6 +66,8 @@ MAX_FLAGS = 50
 MAX_HELPER_DEPTH = 16   # S24-5b: import levels followed from the test files
 MAX_HELPER_FILES = 4096  # S24-5b: files parsed for imports in one weakness check
 MAX_ARGUMENT_BYTES = 4096
+MAX_LEFTOVERS_SWEPT = 64  # A3-RECEIPT-LEFTOVERS: crash leftovers removed per save
+_LEFTOVER = re.compile(r'\.tmp-[0-9a-f]{16}')
 TEST_SECONDS = 600
 COUNT_WINDOW = 65_536
 _HEX64 = re.compile(r'[0-9a-f]{64}')
@@ -262,6 +264,8 @@ def _literal_bytes(lines, index):
     if header is None:
         raise ValueError('literal')
     size, compressed = int(header.group(1)), bytearray()
+    if size > po.MAX_FILE_BYTES:  # A3-LITERAL-CAP: refused before any decompression or allocation
+        raise ValueError('literal size')
     index += 1
     while lines[index] != b'':
         line = lines[index]
@@ -902,6 +906,11 @@ def binding_key(verified, command, image, base_test_count=None):
                                  'base_test_count': base_test_count})).hexdigest()
 
 
+# A3-RECEIPT-PRIVACY: receipts written since the audit carry `redaction` (1): their `output_tail` is the bounded,
+# fixed-shape summary excerpt and their `command` has credential-shaped text and the home folder redacted. Receipts
+# without it (0.8.85 and earlier) still read; the store rewrites them redacted (shrinking-vocabulary rule).
+REDACTION = 1
+_OPTIONAL_BODY_KEYS = frozenset(('redaction',))
 _BODY_KEYS = frozenset(('format', 'kind', 'key', 'base_commit', 'base_manifest_digest', 'manifest_digest',
                         'patch_digest', 'envelope_digest', 'command', 'image', 'network', 'init', 'read_only_root',
                         'policy', 'exit_code', 'output_sha256', 'output_bytes', 'output_size', 'output_truncated',
@@ -1008,7 +1017,8 @@ class ReceiptStore:
             if type(document) is not dict or _json(document) != raw:
                 return _tampered()
             seal = document.pop('seal', None)
-            if (type(seal) is not str or set(document) != _BODY_KEYS or document['format'] != FORMAT
+            if (type(seal) is not str or not _BODY_KEYS <= set(document) <= _BODY_KEYS | _OPTIONAL_BODY_KEYS
+                    or document.get('redaction', REDACTION) != REDACTION or document['format'] != FORMAT
                     or not hmac.compare_digest(seal, self._mac(secret, document))):
                 return _tampered()
             return Receipt(document, seal)
@@ -1023,9 +1033,15 @@ class ReceiptStore:
         body = sealed.body
         wanted = {'base_commit': verified.base_commit, 'base_manifest_digest': verified.base_manifest_digest,
                   'manifest_digest': verified.manifest_digest, 'patch_digest': verified.patch_digest,
-                  'envelope_digest': verified.envelope_digest, 'command': list(command), 'image': image,
+                  'envelope_digest': verified.envelope_digest, 'image': image,
                   'policy': dataclasses.asdict(POLICY), 'network': 'none', 'base_test_count': base_test_count,
                   'key': binding_key(verified, command, image, base_test_count)}
+        if body.get('redaction') != REDACTION:  # A3-RECEIPT-PRIVACY: never used or exported unredacted
+            return _refused('receipt_not_redacted', 'The receipt was written before redaction; load it from the '
+                            'store again, which rewrites it redacted.')
+        # The key binds the exact command; the stored copy is the redacted one.
+        if _command(command) is None or body.get('command') != redact_command(command):
+            return _refused('receipt_mismatch', 'The receipt is for another candidate, base, command or image.')
         if any(body.get(name) != value for name, value in wanted.items()):
             return _refused('receipt_mismatch', 'The receipt is for another candidate, base, command or image.')
         return dataclasses.replace(sealed, reused=receipt.reused)
@@ -1038,6 +1054,56 @@ class ReceiptStore:
                         and entry.is_file(follow_symlinks=False)):
                     names.append((entry.stat(follow_symlinks=False).st_mtime_ns, entry.name))
         return sorted(names)
+
+    def _sweep_leftovers(self):
+        """A3-RECEIPT-LEFTOVERS: under the store lock no write is in flight, so every `.tmp-<16 hex>` regular file is a
+        crash leftover (it may hold a whole receipt). At most MAX_LEFTOVERS_SWEPT go per save; more left over than
+        that refuses the save (capacity), and the next save continues the cleanup."""
+        removed, remaining = 0, 0
+        with os.scandir(self.root) as entries:
+            for entry in entries:
+                if _LEFTOVER.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                    if removed < MAX_LEFTOVERS_SWEPT:
+                        (self.root / entry.name).unlink(missing_ok=True)
+                        removed += 1
+                    else:
+                        remaining += 1
+        if remaining:
+            raise ValueError('the receipt store holds more crash leftovers than one save removes')
+        return removed
+
+    def _redact_legacy_locked(self):
+        """A3-RECEIPT-PRIVACY upgrade: once per store, every receipt written before the audit is rewritten redacted
+        (bounded by MAX_RECEIPTS; a receipt that does not verify is removed, never kept raw)."""
+        marker = self.root / 'receipt.redacted'
+        if marker.exists():
+            return
+        for _, name in self._entries()[-MAX_RECEIPTS:]:
+            self._migrate_locked(name)
+        descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.close(descriptor)
+
+    def _migrate_locked(self, name):
+        path = self.root / name
+        try:
+            descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(descriptor, 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > MAX_RECEIPT_BYTES):
+                return None
+            raw = stream.read(MAX_RECEIPT_BYTES + 1)
+        found = self.parse(raw)
+        if not found.ok:
+            path.unlink(missing_ok=True)
+            return None
+        if found.body.get('redaction') == REDACTION:
+            return found
+        migrated = self.sign(redacted_body(found.body))
+        self._write_locked(name, migrated.to_bytes(), info.st_mtime_ns)
+        return migrated
 
     def count(self):
         return len(self._entries()) if self._directory(False) else 0
@@ -1069,10 +1135,15 @@ class ReceiptStore:
             self._save_locked(body['key'] + '.json', raw)
 
     def _save_locked(self, name, raw):
+        self._sweep_leftovers()
+        self._redact_legacy_locked()
         others = [item for item in self._entries() if item[1] != name]
         newest = others[-1][0] if others else 0
         for _, old in others[:max(0, len(others) - (MAX_RECEIPTS - 1))]:
             (self.root / old).unlink(missing_ok=True)
+        self._write_locked(name, raw, max(time.time_ns(), newest + 1))
+
+    def _write_locked(self, name, raw, stamp):
         temporary = self.root / ('.tmp-' + secrets.token_hex(8))
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         try:
@@ -1080,7 +1151,6 @@ class ReceiptStore:
                 stream.write(raw)
                 stream.flush()
                 os.fsync(stream.fileno())
-            stamp = max(time.time_ns(), newest + 1)
             os.utime(temporary, ns=(stamp, stamp))
             os.replace(temporary, self.root / name)
         except BaseException:
@@ -1115,6 +1185,11 @@ class ReceiptStore:
         found = self.parse(raw)
         if found.ok and found.body['key'] != key:
             return _tampered()
+        if found.ok and found.body.get('redaction') != REDACTION:
+            # A3-RECEIPT-PRIVACY: a pre-audit receipt is rewritten redacted before anything uses or exports it.
+            with self._locked():
+                migrated = self._migrate_locked(key + '.json')
+            return migrated if migrated is not None else _tampered()
         return found
 
 
@@ -1141,13 +1216,54 @@ def _command(command):
     return tuple(command)
 
 
+# A3-RECEIPT-PRIVACY: the only output lines a receipt keeps are the runners' fixed-shape summary lines (digits and
+# a few fixed words), never raw output: test output can echo file contents, secrets, paths or environment values.
+_SUMMARY_LINE = re.compile(
+    r'Ran [0-9]{1,9} tests? in [0-9.]{1,16}s'
+    r'|OK(?: \([a-z_]{1,24}=[0-9]{1,9}(?:, [a-z_]{1,24}=[0-9]{1,9}){0,5}\))?'
+    r'|FAILED \([a-z_]{1,24}=[0-9]{1,9}(?:, [a-z_]{1,24}=[0-9]{1,9}){0,5}\)'
+    r'|=+ [0-9]{1,9} [a-z]{1,12}(?:, [0-9]{1,9} [a-z]{1,12}){0,7} in [0-9.]{1,16}s(?: \([0-9:.]{1,16}\))? =+')
+MAX_SUMMARY_LINES = 16
+
+
+def summary_excerpt(text):
+    """The bounded, redacted excerpt of output text: its fixed-shape summary lines only, the last MAX_SUMMARY_LINES."""
+    kept = [line.strip() for line in text[-MAX_TAIL_BYTES:].splitlines()
+            if len(line) <= 200 and _SUMMARY_LINE.fullmatch(line.strip())]
+    return '\n'.join(kept[-MAX_SUMMARY_LINES:]).encode('utf-8')[:MAX_TAIL_BYTES].decode('utf-8', 'ignore')
+
+
 def _tail(stdout, stderr):
-    """The bounded display excerpt: the end of stdout, then the end of stderr (where unittest reports)."""
-    text = stdout[-MAX_TAIL_BYTES:].decode('utf-8', 'replace')
-    if stderr:
-        text += ('' if not text or text.endswith('\n') else '\n') + '[stderr]\n'
-        text += stderr[-MAX_TAIL_BYTES:].decode('utf-8', 'replace')
-    return text.encode('utf-8')[-MAX_TAIL_BYTES:].decode('utf-8', 'ignore')
+    """The bounded display excerpt: the summary lines at the end of stdout, then of stderr (where unittest reports)."""
+    parts = [summary_excerpt(stream[-MAX_TAIL_BYTES:].decode('utf-8', 'replace')) for stream in (stdout, stderr)]
+    return summary_excerpt('\n'.join(part for part in parts if part))
+
+
+def _redact_argument(argument):
+    from .bridge import scrub_child_answer  # the shared credential scrubber (child answers use it too)
+    text, _ = scrub_child_answer(argument, {})
+    home = os.path.expanduser('~')
+    if len(home) > 1 and home != os.sep:
+        text = text.replace(home, '~')
+    return text
+
+
+def redact_command(command):
+    """A3-RECEIPT-PRIVACY: the command as a receipt stores it: credential-shaped text and the home folder redacted.
+    The binding key still covers the exact command, so a different command never matches."""
+    return [_redact_argument(part) for part in command]
+
+
+def redacted_body(body):
+    """A pre-audit receipt body as it is kept and shown now (output_tail and command redacted, marked)."""
+    out = dict(body)
+    tail = body.get('output_tail')
+    out['output_tail'] = summary_excerpt(tail) if type(tail) is str else ''
+    command = body.get('command')
+    out['command'] = redact_command(command) if type(command) is list and all(
+        type(part) is str for part in command) else []
+    out['redaction'] = REDACTION
+    return out
 
 
 def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_count=None, verifier_inputs=(),
@@ -1219,7 +1335,7 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
     body = {'format': FORMAT, 'kind': 'cocolo.test_receipt', 'key': key, 'base_commit': verified.base_commit,
             'base_manifest_digest': verified.base_manifest_digest, 'manifest_digest': verified.manifest_digest,
             'patch_digest': verified.patch_digest, 'envelope_digest': verified.envelope_digest,
-            'command': list(command), 'image': outcome.image, 'network': 'none', 'init': True,
+            'command': redact_command(command), 'image': outcome.image, 'network': 'none', 'init': True,
             'read_only_root': True, 'policy': dataclasses.asdict(POLICY), 'exit_code': outcome.exit_code,
             'output_sha256': output_sha256, 'output_bytes': window, 'output_size': len(stdout),
             'output_truncated': len(stdout) > MAX_OUTPUT_BYTES, 'output_tail': _tail(stdout, stderr),
@@ -1228,7 +1344,7 @@ def ensure_receipt(envelope, *, base, command, runner, store, image, base_test_c
             'result_digest': result_digest(outcome.exit_code, output_sha256, window, tests_run,
                                            output_size=len(stdout), stderr_sha256=stderr_sha256,
                                            stderr_size=len(stderr)),
-            'finished_at': int(now())}
+            'finished_at': int(now()), 'redaction': REDACTION}
     try:
         receipt = store.sign(body)
         store.save(receipt)

@@ -4283,5 +4283,6 @@
  "root:test_e2e_dupd1_upgrade_journey.UpgradeJourneyTests.test_idle_service_started_from_clone_a_is_handed_over_by_an_update_from_clone_b": 50.0,
  "root:test_e2e_dupd1_upgrade_journey_busy": 52.0,
  "root:test_e2e_dupd1_upgrade_journey_busy.BusyUpgradeJourneyTests.test_busy_service_from_clone_a_is_refused_then_handed_over_once_its_child_ends": 52.0,
- "codex:tests.test_audit_a2": 2.0
+ "codex:tests.test_audit_a2": 2.0,
+ "codex:tests.test_audit_a3_records": 2.0
 }
