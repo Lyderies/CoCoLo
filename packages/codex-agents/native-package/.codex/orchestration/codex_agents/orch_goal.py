@@ -421,6 +421,9 @@ class GoalStore:
         for i, unit in enumerate(units):
             if excess and not unit.get('summary') and unit.get('state') in ('done', 'failed', 'lost', 'cancelled'):
                 units[i] = {key: unit.get(key) for key in ('id', 'step', 'task_kind', 'state', 'result', 'failure_class')}
+                for key in ('fixes_evidence', 'review_fix', 'escalated_check'):
+                    if key in unit:
+                        units[i][key] = unit[key]
                 units[i]['summary'] = True
                 excess -= 1
         if excess:

@@ -1240,6 +1240,7 @@
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_later_findings_revoke_ready_for_the_same_commit",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_ready_review_queues_one_merge",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_review_evidence_on_another_step_cannot_authorize_merge",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_done_step_ready_review_still_queues_merge_but_findings_do_not_queue_fix",
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_two_review_fixes_then_owner_decision_across_restart",
    "codex:tests.test_s36d_goal_engine.RoundFour.test_third_catalogue_provider_reviews_exact_commit_but_author_and_unknown_cannot"
   ],
@@ -1253,6 +1254,7 @@
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_failed_executable_check_escalates_only_once_across_restart",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_wrong_evidence_kind_cannot_finish_a_step",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_failed_check_fix_does_not_consume_review_round",
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_live_requires_live_record_and_stale_collector_still_blocks"
   ],
   "source": "tests/requirements/s36a.json#GL-11",
@@ -1386,6 +1388,7 @@
    "codex:tests.test_orch_16_goal_caps.GL19Caps.test_GL19_finished_units_beyond_200_become_one_line_rows",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_engine_policy_records_survive_backup_restore_upgrade",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_full_ended_payloads_age_out_but_five_identities_remain",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_compaction_preserves_review_and_failed_check_fix_identity",
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_fix_cap_survives_compaction_backup_restore_and_new_goal",
    "codex:tests.test_s36e_goal_runner.Round2Archive.test_the_round_two_fields_survive_backup_restore_and_upgrade",
    "codex:tests.test_s36e_goal_runner.Round2Bounds.test_an_approved_change_past_the_check_or_step_cap_is_not_applied_and_the_goal_runs",
@@ -1604,7 +1607,8 @@
    "codex:tests.test_orch_16_goal.GL5AskOnce.test_GL5_at_most_ten_open_questions",
    "codex:tests.test_orch_16_goal.GL5AskOnce.test_GL5_off_list_kind_and_repeat_are_refused_and_the_next_step_is_picked",
    "codex:tests.test_s36d_goal_engine.EngineBoundaries.test_long_question_is_still_asked_once",
-   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_cap_waits_for_allowed_question_and_question_room_without_silent_drop"
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_cap_waits_for_allowed_question_and_question_room_without_silent_drop",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_full_block_cap_retains_reason_and_blocked_state_until_owner_answer"
   ],
   "source": "tests/requirements/s36a.json#GL-5",
   "statement": "Ask once, listed kinds only. Test: a question kind off the ask-list is refused; a repeated ask is refused; the step goes BLOCKED (owner) and the next step is picked in the same iteration."
@@ -1678,8 +1682,15 @@
  "GOAL-EVIDENCE-CAP": {
   "checks": [
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_cap_waits_for_allowed_question_and_question_room_without_silent_drop",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_compaction_preserves_review_and_failed_check_fix_identity",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_done_step_ready_review_still_queues_merge_but_findings_do_not_queue_fix",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_existing_owner_block_recovers_missing_durable_reason",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_failed_check_fix_does_not_consume_review_round",
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_fix_cap_survives_compaction_backup_restore_and_new_goal",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_full_block_cap_retains_reason_and_blocked_state_until_owner_answer",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_legacy_escalated_summary_does_not_consume_review_round",
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_legacy_summarized_fixes_seed_cap_without_replaying_old_findings",
+   "codex:tests.test_s36d_goal_engine.GoalEvidence.test_proposed_fix_does_not_consume_review_round",
    "codex:tests.test_s36d_goal_engine.GoalEvidence.test_two_review_fixes_then_owner_decision_across_restart"
   ],
   "source": "tests/requirements/goal-evidence.json#GOAL-EVIDENCE-CAP",

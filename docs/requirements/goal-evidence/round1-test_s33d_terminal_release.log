@@ -1,0 +1,6 @@
+.............CoCoLo terminal could not start: terminal digest is not in the release catalogue. Use --plain for the stdlib fallback.
+....
+----------------------------------------------------------------------
+Ran 17 tests in 0.130s
+
+OK
