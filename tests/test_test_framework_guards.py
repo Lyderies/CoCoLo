@@ -432,7 +432,7 @@ class RunnerIntegrationTests(unittest.TestCase):
                       "p.STAGES=p.ROOT/'scripts/test-stages.json'; p.TIMINGS=p.ROOT/'scripts/test-timings.json'\n"
                       # Fix the memory input so the existing CPU-cap assertion is independent of host load.
                       "p.runner_resources.available_memory=lambda: 2**60\n"
-                      "p.runner_resources.swap_usage=lambda: (0,0)\n"
+                      "p.runner_resources.free_memory_percent=lambda: 84\n"
                       + interruption + (f"p.framework.BUDGETS[{layer!r}]={budget!r}\n" if budget is not None else '')
                       + f"raise SystemExit(p.main({list(select_args)!r}+['--save-timings',{str(root / 'timings.json')!r}]+{list(extra_args)!r}))\n")
             result = subprocess.run([sys.executable, '-B', '-c', driver], cwd=root,

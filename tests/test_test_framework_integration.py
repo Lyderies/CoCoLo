@@ -139,21 +139,79 @@ class PhaseA1RunnerDefects(unittest.TestCase):
         self.assertEqual(2, default_jobs(10, 2500, 1000))
         self.assertEqual(8, default_jobs(10, 50000, 1000))
         self.assertEqual(1, default_jobs(1, 100, 1000))
-        with self.assertRaisesRegex(ValueError, 'swap.*half'):
-            check_heavy_run(True, False, (100, 51))
-        check_heavy_run(True, False, (100, 50))
-        check_heavy_run(False, False, (100, 99))
-        check_heavy_run(True, True, (100, 99))
+        with mock.patch.object(runner.runner_resources.sys, 'platform', 'darwin'), \
+                mock.patch.object(runner.runner_resources.subprocess, 'run',
+                                  return_value=mock.Mock(stdout='System-wide memory free percentage: 19%')):
+            with self.assertRaisesRegex(ValueError, '19%.*20%'):
+                check_heavy_run(True, False)
+            check_heavy_run(False, False)
+            check_heavy_run(True, True)
+
+    @requirements('TF-1')
+    def test_stale_swap_with_healthy_pressure_is_allowed_and_threshold_is_inclusive(self):
+        resources = runner.runner_resources
+        for free in (84, 20):
+            with self.subTest(free=free), mock.patch.object(resources.sys, 'platform', 'darwin'), \
+                    mock.patch.object(resources, 'swap_usage', return_value=(100, 99)), \
+                    mock.patch.object(resources.subprocess, 'run', return_value=mock.Mock(
+                        stdout=f'System-wide memory free percentage: {free}%')) as probe:
+                resources.check_heavy_run(True, False)
+                probe.assert_called_once_with(['memory_pressure', '-Q'], capture_output=True,
+                                              text=True, check=True, timeout=5)
+
+    @requirements('TF-1')
+    def test_linux_memavailable_controls_admission_without_swap(self):
+        resources = runner.runner_resources
+        for available, refuses in ((840, False), (200, False), (199, True)):
+            text = (f'MemTotal: 1000 kB\nMemAvailable: {available} kB\n'
+                    'MemFree: 1 kB\nSwapTotal: 1000 kB\nSwapFree: 1 kB\n')
+            with self.subTest(available=available), mock.patch.object(resources.sys, 'platform', 'linux'), \
+                    mock.patch.object(resources.Path, 'read_text', return_value=text) as read, \
+                    mock.patch.object(resources.subprocess, 'run') as command:
+                if refuses:
+                    with self.assertRaisesRegex(ValueError, '19.9%.*20%'):
+                        resources.check_heavy_run(True, False)
+                else:
+                    resources.check_heavy_run(True, False)
+                read.assert_called_once_with()
+                command.assert_not_called()
+
+    @requirements('TF-1')
+    def test_unreadable_memory_probe_skips_heavy_run_and_bypasses_do_not_probe(self):
+        resources = runner.runner_resources
+        for platform, output in (('darwin', ''), ('darwin', 'System-wide memory free percentage: 101%'),
+                                 ('linux', ''), ('linux', 'MemTotal: 0 kB\nMemAvailable: 0 kB\n')):
+            with self.subTest(platform=platform, output=output), \
+                    mock.patch.object(resources.sys, 'platform', platform), \
+                    mock.patch.object(resources.Path, 'read_text', return_value=output), \
+                    mock.patch.object(resources.subprocess, 'run', return_value=mock.Mock(stdout=output)):
+                with self.assertRaisesRegex(ValueError, 'cannot inspect memory'):
+                    resources.check_heavy_run(True, False)
+        with mock.patch.object(resources.subprocess, 'run', side_effect=OSError('unreadable')), \
+                mock.patch.object(resources.sys, 'platform', 'darwin'):
+            with self.assertRaisesRegex(ValueError, 'cannot inspect memory'):
+                resources.check_heavy_run(True, False)
+            resources.check_heavy_run(False, False)
+            resources.check_heavy_run(True, True)
 
     @requirements('TF-1')
     def test_cli_refuses_heavy_run_before_discovery_and_accepts_swap_override(self):
-        with mock.patch.object(runner.runner_resources, 'swap_usage', return_value=(100, 51)), \
+        with mock.patch.object(runner.runner_resources.sys, 'platform', 'darwin'), \
+                mock.patch.object(runner.runner_resources.subprocess, 'run', return_value=mock.Mock(
+                    stdout='System-wide memory free percentage: 19%')), \
+                mock.patch.dict(os.environ, {'GITHUB_ACTIONS': ''}), \
                 mock.patch.object(runner, 'run', return_value=0) as run, \
                 contextlib.redirect_stderr(io.StringIO()) as error:
             self.assertEqual(1, runner.main(['--jobs', '4', '--affected', '601207c0']))
             run.assert_not_called()
-            self.assertIn('swap is over half used', error.getvalue())
-            self.assertEqual(0, runner.main(['--jobs', '4', '--ignore-swap', '--affected', '601207c0']))
+            self.assertIn('19% free; minimum 20%', error.getvalue())
+            for flag in ('--ignore-memory-check', '--ignore-swap'):
+                run.reset_mock()
+                self.assertEqual(0, runner.main(['--jobs', '4', flag, '--affected', '601207c0']))
+                run.assert_called_once()
+            run.reset_mock()
+            with mock.patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}):
+                self.assertEqual(0, runner.main(['--jobs', '4', '--affected', '601207c0']))
             run.assert_called_once()
 
     @requirements('TF-8')

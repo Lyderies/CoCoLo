@@ -373,7 +373,7 @@ class RecordingTests(unittest.TestCase):
         for args, options in [([], {}), (['--record-coverage'], {'record_coverage': True}),
                               (['--affected', 'BASE'], {'affected_base': 'BASE'})]:
             with self.subTest(args=args), mock.patch.object(runner, 'run', return_value=0) as run, \
-                    mock.patch.object(runner.runner_resources, 'swap_usage', return_value=(0, 0)), \
+                    mock.patch.object(runner.runner_resources, 'free_memory_percent', return_value=84), \
                     mock.patch.object(runner.runner_resources, 'available_memory', return_value=2**60):
                 self.assertEqual(0, runner.main(args))
                 self.assertEqual(options, run.call_args.kwargs)

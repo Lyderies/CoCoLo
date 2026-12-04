@@ -15,6 +15,7 @@ from e2e_processes import identity, UNINSPECTABLE
 # Conservative reservation, including descendants; measurement/provenance in TESTING-framework.md.
 DEFAULT_WORKER_RSS_MIB = 1024
 MIB = 1024 * 1024
+MIN_FREE_MEMORY_PERCENT = 20
 
 
 def default_jobs(cpus, available, worker_rss):
@@ -42,16 +43,38 @@ def swap_usage():
     return values['total'], values['used']
 
 
-def check_heavy_run(heavy, override, swap=None):
+def free_memory_percent():
+    """Current reclaimable memory, independent of stale swap allocation."""
+    if sys.platform.startswith('linux'):
+        fields = dict(re.findall(r'^(\w+):\s+(\d+)', Path('/proc/meminfo').read_text(), re.M))
+        total = int(fields['MemTotal'])
+        if total <= 0:
+            raise ValueError('invalid MemTotal')
+        free = 100 * int(fields['MemAvailable']) / total
+    elif sys.platform == 'darwin':
+        output = subprocess.run(['memory_pressure', '-Q'], capture_output=True,
+                                text=True, check=True, timeout=5).stdout
+        match = re.search(r'System-wide memory free percentage:\s*(\d+(?:\.\d+)?)%', output)
+        if match is None:
+            raise ValueError('missing memory pressure percentage')
+        free = float(match[1])
+    else:
+        raise ValueError('memory admission requires macOS or Linux')
+    if not 0 <= free <= 100:
+        raise ValueError('invalid free memory percentage')
+    return free
+
+
+def check_heavy_run(heavy, override):
     if not heavy or override:
         return
     try:
-        total, used = swap if swap is not None else swap_usage()
+        free = free_memory_percent()
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
-        raise ValueError('cannot inspect swap before heavy run; use --ignore-swap only on CI where swap is not meaningful') from error
-    if total and used > total / 2:
-        raise ValueError(f'swap is over half used ({used / MIB:.0f}/{total / MIB:.0f} MiB); '
-                         'wait for memory to recover, or use --ignore-swap on CI where swap is not meaningful')
+        raise ValueError('cannot inspect memory before heavy run; use --ignore-memory-check only on CI') from error
+    if free < MIN_FREE_MEMORY_PERCENT:
+        raise ValueError(f'memory is {free:g}% free; minimum {MIN_FREE_MEMORY_PERCENT}% for a heavy run; '
+                         'wait for memory to recover, or use --ignore-memory-check on CI')
 
 
 def _darwin_environment(pid):
